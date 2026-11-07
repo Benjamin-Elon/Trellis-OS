@@ -54,3 +54,16 @@ test('compact authority refuses rollback and replacement of the successor bounda
     assert.throws(() => verifyProjectAuthority(evidence({ ...state, sequence: state.sequence - 1 }), f.canvas), /regressed/); // CHANGE
     assert.throws(() => verifyProjectAuthority(evidence({ ...state, headHash: 'd'.repeat(64) }), f.canvas), /regressed/); // CHANGE
 }); // CHANGE
+
+test('unchanged coordinator challenges produce one stable signed response', async t => { // CHANGE
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // CHANGE
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'); // CHANGE
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-stable-response-')); f.canvas.folderPath = folder; // CHANGE
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // CHANGE
+    const root = path.join(folder, '.trellis/collaboration-v5/coordination'), challenge = nonce => signRecord({ version: 1, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, kind: 'coordinator-challenge', deviceId: 'B', epoch: f.state.epoch, nonce }, f.pairs.B.privateKey); // CHANGE
+    await writeAtomic(path.join(root, 'challenges/B.json'), JSON.stringify(challenge('one'))); let responses = 0; // CHANGE
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store: { snapshot: async () => f.state, coordinationPosition: async () => ({ checkpointId: f.checkpointId }) }, writeImmutable, writeAtomic: async (file, data) => { if (file === path.join(root, 'responses/B.json')) responses++; await writeAtomic(file, data); } }); // CHANGE
+    await controller.tick(); await controller.tick(); assert.equal(responses, 1); // CHANGE
+    await writeAtomic(path.join(root, 'challenges/B.json'), JSON.stringify(challenge('two'))); await controller.tick(); assert.equal(responses, 2); // CHANGE
+}); // CHANGE

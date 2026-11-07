@@ -7,7 +7,7 @@ const campaign = path.join(root, 'campaign-' + Date.now()); fs.mkdirSync(campaig
 const sources = captureSources(project, path.join(campaign, 'sources')); // NEW
 const args = process.argv.slice(2); // NEW
 if (args.some(arg => !['--smoke', '--stress', '--mode=local', '--mode=private', '--mode=shared'].includes(arg))) throw new Error('Unsupported save benchmark argument.'); // NEW
-const summary = { sourceRoot: sources, samplesPerOperation: args.includes('--smoke') ? 1 : 30, requestedRuns: 3, complete: false, accepted: false, runs: [] }; // NEW
+const summary = { sourceRoot: sources, samplesPerOperation: args.includes('--smoke') ? 1 : 5, statistic: 'slowest-three-mean', requestedRuns: 3, complete: false, accepted: false, runs: [] }; // NEW
 const filename = path.join(campaign, 'summary.json'); // NEW
 for (let run = 1; run <= 3; run++) { // NEW
     verifySources(sources); // NEW

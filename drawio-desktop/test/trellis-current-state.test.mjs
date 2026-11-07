@@ -442,3 +442,20 @@ test('authorized coordinator policy changes pass while policy intent cannot auth
         assert.equal(result.ok, false, change); assert.equal(result.code, 'PERMISSION_DENIED', change); assert.equal(await fs.readFile(result.recoveryPath, 'utf8'), xml); assert.equal((await f.store.snapshot()).xml, accepted); // CHANGE
     } // CHANGE
 }); // CHANGE
+
+test('protocol 4 cannot construct a current-state store or publish any new records', async t => { // CHANGE
+    const f = await fixture(t), before = await fs.readdir(path.join(f.root, '.trellis')); // CHANGE
+    assert.throws(() => createCurrentStateStore({ ...f.parameters, canvas: { ...f.canvas, protocolVersion: 4 } }), /Only protocol 5/); // CHANGE
+    assert.deepEqual(await fs.readdir(path.join(f.root, '.trellis')), before); // CHANGE
+}); // CHANGE
+
+test('cold verification reports actual checkpoint and change totals and isolates progress failures', async t => { // NEW
+    const f = await fixture(t); // NEW
+    const result = await f.store.action(1, 'admin', { kind: 'save', baseXml: diagram(), xml: diagram('Changed') }); assert.equal(result.ok, true); // NEW
+    const progress = [], restarted = createCollaborationStore({ ...f.parameters, onTiming: value => { if (value.phase === 'verification-progress') progress.push(value); } }); // NEW
+    await restarted.snapshot(); // NEW
+    const measured = progress.filter(value => value.total > 0); // NEW
+    assert.ok(measured.length >= 3); assert.equal(measured[0].completed, 0); assert.equal(measured.at(-1).completed, measured.at(-1).total); assert.equal(measured.at(-1).total, 2); // NEW
+    const throwing = createCollaborationStore({ ...f.parameters, onTiming() { throw new Error('Observer failure'); } }); // NEW
+    assert.match((await throwing.snapshot()).xml, /Changed/); // NEW
+}); // NEW

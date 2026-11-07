@@ -1,3 +1,5 @@
+import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // CHANGE
+import { writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -9,7 +11,6 @@ import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { validatePermissionChanges } from '../src/main/trellis-permission-policy.js'; // NEW
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // NEW
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
-import { writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE: canonical reference snapshots use the production immutable writer.
 const S = globalThis.TrellisSeedsCore; // NEW
 const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }); // NEW
 const cropRef = Object.keys(references.bindings)[0]; // NEW

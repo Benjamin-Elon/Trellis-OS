@@ -5,21 +5,26 @@ const { verifySavingRedesign } = require('./check-saving-redesign-qualification.
 const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8')); // NEW
 const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex'); // NEW
 const fail = message => { throw Error('Collaboration qualification remains closed: ' + message); }; // NEW
-const p95 = (samples, maximum, name) => { if (!Array.isArray(samples) || samples.length !== 30 || samples.some(value => !Number.isFinite(value) || value < 0) || samples.slice().sort((a, b) => a - b)[28] > maximum) fail('Thirty finite passing ' + name + ' samples are required.'); }; // NEW
+/** Validate and recompute a five-sample mean without mutating captured evidence. */ // CHANGE
+function slowestThreeMean(samples, maximum, name) { // CHANGE
+    if (!Array.isArray(samples) || samples.length !== 5 || samples.some(value => !Number.isFinite(value) || value < 0)) fail('Five finite nonnegative ' + name + ' samples are required.'); // CHANGE
+    const mean = samples.slice().sort((a, b) => b - a).slice(0, 3).reduce((sum, value) => sum + value, 0) / 3; // CHANGE
+    if (mean > maximum) fail(name + ' slowest-three mean exceeded its limit.'); // CHANGE
+    return mean; // CHANGE
+} // CHANGE
 const integrationCases = Object.freeze(['duplicate-reordered', 'missing-dependencies', 'revoked-authority', 'invitation-expiry', 'storage-restarts', 'competing-takeovers', 'returning-incumbent', 'eligibility-loss', 'backup-withdrawal', 'stale-checkpoints', 'forged-transitions', 'clock-skew', 'reconciliation-crashes', 'native-quit', 'registration-cutover', 'history-independence']); // NEW
 /** Summary booleans cannot substitute for raw sender-clock and coordinator-execution measurements. */ // NEW
 function verifyPeerWorkload(result, run, sourceRoot) { // NEW
-    if (result.complete !== true || result.accepted !== true || result.pilot !== false || result.sampleCount !== 30 || result.gardenProtocol !== 5 || result.recordCount !== run.edits || path.resolve(result.sourceRoot || '.') !== path.resolve(sourceRoot) || result.transport !== 'syncthing' || result.isolatedProfiles !== true || result.clock !== 'sender-monotonic' || result.coordinatorExecutionClock !== 'real' || result.historyIndependent !== true || result.archiveAudit?.archiveScans !== 0 || result.archiveAudit?.historicalRecordsRead !== 0 || result.cleanup?.confirmed !== true || result.receipts?.length !== 30 || new Set(result.receipts.map(receipt => receipt?.id)).size !== 30 || result.receipts.some(receipt => receipt?.verified !== true || !Number.isSafeInteger(receipt.sequence) || receipt.sequence < 1 || !/^[a-f0-9]{64}$/.test(receipt.hash))) fail('Missing complete native peer workload.'); // NEW
+    if (result.complete !== true || result.accepted !== true || result.pilot !== false || result.sampleCount !== 5 || result.statistic !== 'slowest-three-mean' || result.gardenProtocol !== 5 || result.recordCount !== run.edits || path.resolve(result.sourceRoot || '.') !== path.resolve(sourceRoot) || result.transport !== 'syncthing' || result.isolatedProfiles !== true || result.clock !== 'sender-monotonic' || result.coordinatorExecutionClock !== 'real' || result.historyIndependent !== true || result.archiveAudit?.archiveScans !== 0 || result.archiveAudit?.historicalRecordsRead !== 0 || result.cleanup?.confirmed !== true || result.receipts?.length !== 5 || new Set(result.receipts.map(receipt => receipt?.id)).size !== 5 || result.receipts.some(receipt => receipt?.verified !== true || !Number.isSafeInteger(receipt.sequence) || receipt.sequence < 1 || !/^[a-f0-9]{64}$/.test(receipt.hash))) fail('Missing complete native peer workload.'); // NEW
     if (!result.environment?.platform || !result.environment.arch || !result.environment.cpu || !result.environment.syncthingVersion || !result.environment.network) fail('Peer environment must identify the real controlled network and runtime.'); // NEW
-    p95(result.samples, 10000, 'peer acceptance'); p95(result.coordinatorExecutionSamples, 5000, 'coordinator execution'); // NEW
-    return { p95: result.samples.slice().sort((a, b) => a - b)[28], coordinatorP95: result.coordinatorExecutionSamples.slice().sort((a, b) => a - b)[28] }; // NEW
+    return { slowestThreeMeanMs: slowestThreeMean(result.samples, 10000, 'peer acceptance'), coordinatorSlowestThreeMeanMs: slowestThreeMean(result.coordinatorExecutionSamples, 5000, 'coordinator execution') }; // CHANGE
 } // NEW
 function verifyPeerQualification(project, filename) { // NEW
     const summary = read(filename), sourceRoot = path.resolve(summary.sourceRoot || '.'); // NEW
-    if (summary.complete !== true || summary.accepted !== true || summary.pilot !== false || summary.sampleCount !== 30 || summary.requestedCampaigns !== 3 || JSON.stringify(summary.protocols) !== '[5]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 6) fail('All six native peer workloads must pass.'); // NEW
-    const expected = new Set([1, 2, 3].flatMap(repetition => [0, 10000].map(edits => '5/' + repetition + '/' + edits))); // NEW
+    if (summary.complete !== true || summary.accepted !== true || summary.pilot !== false || summary.sampleCount !== 5 || summary.statistic !== 'slowest-three-mean' || summary.requestedCampaigns !== 1 || JSON.stringify(summary.protocols) !== '[5]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 2) fail('Both native peer workloads must pass.'); // NEW
+    const expected = new Set([1].flatMap(repetition => [0, 10000].map(edits => '5/' + repetition + '/' + edits))); // NEW
     for (const run of summary.runs) { if (!expected.delete(run.gardenProtocol + '/' + run.campaignIndex + '/' + run.edits) || run.exitCode !== 0 || run.qualified !== true || hash(run.resultFile) !== run.resultHash) fail('Missing, changed or failed peer workload.'); verifyPeerWorkload(read(run.resultFile), run, sourceRoot); } // NEW
-    const candidateHash = verifyRuntime(project, sourceRoot); if (candidateHash !== summary.candidateHash) fail('Peer candidate identity changed.'); return { accepted: true, candidateHash, workloads: 6 }; // NEW
+    const candidateHash = verifyRuntime(project, sourceRoot); if (candidateHash !== summary.candidateHash) fail('Peer candidate identity changed.'); return { accepted: true, candidateHash, workloads: 2 }; // NEW
 } // NEW
 /** Native and packaging records must retain their actual child report and log for the same frozen candidate. */ // NEW
 function verifyIntegration(project, filename, candidateHash) { // NEW

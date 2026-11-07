@@ -133,6 +133,6 @@ test('tray filters retained registrations while preserving actionable current sy
     const { isTrayStatusVisible } = await import('../src/main/trellis-sharing-tray.js'); // NEW
     for (const key of ['localOnly', 'retired', 'fenced', 'revoked', 'localRemoved']) assert.equal(isTrayStatusVisible({ [key]: true }), false); // NEW
     for (const state of ['paused', 'awaitingApproval', 'initializing', 'unavailable', 'syncing', 'upToDate']) assert.equal(isTrayStatusVisible({ state, protocolVersion: 5 }), true); // CHANGE
-    assert.equal(isTrayStatusVisible({ protocolVersion: 3 }), false); // NEW
+    for (const protocolVersion of [3, 4]) assert.equal(isTrayStatusVisible({ protocolVersion }), false); // CHANGE
     assert.equal(isTrayStatusVisible({ label: 'Account', state: 'initializing' }), true); // NEW
 }); // NEW

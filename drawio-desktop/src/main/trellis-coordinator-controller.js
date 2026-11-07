@@ -15,7 +15,12 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
     const childFile = (epoch, author) => path.join(root, 'children', safeId(epoch), safeId(author) + '.json'); // CHANGE: bounded per-parent advertisements survive subsequent handoffs by the same device.
     const verifyTransition = (record, state, checkpointId) => verifyCoordinatorTransition(record, { canvas, state, checkpointId, eligibleCandidates: candidatesFor(state) }); // CHANGE
     const run = operation => { const expected = generation, next = queue.then(() => { if (expected !== generation) throw Object.assign(new Error('Coordinator orchestration was canceled.'), { code: 'ABORT_ERR' }); return operation(); }); queue = next.catch(() => {}); return next; }; // CHANGE: queued work cannot cross a stop or canceled quit generation.
-    async function publish(filename, fields) { await writeAtomic(filename, JSON.stringify(signRecord(scoped(fields), keys.privateKey))); } // NEW
+    /** Leave an unchanged signed response stable for the filesystem watcher to deliver. */ // CHANGE
+    async function publish(filename, fields) { // CHANGE
+        const payload = scoped(fields), previous = await optional(filename); // CHANGE
+        if (previous && canonical(previous.payload) === canonical(payload) && verifyRecord(previous, keys.publicKey)) return; // CHANGE
+        await writeAtomic(filename, JSON.stringify(signRecord(payload, keys.privateKey))); // CHANGE
+    } // CHANGE
     async function publishTransition(record) { // NEW
         const expected = generation; // NEW
         if (record.payload.mode === 'planned') await store.beginCoordinatorHandoff(record); // NEW

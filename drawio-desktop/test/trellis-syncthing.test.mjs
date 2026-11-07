@@ -272,7 +272,7 @@ test('new setup rejects explicit old versions and descriptors require supported 
     const f = await fixture(t), source = path.join(f.root, 'original.drawio'), content = xml(); // CHANGE
     await fs.writeFile(source, content); // CHANGE
     for (const version of [1, 2, 3, 6]) await assert.rejects(f.service.setupCanvas(1, { diagramPath: source, diagramId: 'diagram-1', xml: content, protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
-    for (const version of [undefined, 1, 2, 3, 6]) await assert.rejects(f.service.registerLibraryDownload({ shareId: 'unsupported', protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
+    for (const version of [undefined, 1, 2, 3, 4, 6]) await assert.rejects(f.service.registerLibraryDownload({ shareId: 'unsupported', protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
     assert.equal(f.spawnCount(), 0); assert.equal(f.service.hasCanvases(), false); assert.equal(await fs.readFile(source, 'utf8'), content); // CHANGE
 }); // CHANGE
 

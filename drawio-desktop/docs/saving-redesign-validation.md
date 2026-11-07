@@ -1,5 +1,7 @@
 # Saving redesign validation
 
+Current qualification work is recorded in [collaboration-release.md](collaboration-release.md). The older saving-release candidate's retained save and interaction evidence no longer matches its changed sources; its prior passing flags do not qualify the current implementation. The measurements below are preserved historical evidence. The replacement candidate includes qualification policy in its manifest and requires native autosave initiation evidence. <!-- CHANGE -->
+
 The combined release is implemented but is not released. Final save-performance qualification is running in the isolated worktree at C:/Users/user/.codex/worktrees/saving-release-candidate/Trellis for Drawio/drawio-desktop. The original checkout remains available for other work; edits there cannot change the captured candidate. The candidate copy records its base revision and copied-file hashes in .test-artifacts/saving-redesign/candidate-capture.json. <!-- NEW -->
 
 The cursor-following rejection originated in succession visibility restoration: setOutlineOnlyVisibleDeep and restoreBaselineTGDeep called model style setters during presentation refresh. Rejection and rollback caused repeated writes. Those paths now update rendered styles and ordering. Parent/child dependency groups, partial-acceptance baselines, newer typing, and duplicate receipts have permanent regressions. The original incident project, trash entry, and recovery files were not restored, converted, or edited. <!-- NEW -->

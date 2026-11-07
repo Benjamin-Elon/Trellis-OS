@@ -4,15 +4,16 @@ const { app, BrowserWindow, ipcMain } = require('electron'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'), profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-creation-status-')); // NEW
 app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 app.whenReady().then(async () => { // NEW
-    const { inspectDiagram } = await import('../../src/main/trellis-share-protocol.js'), { permissionSnapshot } = await import('../../src/main/trellis-permission-policy.js'); // NEW
+    const { applyChanges } = await import('../../src/main/trellis-collaboration-protocol.js'), { inspectDiagram } = await import('../../src/main/trellis-share-protocol.js'), { permissionSnapshot } = await import('../../src/main/trellis-permission-policy.js'); // CHANGE
     ipcMain.handle('creation-status-policy', (_event, xml) => { const snapshot = permissionSnapshot(inspectDiagram(xml)); return { store: snapshot.store, cells: Object.values(snapshot.cells), teams: {} }; }); // NEW
+    ipcMain.handle('creation-status-save', (_event, input) => input.transaction ? applyChanges(input.baseXml, input.transaction.changes) : input.xml); // CHANGE: reconstruct the shipped compact save before evaluating its policy.
     const win = new BrowserWindow({ show: false, width: 1150, height: 850, webPreferences: { sandbox: false, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } }); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message, event.sourceId || '', event.lineNumber || ''); }); // NEW
     const run = source => win.webContents.executeJavaScript(source), frames = () => run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
     const load = async name => run(fs.readFileSync(path.join(webapp, name), 'utf8') + '\n;void 0;'); // NEW
     try { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:auto"></div></body>'); await win.loadFile(host); // NEW
-        await run('window.policyFor=(()=>{const ipc=require("electron").ipcRenderer;return xml=>ipc.invoke("creation-status-policy",xml)})();window.require=undefined;window.module=undefined;window.exports=undefined;window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};void 0;'); await load('js/app.min.js'); // NEW: libraries see their production browser environment; the sole test IPC closure stays private.
+        await run('window.saveFor=(()=>{const ipc=require("electron").ipcRenderer;return input=>ipc.invoke("creation-status-save",input)})();window.policyFor=(()=>{const ipc=require("electron").ipcRenderer;return xml=>ipc.invoke("creation-status-policy",xml)})();window.require=undefined;window.module=undefined;window.exports=undefined;window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};void 0;'); await load('js/app.min.js'); // CHANGE: libraries see their production browser environment; the sole test IPC closure stays private.
         await run(` // NEW
             window.graph=new Graph(document.getElementById('graph'));window.editor=Object.assign(new mxEventSource(),{graph,undoManager:new mxUndoManager(),setStatus(){}}); // NEW
             graph.model.addListener(mxEvent.UNDO,(_sender,event)=>editor.undoManager.undoableEditHappened(event.getProperty('edit'))); // NEW
@@ -21,7 +22,7 @@ app.whenReady().then(async () => { // NEW
             window.ui={editor,getCurrentFile:()=>fixtureFile,getFileData:()=>mxUtils.getXml(new mxCodec().encode(graph.model)),hideDialog(){},alert(){},watchFile:async()=>{},actions:{get:()=>null,addAction:()=>({})},menus:{get:()=>null}}; // NEW
             window.Draw={loadPlugin:callback=>callback(ui)};window.electron={request:(_input,done)=>done({mtimeMs:1})};void 0; // NEW
         `); // NEW
-        for (const name of ['trellis-permission-core', 'trellis-edit-context', 'trellis-sync-contract', 'trellis-incoming-changes', 'trellis-background-saving', 'trellis-editing-holds']) await load('js/' + name + '.js'); // NEW
+        for (const name of ['trellis-reference-core', 'trellis-object-transactions', 'trellis-permission-core', 'trellis-edit-context', 'trellis-sync-contract', 'trellis-incoming-changes', 'trellis-background-saving', 'trellis-editing-holds']) await load('js/' + name + '.js'); // CHANGE
         await load('plugins/garden_planner_plugins/Trellis_Users.js'); // NEW
         await run(`(async()=>{ // NEW
             Trellis.users.enableUsers('Admin','1111');window.diagramId=Trellis.users.getDiagramKey({create:true});window.acceptedXml=ui.getFileData();fixtureFile.data=acceptedXml; // NEW
@@ -29,10 +30,10 @@ app.whenReady().then(async () => { // NEW
             window.activity=()=>({sessionId:'local',actorUserId:Trellis.users.getCurrentUser()?.id,observationRevision:++activityRevision,holds:[...held.values()],presence:[],reservations:[],pendingChanges:pendingKeys.length?[{sessionId:'local',userId:Trellis.users.getCurrentUser()?.id,online:true,saveState:pendingState,targets:pendingKeys}]:[]}); // NEW
             window.acceptedPolicy=await policyFor(acceptedXml); // NEW
             window.contentState=()=>({...activity(),policyRevision,policy:acceptedPolicy,hash:'accepted-'+policyRevision}); // NEW
-            window.shareInfo={managed:true,protocolVersion:4,shareId:'fixture',diagramId,diagramPath:fixtureFile.fileObject.path}; // NEW
+            window.shareInfo={managed:true,protocolVersion:5,shareId:'fixture',diagramId,diagramPath:fixtureFile.fileObject.path}; // NEW // CHANGE: advertise the current garden contract.
             window.trellisShare={setContext:async()=>{},getStatus:async()=>({canvases:[{...shareInfo,state:'upToDate'}]}),getSyncthingShareInfo:async()=>shareInfo,onStatus(){},onActivity(){},importHistory:async()=>({entries:[]}),recoveryAction:async()=>({ok:true,drafts:[]}),saveRecoveryCopy:async()=>({recoveryPath:'fixture recovery'}), // NEW
                 activityAction:async input=>{activityCalls.push(input);if(input.kind==='claim')for(const key of input.targets)held.set(key,{key,sessionId:'local',userId:Trellis.users.getCurrentUser().id,claimId:key,expiresAt:Date.now()+30000});if(input.kind==='release')for(const key of input.targets||[...held.keys()])held.delete(key);if(input.kind==='publish'){pendingKeys=input.pending;pendingState=input.saveState}return{ok:true,collaboration:activity()}}, // NEW
-                collaborationAction:async input=>{if(input.kind==='save'){acceptedXml=input.xml;acceptedPolicy=await policyFor(acceptedXml);policyRevision++}return{ok:true,xml:acceptedXml,groups:[],collaboration:contentState()}}}; // NEW
+                collaborationAction:async input=>{if(input.kind==='save'){acceptedXml=await saveFor({...input,baseXml:acceptedXml});acceptedPolicy=await policyFor(acceptedXml);policyRevision++}return{ok:true,xml:acceptedXml,groups:[],collaboration:contentState()}}}; // CHANGE
             window.badges=()=>[...document.querySelectorAll('[data-object-key]')].map(node=>({key:node.dataset.objectKey,text:node.textContent}));window.keyFor=cell=>JSON.stringify(['',String(cell.id)]);void 0; })(); // NEW
         `); // NEW
         await load('plugins/garden_planner_plugins/Trellis_Syncthing.js'); await frames(); // NEW

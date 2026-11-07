@@ -416,6 +416,10 @@ const lifecycle = createLifecycleCoordinator({ // NEW
 	getWindows: () => windowsRegistry.slice(), prepare: prepareWindowClose, validate: validateWindowClose, release: releaseWindowClose, discard: discardWindowDraft, // NEW
 	commit: async (win, approval) => { await discardWindowDraft(win, approval); if (!win.isDestroyed()) win.destroy(); }, // NEW
 	destroy: win => { if (!win.isDestroyed()) win.destroy(); }, stop: stopTrellisResources, exit: () => app.quit(), // NEW
+	handoff: options => sharingGroup.handoffCoordinators(options), // NEW: preserve transports until every coordinating project has attempted successor handoff.
+	confirmHandoff: async result => { const answer = await dialog.showMessageBox({ type: 'question', title: 'Coordinator handoff', message: 'Some projects could not finish coordinator handoff.', detail: result?.reason || 'Quit anyway, or keep Trellis running so collaborators can continue and handoff can finish.', buttons: ['Quit anyway', 'Keep running in the background'], defaultId: 1, cancelId: 1 }); return answer.response === 0 ? 'quit' : 'background'; }, // NEW
+	keepRunning: () => ensureSharingTray(), // NEW: canceled Quit retains the open documents and background coordination.
+	onHandoffError: error => log.warn('Coordinator handoff:', error.message), // NEW: one fallback dialog handles a transport failure without a second close-error prompt.
 	onState: (state, reason) => { cmdQPressed = state === 'stopping services' || state === 'ready to exit'; log.info('Trellis lifecycle:', state, reason); }, // NEW
 	onError: error => { log.error('Trellis shutdown:', error.message); if (lifecycle.acceptsWork) dialog.showErrorBox('Trellis could not close', error.message); } // NEW
 }); // NEW
@@ -3003,9 +3007,9 @@ ipcMain.on("rendererReq", async (event, args) => {
 				else if (args.method === 'joinCanvas') ret = await service.joinCanvas(payload);
 				else if (args.method === 'saveAsset') ret = await saveReceivedAsset({ input: payload, read: value => service.readAsset(callerId, value), choose: options => dialog.showSaveDialog(getRequestWindow(event), options), write: (filename, bytes) => fsProm.writeFile(filename, bytes) }); // CHANGE: attachment saving cannot launch an OS handler. // NEW: open only registered, explicitly copied assets.
 				else if (args.method === 'setPaused') ret = await service.setPausedForContext(callerId, payload); // CHANGE: bind renderer pause controls to its open canvas.
-				else if (['activityAction', 'recoveryAction', 'collaborationAction', 'setupCanvas', 'createInviteBlock', 'createDeviceInvite', 'requestMembership', 'listRequests', 'saveRecoveryCopy', 'exportHistory', 'importHistory', 'historyStorage', 'recovery'].includes(args.method)) ret = await service[args.method](callerId, payload); // CHANGE: all coordination remains bound to the watched document.
+				else if (['activityAction', 'recoveryAction', 'collaborationAction', 'setupCanvas', 'reshareCanvas', 'createInviteBlock', 'createDeviceInvite', 'requestMembership', 'listRequests', 'saveRecoveryCopy', 'exportHistory', 'importHistory', 'historyStorage', 'recovery'].includes(args.method)) ret = await service[args.method](callerId, payload); // CHANGE: all coordination remains bound to the watched document.
 				else throw new Error('Unsupported sharing operation.');
-				if (['setupCanvas', 'joinCanvas', 'recovery'].includes(args.method)) await ensureSharingTray(service);
+				if (['setupCanvas', 'reshareCanvas', 'joinCanvas', 'recovery'].includes(args.method)) await ensureSharingTray(service);
 				break;
 			}
 			case 'trellisApiKeys': { // NEW: fixed operations, validated sender, and authenticated identity queue.
@@ -3024,7 +3028,7 @@ ipcMain.on("rendererReq", async (event, args) => {
 			}
 			case 'trellisGardenJoin': { // NEW
 				await getIdentityService(); // NEW
-				if (!['preview', 'start', 'list', 'resume', 'prepare', 'complete'].includes(args.method)) throw new Error('Unsupported garden joining operation.'); // NEW
+				if (!['preview', 'start', 'list', 'resume', 'prepareOpen', 'prepare', 'complete'].includes(args.method)) throw new Error('Unsupported garden joining operation.'); // CHANGE
 				ret = await gardenJoinService[args.method](args.payload || {}, event.sender.id); // NEW
 				if (['start', 'resume'].includes(args.method)) await ensureSharingTray(await identityService.transport(identityService.session().identityId)); // NEW
 				break; // NEW
@@ -3041,7 +3045,7 @@ ipcMain.on("rendererReq", async (event, args) => {
             } // NEW
 			case 'trellisGardenCommunities': { // NEW
 				await getIdentityService(); // NEW
-				if (!['list', 'create', 'update', 'addGarden', 'decideAdmission', 'detachGarden', 'describeGarden', 'setAdministrators', 'requestAccess', 'decideAccess', 'listRequests'].includes(args.method)) throw new Error('Unsupported garden community operation.'); // NEW
+				if (!['list', 'create', 'update', 'addGarden', 'decideAdmission', 'detachGarden', 'describeGarden', 'setAdministrators', 'requestAccess', 'decideAccess', 'listRequests', 'requestBackup', 'decideBackup', 'listBackups', 'listDirectoryReviews', 'resolveDirectoryReview'].includes(args.method)) throw new Error('Unsupported garden community operation.'); // NEW
 				ret = await gardenCommunityService[args.method](args.payload || {}); break; // NEW
 			} // NEW
 			case 'trellisGardenLibrary': { // NEW

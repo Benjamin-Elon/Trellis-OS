@@ -2,23 +2,23 @@
 
 ## Implementation status
 
-This is an in-progress replacement, not a release-ready sharing engine. The first
-milestone implements single-coordinator saves and measures their independence from
-archived edits. Peer proposal routing, incremental communities, takeover,
-community backup, reconciliation, shutdown handoff, and the registration cutover
-must follow only after the first performance gate passes.
+This is an in-progress replacement, not a release-ready sharing engine. The current <!-- CHANGE -->
+implementation and qualification status is recorded in [collaboration-release.md](collaboration-release.md). <!-- CHANGE -->
+Full qualification is deferred during development; implementation may proceed with <!-- CHANGE -->
+production capabilities closed. Final qualification remains mandatory before distribution. <!-- CHANGE -->
 
-The final engine will use garden protocol 4 and community protocol 2. Older
+The current engine supports garden protocol 5 and community protocol 2, contract revision 1. Older <!-- CHANGE -->
 sharing engines will not run alongside it. Existing files, history, recovery data,
 and old synchronized records must remain available for explicit re-sharing.
 
 ## Current-state persistence
 
-The shared browser/main contract is `js/trellis-sync-contract.js`: garden 4,
-community 2, namespaces, and production capabilities. Peer proposal delivery,
-communities, takeover, backup and temporary handoff remain unavailable until
-milestone-one qualification succeeds. Old community journals are retained but
-never processed by ordinary protocol 4 polling. <!-- CHANGE -->
+The shared browser/main contract is `js/trellis-sync-contract.js`: garden 5, <!-- CHANGE -->
+community 2, namespaces, and production capabilities. Peer proposal delivery, <!-- CHANGE -->
+communities, takeover, backup and handoff remain disabled during development. <!-- CHANGE -->
+All capabilities must be implemented and enabled together in an unpublished candidate, <!-- CHANGE -->
+then independently qualified against those exact sources before distribution. <!-- CHANGE -->
+Old community journals are retained without ordinary replay. <!-- CHANGE -->
 
 Authorized coordinators are trusted checkpoint attestors, including future owner,
 gardener and opted-in community backup coordinators. Checkpoint loading verifies
@@ -46,10 +46,22 @@ the replacement handoff/epoch controller can establish a usable successor.
 
 Administrative, device-approval and invitation checks read through the serialized
 accepted-state owner. An edited or missing local projection cannot grant authority
-or replace accepted policy. Retained membership-request processing is inactive
-while peer proposals are unavailable; ordinary polling does not scan that journal.
+or replace accepted policy. Test-enabled membership commands use signed per-device <!-- CHANGE -->
+submission streams and checkpoint-covered cursors through the same state owner. <!-- CHANGE -->
+Acceptance rechecks current administrator access, membership bases and invitation expiry; <!-- CHANGE -->
+exact-ID outcomes survive retries and transport-configuration failures. Explicit status <!-- CHANGE -->
+lookups use the private submission index. Ordinary polling never scans retained requests. <!-- CHANGE -->
 Production boundary tests cover forged projection permissions, missing projections
 and inactive request polling. <!-- CHANGE -->
+
+The community facade uses a device-owned protocol-2 directory with a signed checkpoint, <!-- NEW -->
+at most thirty incremental decisions, exact receipts and signed private accepted positions. <!-- NEW -->
+It reuses existing admission, membership, discovery and garden-grant validation. Portable <!-- NEW -->
+access requests carry bounded current evidence pinned to their original registration. <!-- NEW -->
+Authoritative garden evidence can revoke its relaying member; unapplied detach effects <!-- NEW -->
+remain in current metadata until source cleanup completes. Personal logout erases personal <!-- NEW -->
+credentials while authorized device-level directory acceptance continues. Directory coordinator <!-- NEW -->
+succession uses verified epochs and administrator-device eligibility; project backup integration remains unfinished. <!-- CHANGE -->
 
 Immutable publication flushes a unique temporary file and atomically links it to
 the final name without replacement. An interrupted temporary write cannot occupy
@@ -166,8 +178,8 @@ and source manifests are retained under `.test-artifacts/coordinator-sync`.
 The independent verifier checks raw samples, automatic execution and UI completion
 counts, archive audits, all twelve campaign/history-size combinations, and exact
 frozen/current runtime source inventories and hashes. Run
-`npm run test:coordinator-qualification -- <qualification-directory>/summary.json`
-before advancing implementation. Summary flags alone cannot open the gate. Machine
+`npm run test:coordinator-qualification -- <qualification-directory>/summary.json` <!-- CHANGE -->
+on the completed candidate before distribution. Summary flags alone cannot open the gate. Machine <!-- CHANGE -->
 suspension invalidates a controlled workload. <!-- CHANGE -->
 
 ## Repair requirement evidence
@@ -184,8 +196,8 @@ suspension invalidates a controlled workload. <!-- CHANGE -->
 | Domain permissions survive engine replacement | Current transaction validator | Permission and reference tests now exercise incremental acceptance; invitation activity expires without requiring a content change. |
 | Old community replay cannot enter routine v4 processing | Community capability and transport refresh guards | Inactive listing/refresh tests reject transport or journal access. |
 | Ordinary save cost is independent of historical content edits | Production save/history/UI qualification | Gate remains closed pending a complete passing frozen campaign. |
-| Peer saving, incremental communities, archive browsing | Milestone two | Not implemented; production capability remains unavailable. |
-| Selection, backup, takeover, reconciliation and temporary handoff | Milestone three | Not implemented; legacy coordinator departure is disabled. |
+| Peer saving, incremental communities, archive browsing | Milestone two | Signed streams, directory facade and bounded archive APIs implemented under test injection; discovery channels and full status/archive UI remain incomplete. | <!-- CHANGE -->
+| Selection, backup, takeover, reconciliation and handoff | Milestone three | Same-parent transitions, selection, monotonic health and Quit orchestration implemented under test injection; divergent reconciliation, ancestry and backup integration remain incomplete. Legacy permanent departure stays disabled. | <!-- CHANGE -->
 | Reviewed explicit re-sharing, final replay removal, release acceptance | Milestone four | Incomplete; local files, history, recovery and old records remain retained. |
 
 The focused repair run currently reports 234 passed tests, one existing skip and
@@ -194,8 +206,9 @@ regressions. Three additional production service regressions pass in
 `authority-boundary-regressions.log`.
 Electron smoke samples
 exercise 0 and 10,000 archived content edits; they are diagnostics, not performance
-qualification. No milestone-two or milestone-three implementation is authorized by
-partial timings. <!-- CHANGE -->
+qualification. Those historical timings did not open later milestones. The November 4 <!-- CHANGE -->
+plan separately authorized collaboration implementation with qualification deferred and <!-- CHANGE -->
+all production capabilities closed; see the current execution record. <!-- CHANGE -->
 
 Unaccepted saves retain their original signed proposal under private
 `pending-proposals/<share>/<proposal>.json`; the draft index retains its proposal
@@ -221,8 +234,8 @@ Its 30 manual-save samples measured 5,612.2 ms p95, exceeding the target; the
 remaining operations and campaigns are incomplete. Recorded collaboration reads
 reported zero replays and historical records read, but the slow saves still need
 diagnosis against stable sources. Concurrent work is not an established cause.
-Qualification is deferred until that work finishes; no later milestone is opened.
-<!-- CHANGE -->
+That historical attempt did not open later milestones. The current implementation <!-- CHANGE -->
+authorization and qualification deferral are recorded in collaboration-release.md. <!-- CHANGE -->
 
 Runtime sources subsequently remained unchanged for over six hours, allowing a
 fresh campaign, `qualification-1793418483826`. Manual saves measured 2,314.8 ms p95
@@ -259,7 +272,7 @@ both the correction and a regression guard for that condition. <!-- CHANGE -->
 ## Remaining acceptance boundaries
 
 Future work must preserve the agreed coordinator preference order: admin,
-access-scope owner, gardener, then an opted-in community backup. Community backup
+owner of any garden, gardener in any garden, then an opted-in community backup. Community backup <!-- CHANGE -->
 follows the trusted community coordinator role without granting human editing
 permissions. Automatic takeover permits exceptional divergent branches; it does
 not promise global finality during partitions.

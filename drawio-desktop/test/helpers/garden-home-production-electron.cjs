@@ -32,10 +32,11 @@ function cleanup(code) { // NEW
     if (cleanupTask) return cleanupTask; // NEW
     clearTimeout(timeout); clearInterval(parentControl); // CHANGE
     cleanupTask = (async () => { // NEW
-        const emergency = setTimeout(() => { console.error('Production smoke cleanup exceeded its bound.'); for (const child of ownedChildren) if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); app.exit(code || 1); }, process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 25000 : 16000); emergency.unref(); // CHANGE: allow document preparation plus the production transport's graceful/forced shutdown bounds in the extended project suite.
+        const emergency = setTimeout(() => { console.error('Production smoke cleanup exceeded its bound.'); for (const child of ownedChildren) if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); app.exit(code || 1); }, 45000); emergency.unref(); // CHANGE: allow coordinator handoff followed by the bounded production transport stop.
         if (controlServer) { controlServer.closeAllConnections(); await new Promise(resolve => controlServer.close(resolve)); controlServer = null; } // NEW
         // Only this isolated fixture's documents are approved for discard during cleanup. // NEW
         const confirm = dialog.showMessageBoxSync; dialog.showMessageBoxSync = (...args) => args.at(-1)?.title === 'Confirm' ? 1 : confirm(...args); // NEW
+        dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for these test-owned sample documents.
         app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); console.log('PRODUCTION_CLEANUP:', JSON.stringify({ code, ownedChildrenAlive: [...ownedChildren].filter(child => child.exitCode == null && child.signalCode == null).length })); app.exit(ownedChildren.size ? 1 : code); }); // NEW: resources have stopped before preserving the test result's exit code.
         app.quit(); // NEW
     })(); // NEW

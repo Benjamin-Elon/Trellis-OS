@@ -8,22 +8,22 @@ import { canClaimCurrentActivity } from '../src/main/trellis-syncthing-service.j
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { permissionSnapshot } from '../src/main/trellis-permission-policy.js'; // NEW
 
-test('new invitations use garden 4 and the v4 namespace; old invitations remain rejected', () => { // NEW
-    assert.equal(SYNC_PROTOCOL.garden, 4); assert.equal(SYNC_PROTOCOL.community, 2); // NEW
-    const invite = { schema: 2, protocolVersion: 4, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v4-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // NEW
-    assert.equal(parseGardenInvitation(encodeBlock('INVITE', invite)).folderId, 'trellis-v4-garden'); // NEW
-    assert.equal(parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion: 5, folderId: 'trellis-v5-garden' })).protocolVersion, 5); // CHANGE: new projects use their own namespace without reclassifying legacy projects.
-    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion: 3, folderId: 'trellis-v3-garden' })), /Only version 4/); // NEW
+test('new invitations use garden 5 and the v5 namespace; old invitations remain rejected', () => { // NEW
+    assert.equal(SYNC_PROTOCOL.garden, 5); assert.equal(SYNC_PROTOCOL.community, 2); // NEW
+    const invite = { schema: 2, protocolVersion: 5, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v5-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // CHANGE
+    assert.equal(parseGardenInvitation(encodeBlock('INVITE', invite)).folderId, 'trellis-v5-garden'); // CHANGE
+    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion: 4, folderId: 'trellis-v4-garden' })), /Only version 5/); // CHANGE: new projects use their own namespace without reclassifying legacy projects.
+    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion: 3, folderId: 'trellis-v3-garden' })), /Only version 5/); // NEW
     assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, folderId: 'trellis-v3-garden' })), /invalid project details/); // NEW
 }); // NEW
 
-test('unqualified community capability never starts transports or reads retained journals', async () => { // NEW
+test('an explicitly disabled community capability never starts transports or reads retained journals', async () => { // NEW
     const unexpected = () => { throw new Error('Retained community processing was invoked'); }; // NEW
-    const service = createGardenCommunityService({ identities: { transport: unexpected, requireSession: unexpected }, library: { catalog: unexpected, verifiedRecords: unexpected } }); // NEW
+    const service = createGardenCommunityService({ capabilities: { communities: false }, identities: { transport: unexpected, requireSession: unexpected }, library: { catalog: unexpected, verifiedRecords: unexpected } }); // NEW
     await service.refresh('identity'); // NEW
     assert.equal((await service.list()).inactive, true); // NEW
     await assert.rejects(service.create({}), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW
-    assert.throws(() => SYNC_PROTOCOL.requireCapability('peerProposals'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW
+    assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 5); assert.equal(Object.values(SYNC_PROTOCOL.capabilities).every(value => value === true), true); // CHANGE
 }); // NEW
 
 test('cached activity authority expires with an invitation even when accepted XML is unchanged', () => { // NEW

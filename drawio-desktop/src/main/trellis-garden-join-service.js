@@ -123,6 +123,16 @@ export function createGardenJoinService({ identities, library, protect, unprotec
         return { requests, errors }; // NEW
     } // NEW
     async function resume(input) { const session = capture(input); await identities.requireSession(); check(session); const record = await load(session, input.id); return resumeWith(session, record, await transport(session)); } // CHANGE
+    /** Verify an approved invitation's document before first opening, while its library entry is still pending. */ // NEW
+    async function prepareOpen(input) { // NEW
+        const session = capture(input); await identities.requireSession(); check(session); // NEW
+        const record = await load(session, input.id), service = await transport(session), current = await status(session, record, service); // NEW
+        if (!['ready', 'complete'].includes(current.state)) throw new Error(current.reason || 'Wait for approval and download before opening the project.'); // NEW
+        await service.prepareCanvas({ shareId: record.project.shareId }); check(session); // NEW
+        const verified = await status(session, record, service); // NEW
+        if (!['ready', 'complete'].includes(verified.state)) throw new Error(verified.reason || 'The invitation is no longer ready to open.'); // NEW
+        return { ok: true, path: verified.path }; // NEW: no invitation secrets or caller-supplied path cross this boundary.
+    } // NEW
     /** Supply acceptance secrets only to the window already watching this ready project. */ // NEW
     async function prepare(input, callerId) { // NEW
         const session = capture(input); await identities.requireSession(); check(session); const record = await load(session, input.id), current = await status(session, record, await transport(session)); // CHANGE
@@ -144,5 +154,5 @@ export function createGardenJoinService({ identities, library, protect, unprotec
         Object.assign(record, { completed: true, path: result.path, secrets: null, warning: '' }); await save(session, record); temporary.delete(session.identityId + ':' + record.id); // NEW
         return { ...current, state: 'complete', path: result.path }; // NEW
     } // NEW
-    return { preview, start: input => serialized(() => start(input)), list, resume: input => serialized(() => resume(input)), prepare, complete: (input, callerId) => serialized(() => complete(input, callerId)) }; // CHANGE
+    return { preview, start: input => serialized(() => start(input)), list, resume: input => serialized(() => resume(input)), prepareOpen, prepare, complete: (input, callerId) => serialized(() => complete(input, callerId)) }; // CHANGE
 } // NEW

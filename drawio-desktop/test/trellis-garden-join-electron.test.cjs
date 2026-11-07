@@ -36,9 +36,9 @@ test('two desktops join from Home, resume approval across restart, and reopen th
             let force, bound, forced = false; // CHANGE
             try { // CHANGE
                 if (!exited) { // CHANGE
-                    force = setTimeout(() => { forced = true; t.diagnostic('Join app forced termination: ' + JSON.stringify({ at: Date.now(), pid: child.pid, accepted: child.kill() })); }, 15000); // CHANGE
+                    force = setTimeout(() => { forced = true; t.diagnostic('Join app forced termination: ' + JSON.stringify({ at: Date.now(), pid: child.pid, accepted: child.kill() })); }, 45000); // CHANGE
                     void send({ kind: 'quit' }).catch(() => {}); // CHANGE
-                    await Promise.race([exit, new Promise((_, reject) => { bound = setTimeout(() => reject(new Error('Owned join app did not exit: ' + child.pid)), 18000); })]); // CHANGE
+                    await Promise.race([exit, new Promise((_, reject) => { bound = setTimeout(() => reject(new Error('Owned join app did not exit: ' + child.pid)), 48000); })]); // CHANGE
                 } // CHANGE
                 if (forced || exitResult?.code !== 0 || exitResult?.signal) throw new Error('Join app shutdown failed: ' + JSON.stringify({ forced, ...exitResult }) + '\n' + output.slice(-5000)); // CHANGE
             } finally { clearTimeout(force); clearTimeout(bound); } // CHANGE
@@ -54,6 +54,7 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     await member.eval("trellisIdentity.create({username:'Join Member',password:'join-test-password',keepLoggedIn:true})"); // NEW
     await owner.eval("(async()=>{ window.testGarden = await trellisGardenLibrary.create({name:'Join integration garden'}); await TrellisGardenHome.openPath(joinTestUi,testGarden.path); })()"); // NEW
     await until(owner, "!!joinTestUi.editor.graph.__trellisModules && !!Trellis.users?.isLoggedIn() && !!Trellis.sharing", 'owner project tools'); // NEW
+    await until(owner, "(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false})()", 'owner verified coordinator'); // CHANGE: setup authoring uses the same public read-only boundary as native user commands.
     await owner.eval("(async()=>{ await Trellis.sharing.refresh(); const garden=joinTestUi.editor.graph.__trellisModules.createModuleAtPoint({x:30,y:40},'garden'); window.testScope=garden.id; await new Promise((resolve,reject)=>joinTestUi.getCurrentFile().save(false,resolve,reject)); })()"); // NEW
     const invitation = await owner.eval("(async()=>{ window.testInvite=Trellis.users.createPendingInvite({email:'member@example.org',scopeCellIds:[testScope],preset:'visitor'}); if(!testInvite.ok)throw Error(testInvite.reason); await new Promise((resolve,reject)=>joinTestUi.getCurrentFile().save(false,resolve,reject)); return (await Trellis.sharing.prepareInvite(testInvite)).body; })()"); // NEW
     assert.match(invitation, /BEGIN TRELLIS INVITE/); // NEW

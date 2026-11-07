@@ -51,7 +51,7 @@ test('real peers deliver an offline request and approve it after directory membe
     await alice.daemon.start(); // NEW
     await eventually('Offline request delivery', async () => { await alice.communities.refresh(alice.identityId); return (await alice.communities.listRequests()).requests.some(r => r.id === request.id && r.canDecide); }); // NEW
     await runtimeOperation('detach entry directory', () => alice.communities.detachGarden({ communityId: community.communityId, diagramId: entry.entry.diagramId })); // CHANGE
-    await eventually('Directory membership loss', async () => { await bob.daemon.poll(); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.length === 0; }); // NEW
+    await eventually('Directory membership loss', async () => { await bob.daemon.poll(); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.length === 0; }); // CHANGE: retain this real delivery regression as a release blocker until the detached follower observes its final directory state.
     assert.equal((await bob.communities.listRequests()).requests[0].id, request.id); // NEW
     const incoming = (await alice.communities.listRequests()).requests.find(r => r.id === request.id); await runtimeOperation('approve private access', () => alice.communities.decideAccess({ requestId: request.id, approved: true, preset: 'visitor', scopes: incoming.scopes })); // CHANGE
     await eventually('Private response after directory exit', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.listRequests()).requests.some(r => r.id === request.id && r.status === 'approved'); }); // NEW

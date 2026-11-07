@@ -5,7 +5,7 @@ const path = require('node:path'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const { PDFDocument, rgb } = require('@cantoo/pdf-lib'); // NEW
 const { runtimeScripts, historyScripts, editorFocusSource, read } = require('./garden-structures-harness.cjs'); // CHANGE
-app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); app.disableHardwareAcceleration(); // NEW
+app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); // CHANGE: retain the normal isolated GPU process; in-process GPU can stall Windows renderer creation.
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-structures-electron-'))); // NEW
 
 /** Real pointer events exercise native custom handles, dialogs, draft preservation, SVG, and PDF output. */ // NEW

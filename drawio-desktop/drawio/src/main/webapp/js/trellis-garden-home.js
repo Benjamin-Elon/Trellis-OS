@@ -88,10 +88,10 @@
             if (options.approval) validateReplacement(ui, options.approval); // NEW
             else if (!await mayReplace(ui)) return false; // CHANGE
             const snapshot = options.approval || replacementSnapshot(ui); // NEW
-            if (root.trellisGardenLibrary?.prepareOpen) { // NEW: the library stays mounted during worker verification.
+            if (options.joinRequest || root.trellisGardenLibrary?.prepareOpen) { // CHANGE: first opening an approved invitation precedes library registration.
                 const status = ui.__trellisGardenHome?.projectsStatus; // NEW
                 if (status?.isConnected) status.textContent = 'Checking garden…'; // NEW
-                const prepared = await root.trellisGardenLibrary.prepareOpen({ path: filename }); // NEW
+                const prepared = options.joinRequest ? await root.trellisGardenJoin.prepareOpen(options.joinRequest) : await root.trellisGardenLibrary.prepareOpen({ path: filename }); // CHANGE
                 if (options.isActive && !options.isActive()) return false; // NEW
                 validateReplacement(ui, snapshot); // NEW
                 if (status?.isConnected) status.textContent = ''; // NEW
@@ -117,7 +117,7 @@
                     ui.hideDialog();
                     Promise.resolve(ui.fileLoaded(file)).then(() => { opened = true; resolve(); }, reject); // CHANGE
                 } catch (error) { reject(error); }
-            }, error => { if (options.isActive && !options.isActive()) resolve(); else reject(error); }, filename)); // CHANGE
+            }, error => { if (options.isActive && !options.isActive()) resolve(); else reject(error); }, filename, undefined, options.joinRequest ? { joinRequest: options.joinRequest } : undefined)); // CHANGE: native preparation rechecks the same identity-bound invitation rather than requiring its future library entry.
             return opened; // CHANGE
         } finally { ui.__trellisGardenOpening = false; } // NEW: canceled prompts and failed reads also release navigation.
     }
@@ -504,7 +504,7 @@
         async function finishRequest(request, valid, pin = '', displayName) { // CHANGE
             const login = projectLoginKey(state.session), sameLogin = () => login === projectLoginKey(state.session); // NEW
             const samePath = String(ui.getCurrentFile()?.fileObject?.path || '').replace(/\\/g, '/').toLowerCase() === String(request.path).replace(/\\/g, '/').toLowerCase(); // NEW
-            if (!samePath && !await openPath(ui, request.path, { isActive: valid })) return; // CHANGE: retries preserve an accepted but not yet saved account.
+            if (!samePath && !await openPath(ui, request.path, { isActive: valid, joinRequest: { ...auth(), id: request.id } })) return; // CHANGE: retries preserve an accepted but not yet saved account.
             const opened = ui.getCurrentFile(); if (!sameLogin()) return; // NEW
             showProjects(ui, { focus: 'join' }); const nextOwner = state.projectsRoot; // NEW
             const active = () => nextOwner?.isConnected && state.projectsRoot === nextOwner && sameLogin() && ui.getCurrentFile() === opened; // NEW
@@ -670,6 +670,12 @@
         if (file !== ui.getCurrentFile()) return false; // NEW
         if (root.Trellis?.sharing?.whenDocumentReady) await root.Trellis.sharing.whenDocumentReady(); else await root.Trellis?.sharing?.refresh?.(); // CHANGE: share policy and remembered-view setup with history and watching.
         if (file !== ui.getCurrentFile()) return false; // NEW
+        const sharing = root.Trellis?.sharing, coordinationDeadline = root.performance.now() + 10000; // NEW
+        while (sharing?.getInfo?.()?.editingAvailability?.available === false || sharing?.getStatus?.()?.editingAvailability?.available === false) { // NEW
+            if (root.performance.now() >= coordinationDeadline) throw new Error(sharing.getStatus?.()?.editingAvailability?.reason || sharing.getInfo?.()?.editingAvailability?.reason || 'Saving is not ready. Retry opening this project.'); // NEW
+            await new Promise(resolve => root.setTimeout(resolve, 100)); if (file !== ui.getCurrentFile()) return false; // NEW
+            await sharing.refresh?.(); if (file !== ui.getCurrentFile()) return false; // NEW
+        } // NEW: starter factories use the same verified editing boundary as ordinary user commands.
         if (!ready() || !users?.isLoggedIn()) throw new Error('The project was created. Retry after the garden tools finish loading.'); // CHANGE
         const parent = graph.getDefaultParent(), children = graph.model.getChildren(parent) || []; // NEW
         const existingGarden = children.find(cell => cell.value?.getAttribute?.('garden_module') === '1'); // NEW
@@ -1045,6 +1051,44 @@
             return result;
         });
     } // NEW
+    /** Reuse the community form lifecycle for a fresh command signed by the reviewing administrator. */ // CHANGE
+    function redoDirectoryReview(ui, state, community, review) { // CHANGE
+        const fields = [], requestId = root.crypto.randomUUID(); let data = () => ({}); // CHANGE
+        if (review.kind === 'details') { // CHANGE
+            const name = input('Community name'), description = descriptionField('Community description', community.description); name.control.value = community.name; name.control.required = true; name.control.maxLength = 120; // CHANGE
+            fields.push(name.wrap, description.wrap); data = () => ({ name: name.control.value, description: description.control.value }); // CHANGE
+        } else if (review.kind === 'administrators') { // CHANGE
+            const identities = element('fieldset'); identities.append(element('legend', 'Community administrators')); // CHANGE
+            for (const identityId of community.memberIds || []) { const label = element('label'), control = element('input'); control.type = 'checkbox'; control.value = identityId; control.checked = community.administrators.includes(identityId); label.append(control, document.createTextNode(identityId === state.session.identityId ? 'You' : identityId)); identities.append(label); } // CHANGE
+            fields.push(identities); data = () => ({ identityIds: [...identities.querySelectorAll('input:checked')].map(control => control.value) }); // CHANGE
+        } else if (['garden-description', 'admission'].includes(review.kind)) { // CHANGE
+            const garden = community.gardens.find(garden => garden.diagramId === review.data.diagramId), description = descriptionField('Garden description', garden?.description || ''); // CHANGE
+            fields.push(description.wrap); data = () => ({ description: description.control.value }); // CHANGE
+        } else fields.push(element('p', review.kind === 'detach' ? 'Confirm detaching the garden from its current community.' : review.kind === 'admit' ? 'Confirm admitting the currently pending garden.' : 'Confirm declining the currently pending garden.')); // CHANGE
+        communityForm(ui, state, 'Redo community change', fields, 'Submit change', () => root.trellisGardenCommunities.resolveDirectoryReview({ communityId: community.id, reviewId: review.id, action: 'redo', requestId, data: data() })); // CHANGE
+    } // CHANGE
+    /** Read review pages explicitly and render peer-authored text through textContent. */ // CHANGE
+    function showDirectoryReviews(ui, state, community) { // CHANGE
+        const { panel, close } = projectActionPanel(state, 'Community changes to review'), rows = element('div'), status = element('p', '', 'trellis-home-muted'), more = button('More changes', () => load()); // CHANGE
+        const cache = state.projectSnapshot, login = projectLoginKey(state.session), valid = () => panel.isConnected && state.projectSnapshot === cache && projectLoginKey(state.session) === login; // CHANGE
+        let after = null, busy = false; status.setAttribute('aria-live', 'polite'); panel.append(rows, status, more, button('Close', close, 'close')); // CHANGE
+        async function load() { // CHANGE
+            if (busy || !valid()) return; busy = true; more.disabled = true; // CHANGE
+            try { // CHANGE
+                const page = await root.trellisGardenCommunities.listDirectoryReviews({ communityId: community.id, after }); if (!valid()) return; // CHANGE
+                for (const review of page.entries) { // CHANGE
+                    const row = element('div', null, 'trellis-project-row'); row.append(element('strong', review.kind.replaceAll('-', ' ')), element('p', 'Submitted by ' + review.actorIdentityId), element('pre', JSON.stringify(review.data, null, 2))); // CHANGE
+                    const requestId = root.crypto.randomUUID(); // CHANGE
+                    row.append(button('Keep current', () => communityForm(ui, state, 'Keep current community state', [element('p', 'Dismiss this proposed change?')], 'Keep current', () => root.trellisGardenCommunities.resolveDirectoryReview({ communityId: community.id, reviewId: review.id, action: 'keep', requestId })), 'neutral')); // CHANGE
+                    if (review.canRedo) row.append(button('Redo', () => redoDirectoryReview(ui, state, community, review), 'neutral')); else row.append(element('p', review.reason, 'trellis-home-muted')); // CHANGE
+                    rows.append(row); // CHANGE
+                } // CHANGE
+                after = page.next; more.hidden = !after; if (!rows.children.length) status.textContent = 'No community changes need review.'; // CHANGE
+            } catch (error) { if (valid()) status.textContent = error.message; } // CHANGE
+            finally { busy = false; if (valid()) more.disabled = false; } // CHANGE
+        } // CHANGE
+        void load(); // CHANGE
+    } // CHANGE
     function drawCommunityGroups(ui, state, projects) { // NEW
         const search = state.search.toLowerCase(), visibleGardens = []; let shown = 0; // NEW
         for (const community of state.communities || []) { // NEW
@@ -1058,6 +1102,8 @@
             const addGarden = button('Add garden', () => addCommunityGarden(ui, state, community), 'add'); addGarden.dataset.quickstartCommunityAdd = ''; group.append(addGarden); // NEW
             group.addEventListener('toggle', () => applyProjectHighlight(state)); // CHANGE
             if (community.canAdminister) group.append(button('Manage community', () => manageCommunity(ui, state, community), 'neutral')); // CHANGE
+            if (community.canAdminister) group.append(button('Review community changes', () => showDirectoryReviews(ui, state, community), 'neutral')); // CHANGE
+            if (root.TrellisSyncContract?.capabilities.backup) group.append(button('Community backups', async () => { const result = await root.trellisGardenCommunities.listBackups({ communityId: community.id }), rows = element('div'); for (const backup of result.backups) { const row = element('div', backup.name + (backup.enabled ? ' · backup enabled' : ' · awaiting consent')); if (backup.canDecide) row.append(button(backup.enabled ? 'Withdraw backup consent' : 'Accept backup', () => communityForm(ui, state, backup.enabled ? 'Withdraw backup consent' : 'Accept community backup', [element('p', backup.enabled ? 'Coordination will hand off when another eligible device is available. Existing copies are retained.' : 'This computer will receive the complete project and may coordinate it in the background. This grants no personal editing permissions.')], backup.enabled ? 'Withdraw consent' : 'Accept backup', () => root.trellisGardenCommunities.decideBackup({ communityId: community.id, shareId: backup.shareId, enabled: !backup.enabled })), 'neutral')); rows.append(row); } communityForm(ui, state, 'Community backups', [rows], 'Close', async () => {}); }, 'neutral')); // CHANGE
             for (const admission of community.admissions || []) { // NEW
                 const row = element('div', 'Garden admission: ' + admission.name); // NEW
                 for (const approved of [true, false]) row.append(button(approved ? 'Admit garden' : 'Decline garden', () => communityForm(ui, state, approved ? 'Admit garden' : 'Decline garden', [element('p', admission.name + ' — ' + (admission.description || ''))], approved ? 'Admit' : 'Decline', () => root.trellisGardenCommunities.decideAdmission({ communityId: community.id, admissionId: admission.id, approved }), approved ? 'add' : 'danger'), approved ? 'add' : 'danger')); group.append(row); // CHANGE
@@ -1073,6 +1119,7 @@
                     if (garden.description) row.append(element('p', garden.description)); // NEW
                     if (!garden.joined) { const request = (state.communityRequests || []).find(r => r.diagramId === garden.diagramId && r.requesterIdentityId === state.session?.identityId && ['queued', 'waiting', 'pending'].includes(r.status)); if (request) row.append(element('span', 'Access request ' + request.status, 'trellis-home-muted')); else row.append(button('Request access', () => requestCommunityGarden(ui, state, community, garden), 'add')); } // CHANGE: a completed earlier request does not prevent requesting fresh access after revocation.
                     if (garden.canAdminister) row.append(button('Edit description', () => { const field = descriptionField('Garden description', garden.description); communityForm(ui, state, 'Edit garden description', [field.wrap], 'Save description', () => root.trellisGardenCommunities.describeGarden({ communityId: community.id, diagramId: garden.diagramId, description: field.control.value })); }, 'neutral')); // CHANGE
+                    if (garden.canAdminister && root.TrellisSyncContract?.capabilities.backup) { row.append(button('Request community backup', () => communityForm(ui, state, 'Request community backup', [element('p', 'Approve this community’s coordinator to receive the complete project and provide background coordination? Its coordinator must separately consent. Personal editing permissions are unchanged.')], 'Request backup', () => root.trellisGardenCommunities.requestBackup({ communityId: community.id, diagramId: garden.diagramId, enabled: true })), 'neutral')); row.append(button('Disable community backup', () => communityForm(ui, state, 'Disable community backup', [element('p', 'Remove backup approval for this community? Existing copies remain retained.')], 'Disable backup', () => root.trellisGardenCommunities.requestBackup({ communityId: community.id, diagramId: garden.diagramId, enabled: false }), 'danger'), 'danger')); } // CHANGE
                     if (garden.canAdminister || community.canAdminister) row.append(button('Detach garden', () => communityForm(ui, state, 'Detach garden', [element('p', 'Remove ' + garden.name + ' from this community? Existing garden access is preserved.')], 'Detach garden', () => root.trellisGardenCommunities.detachGarden({ communityId: community.id, diagramId: garden.diagramId }), 'danger'), 'danger')); // CHANGE
                     for (const action of row.querySelectorAll('button')) if (!action.hasAttribute('data-project-focus')) action.setAttribute('data-project-focus', 'community:' + community.id + ':' + garden.diagramId + ':' + action.textContent); // NEW
                     state.projectRowNodes.set(nodeKey, { token, row }); membershipGroup.append(row); // CHANGE

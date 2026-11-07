@@ -1,11 +1,12 @@
 /** Exercise the shipped startup, private project, native permission guards, factories, and signed saves. */ // CHANGE
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // CHANGE
-module.exports = async function ({ run, win, project }) { // CHANGE
+module.exports = async function ({ run, win, project, until }) { // CHANGE
     const directory = path.join(project, '.test-artifacts/module-creation-fix'); fs.mkdirSync(directory, { recursive: true }); // CHANGE
     await run('(async()=>{await Trellis.sharing.whenDocumentReady();await Trellis.sharing.settleObjectEdits();return true})()'); // CHANGE
     await run('window.creationErrors=[];addEventListener("error",event=>creationErrors.push(event.error?.stack||event.message));window.creationBounds=()=>Object.fromEntries(Object.values(graph.model.cells).filter(cell=>/(?:^|;)module=1(?:;|$)/.test(cell.style||"")&&cell.parent===graph.getDefaultParent()).map(cell=>[cell.id,JSON.stringify(cell.geometry)]));void 0'); // CHANGE
     assert.equal(await run('Trellis.users.isAdmin()'), true); const results = []; // CHANGE
     for (const type of ['regular', 'team', 'task', 'roadmap', 'garden', 'garden']) { // CHANGE
+        await until(async () => { await run('Trellis.sharing.refresh()'); return run('Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false'); }, 'verified coordinator before ' + type + ' creation'); // CHANGE: a factory must not run during the public read-only coordination state.
         const result = await run(`(async()=>{const previous=creationBounds(),cell=graph.__trellisModules.createModuleAtPoint({x:12000,y:12000},${JSON.stringify(type)});if(!cell||graph.model.getCell(cell.id)!==cell)throw Error('Factory did not retain its module');const after=creationBounds();for(const id of Object.keys(previous))if(after[id]!==previous[id])throw Error('Creation moved existing module '+id);if(!Trellis.users.canEditCell(cell))throw Error('Creator lost immediate edit permission');await Trellis.sharing.settleObjectEdits();if(!Trellis.users.canEditCell(cell))throw Error('Creator lost permission after saving');return {type:${JSON.stringify(type)},id:cell.id,previous:Object.keys(previous).length,roots:Object.keys(after).length,policyRevision:graph.__trellisSharedPolicy?.policyRevision}})()`); // CHANGE
         results.push(result); // CHANGE
     } // CHANGE

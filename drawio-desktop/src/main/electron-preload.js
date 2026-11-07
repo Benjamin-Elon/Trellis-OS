@@ -150,6 +150,7 @@ contextBridge.exposeInMainWorld('trellisShare', {
 	listCanvases: () => sharingRequest('listCanvases'), // NEW: read the registry without an open graph.
 	setContext: payload => sharingRequest('setContext', payload), // NEW
 	setupCanvas: payload => sharingRequest('setupCanvas', payload), // NEW
+	reshareCanvas: payload => sharingRequest('reshareCanvas', payload), // CHANGE: reviewed retained-project cutover.
 	createInviteBlock: payload => sharingRequest('createInviteBlock', payload), // NEW
 	createDeviceInvite: payload => sharingRequest('createDeviceInvite', payload), // NEW
 	joinCanvas: payload => sharingRequest('joinCanvas', payload), // NEW
@@ -229,6 +230,7 @@ contextBridge.exposeInMainWorld('trellisGardenJoin', { // NEW
 	start: payload => identityRequest('trellisGardenJoin', 'start', payload), // NEW
 	list: payload => identityRequest('trellisGardenJoin', 'list', payload), // NEW
 	resume: payload => identityRequest('trellisGardenJoin', 'resume', payload), // NEW
+	prepareOpen: payload => identityRequest('trellisGardenJoin', 'prepareOpen', payload), // NEW
 	prepare: payload => identityRequest('trellisGardenJoin', 'prepare', payload), // NEW
 	complete: payload => identityRequest('trellisGardenJoin', 'complete', payload) // NEW
 }); // NEW
@@ -244,6 +246,11 @@ contextBridge.exposeInMainWorld('trellisGardenCommunities', { // NEW
 	requestAccess: payload => identityRequest('trellisGardenCommunities', 'requestAccess', payload), // NEW
 	decideAccess: payload => identityRequest('trellisGardenCommunities', 'decideAccess', payload), // NEW
 	listRequests: () => identityRequest('trellisGardenCommunities', 'listRequests'), // NEW
+	listDirectoryReviews: payload => identityRequest('trellisGardenCommunities', 'listDirectoryReviews', payload), // CHANGE
+	resolveDirectoryReview: payload => identityRequest('trellisGardenCommunities', 'resolveDirectoryReview', payload), // CHANGE
+	requestBackup: payload => identityRequest('trellisGardenCommunities', 'requestBackup', payload), // CHANGE
+	decideBackup: payload => identityRequest('trellisGardenCommunities', 'decideBackup', payload), // CHANGE
+	listBackups: payload => identityRequest('trellisGardenCommunities', 'listBackups', payload), // CHANGE
 	onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisGardenCommunitiesStatus', receive); return () => ipcRenderer.removeListener('trellisGardenCommunitiesStatus', receive); } // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenLibrary', {

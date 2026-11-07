@@ -7,10 +7,9 @@ export function createLifecycleCoordinator(options) { // NEW
     const report = error => options.onError?.(error); // NEW
 
     /** Revalidate all approvals before any destructive document operation. */ // NEW
-    async function approve(windows) { // NEW
-        const approvals = new Map(); // NEW
+    async function approve(windows, approvals = new Map()) { // CHANGE: successful document approvals can be revalidated after coordinator handoff.
         for (const window of windows) { // NEW
-            if (!live(window)) continue; // NEW
+            if (!live(window) || approvals.has(window)) continue; // CHANGE
             const approval = await options.prepare(window); // NEW
             if (!approval) return null; // NEW
             approvals.set(window, approval); // NEW
@@ -63,6 +62,21 @@ export function createLifecycleCoordinator(options) { // NEW
                 windows.push(...options.getWindows().filter(live)); // NEW
                 const approvals = await approve(windows); // NEW
                 if (!approvals) return false; // NEW
+                if (options.handoff) { // NEW
+                    state = 'handing off coordination'; options.onState?.(state, reason); // NEW
+                    const controller = new AbortController(); let timer; // NEW
+                    let result; // NEW
+                    try { // NEW
+                        const timeout = new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve({ complete: false, reason: 'Coordinator handoff did not finish within thirty seconds.' }); }, 30000); }); // NEW
+                        result = await Promise.race([Promise.resolve().then(() => options.handoff({ signal: controller.signal, deadline: Date.now() + 30000 })), timeout]); // NEW
+                    } catch (error) { if (options.onHandoffError) options.onHandoffError(error); else report(error); result = { complete: false, reason: error.message }; } // CHANGE: transport failures offer the same quit/background choice as an incomplete handoff.
+                    finally { clearTimeout(timer); controller.abort(); } // NEW: late asynchronous handoff work cannot publish after the quit decision.
+                    if (result?.complete !== true) { // NEW
+                        const choice = await options.confirmHandoff?.(result); // NEW
+                        if (choice !== 'quit') { await options.keepRunning?.(); return false; } // NEW: failed or dismissed confirmation preserves every draft and service.
+                    } // NEW
+                    if (!await approve(windows, approvals)) return false; // NEW: edits made during handoff must be approved before any destructive operation.
+                } // NEW
                 // Blocking close failures leave services running; document-draft cleanup warnings are handled by the adapter. // CHANGE
                 for (const [window, approval] of approvals) if (live(window)) await options.discard(window, approval); // NEW
                 state = 'stopping services'; options.onState?.(state, reason); // NEW
@@ -80,7 +94,7 @@ export function createLifecycleCoordinator(options) { // NEW
                 } // NEW
                 return false; // NEW
             } finally { // NEW
-                if (state === 'checking documents') { // NEW
+                if (state === 'checking documents' || state === 'handing off coordination') { // CHANGE
                     await release(windows); state = 'running'; options.onState?.(state, 'canceled'); // NEW
                 } // NEW
                 pendingQuit = null; // NEW
@@ -88,7 +102,7 @@ export function createLifecycleCoordinator(options) { // NEW
         }); // NEW
         return pendingQuit; // NEW
     } // NEW
-    return { requestClose, requestQuit, get state() { return state; }, get acceptsWork() { return state === 'running' || state === 'checking documents'; }, get acceptsWindows() { return state === 'running'; } }; // NEW
+    return { requestClose, requestQuit, get state() { return state; }, get acceptsWork() { return state === 'running' || state === 'checking documents' || state === 'handing off coordination'; }, get acceptsWindows() { return state === 'running'; } }; // CHANGE
 } // NEW
 
 /** Await one sender/request-correlated reply; window destruction removes listeners immediately. */ // NEW

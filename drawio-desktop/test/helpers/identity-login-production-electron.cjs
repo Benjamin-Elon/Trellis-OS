@@ -73,6 +73,6 @@ async function run() { // NEW
         await until("loginTestUi.__trellisGardenHome.panel?.textContent.includes('Log in')", 'logged-out restart'); // NEW
     } // NEW
     fs.writeFileSync(path.join(output, phase + '.json'), JSON.stringify({ ok: true, phase, osProtectedStorage: true, ...(phase === 'create' ? { canceledLogoutPreservesDraft: true, checkedByDefault: true } : {}) }, null, 2)); // NEW
-    console.log(JSON.stringify({ ok: true, phase, output })); stage = 'shutdown'; dialog.showMessageBoxSync = () => 1; app.quit(); // NEW: discard only late normalization in this sample fixture and stop transports through production shutdown.
+    console.log(JSON.stringify({ ok: true, phase, output })); stage = 'shutdown'; dialog.showMessageBoxSync = () => 1; dialog.showMessageBox = async () => ({ response: 0 }); app.quit(); // CHANGE: discard only this sample and choose Quit anyway after the bounded production handoff.
 } // NEW
 run().catch(error => { console.error('Login test failed at ' + stage, error); clearTimeout(timeout); app.exit(1); }); // NEW

@@ -6,7 +6,7 @@ import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import { createGardenJoinService, parseGardenInvitation } from '../src/main/trellis-garden-join-service.js'; // NEW
 import { encodeBlock } from '../src/main/trellis-share-protocol.js'; // NEW
-const invite = overrides => ({ protocolVersion: 4, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: 'trellis-v4-share', filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // NEW
+const invite = overrides => ({ protocolVersion: 5, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: 'trellis-v5-share', filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // CHANGE
 const block = overrides => encodeBlock('INVITE', invite(overrides)); // NEW
 const xml = (identityId = '', diagramId = 'diagram') => '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_access_open="1" trellis_users_diagram_id="' + diagramId + '" trellis_users_json="' + JSON.stringify({ usersEnabled: true, users: identityId ? [{ id: 'member', name: 'Member', portableIdentityId: identityId }] : [], invites: [{ id: 'invitation', pendingUserId: 'member', status: 'pending' }] }).replace(/"/g, '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel>'; // CHANGE
 
@@ -53,6 +53,17 @@ test('readiness requires approval and a valid matching diagram; unavailable peer
     await f.ready(); assert.equal((await f.service.list()).requests[0].state, 'ready'); // NEW
     await fs.writeFile(f.filename, xml('', 'different')); state = (await f.service.list()).requests[0]; assert.equal(state.state, 'downloading'); assert.match(state.reason, /does not match/); // NEW
     f.registry[0].revoked = true; assert.equal((await f.service.resume({ id: request.id })).state, 'revoked'); // NEW
+}); // NEW
+
+test('first opening verifies the exact approved join before library registration and rechecks authority', async t => { // NEW
+    const f = await fixture(t), request = await f.service.start({ text: block() }); let preparations = 0; // NEW
+    f.transport.prepareCanvas = async input => { preparations++; assert.deepEqual(input, { shareId: 'share' }); return { ok: true }; }; // NEW
+    await assert.rejects(f.service.prepareOpen({ id: request.id }), /approval|download/i); assert.equal(preparations, 0); // NEW
+    await f.ready(); assert.deepEqual(await f.service.prepareOpen({ id: request.id, path: 'another-file' }), { ok: true, path: f.filename }); assert.equal(f.imports(), 0); // NEW
+    f.transport.prepareCanvas = async () => { f.registry[0].revoked = true; }; // NEW
+    await assert.rejects(f.service.prepareOpen({ id: request.id }), /removed|fresh invitation/i); // NEW
+    f.registry[0].revoked = false; f.transport.prepareCanvas = async () => { f.switchIdentity({ identityId: 'identity-b', generation: 2 }); }; // NEW
+    await assert.rejects(f.service.prepareOpen({ id: request.id }), /identity changed/i); // NEW
 }); // NEW
 
 test('completion secrets require the watched project, linkage must be saved, and catalog failure retries without losing progress', async t => { // NEW

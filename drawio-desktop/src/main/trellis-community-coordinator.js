@@ -1,0 +1,124 @@
+/** Device-owned incremental community orchestration; personal credentials are never retained for background acceptance. */ // NEW
+import path from 'node:path'; // NEW
+import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
+import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
+import { applyCommunityDecision, communityHash, verifyGardenEvidence, communityCoordinator } from './trellis-community-protocol.js'; // CHANGE
+import { createCommunityCurrentState, applyDirectoryDecision, canReviewDirectory } from './trellis-community-current-state.js'; // NEW
+import { createPeerSubmissions } from './trellis-peer-submissions.js'; // NEW
+import { createCoordinatorController } from './trellis-coordinator-controller.js'; // CHANGE
+import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
+
+export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, writeAtomic, writeImmutable, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), availableDevices = () => [] }) { // CHANGE
+    const registryFile = path.join(profile, 'community-coordinators.json'), instances = new Map(); let entries = null, queue = Promise.resolve(), generation = 0; // NEW
+    const assertGeneration = expected => { if (expected !== generation) throw Object.assign(new Error('Community coordination was canceled.'), { code: 'ABORT_ERR' }); }; // NEW
+    const run = operation => { const expected = generation, next = queue.then(() => { assertGeneration(expected); return operation(expected); }); queue = next.catch(() => {}); return next; }; // CHANGE
+    const optional = filename => readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+    const requireCapability = () => { if (capabilities.communities !== true) throw Object.assign(new Error('Community synchronization awaits collaboration qualification.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); }; // NEW
+    function registration(entry) { // NEW
+        if (entry?.genesis?.payload?.contractRevision !== SYNC_PROTOCOL.contractRevision) throw new Error('Unsupported community contract; explicitly re-register the retained directory.'); // CHANGE
+        safeId(entry?.id); if (communityHash(entry.genesis) !== entry.genesisHash || entry.genesis.payload.communityId !== entry.id) throw new Error('Invalid community genesis identity.'); // NEW
+        const initial = applyCommunityDecision(null, entry.genesis, entry.genesisHash, entry.initialEvidence || []), signer = communityCoordinator(entry); // CHANGE
+        return { initial, coordinatorDeviceId: signer.deviceId, coordinatorPublicKey: signer.publicKey }; // NEW
+    } // NEW
+    async function load() { // NEW
+        if (entries) return entries; const saved = await optional(registryFile); // NEW
+        if (!saved) return entries = []; // NEW
+        if (saved.payload?.kind !== 'community-coordinator-registry' || saved.payload.deviceId !== deviceId() || !Array.isArray(saved.payload.entries) || !verifyRecord(saved, keys().publicKey)) throw new Error('Invalid private community coordinator registry.'); // NEW
+        for (const entry of saved.payload.entries) registration(entry); entries = saved.payload.entries; return entries; // NEW
+    } // NEW
+    async function register(entry, expected) { // CHANGE
+        registration(entry); const registry = await load(), previous = registry.find(candidate => candidate.id === entry.id); assertGeneration(expected); // CHANGE
+        if (previous) { if (previous.genesisHash !== entry.genesisHash) throw new Error('Community trust anchor changed.'); return previous; } // NEW
+        const captured = structuredClone(entry); registry.push(captured); // NEW
+        try { await writeAtomic(registryFile, JSON.stringify(signRecord({ kind: 'community-coordinator-registry', deviceId: deviceId(), entries: registry }, keys().privateKey))); } catch (error) { registry.pop(); throw error; } assertGeneration(expected); // CHANGE
+        return captured; // NEW
+    } // NEW
+    function instance(entry) { // NEW
+        if (instances.has(entry.id)) return instances.get(entry.id); // NEW
+        const pinned = registration(entry), directory = path.join(dataRoot, safeId(entry.id)), id = deviceId(), pair = keys(), expected = generation; // CHANGE
+        const assertActive = () => { if (expected !== generation) throw Object.assign(new Error('Community coordination was canceled.'), { code: 'ABORT_ERR' }); }; // NEW
+        const canvas = { protocolVersion: 2, shareId: entry.id, diagramId: entry.id, folderPath: directory, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, members: [], genesis: entry.genesis }; // CHANGE
+        const peers = createPeerSubmissions({ canvas, deviceId: id, keys: pair, profile, writeAtomic, writeImmutable, assertActive }); // CHANGE
+        const store = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, deviceId: id, keys: pair, directory, profile, writeAtomic, writeImmutable, capabilities, assertActive, canvas, peerCursors: peers.cursorSnapshot, inheritCursors: peers.inheritCursors }); // CHANGE
+        const controller = createCoordinatorController({ canvas, deviceId: id, keys: pair, store, writeAtomic, writeImmutable, capabilities, monotonic, candidatesFor: snapshot => communityCoordinatorCandidates(canvas, snapshot.state), handoffDevices: () => new Set(canvas.members.map(member => member.deviceId)) }); // CHANGE: readiness must prove availability before planned publication.
+        const value = { entry, directory, canvas, store, peers, controller, initial: pinned.initial, generation, ready: false }; instances.set(entry.id, value); return value; // CHANGE
+    } // NEW
+    function setMembers(value, state) { // NEW
+        value.canvas.members = communityDevices(state); // CHANGE: use the same binding rules for acceptance, portable evidence and succession.
+    } // NEW
+    async function read(value) { // NEW
+        if (!value.ready && value.canvas.coordinatorDeviceId === deviceId()) { await value.store.initialize(value.entry.genesis, value.entry.initialEvidence || []); value.ready = true; } // NEW
+        try { const snapshot = await value.store.read(); value.ready = true; if (value.memberPosition !== snapshot.hash) { setMembers(value, snapshot.state); value.memberPosition = snapshot.hash; } return snapshot; } // CHANGE: unchanged checkpoint reads do not rederive every garden's device roster.
+        catch (error) { if (error.code !== 'ENOENT' || value.ready) throw error; setMembers(value, value.initial); return { state: structuredClone(value.initial), sequence: 0, hash: value.entry.genesisHash, pending: true }; } // NEW: verified genesis can bootstrap transport, but cannot stand in for delivered current state.
+    } // NEW
+    async function refreshEvidence(value, snapshot) { // NEW
+        const proofs = []; // NEW
+        for (const garden of [...snapshot.state.gardens, ...(snapshot.state.detachments || [])]) { // CHANGE
+            const proof = await optional(path.join(value.directory, 'current-v2', 'evidence-heads', safeId(garden.anchor.shareId) + '.json')); if (!proof) continue; // NEW
+            verifyGardenEvidence(proof, garden.anchor); const prior = snapshot.state.evidence.get(garden.anchor.shareId); // NEW
+            if (proof.payload.revision > (prior?.payload.revision || 0) || proof.payload.revision === prior?.payload.revision && communityHash(proof) > communityHash(prior)) proofs.push(proof); // NEW
+        } // NEW
+        if (!proofs.length) return snapshot; // NEW
+        const hashes = proofs.map(communityHash).sort(), id = 'evidence-' + digest(canonical(hashes)); if (await value.store.receipt(id)) return snapshot; // NEW
+        const record = signRecord({ schema: 2, communityId: value.entry.id, id, kind: 'evidence-refresh', clock: snapshot.state.clock + 1, parents: snapshot.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: hashes, data: {} }, keys().privateKey); // CHANGE: device maintenance never borrows the creator's human identity.
+        await value.store.accept(record, proofs); return read(value); // NEW
+    } // NEW
+    async function refreshOne(value) { // NEW
+        let snapshot = await read(value); if (snapshot.pending) return snapshot; // CHANGE
+        if (value.canvas.coordinatorDeviceId === deviceId()) { try { snapshot = await refreshEvidence(value, snapshot); } catch (error) { if (error.code !== 'COORDINATOR_HANDOFF_PENDING') throw error; } } // CHANGE: a fenced predecessor must still finish the transition handshake.
+        const previousCoordinator = value.canvas.coordinatorEpoch || value.canvas.coordinatorDeviceId, coordination = await value.controller.tick(new Set(availableDevices())); // CHANGE: a roster entry alone is not a live device observation.
+        if (previousCoordinator !== (value.canvas.coordinatorEpoch || value.canvas.coordinatorDeviceId)) snapshot = await read(value); // CHANGE: only an adopted transition needs another full private snapshot.
+        if (value.canvas.coordinatorDeviceId !== deviceId() || (capabilities.handoff || capabilities.takeover) && !coordination.available) return { ...snapshot, coordination }; // CHANGE: ineligible directory owners cannot process personal commands.
+        const diagnostics = await value.peers.process(async envelope => { // NEW
+            const p = envelope.payload; // NEW
+            if (p.kind !== 'community' || p.record?.payload?.authorDeviceId !== p.deviceId || p.record.payload.actorIdentityId !== p.userId) return { status: 'rejected', code: 'INVALID_COMMUNITY_AUTHOR', reason: 'Community submission identity mismatch.' }; // NEW
+            const prior = await value.store.receipt(p.id); // NEW
+            if (prior) return prior.requestHash === communityHash(p.record) ? { status: 'accepted' } : { status: 'rejected', code: 'PROPOSAL_ID_COLLISION', reason: 'Community proposal ID was reused.' }; // NEW
+            const current = await read(value); // NEW
+            try { applyDirectoryDecision(current.state, p.record, value.entry.genesisHash, p.evidence || [], { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }); } catch (error) { return { status: /changed while/.test(error.message) ? 'conflict' : 'rejected', code: 'COMMUNITY_REJECTED', reason: error.message }; } // NEW
+            await value.store.accept(p.record, p.evidence || []); return { status: 'accepted' }; // NEW: I/O errors leave the slot pending.
+        }); // NEW
+        return { ...await read(value), diagnostics }; // NEW
+    } // NEW
+    async function current(input, expected) { // CHANGE
+        requireCapability(); const entry = await register(input.entry, expected), value = instance(entry); // CHANGE
+        if (input.operation === 'evidence') { // NEW
+            const snapshot = await read(value), garden = [...snapshot.state.gardens, ...(snapshot.state.detachments || [])].find(garden => garden.anchor.shareId === input.proof?.payload?.descriptor?.shareId); if (!garden) throw new Error('Evidence belongs to an unassociated garden.'); // CHANGE
+            verifyGardenEvidence(input.proof, garden.anchor); assertGeneration(expected); await writeAtomic(path.join(value.directory, 'current-v2/evidence-heads', safeId(garden.anchor.shareId) + '.json'), JSON.stringify(input.proof)); assertGeneration(expected); return { ok: true }; // CHANGE
+        } // NEW
+        if (input.operation === 'receipt') { const snapshot = await read(value), receipt = await value.store.receipt(input.id); return !snapshot.pending && receipt && receipt.sequence <= snapshot.sequence ? receipt : null; } // CHANGE
+        if (input.operation === 'proof') return value.store.exportEvidence(); // NEW
+        if (input.operation === 'backupConsent') { // CHANGE: only the current eligible directory device can opt in or withdraw.
+            const snapshot = await read(value), approval = input.approval?.payload; // CHANGE
+            if (!capabilities.backup || value.canvas.coordinatorDeviceId !== deviceId() || !communityCoordinatorCandidates(value.canvas, snapshot.state).some(candidate => candidate.deviceId === deviceId()) || approval?.communityId !== entry.id || approval.generation !== entry.genesisHash || approval.role !== 'community-coordinator' || approval.enabled !== true || typeof input.enabled !== 'boolean') throw new Error('Current community-coordinator consent is required.'); // CHANGE
+            const hash = digest(canonical(input.approval)), filename = path.join(profile, 'community-backup-consents', hash + '.json'), previous = await optional(filename); // CHANGE
+            if (previous && (!verifyRecord(previous, keys().publicKey) || previous.payload.approvalHash !== hash)) throw new Error('Invalid private backup consent position.'); // CHANGE
+            const record = previous?.payload.enabled === input.enabled ? previous : signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: hash, deviceId: deviceId(), enabled: input.enabled, revision: (previous?.payload.revision || 0) + 1 }, keys().privateKey); // CHANGE
+            await writeAtomic(filename, JSON.stringify(record)); await writeAtomic(path.join(value.directory, 'current-v2/backup-consents', hash + '.json'), JSON.stringify(record)); return { consent: record, communityProof: await value.store.exportEvidence() }; // CHANGE
+        } // CHANGE
+        if (input.operation === 'reviews') { // CHANGE
+            const snapshot = await read(value); // CHANGE
+            if (!canReviewDirectory(snapshot.state, input.identityId, deviceId())) throw new Error('Current directory administrator access is required.'); // CHANGE
+            const after = input.after || ''; if (after) safeId(after); // CHANGE
+            const reviews = [...(snapshot.state.reviews || [])].sort((a, b) => a.id < b.id ? -1 : 1).filter(review => review.id > after), page = reviews.slice(0, 30); // CHANGE
+            return { entries: page, next: reviews.length > page.length ? page.at(-1).id : null }; // CHANGE
+        } // CHANGE
+        if (input.operation === 'handoff') { await read(value); return value.controller.requestHandoff(new Set(value.canvas.members.map(member => member.deviceId)), input.targetDeviceId); } // CHANGE
+        if (input.operation === 'read') return refreshOne(value); // NEW
+        if (input.operation === 'snapshot') return read(value); // CHANGE: cached browsing verifies the current head without running maintenance or scanning source gardens.
+        if (input.operation !== 'submit') throw new Error('Unsupported incremental community operation.'); // NEW
+        const snapshot = await read(value); if (snapshot.pending) throw Object.assign(new Error('Waiting for the current community directory.'), { code: 'COMMUNITY_PENDING' }); // NEW
+        if (input.record?.payload?.communityId !== entry.id || input.record.payload.authorDeviceId !== deviceId() || !verifyRecord(input.record, keys().publicKey)) throw new Error('Community command must be signed by this authenticated device.'); // NEW
+        if (value.canvas.coordinatorDeviceId === deviceId()) return value.store.accept(input.record, input.evidence || []); // NEW
+        const p = input.record.payload, wrapper = signRecord({ schema: 2, shareId: entry.id, diagramId: entry.id, id: p.id, deviceId: deviceId(), userId: p.actorIdentityId, sessionId: 'community', kind: 'community', at: 0, record: input.record, evidence: input.evidence || [] }, keys().privateKey); // NEW
+        const submission = await value.peers.enqueue(wrapper), deadline = performance.now() + 30000; // NEW
+        while (performance.now() < deadline) { // NEW
+            if (value.generation !== generation) throw Object.assign(new Error('Community submission was canceled; its signed intent is preserved.'), { code: 'ABORT_ERR' }); // NEW
+            const outcome = await value.peers.outcome(submission); if (outcome && outcome.status !== 'accepted') throw Object.assign(new Error(outcome.reason || 'Community proposal rejected.'), { code: outcome.code }); // NEW
+            const snapshot = await read(value), receipt = await value.store.receipt(p.id); if (!snapshot.pending && receipt && receipt.sequence <= snapshot.sequence) return receipt; // NEW
+            await new Promise(resolve => setTimeout(resolve, 100)); // NEW
+        } // NEW
+        throw Object.assign(new Error('Community command remains preserved and awaits coordinator acceptance.'), { code: 'COMMUNITY_PENDING' }); // NEW
+    } // NEW
+    return { current: input => { const captured = structuredClone(input); return run(expected => current(captured, expected)); }, refresh: () => run(async expected => { if (!capabilities.communities) return []; const errors = []; for (const entry of await load()) { assertGeneration(expected); try { await refreshOne(instance(entry)); } catch (error) { errors.push({ communityId: entry.id, code: error.code || 'COMMUNITY_UNAVAILABLE', reason: error.message }); } } return errors; }), cancel() { generation++; instances.clear(); } }; // CHANGE
+} // NEW

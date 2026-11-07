@@ -61,7 +61,7 @@ const commands = setInterval(() => { // CHANGE: Electron's Windows GUI entry doe
         if (command.id === lastCommand) return; lastCommand = command.id; stage('Command ' + command.id + ': ' + (command.kind || 'evaluate')); // NEW
         queue = queue.then(async () => { // NEW
             try { // NEW
-                if (command.kind === 'quit') { logRegistrations(); dialog.showMessageBoxSync = () => 1; dialog.showMessageBox = async () => ({ response: 1 }); reply(command.id, true); app.quit(); return; } // NEW
+                if (command.kind === 'quit') { logRegistrations(); dialog.showMessageBoxSync = () => 1; dialog.showMessageBox = async () => ({ response: 0 }); reply(command.id, true); app.quit(); return; } // CHANGE
                 await ready; let result; // CHANGE
                 if (command.kind === 'native') result = await nativeTransport(command.peer); // NEW
                 else if (command.kind === 'capture') { const filename = path.join(profile, 'join-guide.png'); fs.writeFileSync(filename, (await window.webContents.capturePage()).toPNG()); result = filename; } // NEW

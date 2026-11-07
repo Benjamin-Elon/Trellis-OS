@@ -55,7 +55,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 if (data.kind !== 'garden-record' || !data.entry) throw new Error('Unsupported library record.');
                 if (typeof data.entry.name !== 'string' || !data.entry.name.trim()) throw new Error('Invalid project name in library metadata.'); // NEW
                 safe(data.entry.diagramId); safe(data.entry.shareId);
-                const localOnly = data.entry.protocolVersion === undefined || [1, 2, 3].includes(data.entry.protocolVersion); // CHANGE
+                const localOnly = data.entry.protocolVersion === undefined || [1, 2, 3, 4].includes(data.entry.protocolVersion) || data.entry.protocolVersion === 5 && data.entry.contractRevision !== SYNC_PROTOCOL.contractRevision; // CHANGE
                 if (!localOnly && !SYNC_PROTOCOL.supportedGardens.includes(data.entry.protocolVersion)) { // CHANGE
                     entries.delete(data.entry.diagramId); // CHANGE: a newer unsupported record cannot resurrect an older descriptor.
                     errors?.push('Unsupported project metadata: ' + record.payload.id); continue; // CHANGE

@@ -2,12 +2,23 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); // CHANGE
 const { pathToFileURL } = require('node:url'); // CHANGE
 const { captureSources, verifySources, resourceTracker } = require('./helpers/responsiveness-sources.cjs'); // CHANGE
+const { verifyRuntime } = require('../scripts/check-coordinator-qualification.cjs'); // NEW
 test('source snapshots preserve preload and fixtures, reject replacement, and detect subsequent edits', t => { // CHANGE
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-sources-')); t.after(() => fs.rmSync(root, { recursive: true, force: true })); // CHANGE
-    for (const directory of ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'test/helpers', 'drawio/src/main/webapp/mxgraph']) { fs.mkdirSync(path.join(root, directory), { recursive: true }); fs.writeFileSync(path.join(root, directory, directory.endsWith('main') ? 'electron-preload.js' : directory.endsWith('mxgraph') ? 'mxClient.js' : 'fixture.js'), 'original'); } // CHANGE
+    for (const directory of ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'test/helpers', 'drawio/src/main/webapp/mxgraph', 'scripts']) { fs.mkdirSync(path.join(root, directory), { recursive: true }); fs.writeFileSync(path.join(root, directory, directory.endsWith('main') ? 'electron-preload.js' : directory.endsWith('mxgraph') ? 'mxClient.js' : 'fixture.js'), 'original'); } // CHANGE
     for (const name of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(root, name), '{}'); // CHANGE
     fs.writeFileSync(path.join(root, 'drawio/src/main/webapp/index.html'), '<html>original</html>'); // NEW: the loader is part of the frozen production inventory.
+    const pythonPolicy = path.join(root, 'scripts/fixture.py'), cache = path.join(root, 'scripts/__pycache__/fixture.cpython-314.pyc'); fs.writeFileSync(pythonPolicy, 'original Python policy'); fs.mkdirSync(path.dirname(cache)); fs.writeFileSync(cache, 'generated cache'); // CHANGE
     const destination = captureSources(root, path.join(root, 'snapshot')); verifySources(destination); // CHANGE
+    const unexpected = path.join(destination, 'helpers/unmeasured.js'); fs.writeFileSync(unexpected, 'unmeasured'); assert.throws(() => verifySources(destination), /Frozen benchmark source inventory changed/); fs.unlinkSync(unexpected); // NEW
+    const candidateHash = verifyRuntime(root, destination), policy = path.join(root, 'scripts/fixture.js'); // NEW
+    fs.writeFileSync(cache, 'regenerated cache'); assert.equal(verifyRuntime(root, destination), candidateHash); assert.equal(fs.existsSync(path.join(destination, 'qualification-scripts/__pycache__')), false); // CHANGE
+    fs.writeFileSync(pythonPolicy, 'changed Python policy'); assert.throws(() => verifyRuntime(root, destination), /qualification-scripts/); fs.writeFileSync(pythonPolicy, 'original Python policy'); // CHANGE
+    const css = path.join(root, 'drawio/src/main/webapp/new-runtime.css'); fs.writeFileSync(css, 'body{}'); assert.throws(() => verifyRuntime(root, destination), /inventory changed/); fs.unlinkSync(css); // CHANGE
+    const packaging = path.join(root, 'electron-builder-win.json'); fs.writeFileSync(packaging, '{}'); assert.throws(() => verifyRuntime(root, destination), /inventory changed/); fs.unlinkSync(packaging); // CHANGE
+    fs.writeFileSync(policy, 'weakened gate'); assert.throws(() => verifyRuntime(root, destination), /qualification-scripts/); fs.writeFileSync(policy, 'original'); // NEW
+    const addedTest = path.join(root, 'test/autosave-qualification.test.cjs'); fs.writeFileSync(addedTest, 'new requirement'); assert.throws(() => verifyRuntime(root, destination), /inventory changed/); fs.unlinkSync(addedTest); // NEW
+    fs.unlinkSync(policy); assert.throws(() => verifyRuntime(root, destination), /inventory changed/); fs.writeFileSync(policy, 'original'); assert.equal(verifyRuntime(root, destination), candidateHash); // NEW
     assert.equal(fs.readFileSync(path.join(destination, 'index.html'), 'utf8'), '<html>original</html>'); fs.writeFileSync(path.join(destination, 'index.html'), 'changed'); assert.throws(() => verifySources(destination), /Frozen benchmark input changed: index\.html/); fs.writeFileSync(path.join(destination, 'index.html'), '<html>original</html>'); // NEW: changing the loader must invalidate otherwise identical runtime sources.
     fs.writeFileSync(path.join(root, 'src/main/electron-preload.js'), 'live change'); assert.equal(fs.readFileSync(path.join(destination, 'main/electron-preload.js'), 'utf8'), 'original'); // CHANGE
     assert.throws(() => captureSources(root, destination), /EEXIST/); fs.writeFileSync(path.join(destination, 'helpers/fixture.js'), 'changed'); assert.throws(() => verifySources(destination), /Frozen benchmark input changed/); // CHANGE

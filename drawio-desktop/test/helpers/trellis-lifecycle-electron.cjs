@@ -66,20 +66,33 @@ async function verifySingleWindow(win) { // NEW
     for (const [filename, id] of [[first, 'first'], [next, 'next']]) fs.writeFileSync(filename, '<mxfile><diagram id="' + id + '"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'); // NEW
     const run = code => win.webContents.executeJavaScript(code); // NEW
     async function until(code) { // NEW
-        const deadline = Date.now() + 10000; while (Date.now() < deadline) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 25)); } throw new Error('Single-window check timed out: ' + code + '\n' + await run('JSON.stringify({ dialog: singleUi.dialog?.container?.textContent?.slice(0,1200), spinner: singleUi.spinner?.active, errors: singleErrors, prompts: window.singlePromptDetails, action: singleUi.actions.get("new").funct.toString().slice(0,600), busy: document.querySelector(".trellis-editor-open-notice")?.textContent })')); // NEW
+        const deadline = Date.now() + 10000; while (Date.now() < deadline) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 25)); } throw new Error('Single-window check timed out: ' + code + '\n' + await run('JSON.stringify({ path: singleUi.getCurrentFile()?.fileObject?.path, modified: singleUi.getCurrentFile()?.isModified(), cleanTransitions: window.singleCleanTransitions, dialog: singleUi.dialog?.container?.textContent?.slice(0,1200), spinner: singleUi.spinner?.active, errors: singleErrors, prompts: window.singlePromptDetails, action: singleUi.actions.get("new").funct.toString().slice(0,600), busy: document.querySelector(".trellis-editor-open-notice")?.textContent })')); // CHANGE
     } // NEW
     await run('new Promise(resolve => Draw.loadPlugin(ui => { window.singleUi = ui; window.singlePrompts = 0; window.singleErrors = []; ui.handleError = error => singleErrors.push(error.message); resolve(); }))'); // NEW
     await until('!singleUi.__trellisCheckingDrafts && !!singleUi.dialog?.container?.querySelector(".trellis-splash-root")'); await run('singleUi.hideDialog()'); // NEW: draft discovery owns startup until its real Home transition has finished.
     assert.equal(await run('TrellisGardenHome.openPath(singleUi, ' + JSON.stringify(first) + ')'), true); // NEW
+    await run('(async () => { await window.Trellis?.sharing?.whenDocumentReady?.(); return true; })()'); // CHANGE: await classification inside the renderer without returning its file object.
     app.emit('second-instance', {}, [], profile, { args: [] }); app.emit('activate'); // NEW
     assert.equal(windows.length, 1); assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), first); // NEW
-    await run('singleUi.getCurrentFile().isAutosave = () => false; singleUi.getCurrentFile().setModified(true); window.singlePromptDetails = []; singleUi.confirm = (text, cancel) => { singlePrompts++; singlePromptDetails.push({ text, stack: new Error().stack }); cancel(); }; singleUi.actions.get("new").funct()'); // NEW: keep the deliberately dirty sample stable while testing discard decisions.
-    await until('!!singleUi.__trellisGardenHome.projectsRoot?.isConnected'); assert.deepEqual(await run('singlePromptDetails'), []); assert.equal(windows.length, 1); // NEW
-    await run('singleUi.hideDialog(); electron.sendMessage("newfile", { width: 1600 })'); await until('!!singleUi.__trellisGardenHome.projectsRoot?.isConnected'); // NEW
+    await run(`(() => { // CHANGE
+        const file = singleUi.getCurrentFile(), setModified = file.setModified; window.singleCleanTransitions = []; // CHANGE
+        singleUi.editor.setAutosave(false); file.clearAutosave(); file.isAutosave = () => false; // CHANGE: this navigation fixture needs a stable unsaved edit.
+        file.setModified = function(value) { if (!value && this.isModified() && singleCleanTransitions.length < 5) singleCleanTransitions.push(new Error().stack); return setModified.apply(this, arguments); }; // CHANGE
+        file.setModified(true); window.singlePromptDetails = []; // CHANGE
+        singleUi.confirm = (text, cancel) => { singlePrompts++; singlePromptDetails.push({ text, stack: new Error().stack }); cancel(); }; // CHANGE
+        singleUi.actions.get('new').funct(); // CHANGE
+    })()`); // CHANGE
+    const projectsReady = '!!singleUi.__trellisGardenHome.projectsRoot?.isConnected && !singleUi.__trellisGardenHome.homeTransition'; // CHANGE: mounting the picker does not finish its asynchronous Home transition.
+    await until(projectsReady); assert.deepEqual(await run('singlePromptDetails'), []); assert.equal(windows.length, 1); // CHANGE
+    await run('singleUi.hideDialog(); electron.sendMessage("newfile", { width: 1600 })'); await until(projectsReady); // CHANGE
     assert.equal(windows.length, 1); await run('singleUi.hideDialog()'); // NEW
+    await until('!singleUi.dialog && !singleUi.spinner?.active && !singleUi.getCurrentFile().savingFile'); // CHANGE: exercise discard after the previous navigation is idle.
+    await run('void singleUi.editor.graph.insertVertex(singleUi.editor.graph.getDefaultParent(), null, "Unsaved native navigation edit", 20, 20, 160, 30)'); // CHANGE: use authored content for the discard test so a baseline refresh cannot clear a synthetic dirty flag.
+    await until('singleUi.getCurrentFile().isModified()'); // CHANGE
     app.emit('open-file', { preventDefault() {} }, first); // NEW
     app.emit('open-file', { preventDefault() {} }, next); await until('singlePrompts === 1 && !singleUi.__trellisGardenOpening'); // NEW
     assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), first); // NEW
+    assert.equal(await run('singleUi.getCurrentFile().isModified()'), true, 'Canceling a native open keeps the current file dirty.'); // CHANGE
     await run('void (singleUi.confirm = (_text, _cancel, discard) => { singlePrompts++; discard(); })'); // NEW: native script evaluation must not try to clone a function result.
     app.emit('open-file', { preventDefault() {} }, next); await until('singleUi.getCurrentFile().fileObject.path === ' + JSON.stringify(next) + ' && !singleUi.__trellisGardenOpening'); // NEW
     assert.equal(await run('singlePrompts'), 2); assert.equal(windows.length, 1); // NEW

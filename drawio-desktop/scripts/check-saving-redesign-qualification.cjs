@@ -1,5 +1,6 @@
 /** Compose save qualification with real-editor interaction and portable-export evidence. */ // NEW
 const fs = require('node:fs'), path = require('node:path'); // NEW
+const crypto = require('node:crypto'); // NEW
 const { verifyQualification, verifyRuntime } = require('./check-coordinator-qualification.cjs'); // NEW
 const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8')); // NEW
 const fail = message => { throw Error('Saving redesign qualification remains closed: ' + message); }; // NEW
@@ -10,19 +11,21 @@ function verifyInteractionWorkload(result, protocol, sourceRoot) { // NEW
     if (result.focusedDuringPointer !== true) fail('Interaction feedback requires a focused foreground editor.'); // NEW
     if (!Array.isArray(result.feedbackSamples) || result.feedbackSamples.length !== 30 || result.feedbackSamples.some(value => !Number.isFinite(value) || value < 0)) fail('Thirty feedback samples are required.'); // NEW
     const p95 = result.feedbackSamples.slice().sort((a, b) => a - b)[28]; if (p95 > 100) fail('Interaction feedback exceeded 100 ms p95.'); // NEW
-    if (result.lifecycle?.reopened !== true || result.lifecycle.portableChars < 1900000 || result.portableExport?.verified !== true || result.portableExport.modified !== true) fail('Representative definitions, reopen, and native portable export must pass.'); // NEW
+    if (result.lifecycle?.reopened !== true || !Number.isFinite(result.lifecycle.portableChars) || result.lifecycle.portableChars < 1900000 || result.portableExport?.verified !== true || result.portableExport.modified !== true) fail('Representative definitions, reopen, and native portable export must pass.'); // CHANGE: missing or malformed size evidence cannot establish a representative catalog.
     if (result.portableSaveAs?.verified !== true || result.portableSaveAs.sourceUnchanged !== true || result.portableSaveAs.modified !== true) fail('Native Save As must preserve the managed source and its draft.'); // NEW
+    const native = result.nativeAutosave; if (native?.scheduledDelayMs !== 20000 || !Number.isFinite(native.elapsedMs) || native.elapsedMs < 20000 || native.automatic !== true || native.nativeCompleted !== true || native.modified !== false) fail('The native timer must initiate and complete automatic saving after twenty seconds.'); // NEW
     return p95; // NEW
 } // NEW
 function verifyInteractionQualification(project, filename) { // NEW
     const summary = read(filename), sourceRoot = path.resolve(summary.sourceRoot || '.'); // NEW
-    if (summary.complete !== true || summary.accepted !== true || summary.requestedCampaigns !== 3 || summary.sampleCount !== 30 || summary.targetMs !== 100 || summary.runs?.length !== 6) fail('Three full-application campaigns for both formats must pass.'); // NEW
-    const expected = new Set([4, 5].flatMap(protocol => [1, 2, 3].map(campaign => protocol + '/' + campaign))); // NEW
-    for (const run of summary.runs) { if (!expected.delete(run.gardenProtocol + '/' + run.campaignIndex) || run.exitCode !== 0) fail('Missing, duplicated, or failed interaction campaign.'); verifyInteractionWorkload(read(run.resultFile), run.gardenProtocol, sourceRoot); } // NEW
-    verifyRuntime(project, sourceRoot); return { accepted: true, sourceRoot, workloads: 6 }; // NEW
+    if (summary.complete !== true || summary.accepted !== true || summary.requestedCampaigns !== 3 || summary.sampleCount !== 30 || summary.targetMs !== 100 || summary.runs?.length !== 3) fail('Three full-application campaigns for protocol 5 must pass.'); // NEW
+    const expected = new Set([5].flatMap(protocol => [1, 2, 3].map(campaign => protocol + '/' + campaign))); // CHANGE
+    for (const run of summary.runs) { if (!expected.delete(run.gardenProtocol + '/' + run.campaignIndex) || run.exitCode !== 0) fail('Missing, duplicated, or failed interaction campaign.'); verifyInteractionWorkload(read(run.resultFile), run.gardenProtocol, sourceRoot); if (run.resultHash !== crypto.createHash('sha256').update(fs.readFileSync(run.resultFile)).digest('hex')) fail('Raw interaction evidence changed.'); } // CHANGE
+    const candidateHash = verifyRuntime(project, sourceRoot); if (summary.candidateHash !== candidateHash) fail('Candidate manifest identity is missing or changed.'); return { accepted: true, sourceRoot, candidateHash, workloads: 3 }; // CHANGE
 } // NEW
 function verifySavingRedesign(project, saveReport, interactionReport) { // NEW
     const saves = verifyQualification(project, saveReport), interactions = verifyInteractionQualification(project, interactionReport); // NEW
+    if (saves.candidateHash !== interactions.candidateHash) fail('Save and interaction evidence must qualify the same complete candidate.'); // NEW
     return { accepted: true, saves, interactions }; // NEW: both source inventories independently match the exact current runtime.
 } // NEW
 if (require.main === module) { // NEW

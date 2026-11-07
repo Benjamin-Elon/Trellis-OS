@@ -507,7 +507,7 @@ Draw.loadPlugin(function (ui) {
         current.fileObject = { path: result.diagramPath, name: result.filename, type: 'utf-8' };
         current.title = result.filename;
         applyRemote(result.xml, current, await request('fileStat', { file: result.diagramPath }));
-        if (oldPath && ui.getRecent) { // CHANGE: draw.io has getRecent/addRecent, not removeRecent.
+        if (oldPath && !result.retainedSource && ui.getRecent) { // CHANGE: explicit re-sharing keeps the retained source in recent files.
             const recent = ui.getRecent();
             if (Array.isArray(recent)) window.localStorage.setItem('.recent', JSON.stringify(recent.filter(entry => entry.id !== oldPath || entry.mode != null)));
         }
@@ -523,7 +523,15 @@ Draw.loadPlugin(function (ui) {
         await synchronizeContext();
         let result = await bridge.getSyncthingShareInfo({ diagramPath: context().diagramPath });
         if (!result.ok) throw new Error(result.reason);
-        if (result.localOnly) throw new Error(result.reason || 'Sharing is disabled for this old project.'); // CHANGE
+        if (result.localOnly) { // CHANGE: retained projects require reviewed creation of a separate current share.
+            const current = file(); if (!current) throw new Error('Open the retained project before re-sharing.'); // CHANGE
+            await saveCurrent(); await synchronizeContext(); // CHANGE
+            const preview = await bridge.reshareCanvas({ shareId: result.shareId, operation: 'preview' }); // CHANGE
+            const approved = await new Promise(resolve => ui.confirm('Create a new shared project from this saved copy and ' + preview.assetCount + ' referenced assets? The original project, assets, histories, recovery data and old sharing records will be retained. People and computers need new invitations.', () => resolve(true), () => resolve(false), 'Create new share', 'Cancel', false)); // CHANGE
+            if (!approved) throw new Error('Re-sharing cancelled.'); // CHANGE
+            if (file() !== current) throw new Error('The open project changed. Review re-sharing again.'); // CHANGE
+            result = await bridge.reshareCanvas({ shareId: result.shareId, operation: 'commit', reviewToken: preview.reviewToken }); await adoptCanvas(result); return result; // CHANGE
+        } // CHANGE
         if (result.managed) { info = result; return result; }
         // Use the editor dialog rather than a blocking browser prompt that can strand Electron input focus. // CHANGE
         const approved = await new Promise(resolve => { // NEW
@@ -809,7 +817,7 @@ Draw.loadPlugin(function (ui) {
         }, panel, 'add'); approve.disabled = true; reply.addEventListener('input', () => { approve.disabled = !reply.value.trim(); }); // NEW
         async function check() { // NEW
             if (!requestId || checking || !panel.isConnected) return; checking = true; // NEW
-            try { const result = await bridge.listRequests({ shareId: info.shareId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') message.textContent = 'Computer approved. It can now download and open this canvas.'; else if (item?.status === 'rejected') { message.textContent = 'Approval rejected: ' + item.reason; requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else message.textContent = 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''); } finally { checking = false; } // NEW
+            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') message.textContent = 'Computer approved. It can now download and open this canvas.'; else if (item?.status === 'rejected' || item?.status === 'conflict') { message.textContent = (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason; requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else message.textContent = 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page.
         } // NEW
         updateDialog = () => check().catch(err => { if (panel.isConnected) panel.querySelector('[data-status]').textContent = err.message; }); // NEW
         button('Check approval', check, panel, 'neutral'); // NEW
@@ -840,6 +848,7 @@ Draw.loadPlugin(function (ui) {
         copies = details(panel, 'Recovery copies'); recoveryList = document.createElement('div'); copies.appendChild(recoveryList); update(); // NEW
         if (bridge.recoveryAction) button('Private recovery drafts', showPrivateDrafts, copies, 'open'); // NEW
         button('Review local changes', showDraftConflicts, panel, 'open'); // NEW
+        button('Browse collaboration archive', showCollaborationArchive, panel, 'open'); // NEW
         button('Save recovery copy', async () => { localRecovery = await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); note(copies, 'Saved: ' + localRecovery.recoveryPath); copies.open = true; }, copies, 'add'); // NEW
         if (users()?.isAdmin()) { // NEW
             const advanced = details(panel, 'Advanced — approved computers and replacement share'); // NEW
@@ -848,6 +857,30 @@ Draw.loadPlugin(function (ui) {
             button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again. A local recovery copy will be retained.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger'); // CHANGE
         } // NEW
     } // CHANGE
+    /** Archive reads occur only after an explicit browse/page action; entries remain inert metadata. */ // NEW
+    async function showCollaborationArchive() { // NEW
+        const panel = showDialog('Collaboration archive', showSharingDialog), rows = document.createElement('div'), period = document.createElement('select'), label = document.createElement('label'); // NEW
+        label.textContent = 'Coordination period '; period.setAttribute('aria-label', 'Coordination period'); label.appendChild(period); panel.appendChild(label); panel.appendChild(rows); // NEW
+        const message = note(panel, 'Loading archived entries…'); message.setAttribute('aria-live', 'polite'); // NEW
+        let epoch, next = null, generation = 0; // NEW
+        const older = button('Older entries', () => load(next), panel, 'neutral'); older.hidden = true; // NEW
+        button('Latest entries', () => load(), panel, 'neutral'); // NEW
+        async function load(before) { // NEW
+            const active = ++generation; message.textContent = 'Loading archived entries…'; if (before === undefined) { next = null; older.hidden = true; } // CHANGE
+            try { // NEW
+                const page = await coordinate({ kind: 'archive-page', epoch, before, limit: 30 }); if (!panel.isConnected || active !== generation) return; // NEW
+                if (!page?.ok) throw new Error(page?.reason || 'The collaboration archive is unavailable.'); // NEW
+                if (before === undefined) rows.replaceChildren(); epoch = page.epoch; next = page.next; // NEW
+                period.replaceChildren(); for (const entry of [...(page.periods || [])].reverse()) { const option = document.createElement('option'); option.value = entry.epoch; option.textContent = entry.current ? 'Current period' : 'Earlier period · ' + entry.deviceId; option.selected = entry.epoch === epoch; period.appendChild(option); } // NEW
+                const actions = { save: 'Saved changes', edit: 'Updated objects', claim: 'Started editing', release: 'Finished editing', view: 'Opened a view', request: 'Requested editing', activity: 'Updated activity' }; // NEW
+                for (const entry of page.records || []) { const person = users()?.listUsers().find(user => user.id === entry.userId), row = details(rows, (actions[entry.kind] || entry.kind) + ' · ' + (person?.name || entry.userId)); note(row, new Date(entry.acceptedAt).toLocaleString() + '\nAuthor device: ' + entry.deviceId + '\nSubmission: ' + entry.id + (entry.sourceId ? '\nOriginal submission: ' + entry.sourceId + '\nReconciled by device: ' + entry.reconciledBy : '')); } // CHANGE
+                if (page.unavailable !== undefined) note(rows, 'An archived entry is unavailable on this computer.'); // CHANGE
+                else if (!page.records?.length && before === undefined) note(rows, 'No archived entries in this period.'); // NEW
+                older.hidden = next == null; message.textContent = next == null ? 'End of this period.' : 'More archived entries are available.'; // NEW
+            } catch (error) { if (panel.isConnected && active === generation) message.textContent = error.message; } // NEW
+        } // NEW
+        period.addEventListener('change', () => { epoch = period.value; void load(); }); await load(); // NEW
+    } // NEW
     /** Recovery data is inert text for inspection/export, never an automatic restore or journal edit. */ // NEW
     async function showRecoveredEditorData(copy) { // NEW
         const result = await coordinate({ kind: 'recovery-data', filename: copy.filename }); // NEW

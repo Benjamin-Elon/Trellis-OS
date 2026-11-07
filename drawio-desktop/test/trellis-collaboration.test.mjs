@@ -164,7 +164,7 @@ async function peers(t, initialXml = canvas(), options = {}) { // CHANGE // NEW
     const writeAtomic = async (file, text) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }; // NEW
     const writeImmutable = async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(value), { flag: 'wx' }); }; // NEW
     const members = ['A', 'B'].map(deviceId => ({ deviceId, publicKey, userId: deviceId === 'A' ? 'alice' : 'admin' })); // NEW
-    function make(id) { const entry = { protocolVersion: 4, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'accepted'), diagramPath: path.join(root, 'accepted', 'Canvas.drawio'), members, coordinatorDeviceId: 'A', coordinatorPublicKey: publicKey }; return { entry, journal: createCollaborationStore({ ...options, canvas: entry, deviceId: 'A', keys: { publicKey, privateKey }, profile: path.join(root, 'profile-' + id), writeAtomic, writeImmutable, now }) }; } // CHANGE: independent clients submit to the same authorized coordinator, without a disabled peer proposal path.
+    function make(id) { const entry = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'accepted'), diagramPath: path.join(root, 'accepted', 'Canvas.drawio'), members, coordinatorDeviceId: 'A', coordinatorPublicKey: publicKey }; return { entry, journal: createCollaborationStore({ capabilities: { handoff: false, takeover: false }, ...options, canvas: entry, deviceId: 'A', keys: { publicKey, privateKey }, profile: path.join(root, 'profile-' + id), writeAtomic, writeImmutable, now }) }; } // CHANGE: editing-policy clients share one coordinator; coordinator succession is exercised in its dedicated suites.
     const a = make('A'), b = make('B'); await a.journal.initialize(initialXml); // NEW
     async function transfer(from, to) { assert.equal(from.entry.folderPath, to.entry.folderPath); await to.journal.refresh(); } // CHANGE: accepted coordinator state is already shared; clients refresh independently.
     await transfer(a, b); return { a, b, transfer, keys: { publicKey, privateKey }, restart: id => make(id), advance: ms => { time += ms; } }; // NEW
@@ -248,11 +248,11 @@ test('an originating window adopts its project rename while another window remai
 });
 
 test('revoked explicit views receive live policy without receiving canvas contents', async t => { // NEW
-    const { a } = await peers(t); await a.journal.action(1, 'alice', { kind: 'open-view', explicitRefresh: true });
+    const { a } = await peers(t), opened = await a.journal.action(1, 'alice', { kind: 'open-view', explicitRefresh: true }); // CHANGE
     const disabled = canvas().replace('&quot;id&quot;:&quot;alice&quot;', '&quot;disabled&quot;:true,&quot;id&quot;:&quot;alice&quot;');
     await a.journal.action(2, 'admin', { kind: 'save', baseXml: canvas(), xml: disabled });
     const result = await a.journal.action(1, 'alice', { kind: 'get', explicitRefresh: true });
-    assert.equal(result.ok, false); assert.equal(result.xml, undefined); assert.equal(result.collaboration.policy.store.users.find(user => user.id === 'alice').disabled, true);
+    assert.equal(result.ok, false); assert.equal(result.xml, undefined); assert.equal(result.collaboration.policy, undefined); assert.equal(result.collaboration.policyDelta.baseHash, opened.collaboration.policyHash); assert.equal(result.collaboration.policyDelta.store.users.find(user => user.id === 'alice').disabled, true); // CHANGE: current protocol sends authority changes against the exact installed policy.
     const rejected = await a.journal.action(1, 'alice', { kind: 'save', explicitRefresh: true, baseXml: disabled, xml: disabled.replace('label="A"', 'label="Unsubmitted draft"') }); // NEW
     assert.equal(rejected.ok, false); assert.match(await fs.readFile(rejected.recoveryPath, 'utf8'), /Unsubmitted draft/);
 });

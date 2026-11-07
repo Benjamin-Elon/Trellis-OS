@@ -1,29 +1,22 @@
 /** Fail closed unless the complete production campaign qualifies the exact current runtime sources. */ // NEW
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'); // NEW
+const { sourceInventory, verifySources } = require('../test/helpers/responsiveness-sources.cjs'); // CHANGE
 const operations = ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation']; // NEW
-const groups = { main: 'src/main', 'browser-js': 'drawio/src/main/webapp/js', plugins: 'drawio/src/main/webapp/plugins/garden_planner_plugins', helpers: 'test/helpers' }; // NEW
-const files = { 'package.json': 'package.json', 'package-lock.json': 'package-lock.json', 'mxClient.js': 'drawio/src/main/webapp/mxgraph/mxClient.js', 'index.html': 'drawio/src/main/webapp/index.html' }; // NEW
 const fail = message => { throw new Error('Coordinator qualification remains closed: ' + message); }; // NEW
 const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8')); // NEW
 const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex'); // NEW
 
 /** Compare inventories as well as hashes so new, unmeasured production code cannot pass an older gate. */ // NEW
 function verifyRuntime(project, sourceRoot) { // NEW
-    const manifest = read(path.join(sourceRoot, 'manifest.json')), current = new Map(); // NEW
-    function visit(directory, prefix) { // NEW
-        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) { // NEW
-            const filename = path.join(directory, entry.name), relative = prefix + '/' + entry.name; // NEW
-            if (entry.isDirectory()) visit(filename, relative); else if (entry.isFile()) current.set(relative, filename); else fail('Unsupported runtime source: ' + relative); // NEW
-        } // NEW
-    } // NEW
-    for (const [prefix, directory] of Object.entries(groups)) visit(path.join(project, directory), prefix); // NEW
-    for (const [relative, filename] of Object.entries(files)) current.set(relative, path.join(project, filename)); // NEW
+    verifySources(sourceRoot); // NEW: unlisted additions to the frozen candidate cannot enter measurement.
+    const manifest = read(path.join(sourceRoot, 'manifest.json')), current = sourceInventory(project); // CHANGE: policy additions, removals and edits invalidate the same candidate as runtime drift.
     const normalized = new Map(Object.entries(manifest).map(([relative, digest]) => [relative.replaceAll('\\', '/'), digest])); // NEW
     if (normalized.size !== current.size) fail('Runtime source inventory changed.'); // NEW
     for (const [relative, filename] of current) { // NEW
         const expected = normalized.get(relative); // NEW
-        if (!expected || hash(filename) !== expected || hash(path.join(sourceRoot, relative)) !== expected) fail('Runtime source changed: ' + relative); // NEW
+        if (!expected || hash(filename) !== expected) fail('Runtime source changed: ' + relative); // CHANGE: frozen bytes were verified together with their complete inventory above.
     } // NEW
+    return crypto.createHash('sha256').update(JSON.stringify([...normalized].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0))).digest('hex'); // NEW: portable candidate identity excludes the checkout path and manifest formatting.
 } // NEW
 
 /** Validate scheduling separately from real execution, including strict legacy all-real reports. */ // NEW
@@ -60,15 +53,16 @@ function verifyQualification(project, reportFile) { // NEW
     if (summary.pilot !== undefined && summary.pilot !== false) fail('Pilot reports cannot qualify a release.'); // NEW
     const autosaveTimingMode = summary.autosaveTimingMode ?? 'real'; // NEW
     if (!['real', 'split'].includes(autosaveTimingMode)) fail('Unknown autosave timing policy.'); // NEW
-    if (!summary.complete || !summary.accepted || summary.requestedCampaigns !== 3 || summary.sampleCount !== 30 || summary.targetMs !== 5000 || JSON.stringify(summary.protocols) !== '[4,5]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 12) fail('All twelve fresh-and-10000 workloads across both formats must qualify.'); // CHANGE: user-approved matrix retains fresh initialization and large-history cases.
-    const expected = new Set([4, 5].flatMap(protocol => [1, 2, 3].flatMap(campaign => [0, 10000].map(edits => protocol + '/' + campaign + '/' + edits)))); // CHANGE
+    if (!summary.complete || !summary.accepted || summary.requestedCampaigns !== 3 || summary.sampleCount !== 30 || summary.targetMs !== 5000 || JSON.stringify(summary.protocols) !== '[5]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 6) fail('All six fresh-and-10000 workloads for protocol 5 must qualify.'); // CHANGE: user-approved matrix retains fresh initialization and large-history cases.
+    const expected = new Set([5].flatMap(protocol => [1, 2, 3].flatMap(campaign => [0, 10000].map(edits => protocol + '/' + campaign + '/' + edits)))); // CHANGE
     for (const run of summary.runs) { // NEW
         if (!expected.delete(run.gardenProtocol + '/' + run.campaignIndex + '/' + run.edits) || run.exitCode !== 0 || !run.qualified || !run.measurementComplete || !run.historyIndependent) fail('Missing, duplicated, or failed campaign workload.'); // NEW
         if ((run.autosaveTimingMode ?? 'real') !== autosaveTimingMode) fail('Mixed autosave timing policies.'); // NEW
         verifyWorkload(read(run.resultFile), run, sourceRoot); // NEW
+        if (run.resultHash !== hash(run.resultFile)) fail('Raw workload evidence changed.'); // NEW
     } // NEW
-    verifyRuntime(project, sourceRoot); // NEW
-    return { accepted: true, reportFile: path.resolve(reportFile), sourceRoot, workloads: 12 }; // CHANGE
+    const candidateHash = verifyRuntime(project, sourceRoot); if (summary.candidateHash !== candidateHash) fail('Candidate manifest identity is missing or changed.'); // CHANGE
+    return { accepted: true, reportFile: path.resolve(reportFile), sourceRoot, candidateHash, workloads: 6 }; // CHANGE
 } // NEW
 
 if (require.main === module) { // NEW

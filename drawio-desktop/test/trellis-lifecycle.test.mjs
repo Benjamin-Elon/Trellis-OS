@@ -31,6 +31,32 @@ test('a later window cancellation preserves every window, draft and transport', 
     assert.equal(f.coordinator.state, 'running'); assert.ok(f.windows.every(win => !win.destroyed)); // NEW
     assert.deepEqual(f.events.map(event => event[0]), ['release', 'release']); // NEW
 }); // NEW
+test('failed coordinator handoff keeps documents and transports alive until the user explicitly chooses Quit anyway', async () => { // NEW
+    const f = fixture({ handoff: async () => ({ complete: false }), confirmHandoff: async () => 'background' }); // NEW
+    assert.equal(await f.coordinator.requestQuit(), false); assert.equal(f.coordinator.state, 'running'); // NEW
+    assert.deepEqual(f.events.map(event => event[0]), ['release', 'release']); assert.ok(f.windows.every(win => !win.destroyed)); // NEW
+    const force = fixture({ handoff: async () => ({ complete: false }), confirmHandoff: async () => 'quit' }); // NEW
+    assert.equal(await force.coordinator.requestQuit(), true); assert.equal(force.events.some(event => event[0] === 'stop'), true); // NEW
+}); // NEW
+test('handoff precedes discard, shares the quit transaction, and revalidates changed document approvals', async () => { // NEW
+    let changed = false, prepared = 0, signal; // NEW
+    const f = fixture({ prepare: async () => ({ revision: ++prepared }), validate: async () => { if (changed) { changed = false; return false; } return true; }, handoff: async options => { signal = options.signal; assert.ok(options.deadline > Date.now()); f.events.push(['handoff']); changed = true; return { complete: true }; } }); // NEW
+    const first = f.coordinator.requestQuit(); assert.equal(first, f.coordinator.requestQuit()); assert.equal(await first, true); // NEW
+    assert.equal(prepared, 3); assert.equal(f.events[0][0], 'handoff'); assert.equal(f.events.findIndex(event => event[0] === 'discard') > 0, true); assert.equal(signal.aborted, true); // NEW
+}); // NEW
+test('a rejected handoff keeps running and reports the failure without discarding documents', async () => { // NEW
+    const f = fixture({ handoff: async () => { throw Error('Checkpoint unavailable'); } }); // NEW
+    assert.equal(await f.coordinator.requestQuit(), false); assert.equal(f.coordinator.state, 'running'); // NEW
+    assert.equal(f.events.some(event => event[0] === 'error' && /Checkpoint/.test(event[1])), true); assert.equal(f.events.some(event => event[0] === 'discard'), false); // NEW
+}); // NEW
+test('a stalled handoff aborts at the thirty-second budget before the background choice', async t => { // NEW
+    t.mock.timers.enable({ apis: ['setTimeout'] }); let signal, confirmation = false; // NEW
+    const f = fixture({ handoff: options => { signal = options.signal; return new Promise(() => {}); }, confirmHandoff: async () => { confirmation = true; return 'background'; } }); // NEW
+    const quitting = f.coordinator.requestQuit(); for (let index = 0; index < 30 && !signal; index++) await Promise.resolve(); assert.ok(signal); // NEW
+    t.mock.timers.tick(29999); await Promise.resolve(); assert.equal(confirmation, false); assert.equal(signal.aborted, false); // NEW
+    t.mock.timers.tick(1); assert.equal(await quitting, false); assert.equal(confirmation, true); assert.equal(signal.aborted, true); // NEW
+    assert.equal(f.events.some(event => event[0] === 'discard' || event[0] === 'stop'), false); // NEW
+}); // NEW
 test('Quit requests share one transaction and stop only after all approvals and discards', async () => { // NEW
     const f = fixture(); const before = Date.now(); // NEW
     const first = f.coordinator.requestQuit(); assert.equal(first, f.coordinator.requestQuit('tray')); // NEW

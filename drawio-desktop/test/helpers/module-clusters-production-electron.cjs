@@ -41,9 +41,10 @@ async function until(check, label) { // NEW
 function finish(code) { // NEW
     if (closing) return; closing = true; clearTimeout(timeout); // NEW
     clearInterval(profileTimer); // NEW
-    const emergency = setTimeout(() => { for(const child of ownedChildren)if(child.exitCode==null)child.kill('SIGKILL');app.exit(code || 1); }, 20000); // NEW
+    const emergency = setTimeout(() => { for(const child of ownedChildren)if(child.exitCode==null)child.kill('SIGKILL');app.exit(code || 1); }, 45000); // CHANGE: allow the thirty-second coordinator handoff and bounded transport stop.
     const confirm = dialog.showMessageBoxSync; // NEW
     dialog.showMessageBoxSync = (...args) => args.at(-1)?.title === 'Confirm' ? 1 : confirm(...args); // NEW
+    dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for this test-owned profile after the handoff attempt.
     app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); for(const child of ownedChildren)if(child.exitCode==null)child.kill('SIGKILL');app.exit(code); }); // NEW
     app.quit(); // NEW
 } // NEW
@@ -92,7 +93,7 @@ app.whenReady().then(async () => { // NEW
         void 0; // NEW
     `); // NEW
     if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
-    if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project }); finish(0); return; } // CHANGE
+    if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project, until }); finish(0); return; } // CHANGE
     await run(fs.readFileSync(path.join(__dirname, 'module-cluster-fixture.js'), 'utf8')); // NEW
     const count = Number(process.env.TRELLIS_CLUSTER_COUNT || 5000); // NEW
     stage = 'production benchmark'; // NEW

@@ -79,6 +79,7 @@ async function initialize() { // NEW
     await until('!!gardenSearch() || [...document.querySelectorAll("button")].some(node=>node.textContent==="Set Garden Settings" && node.offsetWidth>0)', 'initial settings action'); // CHANGE: automatic settings may already be open after cluster creation.
     if (!await run('!!gardenSearch()')) await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Set Garden Settings' && button.offsetWidth>0).click();void 0;`, 'open initial garden settings'); // CHANGE
     await until('!!gardenSearch()', 'initial garden settings'); // CHANGE
+    await until('(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false})()', 'verified coordinator before initial garden settings'); // CHANGE: wait for verified editing availability before applying native settings.
     await run(`gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));gardenSearch().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));const units=[...focusUi.dialog.container.querySelectorAll('select')].find(node=>node.querySelector('option[value=metric]'));units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));[...focusUi.dialog.container.querySelectorAll('button')].find(button=>button.textContent==='OK').click();void 0;`, 'accept initial garden settings'); // CHANGE: select the real city key and finalize its reference manifest instead of assuming city ID 1.
     await until('firstGarden.getAttribute("trellis_reference_pending","")!=="1" && focusUi.dialogs.length===0', 'initial garden references accepted'); // CHANGE
     await run(`new Promise((resolve,reject)=>focusUi.getCurrentFile().save(false,()=>resolve(true),reject))`, 'save configured module'); // CHANGE
@@ -185,7 +186,7 @@ async function verifyInputs(pass) { // NEW
 /** Preserve diagnostics on failure and always stop this profile's owned transports. */ // NEW
 async function finish(code) { // NEW
     if (closing) return; closing = true; clearTimeout(watchdog); // NEW
-    const emergency = setTimeout(() => { for (const child of children) if (child.exitCode == null) child.kill(); app.exit(code || 1); }, 12000); // NEW
+    const emergency = setTimeout(() => { for (const child of children) if (child.exitCode == null) child.kill(); app.exit(code || 1); }, 45000); // CHANGE: allow the thirty-second coordinator handoff and bounded transport stop.
     try { // NEW
         if (win && !win.isDestroyed()) { // NEW
             fs.mkdirSync(output, { recursive: true }); // NEW
@@ -196,6 +197,7 @@ async function finish(code) { // NEW
         } // NEW
     } catch (error) { console.error('Diagnostic capture:', error.message); } // NEW
     dialog.showMessageBoxSync = () => 1; // NEW: discard only this fixture's unsaved sample document.
+    dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for this test-owned profile after the handoff attempt.
     app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); app.exit(code); }); app.quit(); // NEW
 } // NEW
 (async () => { // NEW

@@ -76,6 +76,10 @@ export function createSharingGroup({ getServices, getIdentityStatuses, subscribe
     } // NEW
     return { // NEW
         listStatus: () => [...getIdentityStatuses(), ...getServices().flatMap(service => service.listStatus())], // NEW
+        async handoffCoordinators(input) { // NEW
+            const results = await Promise.allSettled(getServices().map(service => service.handoffCoordinators ? service.handoffCoordinators(input) : Promise.resolve({ complete: true }))); // NEW
+            return { complete: results.every(result => result.status === 'fulfilled' && result.value.complete === true), projects: results.flatMap(result => result.status === 'fulfilled' ? result.value.projects || [] : [{ reason: result.reason.message }]) }; // NEW: identity and legacy transports share one caller-owned handoff budget.
+        }, // NEW
         onStatus: subscribe, // NEW
         setPaused: input => run('setPaused', input), // NEW
         stop: input => run('stop', input || { deadline: Date.now() + 10000 }), // NEW

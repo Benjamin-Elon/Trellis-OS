@@ -43,7 +43,7 @@ export function createProjectTransport(context) { // NEW
         const snapshot = await collaborationStore(canvas).snapshot(), state = inspectDiagram(snapshot.xml); // CHANGE: membership queries need verified state, not projection writes or presentation metadata.
         const user = linked(state, input.userId, input.identityId), users = activeUsers(state); // CHANGE: current authorization is still checked on every query.
         if (users.length === 1) return { available: true, canDelete: !!user.admin, canLeave: false, successors: [], pendingInvitationCount: (state.store.invites || []).filter(i => i.status === 'pending').length }; // NEW
-        if (!SYNC_PROTOCOL.capabilities.handoff) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Coordinator transfer is unavailable until the replacement handoff engine is qualified.' }; // NEW
+        if (!(context.capabilities || SYNC_PROTOCOL.capabilities).handoff) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Coordinator transfer is unavailable until the replacement handoff engine is qualified.' }; // NEW
         let connections; // NEW
         try { await start(); connections = (await api('system/connections')).connections; if (!connections) throw new Error('No connection telemetry.'); } // NEW
         catch (_) { return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Connect to another project member before leaving.' }; } // NEW
@@ -117,7 +117,7 @@ export function createProjectTransport(context) { // NEW
         return p?.type === type && p.shareId === canvas.shareId && p.diagramId === canvas.diagramId && member && verifyRecord(record, member.publicKey) ? member : null; // NEW
     } // NEW
     async function leaveProject(input) { // NEW
-        SYNC_PROTOCOL.requireCapability('handoff'); // NEW: legacy membership transfer cannot strand a v4 successor without an epoch/head.
+        if (!(context.capabilities || SYNC_PROTOCOL.capabilities).handoff) throw Object.assign(new Error('Coordinator handoff is disabled.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW: legacy membership transfer cannot strand a v4 successor without an epoch/head.
         await initialize(); const canvas = known(input.shareId); // NEW
         if (!canvas) throw new Error('Download this project before leaving.'); // NEW
         if (canvas.departureRequestId) { // NEW
@@ -206,20 +206,19 @@ export function createProjectTransport(context) { // NEW
         if (canvas.coordinatorDeviceId !== localId()) return false; // NEW
         const ready = await readOptional(path.join(area(canvas), 'ready', name)), connections = (await api('system/connections')).connections || {}; // NEW
         if (!signedFor(ready, canvas, 'departure-ready') || ready.payload.deviceId !== witness.deviceId || ready.payload.requestId !== r.id || ready.payload.membershipVersion !== canvas.membershipVersion || !resuming && ready.payload.snapshotHash !== digest(state.document.serialize()) || Math.abs(now() - ready.payload.at) >= 30000 || witness.deviceId !== localId() && !connections[witness.deviceId]?.connected || !await capability(canvas, witness)) return false; // CHANGE
-        const coordinatorUser = canvas.members.find(m => m.deviceId === localId())?.userId; // NEW
-        if (!activeAdmin(state, coordinatorUser) && !resuming) return false; // NEW
-        canvas.pendingDeparture = r.id; await persist(); // NEW
-        if (successor && requiresSuccessor) successor.admin = true; // NEW
-        const departed = state.store.users.find(u => u.id === r.userId), alreadyDisabled = departed.disabled; departed.disabled = true; // NEW
-        for (const invite of state.store.invites || []) if (invite.status === 'pending' && (invite.createdBy === r.userId || invite.pendingUserId === r.userId)) invite.status = 'revoked'; // NEW
-        if (!alreadyDisabled) await saveRoster(canvas, state, coordinatorUser); // NEW
-        const nextCoordinator = transfer ? { deviceId: witness.deviceId, publicKey: witness.publicKey } : null; // NEW
-        await publishMembership(canvas, canvas.members.filter(m => m.userId !== r.userId), { nextCoordinator, departure: { requestId: r.id, userId: r.userId, deviceId: r.deviceId, witnessDeviceId: witness.deviceId } }); // NEW
+        canvas.pendingDeparture = r.id; await persist(); // CHANGE
+        if (transfer) { // CHANGE: authorization and successor readiness complete before the original coordinator loses human authority.
+            if (requiresSuccessor) await collaborationStore(canvas).applyDeparture(request, 'promote'); // CHANGE
+            await context.requestCoordinatorHandoff(canvas, new Set(Object.entries(connections).filter(([, observation]) => observation.connected).map(([id]) => id)), witness.deviceId); // CHANGE
+            return false; // CHANGE: the successor must publish and be adopted through the verified epoch engine.
+        } // CHANGE
+        const accepted = await collaborationStore(canvas).applyDeparture(request, 'depart'); // CHANGE: retain the departing person's signature, even after personal logout.
+        await publishMembership(canvas, canvas.members.filter(m => m.userId !== r.userId), { departure: { requestId: r.id, userId: r.userId, deviceId: r.deviceId, witnessDeviceId: witness.deviceId } }, accepted); // CHANGE
         await configureCanvas(canvas); emit(); return true; // NEW
     } // NEW
     /** Orchestrate independent stages without abandoning an interrupted departure. */ // NEW
     async function refresh(canvas) { // NEW
-        if (!SYNC_PROTOCOL.capabilities.handoff) return; // NEW: inactive legacy departure records never enter ordinary v4 polling.
+        if (!(context.capabilities || SYNC_PROTOCOL.capabilities).handoff) return; // NEW: inactive legacy departure records never enter ordinary v4 polling.
         if (canvas.localRemoved || canvas.revoked || canvas.pending) return; // NEW
         await publishCapability(canvas); // NEW
         if (canvas.departureRequestId) { // NEW

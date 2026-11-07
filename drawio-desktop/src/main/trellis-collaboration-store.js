@@ -5,7 +5,7 @@ import { readJson } from './trellis-input-policy.js'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { naming, withProjectName, validateProjectNameChange } from './trellis-project-naming.js'; // NEW
-import { digest, makeId, inspectDiagram, canonical } from './trellis-share-protocol.js'; // CHANGE
+import { SYNC_PROTOCOL, digest, makeId, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
 import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationAcceptance, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { createCurrentStateStore } from './trellis-current-state.js'; // CHANGE: accepted state replaces historical arbitration.
 import { createObjectViews } from './trellis-object-views.js'; // CHANGE
@@ -16,7 +16,7 @@ import { createReferenceSnapshots } from './trellis-reference-snapshots.js'; // 
 import { analyzeDocument } from './trellis-analysis-worker.js'; // NEW
 import { documentContentHash, changedEditingInputs } from './trellis-collaboration-protocol.js'; // CHANGE
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
-export function createCollaborationStore({ canvas, deviceId, keys, profile, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acquireEditing, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
     let nextOperationId = 0, activeOperationId = 0; // NEW
     const timing = sample => { try { onTiming({ operationId: activeOperationId, ...sample }); } catch (_) {} }; // NEW: observers cannot fail a durable operation.
     const sessions = new Map(); // CHANGE
@@ -25,7 +25,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
         if (canvas.protocolVersion !== 5 || !snapshots || typeof snapshots !== 'object' || Array.isArray(snapshots)) throw new Error('Unsupported reference dependencies.'); // NEW
         for (const [hash, value] of Object.entries(snapshots)) { if (references.resolve(hash)) continue; if (!/^[a-f0-9]{64}$/.test(hash) || digest(globalThis.TrellisReferenceCore.canonical(value)) !== hash) throw new Error('Reference snapshot failed content verification.'); await references.publish(value); } // CHANGE: ignored retransmissions cannot replace previously verified immutable bytes.
     } // NEW
-    const current = createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, now, onTiming: timing }); // CHANGE
+    const current = createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, now, onTiming: timing, validateRemote: async proposal => { const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, proposal.targets || []); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
     let queue = Promise.resolve(), latest = null, recoveryPaths = []; // NEW
     const views = createObjectViews({ profile, canvas, writeAtomic, now }); // NEW: private, serialized by this store's existing journal queue.
     const checkpointRetries = new Map(); // NEW: a failed private write must not republish an already accepted local edit on retry.
@@ -34,7 +34,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
     let pendingRefresh = null; // NEW: only adjacent refresh requests may share work.
     function serialized(operation, kind = 'action') { // CHANGE
         const queued = performance.now(), operationId = ++nextOperationId, generation = verificationGeneration; if (kind !== 'refresh') pendingRefresh = null; // CHANGE: mutations fence refresh coalescing.
-        const next = queue.then(() => references.run(async () => { assertGeneration(generation); const started = performance.now(); activeOperationId = operationId; try { return await operation(); } finally { timing({ phase: 'queue', kind, waitMs: started - queued, durationMs: performance.now() - started }); activeOperationId = 0; } })); // CHANGE
+        const next = queue.then(() => references.run(async () => { assertGeneration(generation); const started = performance.now(); activeOperationId = operationId; try { return await withDiagramInspectionCache(operation); } finally { timing({ phase: 'queue', kind, waitMs: started - queued, durationMs: performance.now() - started }); activeOperationId = 0; } })); // CHANGE: cache validated XML only for this operation; current authority, dependency reads and independent mutable DOMs remain unchanged.
         queue = next.catch(() => {}); return next; // CHANGE
     } // CHANGE
     let verificationGeneration = 0; // NEW
@@ -94,7 +94,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
     } // NEW
     function refresh(options = { priority: 'background' }) { // CHANGE
         if (pendingRefresh) return pendingRefresh; // NEW: do not enqueue identical background work repeatedly.
-        const task = serialized(async () => { if (pendingRefresh === task) pendingRefresh = null; const previous = latest; const state = await read(options); latest = previous; await materialize(state); latest = state; return publicState(state); }, 'refresh'); // CHANGE: an arrival during the active read can request one further refresh.
+        const task = serialized(async () => { if (pendingRefresh === task) pendingRefresh = null; const peerDiagnostics = await current.processPeers(); const previous = latest; const state = await read(options); latest = previous; await materialize(state); latest = state; return { ...publicState(state), peerDiagnostics }; }, 'refresh'); // CHANGE: new signed peer slots enter the same accepted-state owner before materialization.
         pendingRefresh = task; task.finally(() => { if (pendingRefresh === task) pendingRefresh = null; }).catch(() => {}); return task; // NEW
     } // CHANGE
     function publicState(state, sessionId, forcePolicy = false) { // CHANGE
@@ -125,6 +125,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
             if (input.kind === 'portable-export') return { ok: true, xml: await references.portable(input.xml) }; // CHANGE: exports capture local draft content without submitting it.
             const cachedRead = ['changes', 'review', 'ack-refresh', 'history-state'].includes(input.kind); // NEW: these read the latest verified state; refresh preparation and every edit re-read the journal.
             let state = cachedRead && latest ? latest : await read(input.retry === true), journalChanged = false, projection, stagedRecovery; const authorityContext = { at: now() }; // CHANGE: local checks use an explicit operation time.
+            try { // CHANGE: expected remote outcomes remain structured data across IPC.
             assertActor(actor, generation); // NEW
             const wireRequestHash = input.transaction ? digest(canonical({ userId, transaction: input.transaction, usersPolicyAction: !!input.usersPolicyAction, explicitRefresh: !!input.explicitRefresh })) : null; // CHANGE: retry identity is independent of an already advanced view.
             if (input.transaction) { // CHANGE: only the coordinator chooses the remembered base and derives authority and dependency targets.
@@ -208,6 +209,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
                 return { ok: true, ...result, objectViews: 1, collaboration: publicState(state, actor.sessionId, ['open-view', 'reset-view', 'get'].includes(input.kind) ? 'reset' : false) }; // CHANGE
             } // NEW
             if (input.kind === 'history-state') return { ok: true, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // NEW
+            if (input.kind === 'archive-page') return { ok: true, ...await current.archivePage({ epoch: input.epoch, before: input.before, limit: input.limit }), collaboration: publicState(state, actor.sessionId) }; // NEW: archive reads remain explicit and behind the normal authenticated project boundary.
             if (input.explicitRefresh && ['claim', 'save'].includes(input.kind) && !views.get(actor)) return { ok: false, reason: 'Open or explicitly recover your remembered objects before editing.', collaboration: publicState(state, actor.sessionId) }; // NEW
             if (input.kind === 'get') { // NEW
                 projection = await materialize(state); // CHANGE
@@ -309,7 +311,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
                         const edit = await current.append(actor, 'save', { id, targets: delta.targets, changes: delta.changes, ...(clientRequestHash ? { clientRequestHash } : {}), ...(accountSetup ? { usersPolicyAction: true } : {}) }); // CHANGE
                         state = await read(); const rejection = state.rejected.find(r => r.id === edit.id); // NEW
                         if (rejection) { const recoveryPath = await preserve(input.xml, rejection.reason); const ended = delta.targets.filter(key => !state.holds.some(hold => hold.key === key && hold.sessionId === actor.sessionId)); return { ok: false, ...rejection, ...(ended.length ? { code: 'HOLD_LOST', targets: ended } : {}), recoveryPath, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
-                        if (!state.accepted.includes(edit.id)) throw new Error('Changes are preserved locally but are waiting for missing predecessor records.'); // NEW
+                        if (!await current.receipt(edit.id)) throw new Error('Changes are preserved locally but are waiting for missing predecessor records.'); // CHANGE: a peer acceptance remains valid after a later edit supersedes its current attribution.
                     } // NEW
                 } // NEW
             } else throw new Error('Unsupported collaboration action.'); // NEW
@@ -328,7 +330,15 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
                 await writeAtomic(path.join(profile, 'recovery', canvas.shareId, 'index.json'), JSON.stringify(retained)); // NEW
                 recoveryPaths = retained; await fs.unlink(stagedRecovery); // NEW
             } // NEW
-            return { ok: true, projection, resolution: input.resolution, xml: input.explicitRefresh ? undefined : state.xml, objectViews: 1, collaboration: publicState(state, actor.sessionId, input.kind === 'get' ? 'reset' : input.kind === 'save') }; // CHANGE: initialization recovers the full authority context; routine saves use bounded deltas.
+            return { ok: true, ...(input.kind === 'save' ? { submissionStatus: 'accepted', localComplete: true } : {}), projection, resolution: input.resolution, xml: input.explicitRefresh ? undefined : state.xml, objectViews: 1, collaboration: publicState(state, actor.sessionId, input.kind === 'get' ? 'reset' : input.kind === 'save') }; // CHANGE: accepted intent is cleared only after projection and view persistence.
+            } catch (error) { // CHANGE
+                if (!['CONFLICT', 'PEER_REJECTED', 'PEER_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) throw error; // CHANGE: unexpected storage and programming failures are not terminal domain outcomes.
+                state = await read(); // CHANGE: review uses the newly verified coordinator position.
+                const recoveryPath = stagedRecovery || (input.xml ? await preserve(input.xml, error.message) : undefined); // CHANGE
+                const submissionStatus = error.code === 'CONFLICT' ? 'conflict' : error.code === 'PEER_REJECTED' ? 'rejected' : 'awaiting'; // CHANGE
+                const review = submissionStatus === 'conflict' && input.baseXml && input.xml ? reviewDraft(input.baseXml, input.xml, state.xml) : undefined; // CHANGE
+                return { ok: false, code: error.code, submissionStatus, localComplete: false, reason: error.message, recoveryPath, ...(review ? { review } : {}), collaboration: publicState(state, actor.sessionId) }; // CHANGE
+            } // CHANGE
         }); // NEW
     } // NEW
     /** Remove ownership immediately, then release the captured generation without touching a replacement session. */ // NEW
@@ -340,5 +350,9 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, now 
             serialized(async () => { const state = await read(); await current.append(actor, 'release', {}); }).catch(() => {}); // NEW
         } // NEW
     } // NEW
-    return { initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, saveRecovery: (xml, editorDrafts = []) => serialized(async () => { await read(); const recoveryPath = await preserve(xml, 'Manually saved recovery copy.', editorDrafts); return { recoveryPath, filename: path.basename(recoveryPath), editorDataPath: recoveryPaths.at(-1).editorDataPath }; }), flush: () => queue, forget }; // CHANGE
+    async function submitMembership(callerId, userId, fields) { // NEW
+        const captured = structuredClone(fields), actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; actor.assertActive = () => assertActor(actor, generation); // NEW
+        return serialized(async () => { actor.assertActive(); return current.submitMembership(actor, captured); }); // NEW
+    } // NEW
+    return { updateBackup: (backup, userId) => serialized(async () => { await current.updateBackup(backup, userId); const state = await read(); latest = state; onVerified(state); return state.backupConsents || []; }), acceptedReceipt: current.signedReceipt, applyAccess: grant => serialized(async () => { await current.applyAccess(grant); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), applyDeparture: (departure, stage) => serialized(async () => { await current.applyDeparture(departure, stage); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), processReconciliation: (record, budget) => serialized(async () => { const result = await current.processReconciliation(record, budget); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileCoordinator: record => serialized(async () => { const before = await read(); await preserve(before.xml, 'Coordinator branch retained before deterministic reconciliation.'); const result = await current.reconcileCoordinator(record); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileSources: (sources, recoveryXml) => serialized(async () => { if (recoveryXml) await preserve(recoveryXml, 'Divergent coordinator edits retained before reconciliation.'); const result = await current.reconcileSources(sources); const state = await read(); await materialize(state); return result; }), submitCommunityCommand: (userId, command) => serialized(() => current.submitCommunityCommand({ userId, sessionId: 'community-command' }, command)), coordinationEvidence: current.coordinationEvidence, submitMembership, submissionPage: current.submissionPage, initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, coordinationPosition: current.coordinationPosition, coordinatorReadiness: current.readyForCoordinator, beginCoordinatorHandoff: current.beginCoordinatorHandoff, adoptCoordinator: record => serialized(async () => { const state = await current.adoptCoordinator(record); await materialize(state); latest = state; onVerified(state); return publicState(state); }), cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, saveRecovery: (xml, editorDrafts = []) => serialized(async () => { await read(); const recoveryPath = await preserve(xml, 'Manually saved recovery copy.', editorDrafts); return { recoveryPath, filename: path.basename(recoveryPath), editorDataPath: recoveryPaths.at(-1).editorDataPath }; }), flush: () => queue, forget }; // CHANGE
 } // NEW

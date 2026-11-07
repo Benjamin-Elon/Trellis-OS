@@ -206,13 +206,13 @@ test('pending invitations survive guide closure, ignore project filters and upda
 test('Open project completes under the watched file, retries PIN proof without reloading and saves before library registration', async () => { // NEW
     const f = fixture(); f.setSession({ identityId: 'alice', generation: 1, username: 'Alice' }); const order = []; let reads = 0; // NEW
     const request = { id: 'request', label: 'Garden', email: 'member@example.org', displayName: 'Member', state: 'ready', path: '/joined.drawio' }; // NEW
-    f.window.trellisGardenJoin = { list: async () => ({ requests: [request] }), resume: async () => request, prepare: async () => { order.push('prepare'); assert.equal(f.ui.getCurrentFile().fileObject.path, request.path); return { ...request, identityId: 'alice', userId: 'member' }; }, complete: async () => { order.push('register'); return { state: 'complete' }; } }; // NEW
+    f.window.trellisGardenJoin = { list: async () => ({ requests: [request] }), resume: async () => request, prepareOpen: async input => { assert.equal(input.id, request.id); order.push('verify'); return { ok: true, path: request.path }; }, prepare: async () => { order.push('prepare'); assert.equal(f.ui.getCurrentFile().fileObject.path, request.path); return { ...request, identityId: 'alice', userId: 'member' }; }, complete: async () => { order.push('register'); return { state: 'complete' }; } }; // CHANGE
     f.window.Trellis = { users: { async finishIdentityJoin(input) { if (!input.pin) return { ok: false, needsPin: true, reason: 'Enter your existing project PIN' }; assert.equal(input.pin, '5678'); order.push('authenticate'); return { ok: true }; } }, sharing: { async refresh() { order.push('refresh'); } } }; // NEW
     f.window.LocalFile.prototype.save = function(_revision, success) { order.push('save'); success(); }; // NEW
     f.ui.readGraphFile = success => { reads++; success({ path: request.path }, '<mxGraphModel><root><mxCell id="0"/></root></mxGraphModel>', {}, 'Joined.drawio'); }; // NEW
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); let guide = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-join-guide'); [...guide.querySelectorAll('button')].find(b => b.textContent === 'Resume invitation').click(); await tick(); [...guide.querySelectorAll('button')].find(b => b.textContent === 'Open project').click(); await tick(); await tick(); // NEW
     guide = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-join-guide'); const pin = guide.querySelector('input[type=password]'); assert.ok(pin); pin.value = '5678'; [...guide.querySelectorAll('button')].find(b => b.textContent === 'Retry finishing join').click(); await tick(); await tick(); // NEW
-    assert.deepEqual(order, ['prepare', 'prepare', 'authenticate', 'refresh', 'save', 'register']); assert.equal(reads, 1); assert.equal(pin.value, ''); assert.equal(f.ui.dialog, null); // NEW
+    assert.deepEqual(order, ['verify', 'prepare', 'prepare', 'authenticate', 'refresh', 'save', 'register']); assert.equal(reads, 1); assert.equal(pin.value, ''); assert.equal(f.ui.dialog, null); // CHANGE
 }); // NEW
 
 test('identity switching clears invitation drafts and ignores late preview and request results', async () => { // NEW
@@ -890,6 +890,18 @@ test('project creation seeds through existing mechanics and Shared additionally 
         assert.equal(mechanics.invited.length, kind === 'Shared' ? 1 : 0); assert.equal(f.ui.getCurrentFile().fileObject.path, '/created'); // NEW
     } // NEW
 }); // NEW
+test('starter initialization waits for coordinator readiness and cancels after a document change', async () => { // NEW
+    for (const changeDocument of [false, true]) { // NEW
+        const f = await loginFixture(), mechanics = creationMechanics(f), clock = homeClock(f); let available = false; // NEW
+        f.window.Trellis.sharing = { whenDocumentReady: async () => {}, getInfo: () => ({ editingAvailability: { available } }), getStatus: () => ({ editingAvailability: { available } }), refresh: async () => {} }; // NEW
+        f.setSession({ identityId: 'alice', username: 'Alice' }); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); await tick(); // NEW
+        f.window.trellisGardenLibrary.create = async () => ({ path: '/waiting-for-coordinator', entry: { name: 'Waiting garden' } }); // NEW
+        f.find('Create New Private Garden Project').click(); f.window.document.querySelector('input[aria-label="Project name"]').value = 'Waiting garden'; f.find('Create project').click(); await tick(); // NEW
+        assert.deepEqual(mechanics.seeded, []); if (changeDocument) f.setCurrent({ isModified: () => false }); else available = true; // NEW
+        await clock.advance(100); await tick(); assert.deepEqual(mechanics.seeded, changeDocument ? [] : ['garden']); assert.equal(mechanics.saved.length, changeDocument ? 0 : 1); // NEW
+    } // NEW
+}); // NEW
+
 test('creation cancellation does not create, and a failed opening retries without duplicate creation', async () => { // NEW
     const f = await loginFixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); await tick(); // NEW
     let created = 0; f.window.trellisGardenLibrary.create = async () => { created++; return { path: '/created' }; }; // NEW
@@ -1239,3 +1251,19 @@ test('switching community paths during a descriptor read retains its completion 
     release({ gardens: [{ diagramId: 'late', name: 'Loaded current garden', available: true, canRename: true, source: 'library' }] }); await tick(); await tick();
     assert.equal(request.loading, false); assert.equal(select.value, 'late'); assert.equal(select.selectedOptions[0].disabled, false); assert.equal(form.querySelector('[type=submit]').disabled, false);
 });
+
+test('directory reviews page safely and redo preserves the form until durable acceptance', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', generation: 1, username: 'Alice' }); let accepted, sent, pages = 0; // CHANGE
+    const community = { id: 'community', name: 'Current name', description: 'Current description', canAdminister: true, administrators: ['alice'], memberIds: ['alice'], gardens: [], admissions: [] }; // CHANGE
+    f.window.trellisGardenCommunities = { onStatus() {}, listRequests: async () => ({ requests: [] }), list: async () => ({ communities: [community] }), listDirectoryReviews: async input => { pages++; return input.after ? { entries: [], next: null } : { entries: [{ id: 'review-id', sourceId: 'source', actorIdentityId: '<img src=x onerror=alert(1)>', kind: 'details', data: { name: '<script>unsafe</script>' }, canRedo: true }], next: 'review-id' }; }, resolveDirectoryReview: async input => { sent = input; return new Promise(resolve => { accepted = resolve; }); } }; // CHANGE
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // CHANGE
+    const find = (root, label) => [...root.querySelectorAll('button')].find(button => button.textContent === label); // CHANGE
+    assert.equal(pages, 0); find(state.communitiesRows, 'Review community changes').click(); await tick(); // CHANGE
+    assert.equal(pages, 1); assert.equal(state.actionPanel.querySelector('img,script'), null); assert.match(state.actionPanel.textContent, /<script>unsafe/); // CHANGE
+    find(state.actionPanel, 'More changes').click(); await tick(); assert.equal(pages, 2); // CHANGE
+    find(state.actionPanel, 'Redo').click(); const form = state.actionPanel.querySelector('form'); // CHANGE
+    assert.equal(form.querySelector('[aria-label="Community name"]').value, 'Current name'); // CHANGE
+    form.querySelector('[aria-label="Community name"]').value = 'Reviewed name'; form.requestSubmit(); await tick(); // CHANGE
+    assert.equal(form.isConnected, true); assert.equal(sent.reviewId, 'review-id'); assert.equal(sent.data.name, 'Reviewed name'); assert.equal(sent.action, 'redo'); // CHANGE
+    accepted({ ok: true }); await tick(); assert.equal(form.isConnected, false); // CHANGE
+}); // CHANGE

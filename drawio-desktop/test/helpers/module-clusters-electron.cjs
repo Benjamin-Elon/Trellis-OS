@@ -197,6 +197,6 @@ app.whenReady().then(async()=>{ // NEW
         if(process.argv.includes('--profile')) { const {profile}=await win.webContents.debugger.sendCommand('Profiler.stop');const directory=path.resolve(__dirname,'../../.test-artifacts/module-clusters');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,baseline?'baseline.cpuprofile':'renderer.cpuprofile'),JSON.stringify(profile)); } // NEW
         win.destroy();if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));} // NEW
     } // NEW
-    app.exit(0); // NEW: the isolated graph fixture has released its window, HTTP sockets and profiling output.
+    await new Promise(resolve => setImmediate(resolve)); app.exit(0); // CHANGE: leave the renderer-destruction callback before ending Electron's native execution scope.
 }).catch(error=>{console.error(error.stack||error);app.exit(1);}); // NEW
 

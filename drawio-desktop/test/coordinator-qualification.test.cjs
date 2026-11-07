@@ -1,10 +1,10 @@
 /** Qualification cannot be unlocked by incomplete samples, summary flags, or changed runtime sources. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'); // NEW
-const { verifyQualification } = require('../scripts/check-coordinator-qualification.cjs'); // NEW
+const { verifyQualification, verifyRuntime } = require('../scripts/check-coordinator-qualification.cjs'); // CHANGE
 const operations = ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation']; // NEW
 /** Execute the benchmark's actual I/O guard so a missing protocol path cannot silently report zero scans. */ // NEW
-for (const protocol of [4, 5]) test('archive audit blocks covered reads and enumeration in protocol ' + protocol, async () => { // NEW
+for (const protocol of [5]) test('archive audit blocks covered reads and enumeration in protocol ' + protocol, async () => { // CHANGE
     const parser = require('@babel/parser'), traverse = require('@babel/traverse').default, vm = require('node:vm'); // NEW
     const source = await fs.readFile(path.join(__dirname, 'helpers/garden-save-performance-electron.cjs'), 'utf8'); let guard; // NEW
     traverse(parser.parse(source), { noScope: true, AssignmentExpression(entry) { const node = entry.node; if (node.left.object?.name === 'fs' && node.left.property?.name === 'method' && node.right.type === 'FunctionExpression') guard = source.slice(node.right.start, node.right.end); } }); // NEW
@@ -24,7 +24,7 @@ async function fixture(t, timingMode) { // CHANGE: optional versioned scheduling
     const project = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-qualification-')), sourceRoot = path.join(project, 'frozen'); // NEW
     t.after(async () => { assert.equal(path.dirname(project), path.resolve(os.tmpdir())); assert.ok(path.basename(project).startsWith('trellis-qualification-')); await fs.rm(project, { recursive: true, force: true }); }); // NEW
     const locations = { 'main/contract.js': 'src/main/contract.js', 'package.json': 'package.json', 'package-lock.json': 'package-lock.json', 'mxClient.js': 'drawio/src/main/webapp/mxgraph/mxClient.js', 'index.html': 'drawio/src/main/webapp/index.html' }; // NEW
-    for (const directory of ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'test/helpers']) await fs.mkdir(path.join(project, directory), { recursive: true }); // NEW
+    for (const directory of ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'test/helpers', 'scripts']) await fs.mkdir(path.join(project, directory), { recursive: true }); // CHANGE
     const manifest = {}; // NEW
     for (const [relative, filename] of Object.entries(locations)) { // NEW
         const contents = 'source fixture: ' + relative, original = path.join(project, filename), frozen = path.join(sourceRoot, relative); // NEW
@@ -32,9 +32,9 @@ async function fixture(t, timingMode) { // CHANGE: optional versioned scheduling
         await fs.writeFile(original, contents); await fs.writeFile(frozen, contents); manifest[relative] = crypto.createHash('sha256').update(contents).digest('hex'); // NEW
     } // NEW
     await fs.writeFile(path.join(sourceRoot, 'manifest.json'), JSON.stringify(manifest)); // NEW
-    const summary = { complete: true, accepted: true, requestedCampaigns: 3, protocols: [4, 5], editCounts: [0, 10000], sampleCount: 30, targetMs: 5000, sourceRoot, runs: [] }; // NEW
+    const summary = { complete: true, accepted: true, candidateHash: verifyRuntime(project, sourceRoot), requestedCampaigns: 3, protocols: [5], editCounts: [0, 10000], sampleCount: 30, targetMs: 5000, sourceRoot, runs: [] }; // CHANGE
     if (timingMode) summary.autosaveTimingMode = timingMode; // NEW
-    for (const gardenProtocol of [4, 5]) for (const campaignIndex of [1, 2, 3]) for (const edits of [0, 10000]) { // NEW
+    for (const gardenProtocol of [5]) for (const campaignIndex of [1, 2, 3]) for (const edits of [0, 10000]) { // CHANGE
         const resultFile = path.join(project, 'protocol-' + gardenProtocol + '-run-' + campaignIndex + '-' + edits + '.json'); // NEW
         const rendererTimings = operations.flatMap(operation => Array.from({ length: 30 }, () => ({ phase: 'save UI completion', operation }))).concat(Array.from({ length: 30 }, () => ({ phase: 'save queue', automatic: true }))); // NEW
         const workload = { gardenProtocol, mode: 'shared', productionService: true, historicalContentRevisions: edits, archiveAudit: { archiveScans: 0, historicalRecordsRead: 0 }, timings: [{ phase: 'read', replayCount: 0, historicalRecordsRead: 0 }], autosaveScheduling: Array(30).fill(20000), rendererTimings, samples: Object.fromEntries(operations.map(name => [name, Array(30).fill(1000)])) }; // CHANGE: qualification independently requires the twenty-second production quiet period.
@@ -43,19 +43,19 @@ async function fixture(t, timingMode) { // CHANGE: optional versioned scheduling
             workload.autosaveTiming = { version: 1, mode: timingMode, records: Array.from({ length: 30 }, (_, sampleIndex) => { const controlled = timingMode === 'split' && sampleIndex > 0; return { sampleIndex, mode: controlled ? 'controlled' : 'real', wallWaitMs: controlled ? 0.01 : 20000, quietAdvanceMs: controlled ? 20000 : 0, remainingBeforeMs: 19999, remainingAfterMs: 0, executionAdvanceMs: 0 }; }) }; // NEW
         } // NEW
         await fs.writeFile(resultFile, JSON.stringify({ complete: true, accepted: true, sampleCount: 30, recordCount: edits, sourceRoot, cases: [workload] })); // NEW
-        summary.runs.push({ ...(timingMode ? { autosaveTimingMode: timingMode } : {}), gardenProtocol, campaignIndex, edits, exitCode: 0, qualified: true, measurementComplete: true, historyIndependent: true, resultFile }); // NEW
+        summary.runs.push({ ...(timingMode ? { autosaveTimingMode: timingMode } : {}), gardenProtocol, campaignIndex, edits, exitCode: 0, qualified: true, measurementComplete: true, historyIndependent: true, resultFile, resultHash: crypto.createHash('sha256').update(await fs.readFile(resultFile)).digest('hex') }); // CHANGE
     } // NEW
     const reportFile = path.join(project, 'summary.json'), writeSummary = () => fs.writeFile(reportFile, JSON.stringify(summary)); await writeSummary(); // NEW
     return { project, sourceRoot, reportFile, summary, writeSummary }; // NEW
 } // NEW
 
 test('complete source-bound qualification opens the gate', async t => { // NEW
-    const f = await fixture(t); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 12); // NEW
+    const f = await fixture(t); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 6); // NEW
 }); // NEW
 test('longer scheduling waits qualify with autosave execution at the five-second p95 limit', async t => { // NEW
     const f = await fixture(t), filename = f.summary.runs[0].resultFile, result = JSON.parse(await fs.readFile(filename, 'utf8')); // NEW
     result.cases[0].autosaveScheduling = Array(30).fill(20001); result.cases[0].samples.autosave = Array(30).fill(5000); // NEW: scheduling is excluded from execution timing.
-    await fs.writeFile(filename, JSON.stringify(result)); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 12); // NEW
+    await fs.writeFile(filename, JSON.stringify(result)); f.summary.runs[0].resultHash = crypto.createHash('sha256').update(await fs.readFile(filename)).digest('hex'); await f.writeSummary(); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 6); // CHANGE
 }); // NEW
 for (const [name, mutate] of [ // NEW
     ['a single 19,999 ms wait', workload => { workload.autosaveScheduling[29] = 19999; }], // NEW
@@ -77,7 +77,7 @@ test('autosave scheduling rejects a non-finite numeric measurement', async t => 
 }); // NEW
 test('partial campaigns and duplicated history sizes cannot qualify', async t => { // NEW
     const f = await fixture(t); f.summary.complete = false; await f.writeSummary(); // NEW
-    assert.throws(() => verifyQualification(f.project, f.reportFile), /All twelve/); // NEW
+    assert.throws(() => verifyQualification(f.project, f.reportFile), /All six/); // NEW
     f.summary.complete = true; f.summary.runs[1].edits = 0; await f.writeSummary(); // NEW
     assert.throws(() => verifyQualification(f.project, f.reportFile), /duplicated/); // NEW
 }); // NEW
@@ -101,7 +101,16 @@ test('changed or newly added runtime sources invalidate previous performance evi
 
 test('large-history results cannot replace required fresh-project workloads', async t => { // NEW
     const f = await fixture(t); f.summary.editCounts = [10000]; f.summary.runs = f.summary.runs.filter(run => run.edits === 10000); await f.writeSummary(); // NEW
-    assert.throws(() => verifyQualification(f.project, f.reportFile), /All twelve/); // NEW
+    assert.throws(() => verifyQualification(f.project, f.reportFile), /All six/); // NEW
+}); // NEW
+test('altered raw samples cannot reuse a previous result digest even while p95 passes', async t => { // NEW
+    const f = await fixture(t), filename = f.summary.runs[0].resultFile, raw = JSON.parse(await fs.readFile(filename, 'utf8')); // NEW
+    raw.cases[0].samples.manual[0] = 999; await fs.writeFile(filename, JSON.stringify(raw)); // NEW
+    assert.throws(() => verifyQualification(f.project, f.reportFile), /Raw workload evidence changed/); // NEW
+}); // NEW
+test('a missing candidate identity cannot qualify otherwise complete evidence', async t => { // NEW
+    const f = await fixture(t); delete f.summary.candidateHash; await f.writeSummary(); // NEW
+    assert.throws(() => verifyQualification(f.project, f.reportFile), /Candidate manifest identity/); // NEW
 }); // NEW
 test('resumed evidence is rechecked against raw samples instead of its prior success flag', async t => { // NEW
     const f = await fixture(t), run = f.summary.runs[0], raw = JSON.parse(await fs.readFile(run.resultFile, 'utf8')); run.reusedFrom = 'previous-summary.json'; raw.cases[0].samples.manual = Array(30).fill(5001); // NEW
@@ -109,7 +118,7 @@ test('resumed evidence is rechecked against raw samples instead of its prior suc
 }); // NEW
 
 for (const mode of ['split', 'real']) test('versioned ' + mode + ' scheduling qualifies only with matching raw evidence', async t => { // NEW
-    const f = await fixture(t, mode); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 12); // NEW
+    const f = await fixture(t, mode); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 6); // NEW
 }); // NEW
 for (const [name, mutate] of [ // NEW
     ['short real wait', timing => { timing.records[0].wallWaitMs = 19999; }], // NEW

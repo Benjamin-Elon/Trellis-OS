@@ -149,7 +149,7 @@ export function hasCanvasAccess(state, userId, now = Date.now()) {
 }
 /** Sharing handoff blocks always identify the current protocol. */ // CHANGE
 export function encodeBlock(kind, payload) {
-    return `-----BEGIN TRELLIS ${kind}-----\n${Buffer.from(JSON.stringify({ schema: 2, ...payload })).toString('base64')}\n-----END TRELLIS ${kind}-----`; // CHANGE
+    return `-----BEGIN TRELLIS ${kind}-----\n${Buffer.from(JSON.stringify({ schema: 2, contractRevision: SYNC_PROTOCOL.contractRevision, ...payload })).toString('base64')}\n-----END TRELLIS ${kind}-----`; // CHANGE
 }
 export function decodeBlock(kind, text) {
     if (typeof text !== 'string' || text.length > 65536) throw new Error('Invalid Trellis sharing block.');
@@ -158,7 +158,7 @@ export function decodeBlock(kind, text) {
     const raw = text.slice(text.indexOf(start) + start.length, text.indexOf(end)).trim();
     if (!text.includes(start) || !text.includes(end) || !/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw new Error('Paste the complete Trellis sharing block.');
     const result = parseJson(Buffer.from(raw, 'base64').toString(), LIMITS.invitation); // CHANGE
-    if (result.schema !== 2 || !SYNC_PROTOCOL.supportedGardens.includes(result.protocolVersion)) throw new Error('Unsupported Trellis sharing protocol. Only version 4 and 5 invitations and replies are supported.'); // CHANGE
+    if (result.schema !== 2 || result.contractRevision !== SYNC_PROTOCOL.contractRevision || !SYNC_PROTOCOL.supportedGardens.includes(result.protocolVersion)) throw new Error('Unsupported Trellis sharing protocol. Only version 5 invitations and replies using the current contract are supported.'); // CHANGE
     safeId(result.shareId);
     safeId(result.diagramId);
     if (typeof result.deviceId !== 'string' || !/^[A-Z2-7-]{63}$/.test(result.deviceId)) throw new Error('Invalid Syncthing device ID.');

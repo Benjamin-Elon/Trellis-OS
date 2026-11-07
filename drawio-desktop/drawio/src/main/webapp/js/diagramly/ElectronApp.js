@@ -1473,10 +1473,11 @@ mxStencilRegistry.allowEval = false;
 
 	/** Prepare native Browse, recent-file and tray opening before choosing the projection path or its drafts. */ // NEW
 	var readVerifiedGraphFile = App.prototype.readGraphFile; // NEW
-	App.prototype.readGraphFile = function(fn, fnErr, path, noDraftCheck) { // NEW
+	App.prototype.readGraphFile = function(fn, fnErr, path, noDraftCheck, opening) { // CHANGE
 		if (!/\.drawio$/i.test(path) || !window.trellisGardenLibrary?.prepareOpen) return readVerifiedGraphFile.apply(this, arguments); // NEW
 		var previousFile = this.getCurrentFile(), previousStatus = this.editor.status; this.editor.setStatus('Checking garden…'); // NEW
-		return window.trellisGardenLibrary.prepareOpen({ path: path }).then(prepared => { // NEW
+		var preparation = opening?.joinRequest ? window.trellisGardenJoin.prepareOpen(opening.joinRequest) : window.trellisGardenLibrary.prepareOpen({ path: path }); // CHANGE: an approved first join is verified before its library entry exists.
+		return preparation.then(prepared => { // CHANGE
 			if (this.editor.status === 'Checking garden…') this.editor.setStatus(previousStatus); // NEW
 			if (this.getCurrentFile() !== previousFile) throw new Error('The document changed while checking this garden. Retry opening it.'); // NEW
 			return readVerifiedGraphFile.call(this, fn, fnErr, prepared?.path || path, noDraftCheck); // NEW

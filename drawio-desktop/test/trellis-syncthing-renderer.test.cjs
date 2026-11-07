@@ -30,7 +30,7 @@ function harness(t, options = {}) {
         fileSaved(saved, descriptor, success) { success(); },
         save(revision, success, error) { originalSaves++; this.data = xml; this.modified = false; this.fileSaved(xml, null, success, error); }
     };
-    const info = { protocolVersion: options.localOnly ? 2 : 4, ok: true, managed: !options.localOnly, localOnly: !!options.localOnly, reason: options.localOnly ? 'Sharing is disabled for this old project.' : '', shareId: 'share', diagramId: 'diagram', diagramPath: 'C:/shared/Canvas.drawio', filename: 'Canvas.drawio', folderPath: 'C:/shared', assetBaseUrl: 'file:///C:/shared/' }; // CHANGE
+    const info = { protocolVersion: options.localOnly ? 2 : window.TrellisSyncContract.garden, projectFormat: 1, ok: true, managed: !options.localOnly, localOnly: !!options.localOnly, reason: options.localOnly ? 'Sharing is disabled for this old project.' : '', shareId: 'share', diagramId: 'diagram', diagramPath: 'C:/shared/Canvas.drawio', filename: 'Canvas.drawio', folderPath: 'C:/shared', assetBaseUrl: 'file:///C:/shared/' }; // CHANGE: isolate full-document UI orchestration; native protocol-5 suites exercise compact transactions.
     const state = { ...info, state: options.localOnly ? 'localOnly' : 'upToDate', connectedCollaborators: options.localOnly ? 0 : 2 }; // CHANGE
     const users = { getCurrentUser: () => ({ id: 'alice' }), isAdmin: () => false, revalidateCurrentSession: () => calls.push({ revalidate: true }), listUsers: () => [] };
     const history = { getDiagramId: () => 'diagram', applyRemoteBaseline: () => calls.push({ baseline: true }), flushForSharing: async () => ({ revision: { id: 'saved-head', diagramHistoryId: 'diagram', actorUserId: 'alice' }, snapshot: { snapshotId: 'saved-snapshot' } }), importShared: async entry => calls.push({ imported: entry }) };
@@ -650,7 +650,7 @@ test('explicit naming notifications do not patch accepted content into the stale
     assert.equal(h.ui.getFileData(), 'Displayed view'); assert.equal(h.calls.some(call => call.apply), false);
 });
 
-test('old diagrams retain native local editing, watching and assets while sharing commands stay disabled', async t => { // CHANGE
+test('old diagrams retain native local editing, watching and assets while reviewed re-sharing can be canceled', async t => { // CHANGE
     const timers = [], h = harness(t, { localOnly: true, timers }); await settle(); // CHANGE
     assert.equal(h.sharing.getInfo().managed, false); assert.equal(h.sharing.describeStatus(), 'Local only · Sharing off'); // CHANGE
     h.setXml('edited local diagram'); h.current.modified = true; await new Promise((resolve, reject) => h.current.save(false, resolve, reject)); // CHANGE
@@ -658,7 +658,8 @@ test('old diagrams retain native local editing, watching and assets while sharin
     h.ui.handleFileChange({ mtimeMs: 2 }, { mtimeMs: 1 }, h.current); await timers[0].callback(); await settle(); // CHANGE
     assert.ok(h.calls.some(call => call.nativeReload)); assert.equal(h.calls.some(call => call.collaboration || call.export || call.imported || call.setup), false); // CHANGE
     assert.equal(h.graph.getImage({ image: 'assets/0123456789abcdef.png' }), 'file:///C:/shared/assets/0123456789abcdef.png'); // CHANGE
-    await assert.rejects(h.sharing.ensureManaged(), /Sharing is disabled/); await assert.rejects(h.sharing.prepareInvite({}), /Sharing is disabled/); // CHANGE
+    const reviews = []; h.bridge.reshareCanvas = async input => { reviews.push(input.operation); assert.equal(input.operation, 'preview'); return { assetCount: 1, reviewToken: 'reviewed-source' }; }; h.ui.confirm = (_message, _approve, cancel) => cancel(); // CHANGE
+    await assert.rejects(h.sharing.ensureManaged(), /Re-sharing cancelled/); await assert.rejects(h.sharing.prepareInvite({}), /Sharing is disabled/); assert.deepEqual(reviews, ['preview']); // CHANGE: cancellation never commits a new share or invitation.
     await h.sharing.showSharingDialog(); assert.match(h.window.document.body.textContent, /Sharing is disabled/); // CHANGE
     assert.equal([...h.window.document.querySelectorAll('button')].some(button => /Pause syncing|Resume syncing|Add another computer|Approve a computer/.test(button.textContent)), false); // CHANGE
 }); // CHANGE

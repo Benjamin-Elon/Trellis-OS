@@ -1,6 +1,6 @@
 # Collaboration release execution
 
-Implementation starts from revision `dd2d6ba76daef18ef3215659f6a586d2eef60268` in the isolated `collaboration-release` worktree. The shared checkout and earlier saving-release candidate are retained. The original shared checkout retains its existing capability settings. The isolated unpublished candidate enables peer delivery, communities, takeover, backup and handoff together for qualification. <!-- NEW -->
+Integration began from revision `dd2d6ba76daef18ef3215659f6a586d2eef60268` in the retained `collaboration-release` worktree, on branch `codex/collaboration-integration`. The combined implementation preserves main’s loading, settings, editor-draft and canvas improvements and enables peer delivery, communities, takeover, backup and handoff together under garden protocol 5 and community protocol 2. Historical candidates and reports remain retained. <!-- CHANGE -->
 
 ## Integration qualification <!-- CHANGE -->
 
@@ -13,6 +13,25 @@ Local Windows validation gates the merge; the existing cross-platform gate still
 The first combined repository run retained 3,708 passes, 41 failures, and no skips or cancellations under `integration-1794103607378`. Renderer fixtures now explicitly use the supported full-document fallback, first-open scenarios confirm required settings, and native protocol fixtures serialize their validated protocol. Keyboard badge coverage waits for actual native traversal. Canvas assertions follow the reusable three-option dropdown; its trigger now shrinks at narrow widths to avoid overlapping right-hand actions. All executable root tests are included in frozen source inventories. Focused repairs pass, but this failed campaign cannot qualify the repaired candidate; a fresh full local campaign is required. <!-- CHANGE -->
 
 Candidate `7137861a6bf5f7635a2e879e3281b97735f5e53371b7688fafbab02b57b5976e` was stopped after its activity fixture cleanup failed with `ENOTEMPTY`; its ownership assertions passed. The retained raw ordinary events include 2,541 passes and that teardown failure. The fixture now closes all activity services and drains writers before deleting its temporary directory, while preserving shutdown errors. All 46 activity regressions pass after repair. This interrupted campaign remains failed evidence. <!-- CHANGE -->
+
+## November 8 local merge validation <!-- CHANGE -->
+
+The unchanged combined candidate `7b55e17aebec6b8cfa56614b7453e4300d8e0b50551fdd6b30034b32821ccf61` passed all 3,749 repository tests with zero failures, skips or cancellations, all sixteen collaboration correctness categories, the Windows native collector, and the explicit two-desktop invitation and directory-membership-exit scenarios. Windows x64 MSI and NSIS builds completed with `--publish never`; all eight existing package checks passed. No installation or publication occurred. <!-- CHANGE -->
+
+| Suite | Workload | Slowest-three mean | Limit | <!-- CHANGE -->
+| --- | --- | ---: | ---: | <!-- CHANGE -->
+| Coordinator saves | Fresh: highest of seven operations | 2,632.90 ms | 5,000 ms | <!-- CHANGE -->
+| Coordinator saves | 10,000 edits: highest of seven operations | 2,475.27 ms | 5,000 ms | <!-- CHANGE -->
+| Peer acceptance | Fresh | 3,840.16 ms | 10,000 ms | <!-- CHANGE -->
+| Peer acceptance | 10,000 edits | 3,134.60 ms | 10,000 ms | <!-- CHANGE -->
+| Peer coordinator execution | Fresh / 10,000 edits | 420.63 / 192.44 ms | 5,000 ms | <!-- CHANGE -->
+| Full-editor feedback | One run | 37.47 ms | 100 ms | <!-- CHANGE -->
+
+Every operation retains five raw samples; validators independently recompute acceptance. Both coordinator workloads retain one real twenty-second autosave quiet wait and four controlled quiet preparations with real execution clocks. Peer saves use actual Syncthing with unavailable covered archives and zero historical reads or archive scans. Phase evidence records publication, coordinator receipt, outcome arrival and verified acceptance; transport and return delivery account for most remaining peer latency. <!-- CHANGE -->
+
+Evidence is retained in the isolated worktree under `.test-artifacts/collaboration-release/integration-1794107828646/` and `integration-continuation-1794160228637/local-acceptance.json`. Performance reports are `.test-artifacts/coordinator-sync/qualification-1794111018463/summary.json`, `.test-artifacts/saving-redesign/interactions-1794111350715/summary.json`, and `.test-artifacts/collaboration-release/peer-1794160247971/summary.json`. Windows artifacts and their hashes are in the continuation directory. The first peer attempt remains incomplete: Windows recorded an overnight low-power interval after its passing fresh workload. The continuation reverified exact sources and successful logs, reused the independently revalidated fresh workload, and completed the missing workload; it does not reinterpret the interrupted attempt as passing. <!-- CHANGE -->
+
+This is local Windows merge acceptance, with `releaseAccepted: false`. macOS/Linux native checks and Windows ARM64, macOS x64/ARM64 and Linux x64/ARM64 package checks remain unavailable. The existing cross-platform release gate remains closed. <!-- CHANGE -->
 
 ## Historical November 7 qualification status <!-- CHANGE -->
 

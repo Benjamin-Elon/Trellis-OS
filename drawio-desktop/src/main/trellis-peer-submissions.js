@@ -6,7 +6,7 @@ import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } fr
 const empty = () => ({ sequence: 0, hash: null }); // NEW
 const hashPattern = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); // NEW
 /** Transport neither supplies authority nor applies XML; the accepted-state owner does both. */ // NEW
-export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, assertActive = () => {} }) { // NEW
+export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish = async () => {}, assertActive = () => {} }) { // NEW
     const schema = canvas.protocolVersion || 5, root = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + schema, 'submissions'); // CHANGE
     const privateRoot = path.join(profile, 'peer-submissions', safeId(canvas.shareId), safeId(deviceId)); // NEW
     const scope = value => value?.schema === schema && value.shareId === canvas.shareId && value.diagramId === canvas.diagramId; // NEW
@@ -46,7 +46,7 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
         await immutable(streamFile(deviceId, p.sequence), record); // NEW
         const next = { deviceId, sequence: p.sequence, hash: digest(canonical(record)) }; // NEW
         assertActive(); await writeAtomic(headFile(deviceId), JSON.stringify(signRecord(scoped({ kind: 'peer-head', compatibility: SYNC_PROTOCOL.compatibility, ...next }), keys.privateKey))); // CHANGE
-        await writePrivate(filename, { kind: 'peer-outgoing', ...next }); return next; // NEW
+        await writePrivate(filename, { kind: 'peer-outgoing', ...next }); await onPublish([streamFile(deviceId, p.sequence), headFile(deviceId)]); return next; // CHANGE: announce only this newly durable slot and head. // NEW
     } // NEW
     async function enqueue(proposal) { // NEW
         const p = proposal?.payload; // NEW
@@ -110,7 +110,7 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
                     const p = verify(record, member.publicKey, 'peer-submission'); // NEW
                     if (p.deviceId !== member.deviceId || p.sequence !== sequence || p.previous !== cursor.hash || sequence === remote.sequence && digest(canonical(record)) !== remote.hash) throw new Error('Invalid peer stream predecessor.'); // NEW
                     const proposal = p.proposal?.payload; // NEW
-                    if (!scope(proposal) || proposal.deviceId !== member.deviceId || proposal.userId !== member.userId || !verifyRecord(p.proposal, member.publicKey)) throw new Error('Peer proposal does not belong to its approved author.'); // NEW
+                    if (!scope(proposal) || proposal.deviceId !== member.deviceId || !verifyRecord(p.proposal, member.publicKey)) throw new Error('Peer proposal does not belong to its approved author.'); // NEW
                     safeId(proposal.id); // NEW
                     const priorOutcome = await optional(outcomeFile(member.deviceId, sequence)), terminal = await optional(terminalFile(member.deviceId, proposal.id)); // CHANGE
                     let result; // NEW
@@ -122,11 +122,13 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
                         const prior = verify(terminal, keys.publicKey, 'peer-outcome'); // CHANGE: predecessor cursor floors already suppress covered slots; terminals belong only to this epoch.
                         if (prior.epoch !== currentEpoch() || prior.deviceId !== deviceId || prior.authorDeviceId !== member.deviceId || prior.proposalId !== proposal.id) throw new Error('Invalid retained peer terminal identity.'); // CHANGE
                         result = prior.payloadHash === digest(canonical(p.proposal)) ? { status: prior.status, ...(prior.code ? { code: prior.code } : {}), ...(prior.reason ? { reason: prior.reason } : {}) } : { status: 'rejected', code: 'PROPOSAL_ID_COLLISION', reason: 'Proposal ID was reused with different contents.' }; // NEW
-                    } else result = await accept(p.proposal); // NEW: dependency and storage failures throw without advancing.
+                    } else if (proposal.userId !== member.userId) result = { status: 'rejected', code: 'PEER_REJECTED', reason: 'The signed proposal does not belong to this device’s approved user.' }; // CHANGE: a valid device signature permits durable rejection, never borrowing another user or blocking its later slots.
+                    else result = await accept(p.proposal); // NEW: dependency and storage failures throw without advancing.
                     if (!result || !['accepted', 'rejected', 'conflict'].includes(result.status)) throw new Error('Invalid coordinator outcome.'); // NEW
                     const outcome = signRecord(scoped({ kind: 'peer-outcome', epoch: currentEpoch(), deviceId, authorDeviceId: member.deviceId, sequence, proposalId: proposal.id, payloadHash: digest(canonical(p.proposal)), ...result }), keys.privateKey); // CHANGE
                     if (!terminal) await immutable(terminalFile(member.deviceId, proposal.id), priorOutcome || outcome); // NEW
                     await immutable(outcomeFile(member.deviceId, sequence), priorOutcome || outcome); // CHANGE
+                    await onPublish([terminalFile(member.deviceId, proposal.id), outcomeFile(member.deviceId, sequence)]); // CHANGE: expedite the exact durable acknowledgement files.
                     cursor = { sequence, hash: digest(canonical(record)) }; // NEW
                     await writePrivate(cursorFile(member.deviceId), { kind: 'peer-cursor', deviceId, authorDeviceId: member.deviceId, ...cursor }); // CHANGE
                 } // NEW

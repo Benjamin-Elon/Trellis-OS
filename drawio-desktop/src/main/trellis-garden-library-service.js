@@ -184,7 +184,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const entries = await catalog(session.identityId, [], undefined, true); // NEW
         for (const legacy of [false, true]) { // NEW
             const daemon = legacy ? await legacyService() : await identities.transport(session.identityId); // NEW
-            const local = (await daemon.listCanvases()).find(row => row.path && path.resolve(row.path) === path.resolve(String(input.path || ''))); // NEW
+            const local = (await daemon.listCanvases()).find(row => row.path && [row.path, ...(row.previousPaths || [])].some(filename => path.resolve(filename) === path.resolve(String(input.path || '')))); // NEW
             if (!local || local.localOnly) continue; // NEW
             const entry = entries.find(item => item.shareId === local.shareId); // CHANGE
             if (!entry) throw new Error('The garden is not in this identity library.'); // CHANGE

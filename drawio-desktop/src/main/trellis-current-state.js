@@ -155,7 +155,11 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
         safeId(item.deviceId); safeId(item.sessionId); // NEW
     } // NEW
     for (const hold of value.holds) { // CHANGE
-        if (!hold || hold.key !== '*' && !index.has(hold.key) || !Number.isFinite(hold.activeAt) || hold.expiresAt !== null && !Number.isFinite(hold.expiresAt) || !Array.isArray(hold.requesters)) throw new Error('Invalid checkpoint editing hold.'); // CHANGE
+        let prospective = false; // CHANGE
+        if (hold && hold.key !== '*' && !index.has(hold.key) && hold.usersPolicyAction && Array.isArray(hold.policyChanges)) { // CHANGE
+            try { const proposed = applyChanges(value.xml, hold.policyChanges); prospective = invitationAcceptance(value.xml, proposed, hold.userId, hold.activeAt) && objects(proposed).has(hold.key); } catch (_) { /* CHANGE: an invalid account transition cannot authorize a prospective object. */ } // CHANGE
+        } // CHANGE
+        if (!hold || hold.key !== '*' && !index.has(hold.key) && !prospective || !Number.isFinite(hold.activeAt) || hold.expiresAt !== null && !Number.isFinite(hold.expiresAt) || !Array.isArray(hold.requesters)) throw new Error('Invalid checkpoint editing hold.'); // CHANGE
         actor(hold); safeId(hold.claimId); // NEW
         for (const requester of hold.requesters) actor(requester); // NEW
     } // NEW
@@ -230,7 +234,7 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
 export function verifyCurrentEvidence(input, loadReference = async () => undefined, onProgress = () => {}) { const references = new Map(); return withReferenceResolver(hash => references.get(hash), () => withDiagramInspectionCache(() => verifyEvidence(input, loadReference, onProgress, references))); } // CHANGE
 
 /** Signed checkpoint plus a bounded tail is the restart boundary; archives are write-only here. */ // NEW
-export function createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities = SYNC_PROTOCOL.capabilities, validateRemote = async () => {}, acceptMembership, now = Date.now, onTiming = () => {} }) { // CHANGE: membership orchestration enters this owner without moving domain checks into transport.
+export function createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities = SYNC_PROTOCOL.capabilities, validateRemote = async () => {}, acceptMembership, onPublish = async () => {}, now = Date.now, onTiming = () => {} }) { // CHANGE: membership orchestration enters this owner without moving domain checks into transport.
     if (typeof profile !== 'string' || !profile) throw new Error('Private coordinator storage is required.'); // NEW
     const CURRENT_PROTOCOL = canvas.protocolVersion || SYNC_PROTOCOL.garden; if (!SYNC_PROTOCOL.supportedGardens.includes(CURRENT_PROTOCOL)) throw new Error('Unsupported garden storage protocol. Only protocol 5 is supported.'); // CHANGE: one engine, scoped wire codecs.
     const directory = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + CURRENT_PROTOCOL); // CHANGE
@@ -248,7 +252,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     const positionFile = path.join(profile, 'accepted-positions', safeId(canvas.shareId), safeId(deviceId) + '.json'); let positionLoaded = false, position = null; // NEW
     const requestHash = proposal => digest(canonical(Object.fromEntries(Object.entries(proposal).filter(([key]) => !['at', 'sessionId'].includes(key))))); // CHANGE: reopening a local window may change its generated session/clock; the full signed payload and original session remain immutable in pending intent and receipts.
     const scope = payload => payload?.schema === CURRENT_PROTOCOL && payload.shareId === canvas.shareId && payload.diagramId === canvas.diagramId; // NEW
-    const peers = createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, assertActive: () => assertActive(activeGeneration) }); // NEW
+    const peers = createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish, assertActive: () => assertActive(activeGeneration) }); // NEW
     const adoptionFile = path.join(profile, 'coordinator-positions', safeId(canvas.shareId), safeId(deviceId) + '.json'); let adoptionLoaded = false, adoption = null; // NEW
     const handoffFile = path.join(profile, 'coordinator-handoffs', safeId(canvas.shareId), safeId(deviceId) + '.json'); let handoffLoaded = false, handoffIntent = null; // NEW
     /** Restore only this device's signed, previously verified transition; shared files cannot change its trust anchor. */ // NEW
@@ -292,12 +296,13 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const next = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'verified-position', deviceId, epoch: value.epoch, sequence: value.sequence, hash: value.headHash }; // NEW
         await writeAtomic(positionFile, JSON.stringify(signRecord(next, keys.privateKey))); position = next; positionLoaded = true; // NEW
     } // NEW
+    const unpublishedFiles = new Set(); // CHANGE: exact durable paths accumulated since the last head publication.
     async function immutable(filename, envelope) { // NEW
         assertActive(activeGeneration); // NEW
         try { await writeImmutable(filename, envelope); } catch (error) { // NEW
             if (error.code !== 'EEXIST' || canonical(await readJson(filename, LIMITS.record)) !== canonical(envelope)) throw error; // NEW
         } // NEW
-        assertActive(activeGeneration); // NEW: an immutable write may finish during cancellation, but cannot enable later publication.
+        assertActive(activeGeneration); unpublishedFiles.add(filename); // CHANGE: retain exact paths for retryable transport announcement.
     } // NEW
     async function publishHead(next, acceptedState = state) { // CHANGE
         assertActive(activeGeneration); // NEW
@@ -305,7 +310,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         await immutable(path.join(directory, 'authority', authorityId + '.json'), authority); next = { ...next, authorityId }; // CHANGE: attest accepted roles before advertising the associated position.
         await writeAtomic(headFile(), JSON.stringify(signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, ...next }, keys.privateKey))); // NEW
         assertActive(activeGeneration); // NEW
-        head = next; // NEW
+        head = next; const files = [...unpublishedFiles, headFile()]; await onPublish(files); for (const filename of files) unpublishedFiles.delete(filename); // CHANGE: transport scans never enumerate covered archives.
     } // NEW
     /** A receipt is recoverable from its exact durable decision before acknowledgement. */ // NEW
     async function recordReceipt(envelope) { // NEW
@@ -557,6 +562,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             await acceptProposal(proposal); return { status: 'accepted' }; // NEW
         }, { includeLocal: true }); // CHANGE: locally initiated membership commands use the same stream, authorization and restart mechanics.
         if (head.peerCursorHash !== digest(canonical(await peers.cursorSnapshot()))) await checkpoint(false); // NEW: even rejection-only streams receive a bounded handoff checkpoint.
+        for (const diagnostic of diagnostics) onTiming({ phase: 'peer deferred', code: diagnostic.code }); // CHANGE: bounded metadata identifies retryable delivery and editing failures.
         return diagnostics; // NEW
     } // NEW
     /** Handoff readiness covers the latest signed checkpoint and exact accepted position. */ // NEW

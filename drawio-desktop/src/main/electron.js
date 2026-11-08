@@ -2697,7 +2697,8 @@ async function stopTrellisResources({ deadline }) { // NEW
 /** Keep operational timings useful without recording document contents or credentials. */ // NEW
 function logCollaborationTiming(sample) { // NEW
 	const { phase, durationMs, sequence, checkpointSequence, acceptedTailBytes, code, retryable } = sample; // NEW
-	if (phase === 'checkpoint-error') log.warn('Trellis checkpoint:', { phase, code, retryable }); // NEW
+	if (phase?.startsWith('peer ')) log.info('Trellis peer:', { phase, durationMs, code }); // CHANGE: no document, identity, or proposal content is logged.
+	else if (phase === 'checkpoint-error') log.warn('Trellis checkpoint:', { phase, code, retryable }); // NEW
 	else if (phase === 'checkpoint' || phase === 'read' && durationMs >= 250) log.info('Trellis verification:', { phase, durationMs, sequence, checkpointSequence, acceptedTailBytes }); // NEW
 } // NEW
 async function getSharingService() { // NEW: single service for all application windows.

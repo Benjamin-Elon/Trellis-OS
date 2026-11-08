@@ -56,5 +56,5 @@ test('real peers deliver an offline request and approve it after directory membe
     const incoming = (await alice.communities.listRequests()).requests.find(r => r.id === request.id); await runtimeOperation('approve private access', () => alice.communities.decideAccess({ requestId: request.id, approved: true, preset: 'visitor', scopes: incoming.scopes })); // CHANGE
     await eventually('Private response after directory exit', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.listRequests()).requests.some(r => r.id === request.id && r.status === 'approved'); }); // NEW
     assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId && !g.available)); assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
-    assert.equal((await bob.communities.list()).communities[0]?.id, community.communityId); // NEW
+    await eventually('Membership after approved access', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.some(entry => entry.id === community.communityId); }); // CHANGE: the newly approved garden evidence arrives asynchronously after the private response.
 }); // NEW

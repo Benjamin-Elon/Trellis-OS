@@ -32,6 +32,18 @@ export function createMetadataChannels({ profile, initialize, start, api, writeA
             if (!['community', 'access-request'].includes(input.kind) || !Array.isArray(input.devices) || input.devices.some(d => typeof d !== 'string' || !d)) throw new Error('Invalid metadata channel.'); // NEW
             const previous = entries.find(c => c.folderId === folderId), next = { folderId, directory: path.resolve(input.directory), label: input.kind === 'community' ? 'Trellis garden community' : 'Trellis private access request', devices: [...new Set(input.devices)].sort(), disabled: !!input.disabled, paused: previous?.paused ?? !!isPaused?.() }; // CHANGE: newly registered channels inherit Pause All.
             if (previous && previous.directory !== next.directory) throw new Error('Metadata channel path cannot change.'); // NEW
+            // CHANGE: retain an outgoing community connection until its final accepted files have arrived.
+            const removed = previous && !previous.disabled ? previous.devices.filter(device => peerAllowed?.(device) !== false && (next.disabled || !next.devices.includes(device))) : []; // CHANGE
+            if (input.kind === 'community' && removed.length && previous.paused) return { ok: true, queued: true, reason: 'Resume synchronization to deliver the final community state.' }; // CHANGE
+            if (input.kind === 'community' && removed.length && isReady()) { // CHANGE
+                try { // CHANGE
+                    await api('db/scan?folder=' + encodeURIComponent(folderId), 'POST'); // CHANGE
+                    for (const device of removed) { // CHANGE
+                        const delivery = await api('db/completion?folder=' + encodeURIComponent(folderId) + '&device=' + encodeURIComponent(device)); // CHANGE
+                        if (delivery.remoteState !== 'notSharing' && !(delivery.remoteState === 'valid' && delivery.completion === 100 && delivery.needItems === 0)) return { ok: true, queued: true, reason: 'Delivering the final community state before disconnecting.' }; // CHANGE
+                    } // CHANGE
+                } catch (error) { return { ok: true, queued: true, reason: error.message }; } // CHANGE
+            } // CHANGE
             if (canonical(previous || null) === canonical(next)) return { ok: true }; // NEW
             await fs.mkdir(next.directory, { recursive: true, mode: 0o700 }); // NEW
             if (previous) Object.assign(previous, next); else entries.push(next); // NEW

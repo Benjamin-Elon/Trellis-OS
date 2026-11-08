@@ -40,12 +40,20 @@ export function createGardenCommunityService({ identities, library, capabilities
         const errors = [], all = await library.verifiedRecords(identityId, path.join(identities.metadataRoot(identityId), 'community-registrations'), errors); // NEW
         return [...new Map(all.filter(r => r.payload.kind === 'community-registration').map(r => [r.payload.entry.id, r.payload.entry])).values()]; // NEW
     } // NEW
-    async function register(identityId, entry) { // NEW
+    async function register(identityId, entry, refreshBootstrap = false) { // CHANGE: only a verified private grant refreshes an existing transport bootstrap.
         safeId(entry.id); const genesis = applyCommunityDecision(null, entry.genesis, entry.genesisHash, entry.initialEvidence || []); // NEW
         if (genesis.community?.id !== entry.id) throw new Error('Invalid community registration.'); // NEW
         for (const proof of entry.initialEvidence || []) await immutable(path.join(directory(identityId, entry.id), 'evidence', communityHash(proof) + '.json'), proof); // NEW
         const existing = (await registrations(identityId)).find(e => e.id === entry.id); // NEW
-        if (existing) { if (existing.genesisHash !== entry.genesisHash) throw new Error('Community trust anchor changed.'); return; } // NEW
+        if (existing) { // CHANGE
+            if (existing.genesisHash !== entry.genesisHash) throw new Error('Community trust anchor changed.'); // CHANGE
+            if (!refreshBootstrap || !entry.bootstrapEvidence || communityHash(entry.bootstrapEvidence) === communityHash(existing.bootstrapEvidence || null)) return; // CHANGE
+            verifyGardenEvidence(entry.bootstrapEvidence, entry.bootstrapAnchor); // CHANGE
+            const proof = entry.bootstrapEvidence.payload; // CHANGE
+            if (proof.binding?.communityId !== entry.id || !proof.members.some(member => member.identityId === identityId)) throw new Error('Current garden membership is required to reconnect the directory.'); // CHANGE
+            if (existing.bootstrapAnchor?.shareId === entry.bootstrapAnchor.shareId && existing.bootstrapEvidence.payload.revision >= proof.revision) return; // CHANGE
+            entry = { ...existing, ...entry }; // CHANGE: a fresh signed grant may refresh transport bootstrap after last-garden departure.
+        } // NEW
         if (identities.session()?.identityId !== identityId) return; // NEW
         const record = await identities.signAction('community-registration', { entry }); // NEW
         await immutable(path.join(identities.metadataRoot(identityId), 'community-registrations', record.payload.id + '.json'), record); // NEW
@@ -230,7 +238,7 @@ export function createGardenCommunityService({ identities, library, capabilities
                     if (info?.canAdminister && (info.bootstrap?.payload?.data?.snapshotHash !== snapshotHash || !evidenceSigner(info.proof, info.bootstrap, true))) await located.daemon.communities.command({ shareId: g.anchor.shareId, identityId, id: 'bootstrap-' + communityHash({ snapshotHash, identityId, deviceId: (await located.daemon.communities.endpoint()).payload.deviceId }), kind: 'bootstrap', data: { ...bootstrapData, snapshotHash } }); // CHANGE
                 } // NEW
                 let bootstrapEligible = false; // NEW
-                if (entry.bootstrapEvidence && !current.evidence.has(entry.bootstrapAnchor.shareId)) { // NEW
+                if (entry.bootstrapEvidence && (!current.evidence.has(entry.bootstrapAnchor.shareId) || entry.bootstrapEvidence.payload.revision > current.evidence.get(entry.bootstrapAnchor.shareId).payload.revision)) { // NEW
                     verifyGardenEvidence(entry.bootstrapEvidence, entry.bootstrapAnchor); // NEW
                     const located = await library.communitySource(identityId, entry.bootstrapAnchor.diagramId), local = await located?.daemon.communities.garden({ shareId: entry.bootstrapAnchor.shareId }); // NEW
                     const proof = local?.proof || entry.bootstrapEvidence; // NEW
@@ -399,7 +407,7 @@ export function createGardenCommunityService({ identities, library, capabilities
                 if (result) { // NEW
                     const payload = result.receipt.payload; // NEW
                     if (payload.status !== 'unavailable' && identityId === subscription.requesterIdentityId) { // NEW
-                        if (payload.community && payload.community.id === result.evidence.payload.binding?.communityId) await register(identityId, { ...payload.community, initialEvidence: [...(payload.community.initialEvidence || []), result.evidence] }); // NEW
+                        if (payload.community && payload.community.id === result.evidence.payload.binding?.communityId) await register(identityId, { ...payload.community, initialEvidence: [...(payload.community.initialEvidence || []), result.evidence], bootstrapEvidence: result.evidence, bootstrapAnchor: { shareId: result.evidence.payload.descriptor.shareId, diagramId: result.evidence.payload.descriptor.diagramId, genesisCoordinatorPublicKey: result.evidence.payload.descriptor.genesisCoordinatorPublicKey || result.evidence.payload.descriptor.coordinatorPublicKey }, directoryDevices: [...new Set((payload.community.initialEvidence || []).flatMap(proof => proof.payload.members.flatMap(member => member.devices.map(device => device.deviceId))))] }, true); // CHANGE: the signed private approval can reconnect a formerly detached directory transport. // NEW
                         if (identities.session()?.identityId === identityId) await library.acceptCommunityGrant(payload); // NEW
                     } // CHANGE
                     await finishSubscription(identityId, subscription); continue; // CHANGE

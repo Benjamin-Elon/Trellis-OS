@@ -476,3 +476,9 @@ test('preparation observers share work, receive its latest progress, and detach 
     await a; assert.equal(first.length, 1); assert.deepEqual(second[0], first[0]); // CHANGE
     assert.equal((await b).path, garden.path); assert.equal((await c).path, garden.path); assert.ok(second.length > 1); // CHANGE
 }); // NEW
+
+test('opening a retained previous filename prepares the current registered projection', async t => { // CHANGE
+    const f = await fixture(t), created = await f.library.create({ name: 'Before rename' }); // CHANGE
+    const renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'After rename' }); // CHANGE
+    assert.notEqual(renamed.path, created.path); assert.equal((await f.library.prepareOpen({ path: created.path })).path, renamed.path); // CHANGE
+}); // CHANGE

@@ -11,8 +11,9 @@ import zlib from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url'; // NEW
 import { assertSharingFileAccess } from '../src/main/trellis-sharing-files.js'; // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js';
-import { createCurrentStateStore } from '../src/main/trellis-current-state.js'; // NEW
+import { createCurrentStateStore, validateCurrentCheckpoint } from '../src/main/trellis-current-state.js'; // NEW
 import { replay } from '../src/main/trellis-collaboration-protocol.js'; // NEW
 import { inspectDiagram, hasCanvasAccess, encodeBlock, decodeBlock, digest, canonical, signRecord, inviteFingerprint } from '../src/main/trellis-share-protocol.js'; // CHANGE
 
@@ -52,7 +53,7 @@ async function fixture(t, letter = 'A', options = {}) {
         return process;
     }, fetch: async (url, opts) => {
         const endpoint = new URL(url).pathname.slice(6);
-        calls.push({ endpoint, method: opts.method, data: opts.body && JSON.parse(opts.body) });
+        calls.push({ endpoint, sub: new URL(url).searchParams.get('sub'), method: opts.method, data: opts.body && JSON.parse(opts.body) });
         let result = {};
         if (endpoint === 'system/status') { if (statusGate) await statusGate; result = { myID: device(letter) }; } // CHANGE
         else if (endpoint === 'config') { if (opts.method === 'PUT' && configurationFail) throw new Error('Configuration cleanup failed'); if (opts.method === 'PUT') config = JSON.parse(opts.body); else result = structuredClone(config); }
@@ -483,6 +484,14 @@ test('content-derived invitation claims validate account setup before creating a
     f.service.setContext(2, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'invite-user' }); // NEW
     const denied = await f.service.collaborationAction(2, { shareId: result.shareId, kind: 'claim', baseXml: result.xml, xml: after.replace('&quot;id&quot;:&quot;invite-user&quot;,&quot;name&quot;', '&quot;id&quot;:&quot;invite-user&quot;,&quot;admin&quot;:true,&quot;name&quot;'), usersPolicyAction: true }); assert.equal(denied.ok, false); // NEW
     const claimed = await f.service.collaborationAction(2, { shareId: result.shareId, kind: 'claim', baseXml: result.xml, xml: after, usersPolicyAction: true }); assert.equal(claimed.ok, true, claimed.reason); // NEW
+    const descriptor = await f.service.libraryDescriptor(result.shareId), keys = JSON.parse(await fs.readFile(path.join(f.userDataPath, 'trellis-sharing/signing-key.json'), 'utf8')); // CHANGE
+    const coreOptions = { canvas: { ...descriptor, folderPath: path.dirname(result.diagramPath), diagramPath: result.diagramPath }, deviceId: device('A'), keys, profile: path.join(f.root, 'checkpoint-reader'), writeAtomic, writeImmutable }; // CHANGE
+    const checkpointed = createCurrentStateStore(coreOptions); await checkpointed.checkpoint(); // CHANGE
+    const cold = createCurrentStateStore({ ...coreOptions, profile: path.join(f.root, 'cold-checkpoint-reader') }); assert.ok((await cold.read()).holds.length > 0); // CHANGE: a signed invitation claim may name the exact not-yet-created role from its validated account transition.
+    const head = JSON.parse(await fs.readFile(path.join(checkpointed.directory, 'heads', device('A') + '.json'), 'utf8')).payload, checkpoint = JSON.parse(await fs.readFile(path.join(checkpointed.directory, 'checkpoints', head.checkpointId + '.json'), 'utf8')).payload; // CHANGE
+    const prospective = { ...checkpoint.state.holds[0], key: '["","invited-role"]' }; checkpoint.state.holds.push(prospective); // CHANGE
+    validateCurrentCheckpoint(checkpoint, head, checkpoint.state.snapshotHash, coreOptions.canvas); // CHANGE
+    prospective.key = '["","unrelated-role"]'; assert.throws(() => validateCurrentCheckpoint(checkpoint, head, checkpoint.state.snapshotHash, coreOptions.canvas), /Invalid checkpoint editing hold/); // CHANGE
     const saved = await f.service.collaborationAction(2, { shareId: result.shareId, kind: 'save', proposalId: 'invitation-setup', baseXml: result.xml, xml: after }); assert.equal(saved.ok, true, saved.reason); // NEW
     assert.ok(inspectDiagram(await fs.readFile(result.diagramPath, 'utf8')).cells.some(cell => cell.id === 'invited-role')); // NEW
 }); // NEW
@@ -902,4 +911,13 @@ test('local-only membership is disabled until peer proposals qualify', async t =
     const f = await fixture(t), old = await oldCanvas(f); await f.service.initialize(); // CHANGE
     f.service.setContext(1, { diagramPath: old.diagramPath, diagramId: old.diagramId, userId: 'admin' }); // CHANGE
     await assert.rejects(f.service.requestMembership(1, { shareId: old.shareId, operation: 'approve' }), /Sharing is disabled|SYNC_CAPABILITY_UNAVAILABLE/); // CHANGE: retained projects cannot enter current membership delivery.
+}); // CHANGE
+
+test('publication hints request exact Syncthing subpaths and never scan a whole save archive', async t => { // CHANGE
+    const f = await fixture(t), { result } = await setup(f); // CHANGE
+    f.service.setContext(1, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'admin' }); // CHANGE
+    const invitation = await f.service.createDeviceInvite(1, { shareId: result.shareId, userId: 'bob' }); // CHANGE
+    const g = await fixture(t, 'B'), joined = await g.service.joinCanvas({ block: invitation.block }); // CHANGE
+    await f.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // CHANGE
+    const scans = f.calls.filter(call => call.endpoint === 'db/scan'); assert.ok(scans.length > 0); assert.ok(scans.every(call => call.sub?.startsWith('.trellis/collaboration-v5/') && call.sub.endsWith('.json') && !call.sub.includes('..'))); // CHANGE
 }); // CHANGE

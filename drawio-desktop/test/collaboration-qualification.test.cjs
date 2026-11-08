@@ -27,3 +27,25 @@ test('peer resume rejects obsolete sampling and repetition policies', () => { //
     for (const changed of [{ sampleCount: 10 }, { sampleCount: 30 }, { statistic: 'p95' }, { statistic: undefined }, { requestedCampaigns: 3 }, { pilot: true }, { runs: null }]) assert.throws(() => verifyResumePolicy({ ...prior, ...changed }, false), /compatible/); // CHANGE
     assert.throws(() => verifyResumePolicy(prior, true), /compatible/); // CHANGE
 }); // CHANGE
+
+/** Build a small complete source-bound peer campaign for independent matrix and digest checks. */ // CHANGE
+async function peerCampaign(t) { // CHANGE
+    const fs = require('node:fs'), os = require('node:os'), crypto = require('node:crypto'); // CHANGE
+    const { captureSources } = require('./helpers/responsiveness-sources.cjs'), { verifyRuntime } = require('../scripts/check-coordinator-qualification.cjs'); // CHANGE
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-peer-gate-')); // CHANGE
+    t.after(() => { assert.equal(path.dirname(project), path.resolve(os.tmpdir())); fs.rmSync(project, { recursive: true, force: true }); }); // CHANGE
+    for (const directory of ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'drawio/src/main/webapp/mxgraph', 'test/helpers', 'scripts']) fs.mkdirSync(path.join(project, directory), { recursive: true }); // CHANGE
+    for (const filename of ['package.json', 'package-lock.json', 'drawio/src/main/webapp/index.html', 'drawio/src/main/webapp/mxgraph/mxClient.js']) fs.writeFileSync(path.join(project, filename), 'fixture'); // CHANGE
+    const sourceRoot = captureSources(project, path.join(project, 'frozen')), summary = { complete: true, accepted: true, pilot: false, sampleCount: 5, statistic: 'slowest-three-mean', requestedCampaigns: 1, protocols: [5], editCounts: [0, 10000], sourceRoot, candidateHash: verifyRuntime(project, sourceRoot), runs: [] }; // CHANGE
+    for (const edits of [0, 10000]) { const resultFile = path.join(project, edits + '.json'); fs.writeFileSync(resultFile, JSON.stringify({ ...workload(), sourceRoot, recordCount: edits })); summary.runs.push({ gardenProtocol: 5, campaignIndex: 1, edits, exitCode: 0, qualified: true, resultFile, resultHash: crypto.createHash('sha256').update(fs.readFileSync(resultFile)).digest('hex') }); } // CHANGE
+    const filename = path.join(project, 'summary.json'), persist = () => fs.writeFileSync(filename, JSON.stringify(summary)); persist(); return { project, summary, filename, persist }; // CHANGE
+} // CHANGE
+test('both fresh and historical peer workloads qualify once', async t => { // CHANGE
+    const f = await peerCampaign(t); assert.equal(require('../scripts/check-collaboration-qualification.cjs').verifyPeerQualification(f.project, f.filename).workloads, 2); // CHANGE
+}); // CHANGE
+for (const [name, change] of [ // CHANGE
+    ['missing workload', summary => summary.runs.pop()], ['duplicate workload', summary => { summary.runs[1] = summary.runs[0]; }], ['extra workload', summary => summary.runs.push(summary.runs[0])], // CHANGE
+    ['old statistic', summary => { summary.statistic = 'p95'; }], ['old count', summary => { summary.sampleCount = 30; }], ['old repetitions', summary => { summary.requestedCampaigns = 3; }], // CHANGE
+    ['wrong campaign', summary => { summary.runs[0].campaignIndex = 2; }], ['missing candidate', summary => { delete summary.candidateHash; }], // CHANGE
+    ['changed raw evidence', summary => { require('node:fs').appendFileSync(summary.runs[0].resultFile, ' '); }] // CHANGE
+]) test('peer campaign rejects ' + name, async t => { const f = await peerCampaign(t); change(f.summary); f.persist(); assert.throws(() => require('../scripts/check-collaboration-qualification.cjs').verifyPeerQualification(f.project, f.filename), /remains closed/); }); // CHANGE

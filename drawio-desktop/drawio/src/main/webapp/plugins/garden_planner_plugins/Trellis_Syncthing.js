@@ -1691,6 +1691,13 @@ Draw.loadPlugin(function (ui) {
         if (identityJoinInProgress) throw new Error('This invitation is already being completed.'); // NEW
         const current = file(); identityJoinInProgress = true; // NEW
         try { // NEW
+            const generation = contextGeneration, actor = context().userId, deadline = performance.now() + 10000; // CHANGE
+            await refresh(); // CHANGE: classify the approved device before mutating its pending account.
+            while (isCollaborative() && !coordinationAvailable()) { // CHANGE
+                if (file() !== current || generation !== contextGeneration || actor !== context().userId) throw new Error('The project or account changed before accepting this invitation.'); // CHANGE
+                if (performance.now() >= deadline) throw new Error(lastStatus?.editingAvailability?.reason || info?.editingAvailability?.reason || 'Waiting for a verified coordinator response.'); // CHANGE
+                await new Promise(resolve => setTimeout(resolve, 100)); await refresh(); // CHANGE: retain real heartbeat timing and the public read-only boundary.
+            } // CHANGE
             const result = await users().finishIdentityJoin(options); if (!result.ok) return result; // NEW
             if (file() !== current) throw new Error('The project changed before the invitation could be saved.'); // NEW
             await refresh(); // NEW

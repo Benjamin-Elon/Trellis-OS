@@ -160,8 +160,9 @@ test('qualification options default to split timing and explicitly retire pilot 
 
 test('resume requires compatible sampling, statistic, and scheduling without accepting pilot reports', () => { // CHANGE
     const { verifyResumePolicy } = require('../scripts/benchmark-coordinator-saves.cjs'); // CHANGE
-    const prior = { protocols: [5], sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: 'split', runs: [{ autosaveTimingMode: 'split' }] }; // CHANGE
+    const prior = { requestedCampaigns: 1, editCounts: [0, 10000], protocols: [5], sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: 'split', runs: [{ autosaveTimingMode: 'split' }] }; // CHANGE
     verifyResumePolicy(prior, 'split'); // CHANGE
+    for (const obsolete of [{ requestedCampaigns: 3 }, { editCounts: [10000] }]) assert.throws(() => verifyResumePolicy({ ...prior, ...obsolete }, 'split'), /one repetition/); // CHANGE
     assert.throws(() => verifyResumePolicy({ ...prior, protocols: [4, 5] }, 'split'), /protocol 5/); // CHANGE
     verifyResumePolicy({ ...prior, autosaveTimingMode: 'real', runs: [{ autosaveTimingMode: 'real' }] }, 'real'); // CHANGE
     assert.throws(() => verifyResumePolicy({ ...prior, pilot: true }, 'split'), /Pilot reports/); // CHANGE

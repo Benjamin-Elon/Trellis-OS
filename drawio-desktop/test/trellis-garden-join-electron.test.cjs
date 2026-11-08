@@ -18,6 +18,7 @@ test('two desktops join from Home, resume approval across restart, and reopen th
             if (stopped.some(result => result.status === 'rejected')) { t.diagnostic('Preserved join profile after unconfirmed shutdown: ' + profile); continue; } // CHANGE
             const diagnostics = await fs.readFile(path.join(profile, 'driver-stderr.log'), 'utf8').catch(() => ''); // CHANGE
             if (/did not exit after forced termination/.test(diagnostics)) { t.diagnostic('Preserved join profile after daemon exit failure: ' + profile); continue; } // CHANGE
+            if (process.env.TRELLIS_JOIN_RETAIN_PROFILE === '1') { t.diagnostic('Retained diagnostic join profile: ' + profile); continue; } // CHANGE: opt-in diagnostics retain only test-owned profiles after shutdown.
             await fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // CHANGE
         } // CHANGE
         const failures = stopped.filter(result => result.status === 'rejected'); if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Join app cleanup failed'); // CHANGE

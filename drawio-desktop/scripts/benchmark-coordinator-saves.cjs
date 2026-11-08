@@ -24,6 +24,7 @@ function parseOptions(args) { // NEW
 function verifyResumePolicy(prior, mode) { // NEW
     if (prior.pilot !== undefined && prior.pilot !== false) throw Error('Pilot reports cannot be resumed.'); // NEW
     if (prior.sampleCount !== 5 || prior.statistic !== 'slowest-three-mean') throw Error('Resume requires five samples and the slowest-three-mean statistic.'); // CHANGE
+    if (prior.requestedCampaigns !== 1 || JSON.stringify(prior.editCounts) !== '[0,10000]') throw Error('Resume requires one repetition of both endpoint workloads.'); // CHANGE
     if (JSON.stringify(prior.protocols) !== '[5]') throw Error('Resume requires protocol 5 qualification evidence.'); // CHANGE
     if (!['real', 'split'].includes(mode) || prior.autosaveTimingMode !== mode || !Array.isArray(prior.runs) || prior.runs.some(run => run.autosaveTimingMode !== mode)) throw Error('Resume requires the same autosave timing policy.'); // CHANGE
 } // NEW
@@ -35,6 +36,7 @@ function main(args = process.argv.slice(2)) { // NEW
     fs.mkdirSync(campaign, { recursive: true }); // NEW
     const sourceRoot = prior ? path.resolve(prior.sourceRoot) : captureSources(project, path.join(campaign, 'sources')); // CHANGE: a resumed measurement must bind the same verified source inventory.
     verifySources(sourceRoot); const candidateHash = verifyRuntime(project, sourceRoot); // CHANGE
+    if (prior && prior.candidateHash !== candidateHash) throw Error('Resume candidate identity is missing or changed.'); // CHANGE
     const reportPath = path.join(campaign, 'summary.json'); // NEW
     const gardenProtocol = 5, campaignIndex = 1; // CHANGE: protocol and repetition remain explicit report metadata.
     const operations = ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation']; // CHANGE

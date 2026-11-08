@@ -16,7 +16,7 @@ import { createReferenceSnapshots } from './trellis-reference-snapshots.js'; // 
 import { analyzeDocument } from './trellis-analysis-worker.js'; // NEW
 import { documentContentHash, changedEditingInputs } from './trellis-collaboration-protocol.js'; // CHANGE
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
-export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
     let nextOperationId = 0, activeOperationId = 0; // NEW
     const timing = sample => { try { onTiming({ operationId: activeOperationId, ...sample }); } catch (_) {} }; // NEW: observers cannot fail a durable operation.
     const sessions = new Map(); // CHANGE
@@ -25,7 +25,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
         if (!snapshots || typeof snapshots !== 'object' || Array.isArray(snapshots)) throw new Error('Unsupported reference dependencies.'); // CHANGE
         for (const [hash, value] of Object.entries(snapshots)) { if (references.resolve(hash)) continue; if (!/^[a-f0-9]{64}$/.test(hash) || digest(globalThis.TrellisReferenceCore.canonical(value)) !== hash) throw new Error('Reference snapshot failed content verification.'); await references.publish(value); } // CHANGE: ignored retransmissions cannot replace previously verified immutable bytes.
     } // NEW
-    const current = createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, now, onTiming: timing, validateRemote: async proposal => { const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, proposal.targets || []); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
+    const current = createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, onPublish, now, onTiming: timing, validateRemote: async proposal => { const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, proposal.targets || []); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
     let queue = Promise.resolve(), latest = null, recoveryPaths = []; // NEW
     const views = createObjectViews({ profile, canvas, writeAtomic, now }); // NEW: private, serialized by this store's existing journal queue.
     const checkpointRetries = new Map(); // NEW: a failed private write must not republish an already accepted local edit on retry.
@@ -347,7 +347,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
         for (const key of checkpointRetries.keys()) if (JSON.parse(key)[0] === callerId) checkpointRetries.delete(key); // NEW: a reopened window must not replay a previous window's outstanding private write.
         for (const [key, sessionId] of [...sessions]) if (key.startsWith(callerId + ':')) { // NEW
             const actor = { userId: key.slice(String(callerId).length + 1), sessionId }; sessions.delete(key); policySent.delete(sessionId); deliveredPolicies.delete(sessionId); referenceSent.delete(sessionId); notifiedProjectionRecoveries.delete(sessionId); // NEW
-            serialized(async () => { const state = await read(); await current.append(actor, 'release', {}); }).catch(() => {}); // NEW
+            if (actor.userId) serialized(async () => { const state = await read(); if ([...state.holds.flatMap(hold => [hold, ...hold.requesters]), ...state.presence].some(value => value.userId === actor.userId && value.sessionId === actor.sessionId && value.deviceId === deviceId)) await current.append(actor, 'release', {}); }).catch(() => {}); // CHANGE: closing an unauthenticated or hold-free session must not occupy a durable peer slot.
         } // NEW
     } // NEW
     async function submitMembership(callerId, userId, fields) { // NEW

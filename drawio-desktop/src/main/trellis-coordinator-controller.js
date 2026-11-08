@@ -5,7 +5,7 @@ import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { canonical, makeId, safeId, signRecord, verifyRecord, SYNC_PROTOCOL } from './trellis-share-protocol.js'; // NEW
 import { coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, verifyCoordinatorTransition, compareCoordinatorTransitions } from './trellis-coordinator-policy.js'; // NEW
 
-export function createCoordinatorController({ canvas, deviceId, keys, store, writeAtomic, writeImmutable, persist = async () => {}, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), candidatesFor = state => coordinatorCandidates(canvas, state.xml, state.backupConsents || canvas.backupConsents || []), handoffDevices = available => available }) { // CHANGE: planned offers may probe candidates; takeover selection uses observed availability only.
+export function createCoordinatorController({ canvas, deviceId, keys, store, writeAtomic, writeImmutable, onPublish = async () => {}, persist = async () => {}, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), candidatesFor = state => coordinatorCandidates(canvas, state.xml, state.backupConsents || canvas.backupConsents || []), handoffDevices = available => available }) { // CHANGE: planned offers may probe candidates; takeover selection uses observed availability only.
     const root = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + (canvas.protocolVersion || 5), 'coordination'), health = createCoordinatorHealth({ monotonic }); // CHANGE
     let queue = Promise.resolve(), challenge = null, pendingOffer = null, verifiedCoordinator = null, status = { available: false, reason: 'Waiting for a verified coordinator response.' }, generation = 0; // NEW
     const scoped = fields => ({ version: 1, shareId: canvas.shareId, diagramId: canvas.diagramId, ...fields }); // NEW
@@ -19,7 +19,7 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
     async function publish(filename, fields) { // CHANGE
         const payload = scoped(fields), previous = await optional(filename); // CHANGE
         if (previous && canonical(previous.payload) === canonical(payload) && verifyRecord(previous, keys.publicKey)) return; // CHANGE
-        await writeAtomic(filename, JSON.stringify(signRecord(payload, keys.privateKey))); // CHANGE
+        await writeAtomic(filename, JSON.stringify(signRecord(payload, keys.privateKey))); await onPublish([filename]); // CHANGE: announce the exact new heartbeat file after its durable write.
     } // CHANGE
     async function publishTransition(record) { // NEW
         const expected = generation; // NEW
@@ -44,7 +44,7 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
         } else if (!localCoordinator) { // NEW
             const response = await optional(path.join(root, 'responses', safeId(deviceId) + '.json')), p = response?.payload; // NEW
             if (challenge && !challenge.confirmed && challenge.epoch === state.epoch && monotonic() - challenge.started < 10000 && scope(p) && p.kind === 'coordinator-response' && p.deviceId === canvas.coordinatorDeviceId && p.recipientDeviceId === deviceId && p.nonce === challenge.nonce && p.epoch === state.epoch && verifyRecord(response, canvas.coordinatorPublicKey)) { challenge.confirmed = true; health.response(canvas.coordinatorDeviceId); verifiedCoordinator = canvas.coordinatorDeviceId; } // CHANGE: consume each nonce once; replayed bytes cannot extend local health.
-            if (!challenge || monotonic() - challenge.started >= 5000 || challenge.epoch !== state.epoch) { // NEW
+            if (!challenge || monotonic() - challenge.started >= (challenge.confirmed ? 5000 : 10000) || challenge.epoch !== state.epoch) { // NEW
                 challenge = { nonce: makeId(), started: monotonic(), epoch: state.epoch, confirmed: false }; assertActive(); // NEW
                 await publish(path.join(root, 'challenges', safeId(deviceId) + '.json'), { kind: 'coordinator-challenge', deviceId, nonce: challenge.nonce, epoch: state.epoch }); // NEW
             } // NEW

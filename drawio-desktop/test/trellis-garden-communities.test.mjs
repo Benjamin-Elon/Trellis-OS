@@ -29,6 +29,7 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
             await options.onRequest?.({ identityId, endpoint, args }); // NEW
             if (endpoint === 'system/status') result = { myID: deviceId }; // NEW
             else if (endpoint === 'config') { if (args.method === 'PUT') config = JSON.parse(args.body); else result = structuredClone(config); } // NEW
+            else if (endpoint === 'db/completion') result = { remoteState: 'valid', completion: 100, needItems: 0 }; // CHANGE: manual fixture delivery has completed before transport-removal assertions.
             else if (endpoint === 'system/connections') result = { connections: options.connections?.() || {} }; // CHANGE
             else if (endpoint.startsWith('config/folders/') && args.method === 'DELETE') config.folders = config.folders.filter(f => f.id !== decodeURIComponent(endpoint.slice(15))); // NEW
             else if (endpoint === 'system/shutdown') child.emit('exit', 0); // NEW
@@ -236,6 +237,7 @@ test('pending requests survive last-garden removal and a private approval restor
     const sent = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, note: 'Keep this request' }); // NEW
     await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); await deliverChannel(bob, alice, 'request', sent.id); // NEW
     await alice.edit(first, state => { state.store.users.find(u => u.id === member.userId).disabled = true; }); // NEW
+    await alice.daemon.poll(); // CHANGE: deliver accepted membership maintenance before copying the directory’s final evidence.
     await alice.communities.refresh(alice.identityId); await deliverChannel(alice, bob, 'community', created.communityId); await bob.communities.refresh(bob.identityId); // NEW
     const removed = await bob.communities.list(); assert.equal(removed.communities.length, 0, JSON.stringify(removed.errors)); assert.equal((await bob.communities.listRequests()).requests.length, 1); // NEW
     const folder = bob.configs.get(bob.identityId)().folders.find(f => f.id === 'trellis-community-' + created.communityId); assert.equal(folder.paused, true); // NEW

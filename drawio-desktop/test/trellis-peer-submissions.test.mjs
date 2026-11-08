@@ -118,8 +118,8 @@ test('current permission failures and stale bases have durable distinct outcomes
     assert.equal(objects((await f.coordinator.read()).xml).get(key).label, 'New base'); // NEW
 }); // NEW
 test('device signatures cannot impersonate another approved user', async t => { // NEW
-    const f = await fixture(t), stream = f.stream('B', f.B); await stream.enqueue(f.proposal('forged-user', 'No', 'admin')); // NEW
-    assert.match((await f.coordinator.processPeers())[0].reason, /approved author/); assert.equal((await f.coordinator.read()).sequence, 0); // NEW
+    const f = await fixture(t), stream = f.stream('B', f.B); const submission = await stream.enqueue(f.proposal('forged-user', 'No', 'admin')); // NEW
+    assert.deepEqual(await f.coordinator.processPeers(), []); assert.equal((await stream.outcome(submission)).status, 'rejected'); assert.equal((await f.coordinator.read()).sequence, 0); // NEW
 }); // NEW
 test('temporary editing holds and missing definitions preserve the same pending peer slot for retry', async t => { // NEW
     let unavailable = true, busy = true; // NEW
@@ -335,4 +335,32 @@ test('signed reconciliation pages authenticate the whole chain, bound work, and 
     assert.equal(await reconcileDecisionPages({ ...input, budget: { remaining: 32 } }), true); assert.equal(reads, 0); // CHANGE
     const forged = signRecord({ sequence: 5, previous: 'f'.repeat(64) }, f.A.privateKey); decisions.set(5, forged); // CHANGE
     await assert.rejects(reconcileDecisionPages({ ...input, file: file + '.forged', budget: { remaining: 100 } }), /chain|extend/); // CHANGE
+}); // CHANGE
+
+test('durable peer publication announces exact slots and acceptance evidence without archive scans', async t => { // CHANGE
+    const announcements = [], f = await fixture(t, 5, { onPublish: async files => { for (const filename of files) { assert.ok((await fs.stat(filename)).isFile()); announcements.push(filename); } } }); // CHANGE
+    const published = [], stream = f.stream('B', f.B, { onPublish: async files => { published.push(...files); for (const filename of files) assert.ok((await fs.stat(filename)).isFile()); } }); // CHANGE
+    await stream.enqueue(f.proposal('announce-save', 'Announced')); // CHANGE
+    assert.equal(published.length, 2); assert.ok(published.every(filename => filename.endsWith('.json'))); // CHANGE
+    await f.coordinator.processPeers(); assert.ok(announcements.some(filename => filename.includes('receipts'))); assert.ok(announcements.some(filename => filename.includes('heads'))); // CHANGE
+    assert.ok(announcements.every(filename => filename.endsWith('.json'))); // CHANGE
+}); // CHANGE
+
+test('a signed wrong-user slot is rejected durably without blocking a later authorized save', async t => { // CHANGE
+    const f = await fixture(t), stream = f.stream('B', f.B), wrong = await stream.enqueue(f.proposal('wrong-user', 'Denied', '')); // CHANGE
+    const valid = await stream.enqueue(f.proposal('correct-user', 'Accepted')); await f.coordinator.processPeers(); // CHANGE
+    assert.equal((await stream.outcome(wrong)).status, 'rejected'); assert.equal((await stream.outcome(valid)).status, 'accepted'); // CHANGE
+    assert.equal(objects((await f.coordinator.read()).xml).get(key).label, 'Accepted'); // CHANGE
+    await f.create('A', f.A).processPeers(); assert.equal((await stream.outcome(wrong)).status, 'rejected'); // CHANGE
+}); // CHANGE
+test('pre-login release never occupies a peer publication slot', async t => { // CHANGE
+    const f = await fixture(t), follower = createCollaborationStore({ canvas: f.canvas, deviceId: 'B', keys: f.B, profile: path.join(f.root, 'private/B'), writeAtomic: f.writeAtomic, writeImmutable: f.writeImmutable, capabilities }); // CHANGE
+    follower.sessionFor('window', ''); follower.forget('window'); await follower.snapshot(); // CHANGE: document replacement closes a pre-login native context. // CHANGE
+    await assert.rejects(fs.stat(path.join(f.root, '.trellis/collaboration-v5/submissions/heads/B.json')), { code: 'ENOENT' }); // CHANGE
+}); // CHANGE
+
+test('an unconfirmed challenge retains its nonce throughout the response window', async t => { // CHANGE
+    const f = await controllers(t), available = new Set(['A', 'B']); await f.b.controller.tick(available); // CHANGE
+    f.time(6000); await f.b.controller.tick(available); await f.a.controller.tick(available); f.time(9000); // CHANGE
+    assert.equal((await f.b.controller.tick(available)).available, true); // CHANGE
 }); // CHANGE

@@ -428,8 +428,11 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await evaluate('!!document.querySelector("[data-cell-id=badge-empty]")'), false); // CHANGE
         win.webContents.invalidate(); await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));'); // CHANGE
         await screenshot('badge-states'); // CHANGE
-        win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); // CHANGE
-        await evaluate('document.querySelector("[data-cell-id=badge-both]").focus();void 0;'); // CHANGE
+        win.webContents.focus(); await evaluate('document.querySelector("[data-cell-id=badge-both]").focus();void 0;'); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['shift'] }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers: ['shift'] }); // CHANGE
+        await until('!document.activeElement.matches("[data-cell-id=badge-both]")', 'native backward badge focus'); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); // CHANGE
+        await until('document.activeElement.matches("[data-cell-id=badge-both]:focus-visible")', 'native keyboard badge focus'); // CHANGE: await actual keyboard traversal before checking the focus-visible heuristic.
         assert.equal(await evaluate('document.activeElement.matches("[data-cell-id=badge-both]:focus-visible")'), true, 'the native keyboard focus indicator remains available'); // CHANGE
         win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); // CHANGE
         await until('!!document.querySelector("[data-collaboration-object-id=badge-both]")&&document.querySelector("[data-cell-id=badge-both]").getAttribute("aria-expanded")==="true"', 'Enter to open the badge panel'); // CHANGE

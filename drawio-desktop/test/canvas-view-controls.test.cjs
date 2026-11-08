@@ -34,7 +34,7 @@ function fixture(saved = {}, order = ['Vertex_Linking_Standalone.js', 'Garden_Da
 test('controls live after zoom, follow active gardens in every workspace and survive toolbar swaps once', async () => { // NEW
     const h = fixture(), { graph, window, ui } = h; // NEW
     try { // NEW
-        await h.settle(); const harvest = h.harvest(), links = h.links(), wrap = harvest.closest('[data-trellis-canvas-view-controls]'); // NEW
+        await h.settle(); const harvest = h.harvest(), links = h.links(), wrap = ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls]'); // CHANGE: the trigger and inputs have separate containers.
         assert.equal(ui.toolbar.container.querySelector('.geZoomInput').nextSibling, wrap); // NEW
         assert.equal(window.document.querySelector('.trellis-garden-dashboard-toolbar [data-trellis-harvest-size]'), null); // NEW
         assert.equal(harvest.disabled, false); assert.equal(harvest.checked, false); assert.equal(links.checked, true); // NEW
@@ -48,7 +48,7 @@ test('controls live after zoom, follow active gardens in every workspace and sur
         graph.clearSelection(); await h.settle(); assert.equal(harvest.disabled, true); assert.equal(links.disabled, false); // NEW
         graph.setSelectionCell(h.moduleCell); await h.settle(); assert.equal(harvest.checked, true); // NEW
         const nodes = Array.from(ui.toolbar.container.childNodes); ui.toolbar.container.replaceChildren(window.document.createElement('button')); await h.settle(); // NEW
-        assert.equal(h.harvest(), null, 'text toolbar temporarily replaces canvas controls'); // NEW
+        assert.equal(ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls]'), null); assert.equal(window.document.querySelector('[aria-label="Canvas view options"]').hidden, true); // CHANGE: text mode detaches the trigger while retaining the hidden reusable popover.
         ui.toolbar.container.replaceChildren(...nodes); await h.settle(); assert.equal(h.harvest(), harvest); // NEW
         wrap.remove(); await h.settle(); assert.equal(h.harvest(), harvest, 'toolbar rebuild reuses the original controls'); // NEW
         let writes = 0; const setter = h.growth.setShowHarvestSize; h.growth.setShowHarvestSize = (...args) => { writes++; setter(...args); }; // NEW
@@ -87,7 +87,7 @@ test('the production details toolbar restores the same controls and their curren
         ui.toolbar.setFontName = ui.toolbar.setFontSize = () => {}; // NEW
         const adapter = window.TrellisDetailsToolbar.install(ui), field = window.document.createElement('div'); window.document.body.append(field); // NEW
         adapter.activate({ element: field, saveSelection() {}, computedStyle: () => ({ fontFamily: 'Arial', fontSize: '12px' }) }); // NEW
-        await h.settle(); assert.equal(h.harvest(), null); // NEW
+        await h.settle(); assert.equal(ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls]'), null); assert.equal(window.document.querySelector('[aria-label="Canvas view options"]').hidden, true); // CHANGE: the hidden popover retains its inputs during text editing.
         h.switchUser('bob'); await h.settle(); adapter.deactivate(); await h.settle(); // NEW
         assert.equal(h.harvest(), harvest); assert.equal(h.links(), links); assert.equal(harvest.checked, false); assert.equal(links.checked, true); // NEW
         adapter.destroy(); // NEW

@@ -2017,10 +2017,11 @@ Draw.loadPlugin(function (ui) {
     /** Build one reusable native checkbox group with isolated pointer and keyboard events. */ // NEW
     function createCanvasViewControls(container) { // NEW
         const wrap = document.createElement('span'), trigger = document.createElement('button'), popover = document.createElement('div'); // NEW
-        wrap.dataset.trellisCanvasViewControls = '1'; wrap.style.cssText = 'display:inline-flex;align-items:center;margin-left:10px;padding-left:10px;border-left:1px solid #c0c0c0;flex-shrink:0;'; // NEW
+        wrap.dataset.trellisCanvasViewControls = '1'; wrap.style.cssText = 'display:inline-flex;align-items:center;margin-left:10px;padding-left:10px;border-left:1px solid #c0c0c0;flex-shrink:1;min-width:0;'; // CHANGE: the view trigger fits beside fixed-width right-hand actions.
         trigger.type = 'button'; trigger.textContent = 'View options ▾'; trigger.className = 'trellis-canvas-view-options'; // NEW
         trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); // NEW
         trigger.style.cssText = 'font:12px Arial,sans-serif;padding:4px 8px;border:1px solid #b8b8b8;border-radius:4px;background:transparent;color:inherit;cursor:pointer;'; // NEW
+        Object.assign(trigger.style, { minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }); // CHANGE: preserve the full accessible name while narrowing the visible label.
         popover.className = 'trellis-canvas-view-options'; popover.hidden = true; popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', 'Canvas view options'); // NEW
         popover.style.cssText = 'position:fixed;box-sizing:border-box;z-index:10030;padding:10px;background:#fff;color:#111827;border:1px solid #c7c7cc;border-radius:6px;box-shadow:0 2px 10px #0003;font:12px Arial,sans-serif;overflow:auto;'; // NEW
         const harvestLabel = document.createElement('label'), linksLabel = document.createElement('label'), lengthsLabel = document.createElement('label'); // NEW

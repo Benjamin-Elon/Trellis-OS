@@ -17,6 +17,7 @@ function harness(t, options = {}) {
     if (options.trustedInputListeners) { const listen = window.document.addEventListener.bind(window.document); window.document.addEventListener = (type, handler, settings) => { if (type === 'input') options.trustedInputListeners.push(handler); return listen(type, handler, settings); }; } // CHANGE: exercise legacy trusted-input bookkeeping without altering production code.
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-sync-contract.js'), 'utf8'), { globalThis: window }); // NEW: load the production wire contract.
     Object.defineProperty(window, 'crypto', { value: webcrypto });
+    window.TrellisObjectTransactions = { create: () => ({ transaction: () => null }) }; // CHANGE: orchestration fixtures use placeholder XML and the supported full-document fallback; dedicated transport tests verify compact transactions.
     const calls = [];
     const actions = new Map();
     const editorListeners = new Map();
@@ -78,7 +79,7 @@ function harness(t, options = {}) {
         window.TrellisBackgroundSaving = { ...window.TrellisBackgroundSaving, create(settings) { options.background.observers.push(settings.onStatusChange); const controller = create({ ...settings, ...options.background.options }); options.background.controllers.push(controller); return controller; } }; // NEW
     } // NEW
     options.configure?.({ users, bridge, history, graph, ui, info }); // NEW: readiness checks control real asynchronous classification boundaries.
-    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE
+    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE
     return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: () => statusListener([state]), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
 }
 

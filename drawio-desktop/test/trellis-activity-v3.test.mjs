@@ -223,13 +223,17 @@ test('a close checkpoint waits for newer editor entries at the same model revisi
 }); // NEW
 const initial = '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="{&quot;users&quot;:[{&quot;id&quot;:&quot;alice&quot;,&quot;admin&quot;:true}]}"><mxCell parent="0"/></object><object id="a" label="A"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel></diagram></mxfile>'; // NEW
 async function fixture(t) { // NEW
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-activity-v3-')); t.after(() => fs.rm(root, { recursive: true, force: true })); // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-activity-v3-')); // CHANGE: one teardown below owns shutdown before directory removal.
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // NEW
     const canvas = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }, { deviceId: 'peer', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE
     let time = 0; const mono = () => time; // NEW
     const writeAtomic = async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); const temp = file + '.' + crypto.randomUUID() + '.tmp'; await fs.writeFile(temp, value); for (let attempt = 0; ; attempt++) { try { await fs.rename(temp, file); break; } catch (error) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1))); } } }; // CHANGE: match production's bounded Windows scanner retry.
     const services = []; const activity = (id = 'device', options = {}) => { const service = createActivityService({ canvas, deviceId: id, keys, sessionFor: caller => 'session-' + caller, writeAtomic, monotonic: mono, now: mono, authorize: user => user === 'alice', ...options }); services.push(service); return service; }; // CHANGE
-    t.after(async () => { for (const service of services) await service.close(); }); // NEW
+    t.after(async () => { // CHANGE: Node runs after hooks in registration order, so stop every writer before removing its files.
+        const closed = await Promise.allSettled(services.map(service => service.close())); // CHANGE
+        await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // CHANGE
+        for (const result of closed) if (result.status === 'rejected') throw result.reason; // CHANGE: shutdown errors still fail the test.
+    }); // CHANGE
     return { root, canvas, keys, writeAtomic, activity, now: mono, time: value => { time = value; } }; // CHANGE
 } // NEW
 /** Advance the test clock while the holder stays connected, independently of typing and requester presence. */ // CHANGE

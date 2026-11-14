@@ -1610,6 +1610,7 @@ Draw.loadPlugin(function (ui) {
         document.head.appendChild(style);
     }
 
+    window.TrellisEditingHolds?.defineRecoveryAdapter('equipment', (_draft, cell) => openEquipmentDialog(cell, { editTransitionResolved: true })); // NEW
     function openEquipmentDialog(moduleCell, options = {}) {
         if (!options.editTransitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => openEquipmentDialog(moduleCell, { ...options, editTransitionResolved: true })); // CHANGE // CHANGE: detached snapshots reuse the existing editor.
         moduleCell = moduleCell || getActiveGardenModule();
@@ -1619,7 +1620,7 @@ Draw.loadPlugin(function (ui) {
         }
 
         const references = options.detached ? null : graph.__trellisReferences; // CHANGE
-        if (!options.detached && getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { references.restoreDraft(moduleCell).then(() => openEquipmentDialog(moduleCell)).catch(error => ui.handleError ? ui.handleError(error) : alert(error.message)); return; } // NEW
+        if (!options.detached && getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { return references.restoreDraft(moduleCell).then(() => openEquipmentDialog(moduleCell, options)); } // CHANGE: callers await a fully initialized editor. // NEW
         ensureStyles();
 
         const state = {
@@ -1739,6 +1740,7 @@ Draw.loadPlugin(function (ui) {
 
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         equipmentHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
+            recovery: { id: 'equipment', groups: [...state.inventory.map(item => ['inventory[' + item.id + ']']), ...state.taskTypes.map(item => ['taskTypes[' + item.id + ']']), ['capabilities']], apply: draft => { for (const key of ['inventory', 'taskTypes', 'capabilities']) state[key] = JSON.parse(JSON.stringify(draft[key])); render(); }, validate: () => canSaveState(state) || 'Equipment dependencies changed. Review the highlighted values before continuing.' }, // CHANGE
             kind: 'inventory', title: 'Equipment', element: overlay, targets: [JSON.stringify([pageId, String(moduleCell.id)])], // CHANGE
             isDirty: () => JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) !== state.savedSnapshot, // CHANGE
             capture: () => ({ pageId, objectId: String(moduleCell.id), inventory: state.inventory, taskTypes: state.taskTypes, capabilities: state.capabilities }), // CHANGE

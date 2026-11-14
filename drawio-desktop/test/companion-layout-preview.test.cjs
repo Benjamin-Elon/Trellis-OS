@@ -346,9 +346,9 @@ test('required-default setup preserves reviewed lifecycle and tasks through a no
         const tasks = [{ title: 'Configured sow', startISO: '2027-04-05' }]; // CHANGE
         h.window.USL.scheduler.openAllocationScheduleDialog = async (ui, draft, options) => { // CHANGE
             assert.equal(options.isCurrent(), true); saved = true; // CHANGE
-            return { action: 'preview', draft: { ...draft, taskPreview: tasks, lifecycle: { ...draft.lifecycle, taskPreview: tasks, attributePatch: { ...draft.lifecycle.attributePatch, harvest_end: '2027-05-20' } } } }; // CHANGE
+            return { action: 'preview', defaultsSaved: true, draft: { ...draft, taskPreview: tasks, lifecycle: { ...draft.lifecycle, taskPreview: tasks, attributePatch: { ...draft.lifecycle.attributePatch, harvest_end: '2027-05-20' } } } }; // CHANGE
         }; // CHANGE
-        state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); await allocationWait(() => !state.reviewing); // CHANGE
+        state.hudRefs.editDefaults.click(); await allocationWait(() => !state.reviewing); // CHANGE
         assert.equal(state.draft, null); assert.equal(state.defaultsLookup.status.complete, true); assert.equal(state.hudRefs.create.disabled, true); // CHANGE
         const fields = state.spacingBody.querySelectorAll('input[type=number]'); fields[0].value = '30'; fields[1].value = '30'; fields[0].dispatchEvent(new h.window.Event('input')); // CHANGE
         await allocationWait(() => state.draft && !state.spacingPending); // CHANGE
@@ -372,13 +372,16 @@ test('ordinary edits survive beds, sow weeks, rotation and schedule review, and 
         await allocationWait(() => opened.weekIndex === 1 && opened.draft && !opened.spacingPending); // CHANGE
         assert.equal(opened.selectedCropId, 'basil'); assert.equal(Number(opened.draft.geometry.spacingXCm), 18); // CHANGE
         opened.hudRefs.rotate.click(); assert.equal(Number(opened.draft.geometry.spacingXCm), 18); assert.equal(Number(opened.draft.geometry.layoutOffsetXCm), -5); // CHANGE
+        if (!opened.draft.ok) { assert.equal(opened.hudRefs.create.disabled, true); opened.hudRefs.rotate.click(); } // CHANGE: this offset can empty the narrow axis; restore a fitting axis before editing timing.
+        assert.ok(opened.draft.ok); // CHANGE
         h.window.USL.scheduler.openAllocationScheduleDialog = async (ui, draft, options) => { // CHANGE
             const next = await options.revalidateDraft({ ...draft, lifecycle: { ...draft.lifecycle, attributePatch: { ...draft.lifecycle.attributePatch, harvest_end: '2027-05-20' } } }); // CHANGE
             return { action: 'preview', draft: next }; // CHANGE
         }; // CHANGE
         opened.draft.warnings = ['Review this changed schedule']; // CHANGE: lifecycle Edit remains available in the warning confirmation.
-        opened.hudRefs.create.click(); await allocationWait(() => !!h.getDialog()); dialogButton(h, 'Edit').click(); await allocationWait(() => !opened.reviewing); // CHANGE
-        assert.equal(opened.draft.harvestEnd, '2027-05-20'); assert.equal(Number(opened.draft.geometry.spacingXCm), 18); assert.equal(Number(opened.draft.geometry.layoutOffsetXCm), -5); // CHANGE
+        opened.hudRefs.editDefaults.click(); // CHANGE
+         await allocationWait(() => !opened.reviewing); // CHANGE
+        assert.ok(opened.draft, opened.noticeMessage); assert.equal(opened.draft.harvestEnd, '2027-05-20'); assert.equal(Number(opened.draft.geometry.spacingXCm), 18); assert.equal(Number(opened.draft.geometry.layoutOffsetXCm), -5); // CHANGE
         fields = opened.spacingBody.querySelectorAll('input[type="number"]'); fields[1].value = '24'; fields[1].dispatchEvent(new Event('input')); // CHANGE
         await allocationWait(() => opened.draft && !opened.spacingPending); assert.equal(opened.draft.harvestEnd, '2027-05-20'); // CHANGE: changing spacing cannot revert reviewed dates.
         opened.hudRefs.cropSelect.value = 'tomato'; opened.hudRefs.cropSelect.dispatchEvent(new Event('change')); // CHANGE
@@ -469,8 +472,7 @@ test('inline companion controls preview both crops without mutation and commit t
         const save = body.querySelector('input[type="checkbox"]'); assert.equal(save.checked, false); // CHANGE
         save.checked = true; save.dispatchEvent(new Event('change', { bubbles: true })); // CHANGE
         await allocationWait(() => state.draft?.companionLayout.saveDefaults && !state.spacingPending); // CHANGE
-        const draft = state.draft; state.hudRefs.create.click(); await allocationWait(() => !!h.getDialog()); // CHANGE
-        Array.from(h.getDialog().querySelectorAll('button')).find(button => /^Create/.test(button.textContent)).click(); // CHANGE
+        const draft = state.draft; state.hudRefs.create.click(); // CHANGE: create the accepted companion preview directly.
         await allocationWait(() => !state.reviewing); // CHANGE
         const group = Object.values(h.graph.getModel().cells).find(cell => cell.getAttribute?.('allocation_source') === 'year_plan'); // CHANGE
         assert.ok(group); assert.equal(Number(group.getAttribute('plant_count')), draft.plantCount); // CHANGE
@@ -775,7 +777,7 @@ async function until(condition) { // CHANGE
 } // CHANGE
 function dialogButton(h, text) { return Array.from(h.getDialog().querySelectorAll('button')).find(button => button.textContent === text); } // CHANGE
 
-test('Allocate companion preview cancels cleanly, then commits both groups and tasks in one undoable edit', async () => { // CHANGE
+test('Allocate companion preview stays uncommitted until one click commits both groups and tasks', async () => { // CHANGE
     const h = setup(); // CHANGE
     try { // CHANGE
         const { state, snapshots, tasks } = await startAllocate(h); // CHANGE
@@ -785,16 +787,14 @@ test('Allocate companion preview cancels cleanly, then commits both groups and t
         const defaults = state.spacingBody.querySelector('input[type=checkbox]'); assert.equal(defaults.checked, false); defaults.checked = true; defaults.dispatchEvent(new h.window.Event('change')); // CHANGE
         await until(() => state.draft?.companionLayout.saveDefaults && !state.spacingPending); // CHANGE: review remains disabled until the latest editor event publishes its draft.
         assert.equal(h.undoManager.history.length, 0); assert.equal(tasks(), 0); assert.equal(h.source.getAttribute('plant_count'), beforeCount); // CHANGE
-        state.hudRefs.create.click(); await until(() => !!h.getDialog()); dialogButton(h, 'Cancel').click(); await until(() => !state.reviewing); // CHANGE: cancelling review never commits the live draft.
+        assert.equal(h.getDialog(), null); // CHANGE: previewing opens no confirmation dialog.
         assert.equal(h.undoManager.history.length, 0); assert.equal(tasks(), 0); assert.equal(h.writes.some(sql => /INSERT.*CompanionSetLayoutDefaults/s.test(sql)), false); // CHANGE
         state.hudRefs.companion.click(); await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing); // CHANGE: inline editing replaces the companion dialog.
         assert.ok(snapshots.some(input => input.plantingCountOverrides?.[h.source.id] != null)); // CHANGE
         const saveDefaults = state.spacingBody.querySelector('input[type=checkbox]'); assert.equal(saveDefaults.checked, false); saveDefaults.checked = true; saveDefaults.dispatchEvent(new h.window.Event('change')); // CHANGE
         await until(() => state.draft?.companionLayout.saveDefaults && !state.spacingPending); // CHANGE
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE: the HUD reviews the current inline draft.
-        assert.match(h.getDialog().textContent, /Tomato: shortage/); assert.equal(h.getDialog().textContent.includes('\\n'), false); // CHANGE
-        assert.match(h.getDialog().textContent, /2027-05-12/); // CHANGE
-        dialogButton(h, 'Create anyway').click(); await until(() => !state.reviewing); // CHANGE
+        assert.match(state.hudRefs.draftBox.textContent, /2027-05-12/); // CHANGE
+        state.hudRefs.create.click(); await until(() => !state.reviewing); assert.equal(h.getDialog(), null); // CHANGE
         assert.equal(tasks(), 1, state.noticeMessage); assert.ok(h.writes.some(sql => /INSERT.*CompanionSetLayoutDefaults/s.test(sql)), state.noticeMessage); // CHANGE
         const added = h.tiler.listPlantingFootprints(h.moduleCell, { includeUndatedOccupancy: true }).find(item => item.plantId === '2'); // CHANGE
         assert.ok(added, state.noticeMessage); assert.equal(added.harvestEndISO, '2027-05-12'); // CHANGE
@@ -842,14 +842,14 @@ test('companion allocation lifecycle Edit preserves the chosen layout and deferr
             return { action: 'preview', draft: fitted }; // CHANGE
         }; // CHANGE
         state.hudRefs.companion.click(); await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing); // CHANGE: inline editing replaces the companion dialog.
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE: the HUD reviews the current inline draft.
-        dialogButton(h, 'Edit').click(); await until(() => !state.reviewing); // CHANGE
+        state.hudRefs.editDefaults.click(); // CHANGE: editing has an explicit action.
+         await until(() => !state.reviewing); // CHANGE
         assert.equal(fitted.ok, true); assert.equal(state.draft.harvestEnd, '2027-05-19'); // CHANGE
         assert.equal(state.draft.companionLayout.targetId, h.source.id); assert.equal(state.draft.geometry.sharedFootprint, true); // CHANGE
         assert.equal(state.draft.saveLifecycleDefaults, true); assert.equal(state.draft.saveSpacingDefaults, true); // CHANGE
         assert.equal(savedCell, undefined); assert.equal(tasks(), 0); assert.equal(h.undoManager.history.length, 0); // CHANGE
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE
-        dialogButton(h, 'Create anyway').click(); await until(() => !state.reviewing); // CHANGE
+        state.hudRefs.create.click(); // CHANGE
+         await until(() => !state.reviewing); // CHANGE
         assert.ok(savedCell?.id, state.noticeMessage); assert.equal(tasks(), 1); // CHANGE
         h.window.USL.allocate.close(); // CHANGE
     } finally { h.close(); } // CHANGE
@@ -876,16 +876,15 @@ test('ordinary planting Spacing exposes both patterns and commits only the chose
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
-test('unknown bed relationships always appear in companion review and do not suppress it', async () => { // CHANGE
+test('unknown bed relationships remain visible inline before companion creation', async () => { // CHANGE
     const h = setup(); // CHANGE
     try { // CHANGE
         h.tiler.createPlantingFromProposal({ moduleCell: h.moduleCell, attributes: { plant_id: '3', plant_name: 'Unknown crop', sow_date: '2027-04-01', harvest_end: '2027-07-01' }, // CHANGE
             proposal: { ok: true, geometry: { ...h.source.geometry }, plantCount: 4, spacingXCm: 30, spacingYCm: 30 } }); // CHANGE
         const { state } = await startAllocate(h); state.hudRefs.companion.click(); await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing); // CHANGE: inline editing replaces the companion dialog.
         assert.match(state.spacingBody.textContent, /Unknown relationship: Unknown crop/); // CHANGE
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE: the HUD reviews the current inline draft.
-        assert.match(h.getDialog().textContent, /Unknown relationship: Unknown crop/); assert.equal(h.getDialog().textContent.includes("Don't show again"), false); // CHANGE
-        dialogButton(h, 'Cancel').click(); await until(() => !state.reviewing); assert.equal(h.undoManager.history.length, 0); h.window.USL.allocate.close(); // CHANGE
+        assert.match(state.hudRefs.draftBox.textContent, /Unknown relationship: Unknown crop/); assert.equal(h.getDialog(), null); // CHANGE
+        assert.equal(h.undoManager.history.length, 0); h.window.USL.allocate.close(); // CHANGE
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
@@ -909,8 +908,8 @@ test('failed task creation rolls back resized crops and the new planting', async
         const { state } = await startAllocate(h); const before = h.source.value.outerHTML; // CHANGE
         h.window.USL.tasks.applySchedulerTaskReplacement = () => { throw new Error('injected task failure'); }; // CHANGE
         state.hudRefs.companion.click(); await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing); // CHANGE: inline editing replaces the companion dialog.
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE: the HUD reviews the current inline draft.
-        dialogButton(h, 'Create anyway').click(); await until(() => !state.reviewing); // CHANGE
+        state.hudRefs.create.click(); // CHANGE: warnings are already visible inline.
+         await until(() => !state.reviewing); // CHANGE
         assert.match(state.noticeMessage, /injected task failure/); assert.equal(h.source.value.outerHTML, before); // CHANGE
         assert.equal(h.tiler.listPlantingFootprints(h.moduleCell, { includeUndatedOccupancy: true }).filter(item => item.plantId === '2').length, 0); // CHANGE
         assert.equal(h.undoManager.history.length, 0); h.window.USL.allocate.close(); // CHANGE
@@ -932,13 +931,12 @@ test('plant-level saved companion layout is used when no variety-specific layout
 }); // CHANGE
 
 
-test('closing companion review clears the busy state without graph or default changes', async () => { // CHANGE
+test('closing companion preview leaves graph and defaults unchanged', async () => { // CHANGE
     const h = setup(); // CHANGE
     try { // CHANGE
         const { state, tasks } = await startAllocate(h); const before = h.source.value.outerHTML; // CHANGE
         state.hudRefs.companion.click(); await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing); // CHANGE: inline editing replaces the companion dialog.
-        state.hudRefs.create.click(); await until(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE: the HUD reviews the current inline draft.
-        h.ui.hideDialog(); await until(() => !state.reviewing); // CHANGE
+        assert.equal(h.getDialog(), null); h.window.USL.allocate.close(); // CHANGE: closing a preview needs no confirmation.
         assert.equal(h.source.value.outerHTML, before); assert.equal(tasks(), 0); assert.equal(h.writes.some(sql => /^\s*(?:INSERT|UPDATE|DELETE)\b/.test(sql)), false); assert.equal(h.undoManager.history.length, 0); // CHANGE
         h.window.USL.allocate.close(); // CHANGE
     } finally { h.close(); } // CHANGE
@@ -1019,45 +1017,32 @@ test('Undo cancels a pending allocation spacing fit without republishing its res
     } finally { h.window.USL.allocate.close(); h.close(); } // CHANGE
 }); // CHANGE
 
-test('Undo dismisses allocation review and obsolete review cannot create a planting', async () => { // CHANGE
+test('Undo invalidates defaults editing and a late editor result cannot create a planting', async () => { // CHANGE
     const h = await allocationHistoryFixture(true); // CHANGE
     try { // CHANGE
-        const state = h.state; state.draft.warnings = ['Review this proposal']; // CHANGE
-        state.hudRefs.create.click(); await allocationWait(() => h.getDialog()?.textContent.includes('Generated tasks')); // CHANGE
-        const create = dialogButton(h, 'Create anyway') || dialogButton(h, 'Create'), writes = h.writes.length; // CHANGE // CHANGE
-        h.undoManager.undo(); create.click(); await assertAllocationWaiting(h, state.selectedCropId, state.weekIndex); // CHANGE
-        assert.equal(h.getDialog(), null); assert.equal(state.reviewing, false); // CHANGE
-        assert.notEqual(h.source.getStyle(), h.historyStyle); // CHANGE: cancelling review leaves graph history untouched.
-        h.undoManager.undo(); assert.equal(h.source.getStyle(), h.historyStyle); // CHANGE: the next Undo restores the committed style.
-        assert.equal(h.tiler.listPlantingFootprints(h.moduleCell, { includeUndatedOccupancy: true }).filter(item => item.plantId === '2').length, 0); // CHANGE
-        assert.equal(h.writes.length, writes); // CHANGE // CHANGE
+        const state = h.state; let release, options; // CHANGE
+        h.window.USL.scheduler.openAllocationScheduleDialog = (_ui, _draft, input) => { options = input; return new Promise(resolve => { release = resolve; }); }; // CHANGE
+        state.hudRefs.editDefaults.click(); await allocationWait(() => options); const writes = h.writes.length, draft = state.draft; // CHANGE
+        h.undoManager.undo(); assert.equal(options.isCurrent(), false); release({ action: 'preview', draft }); await assertAllocationWaiting(h, state.selectedCropId, state.weekIndex); // CHANGE
+        assert.equal(state.reviewing, false); assert.notEqual(h.source.getStyle(), h.historyStyle); // CHANGE
+        h.undoManager.undo(); assert.equal(h.source.getStyle(), h.historyStyle); // CHANGE
+        assert.equal(h.tiler.listPlantingFootprints(h.moduleCell, { includeUndatedOccupancy: true }).filter(item => item.plantId === '2').length, 0); assert.equal(h.writes.length, writes); // CHANGE
     } finally { h.window.USL.allocate.close(); h.close(); } // CHANGE
 }); // CHANGE
 
-
-test('history-invalidated defaults setup cannot unlock a newer allocation review', async () => { // CHANGE
+test('history-invalidated defaults editing cannot unlock a newer defaults editor', async () => { // CHANGE
     const h = await allocationHistoryFixture(); // CHANGE
     try { // CHANGE
-        const state=h.state,scheduler=h.window.USL.scheduler,resolveDefaults=scheduler.resolveAllocationDefaultStatus; // CHANGE
-        scheduler.resolveAllocationDefaultStatus=async()=>({complete:false,missing:['tasks']});state.defaultsLookup=null; // CHANGE
-        h.graph.fireEvent(new h.window.mxEventObject('trellisPlantingGroupReady')); // CHANGE
-        await allocationWait(()=>state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]')); // CHANGE
-        let release,setupOptions;const setup=new Promise(resolve=>{release=resolve;}); // CHANGE
-        scheduler.openAllocationScheduleDialog=async(_ui,_draft,options)=>{setupOptions=options;return setup;}; // CHANGE
-        state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE
-        await allocationWait(()=>setupOptions);assert.equal(state.reviewing,true); // CHANGE
-        h.undoManager.undo();assert.equal(setupOptions.isCurrent(),false);scheduler.resolveAllocationDefaultStatus=resolveDefaults; // CHANGE
-        await assertAllocationWaiting(h,state.selectedCropId,state.weekIndex); // CHANGE
-        h.graph.fireEvent(new h.window.mxEventObject(h.window.mxEvent.CLICK,'cell',h.bed)); // CHANGE
-        await allocationWait(()=>state.draft&&state.defaultsLookup?.status?.complete); // CHANGE
-        state.draft.warnings=['Review this proposal'];state.hudRefs.create.click();await allocationWait(()=>h.getDialog()); // CHANGE
-        release({action:'cancel'});await new Promise(resolve=>setTimeout(resolve,20)); // CHANGE
-        assert.equal(state.reviewing,true);assert.ok(h.getDialog()); // CHANGE
-        dialogButton(h,'Cancel').click();await allocationWait(()=>!state.reviewing); // CHANGE
-        assert.equal(h.writes.length,0); // CHANGE
-    } finally {h.window.USL.allocate.close();h.close();} // CHANGE
+        const state = h.state, releases = [], options = []; // CHANGE
+        h.window.USL.scheduler.openAllocationScheduleDialog = (_ui, _draft, input) => { options.push(input); return new Promise(resolve => releases.push(resolve)); }; // CHANGE
+        state.hudRefs.editDefaults.click(); await allocationWait(() => options.length === 1); // CHANGE
+        h.undoManager.undo(); assert.equal(options[0].isCurrent(), false); await assertAllocationWaiting(h, state.selectedCropId, state.weekIndex); // CHANGE
+        h.graph.fireEvent(new h.window.mxEventObject(h.window.mxEvent.CLICK, 'cell', h.bed)); await allocationWait(() => state.draft && !state.defaultsLookup?.pending); // CHANGE
+        state.hudRefs.editDefaults.click(); await allocationWait(() => options.length === 2); // CHANGE
+        releases[0]({ action: 'cancel' }); await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(state.reviewing, true); // CHANGE
+        releases[1]({ action: 'cancel' }); await allocationWait(() => !state.reviewing); assert.equal(h.writes.length, 0); // CHANGE
+    } finally { h.window.USL.allocate.close(); h.close(); } // CHANGE
 }); // CHANGE
-
 
 for (const direction of ['undo', 'redo']) test(`${direction} dismisses simultaneous spacing and allocation owners without touching either history stack`, async () => { // CHANGE
     const h = await allocationHistoryFixture(); // CHANGE

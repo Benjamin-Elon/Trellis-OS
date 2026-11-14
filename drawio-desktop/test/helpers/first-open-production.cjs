@@ -16,12 +16,13 @@ module.exports = async function firstOpen({ window, until }) { // NEW
         if (mode === 'delayed') { // NEW
             await wait(`!!smokeUi.getCurrentFile()?.fileObject?.path?.includes('First open delayed')`, 'created project opens while readiness is delayed'); // NEW
             assert.equal(await run(`Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length`), 0); // NEW
+            assert.equal(await run(`!!document.querySelector('.trellis-garden-loading-starter')`), true); // NEW: delayed readiness must not expose the new editor.
             await run(`Trellis.sharing.whenDocumentReady=firstOpenReady;releaseFirstOpen();void 0;`); // NEW
         } // NEW
         if (mode === 'retry') { // NEW
-            await wait(`[...document.querySelectorAll('button')].some(button=>button.textContent==='Retry opening created project')`, 'recoverable first attempt'); // NEW
+            await wait(`[...document.querySelectorAll('.trellis-garden-loading button')].some(button=>button.textContent==='Retry')`, 'recoverable first attempt'); // CHANGE
             assert.equal(await run(`trellisGardenLibrary.list().then(result=>result.gardens.length)`), index + 1); // NEW
-            await run(`window.firstOpenRecovery=document.querySelector('.trellis-home-open');[...firstOpenRecovery.querySelectorAll('button')].find(button=>button.textContent==='Retry opening created project').click();void 0;`); // NEW
+            await run(`window.firstOpenRecovery=document.querySelector('.trellis-garden-loading-starter');[...firstOpenRecovery.querySelectorAll('button')].find(button=>button.textContent==='Retry').click();void 0;`); // CHANGE
             await wait(`!firstOpenRecovery.isConnected`, 'retry opens the existing project'); // NEW
         } // NEW
         await wait(`!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-city]')`, 'required settings before starter completion'); // CHANGE

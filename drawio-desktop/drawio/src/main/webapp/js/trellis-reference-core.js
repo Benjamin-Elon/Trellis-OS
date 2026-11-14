@@ -409,27 +409,216 @@
         } // NEW
         return log; // NEW
     } // NEW
-    /** Applies before generic administrator authority. Requests are immutable and decisions belong to the current garden owner. */ // NEW
+    const DEFAULT_FIELDS = { // CHANGE
+        Plants: ['default_planting_method', 'default_planting_method_category', 'days_transplant', 'harvest_window_days', 'spacing_cm', 'spacing_x_cm', 'spacing_y_cm', 'allowed_overhang_pct'],
+        Companions: ['layout_template', 'layout_spacing_x_cm', 'layout_spacing_y_cm', 'layout_offset_x_cm', 'layout_offset_y_cm']
+    }; // CHANGE
+    const DEFAULT_TABLES = new Set(['PlantTaskTemplates', 'VarietyTaskTemplates', 'PlantGrowthStages', 'CompanionSetLayoutDefaults', 'CompanionLayoutGroupDefaults']); // CHANGE
+    const CLIMATE_DEFAULTS = new Set(['scheduler_climate_model_defaults_json', 'scheduler_climate_model_plant_overrides_json']); // CHANGE
+    const RECIPE_CATALOG = 'task_recipe_library_json'; // CHANGE
+    const missingDefault = value => value == null || typeof value === 'string' && !value.trim(); // CHANGE
+    const defaultCapabilities = ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details', 'manage_scope_content']; // CHANGE
+    function defaultAccess(owner, capabilities) { // CHANGE
+        const grants = new Set(capabilities || []);
+        return { create: !!owner || defaultCapabilities.some(capability => grants.has(capability)), replace: !!owner || grants.has('manage_scope_content') };
+    } // CHANGE
+    function requireDefaultEdit(access, before, after) { // CHANGE
+        if (equal(before, after)) return;
+        assert(access?.create, 'You do not have permission to save garden defaults.');
+        assert(access.replace || missingDefault(before) && !missingDefault(after), 'Only the garden owner or a designated manager can replace an existing default.');
+    } // CHANGE
+    const GARDEN_DEFAULT_ATTRIBUTES = ['season_extension_defaults_json', RECIPE_CATALOG, ...CLIMATE_DEFAULTS]; // CHANGE
+    function checkRecipeNames(before, after) { // CHANGE: enforce uniqueness without blocking a save because of old imported duplicates.
+        const counts = items => {
+            const groups = new Map();
+            for (const item of items) {
+                const key = canonical([String(item.plantId), String(item.name || '').trim().toLowerCase()]);
+                groups.set(key, (groups.get(key) || 0) + 1);
+            }
+            return groups;
+        };
+        const previous = counts(before);
+        for (const [key, count] of counts(after)) assert(count <= Math.max(1, previous.get(key) || 0), 'A task recipe with this name already exists for this crop.');
+    } // CHANGE
+    function validateGardenDefaultAttributes(name, before, after, access) { // CHANGE
+        assert(GARDEN_DEFAULT_ATTRIBUTES.includes(name), 'Unknown garden defaults.');
+        if (name === RECIPE_CATALOG) {
+            const items = value => {
+                const payload = parse(value, { items: [] });
+                const rows = Array.isArray(payload) ? payload : payload?.items; // CHANGE
+                assert(Array.isArray(rows), 'Invalid task recipe library.'); // CHANGE
+                const byId = new Map(rows.map(item => [item.id, item])); // CHANGE
+                assert(byId.size === rows.length, 'Task recipes need unique stable IDs.'); // CHANGE
+                return byId; // CHANGE
+            };
+            const previous = items(before), next = items(after);
+            for (const key of new Set([...previous.keys(), ...next.keys()])) { // CHANGE
+                const old = previous.get(key), recipe = next.get(key);
+                if (recipe && !equal(old, recipe)) assert(recipe.id && typeof recipe.name === 'string' && recipe.name.trim() && Array.isArray(recipe.template?.rules), 'A named task recipe requires a name and task rules.');
+                requireDefaultEdit(access, old, recipe);
+            }
+            checkRecipeNames(previous.values(), next.values()); // CHANGE
+            return;
+        }
+        if (CLIMATE_DEFAULTS.has(name)) {
+            const previous = parse(before, {}), next = parse(after, {});
+            if (name.endsWith('plant_overrides_json')) {
+                for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) validateClimateFields(previous[key], next[key], access);
+            } else validateClimateFields(previous, next, access);
+            return;
+        }
+        const previous = parse(before, {}); // CHANGE: older diagrams stored the season defaults as a plain map.
+        const next = parse(after, { schemaVersion: 1, defaults: {} });
+        assert(next.schemaVersion === 1 && object(next.defaults), 'Invalid season-extension defaults.'); // CHANGE
+        const saved = object(previous.defaults) ? previous.defaults : previous; // CHANGE
+        for (const key of new Set([...Object.keys(saved), ...Object.keys(next.defaults)])) requireDefaultEdit(access, saved[key], next.defaults[key]); // CHANGE
+    } // CHANGE
+    function validateClimateFields(before, after, access) { // CHANGE
+        const previous = before || {}, next = after || {};
+        checkDefaultFields(previous, next, ['springFrostRisk', 'weatherNormalsSource', 'forecastBlendWeight0To3Days', 'forecastBlendWeight4To7Days',
+            'forecastBlendWeight8To16Days', 'soilGateConsecutiveDays', 'gddCalibrationEnabled', 'annualCrossYearHarvestAllowed'], access);
+    } // CHANGE
+    function checkDefaultFields(before, after, fields, access, inherited = {}) { // CHANGE
+        for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            if (equal(before[key], after[key])) continue;
+            assert(fields.includes(key), 'This save contains changes outside reusable defaults.');
+            requireDefaultEdit(access, before[key] ?? inherited[key], after[key]);
+        }
+    } // CHANGE
+    /** Check the actual published difference. Proposal labels and dependency flags confer no authority. */ // CHANGE
+    function validateDefaultSave(before, after, access) { // CHANGE
+        assert(access?.create, 'You do not have permission to save garden defaults.');
+        const oldHeads = before.manifests[before.current].heads, nextHeads = after.manifests[after.current].heads;
+        const oldRows = kind => Object.values(oldHeads).map(id => before.revisions[id]).filter(row => row.kind === kind && !row.retired);
+        for (const [entity, rid] of Object.entries(nextHeads)) {
+            if (oldHeads[entity] === rid) continue;
+            const old = before.revisions[oldHeads[entity]], next = after.revisions[rid], kind = next.kind;
+            const table = kind.startsWith('table:') ? kind.slice(6) : '';
+            assert(!old || old.kind === kind, 'A saved default cannot change its type.');
+            if (DEFAULT_FIELDS[table]) {
+                assert(old && old.retired === next.retired, 'This save cannot add or remove a crop or companion definition.');
+                checkDefaultFields(old.data, next.data, DEFAULT_FIELDS[table], access);
+            } else if (table === 'PlantVarieties') {
+                assert(old && old.retired === next.retired, 'This save cannot add or remove a variety.');
+                const { overrides_json: prior, updated_at: priorUpdatedAt, ...oldIdentity } = old.data, { overrides_json: value, updated_at: nextUpdatedAt, ...nextIdentity } = next.data; // CHANGE: normal variety-default writes update their timestamp without changing variety identity.
+                assert(equal(oldIdentity, nextIdentity), 'This save contains changes outside variety defaults.');
+                const plant = before.revisions[oldHeads[oldIdentity.plant_id?.$ref]];
+                checkDefaultFields(prior?.$json || {}, value?.$json || {}, DEFAULT_FIELDS.Plants, access, plant?.data);
+            } else if (DEFAULT_TABLES.has(table)) {
+                requireDefaultEdit(access, old && !old.retired ? old.data : undefined, next.retired ? undefined : next.data);
+                if (!access.replace && !next.retired && (!old || old.retired)) { // CHANGE: a new numeric ID cannot replace a default for the same crop or set.
+                    assert(!newDefaultMatch(before, { candidate: next, binding: after.bindings[entity] }), 'Only the garden owner or a designated manager can replace an existing reusable default.');
+                } // CHANGE
+                if (!access.replace && table === 'PlantGrowthStages') {
+                    assert(!oldRows(kind).some(row => equal(row.data.plant_id, next.data.plant_id)), 'Only the garden owner or a designated manager can change an existing grown-for stage set.');
+                }
+                if (!access.replace && (table === 'PlantTaskTemplates' || table === 'VarietyTaskTemplates')) {
+                    const key = after.bindings[entity].key;
+                    const variety = table === 'VarietyTaskTemplates' && oldRows('table:PlantVarieties').find(row => before.bindings[row.entityId].key.variety_id === key.variety_id);
+                    const plantId = variety ? before.bindings[variety.data.plant_id?.$ref]?.key.plant_id : key.plant_id;
+                    const matches = row => {
+                        const saved = before.bindings[row.entityId].key;
+                        return String(saved.method_id).trim().toLowerCase() === String(key.method_id).trim().toLowerCase() ||
+                            (row.data.method_ids_json?.$json || []).some(id => String(id).trim().toLowerCase() === String(key.method_id).trim().toLowerCase());
+                    };
+                    assert(!oldRows('table:PlantTaskTemplates').some(row => before.bindings[row.entityId].key.plant_id === plantId && matches(row)) &&
+                        !oldRows(kind).some(row => table === 'VarietyTaskTemplates' && before.bindings[row.entityId].key.variety_id === key.variety_id && matches(row)),
+                    'Only the garden owner or a designated manager can replace an existing task default.');
+                }
+            } else if (kind === RECIPE_CATALOG && next.data.item) {
+                const item = next.data.item;
+                assert(typeof item.name === 'string' && item.name.trim() && item.template && Array.isArray(item.template.rules), 'A named task recipe requires a name and task rules.');
+                assert(!old || old.data.item?.id === item.id, 'This save cannot change a recipe identity.');
+                requireDefaultEdit(access, old && !old.retired ? old.data.item : undefined, next.retired ? undefined : item);
+            } else if (CLIMATE_DEFAULTS.has(kind) && next.data.payload && !next.retired) {
+                const oldPayload = old && !old.retired ? catalog(before, kind) : {}, payload = catalog(after, kind);
+                const fields = kind.endsWith('plant_overrides_json') ? new Set([...Object.keys(oldPayload || {}), ...Object.keys(payload || {})]) : [null];
+                for (const key of fields) {
+                    const previous = (key == null ? oldPayload : oldPayload?.[key]) || {}, updated = (key == null ? payload : payload?.[key]) || {};
+                    validateClimateFields(previous, updated, access);
+                }
+            } else {
+                assert(kind === RECIPE_CATALOG && !old && next.data.metadata && equal(next.data.metadata, { version: 1 }), 'This save contains changes outside reusable defaults.');
+            }
+        }
+        checkRecipeNames(catalog(before, RECIPE_CATALOG)?.items || [], catalog(after, RECIPE_CATALOG)?.items || []); // CHANGE
+    } // CHANGE
+    /** Compare the logical value for records whose IDs may be allocated independently. */ // CHANGE
+    function newDefaultMatch(store, change) { // CHANGE
+        if (change.base) return null;
+        const incoming = change.candidate, kind = incoming.kind, table = change.binding?.table;
+        const rows = Object.values(store.manifests[store.current].heads).map(id => store.revisions[id]).filter(row => row.kind === kind && !row.retired);
+        let sameKey, payload;
+        if (table === 'PlantTaskTemplates' || table === 'VarietyTaskTemplates') {
+            const field = table === 'PlantTaskTemplates' ? 'plant_id' : 'variety_id';
+            const key = change.binding.key;
+            sameKey = row => store.bindings[row.entityId].key[field] === key[field] &&
+                String(store.bindings[row.entityId].key.method_id).trim().toLowerCase() === String(key.method_id).trim().toLowerCase();
+            payload = row => row.data.template_json;
+        } else if (table === 'PlantGrowthStages') {
+            sameKey = row => equal(row.data.plant_id, incoming.data.plant_id) && row.data.stage_key === incoming.data.stage_key;
+            payload = row => { const { created_at, updated_at, ...fields } = row.data; return fields; };
+        } else if (table === 'CompanionSetLayoutDefaults') {
+            sameKey = row => equal(row.data.crop_set_key, incoming.data.crop_set_key);
+            payload = row => row.data.layout_json;
+        } else if (table === 'CompanionLayoutGroupDefaults') { // CHANGE
+            sameKey = row => equal(row.data.plant_set_key, incoming.data.plant_set_key) && equal(row.data.anchor_plant_id, incoming.data.anchor_plant_id);
+            payload = row => row.data.layout_json;
+        } else if (kind === RECIPE_CATALOG && incoming.data.item) {
+            const name = item => String(item?.name || '').trim().toLowerCase();
+            sameKey = row => row.data.item && equal(row.data.item.plantId, incoming.data.item.plantId) && name(row.data.item) === name(incoming.data.item);
+            payload = row => { const { id, createdAt, updatedAt, ...fields } = row.data.item; return fields; };
+        } else return null;
+        const match = rows.find(sameKey);
+        return match ? { sameValue: equal(payload(match), payload(incoming)) } : null;
+    } // CHANGE
+    /** Explicit default saves have narrow authority. Other proposals still require an owner decision. */ // CHANGE
     function validateTransition(before, after, policy) { // NEW
         const empty = { version: 1, requests: [], decisions: [] }, oldLog = logValid(parse(before.proposals, empty)), nextLog = logValid(parse(after.proposals, empty)); // NEW
         for (const field of ['requests', 'decisions']) for (const item of oldLog[field]) assert(nextLog[field].some(next => next.id === item.id && equal(next, item)), 'Reference messages and decisions are immutable.'); // NEW
         const requests = nextLog.requests.filter(item => !oldLog.requests.some(old => old.id === item.id)), decisions = nextLog.decisions.filter(item => !oldLog.decisions.some(old => old.id === item.id)); // NEW
         for (const request of requests) assert(policy.editor && request.author === policy.actor && request.target.gardenId === policy.gardenId, 'Only an editor can submit their own proposal to this garden.'); // NEW
-        for (const decision of decisions) assert(policy.owner && decision.actor === policy.actor, 'Only the receiving garden owner may decide reference changes.'); // NEW
+        for (const decision of decisions) { // CHANGE
+            if (decision.kind !== 'save-defaults') {
+                assert(policy.owner && decision.actor === policy.actor, 'Only the receiving garden owner may decide reference changes.');
+                continue;
+            }
+            assert(policy.defaults?.create && decision.actor === policy.actor, 'You do not have permission to save garden defaults.');
+            const request = requests.find(item => item.id === decision.proposalId);
+            assert(request && request.source.gardenId === policy.gardenId && request.source.pageId === request.target.pageId && request.author === policy.actor &&
+                decision.status === 'accepted' && !decision.plantingIds?.length && !Object.keys(decision.mappings || {}).length && !Object.keys(decision.resolutions || {}).length &&
+                equal([...decision.items].sort(), request.changes.map(item => item.entityId).sort()), 'A default save must apply only its own local changes.');
+        } // CHANGE
+        const accepted = decisions.filter(decision => decision.status === 'accepted'); // CHANGE
         const changed = before.references !== after.references, oldStore = before.references ? resolveReference(before.references) : null, next = after.references ? resolveReference(after.references) : null; // CHANGE: compact pointers resolve only within the verified project context.
         if (changed) { // NEW
-            assert(next && policy.owner, 'Only the receiving garden owner may accept reference data.'); validate(next); // NEW
-            if (!oldStore) assert(policy.initializing && !decisions.length, 'Garden references may only be initialized during creation.'); // NEW
+            assert(next && (policy.owner || oldStore && accepted.length && accepted.every(decision => decision.kind === 'save-defaults')), 'Only the receiving garden owner may accept reference data.'); validate(next); // CHANGE
+            if (!oldStore) assert(policy.owner && policy.initializing && !decisions.length, 'Garden references may only be initialized during creation.'); // CHANGE
             else { // NEW
                 validate(oldStore); assert(equal(oldStore.schema, next.schema), 'Reference schema changes require a versioned upgrade.'); // NEW
                 for (const field of ['revisions', 'manifests', 'bindings']) for (const [key, value] of Object.entries(oldStore[field])) assert(equal(next[field][key], value), 'Saved reference revisions, manifests and bindings are immutable.'); // NEW
-                const accepted = decisions.filter(decision => decision.status === 'accepted'); assert(accepted.length === 1, 'Reference changes need one reviewed owner decision.'); // NEW
-                const decision = accepted[0]; assert(decision.before === oldStore.current && decision.after === next.current, 'The acceptance preview is stale.'); // NEW
-                const expected = review(oldStore, nextLog.requests.find(item => item.id === decision.proposalId), decision.items, decision.resolutions || {}, uuid, decision.mappings || {}); assert(!expected.conflicts.length, 'An overlapping reference field has no owner resolution.'); // CHANGE
+                assert(accepted.length, 'Reference changes need an authorized decision.'); // CHANGE
                 const values = store => Object.fromEntries(Object.entries(store.manifests[store.current].heads).map(([entity, rid]) => { const rev = store.revisions[rid]; return [entity, { kind: rev.kind, data: rev.data, retired: rev.retired, provenance: rev.provenance }]; })); // NEW
-                assert(equal(values(expected.store), values(next)) && equal(expected.store.bindings, next.bindings), 'Accepted data differs from the reviewed proposal.'); // NEW
-                const newHeads = next.manifests[next.current].heads; // NEW
-                assert(Object.keys(next.revisions).every(rid => oldStore.revisions[rid] || Object.values(newHeads).includes(rid)) && Object.keys(next.manifests).every(mid => oldStore.manifests[mid] || mid === next.current), 'Unreviewed reference history was inserted.'); // NEW
+                let prior = oldStore; const seenManifests = new Set(), seenRevisions = new Set(); // CHANGE
+                for (const decision of accepted) { // CHANGE
+                    assert(decision.before === prior.current && next.manifests[decision.after], 'The acceptance preview is stale.');
+                    const expected = review(prior, nextLog.requests.find(item => item.id === decision.proposalId), decision.items, decision.resolutions || {}, uuid, decision.mappings || {});
+                    assert(!expected.conflicts.length, 'An overlapping reference field has no owner resolution.');
+                    const actual = { ...prior, current: decision.after, bindings: {} };
+                    const heads = next.manifests[decision.after].heads;
+                    actual.manifests = { ...prior.manifests, [decision.after]: next.manifests[decision.after] };
+                    actual.revisions = { ...prior.revisions };
+                    for (const [entity, rid] of Object.entries(heads)) {
+                        actual.revisions[rid] = next.revisions[rid]; seenRevisions.add(rid);
+                        if (next.bindings[entity]) actual.bindings[entity] = next.bindings[entity];
+                    }
+                    Object.assign(actual.bindings, prior.bindings);
+                    assert(equal(values(expected.store), values(actual)) && equal(expected.store.bindings, actual.bindings), 'Accepted data differs from the reviewed proposal.');
+                    if (decision.kind === 'save-defaults') validateDefaultSave(prior, actual, policy.defaults);
+                    seenManifests.add(decision.after); prior = actual;
+                }
+                assert(prior.current === next.current && equal(prior.bindings, next.bindings), 'The acceptance preview is stale.'); // CHANGE
+                assert(Object.keys(next.revisions).every(rid => oldStore.revisions[rid] || seenRevisions.has(rid)) && Object.keys(next.manifests).every(mid => oldStore.manifests[mid] || seenManifests.has(mid)), 'Unreviewed reference history was inserted.'); // CHANGE
             } // NEW
         } else for (const decision of decisions.filter(item => item.status === 'accepted')) { // NEW
             assert(oldStore && decision.before === oldStore.current && decision.after === oldStore.current, 'Acceptance must publish its reviewed manifest.'); // NEW
@@ -448,5 +637,5 @@
     /** Compact operational overlays contain identities and mutable stock fields only. */ // NEW
     function operationalOverlay(kind, payload) { const names = OPERATIONAL[kind] || []; return { version: payload?.version || 1, items: (payload?.items || []).map(item => Object.fromEntries(['id', ...names].filter(key => item[key] !== undefined).map(key => [key, clone(item[key])]))).filter(item => Object.keys(item).length > 1) }; } // NEW
     function mergeOperational(store, kind, overlay) { const result = clone(catalog(store, kind)); if (!result) return result; if (result.items) for (const item of result.items) { const update = overlay?.items?.find(value => value.id === item.id); for (const key of OPERATIONAL[kind] || []) if (update?.[key] !== undefined) item[key] = clone(update[key]); } return result; } // NEW
-    root.TrellisReferenceCore = Object.freeze({ ATTR, PROPOSALS, PIN, CATALOGS, OPERATIONAL, canonical, equal, clone, freeze, uuid, identifier, references, validate, newStore, capture, project, rowByKey, publish, revision, catalogDefinition, putCatalog, putCatalogBatch, catalog, merge, proposal, validateProposal, review, mapProposal, retire, template, creationSnapshot, resetInventory, localToday, canRecalculate, validateTransition, logValid, externalReference, registerSnapshot, registerSnapshotAsync, resolveReference, cachedSnapshot, snapshotDigest, operationalOverlay, mergeOperational }); // CHANGE
+    root.TrellisReferenceCore = Object.freeze({ ATTR, PROPOSALS, PIN, CATALOGS, OPERATIONAL, canonical, equal, clone, freeze, uuid, identifier, references, validate, newStore, capture, project, rowByKey, publish, revision, catalogDefinition, putCatalog, putCatalogBatch, catalog, merge, proposal, validateProposal, review, mapProposal, retire, template, creationSnapshot, resetInventory, localToday, canRecalculate, validateTransition, logValid, externalReference, registerSnapshot, registerSnapshotAsync, resolveReference, cachedSnapshot, snapshotDigest, operationalOverlay, mergeOperational, defaultAccess, requireDefaultEdit, validateDefaultSave, newDefaultMatch, GARDEN_DEFAULT_ATTRIBUTES, validateGardenDefaultAttributes }); // CHANGE
 })(globalThis); // NEW

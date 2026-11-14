@@ -66,9 +66,16 @@ operation waits for an already-started write of the same defaults before writing
 so the newer choices win even when storage is slow. Completed
 default records are removed from the coordinator's pending map. <!-- CHANGE -->
 
-Reference-backed definition writes continue producing private proposals awaiting
-reference review; scheduling reads accepted pinned definitions. Legacy SQLite
-default operations retain their existing per-operation database transactions.
+Explicit reference-backed default and recipe saves publish through the existing
+reference validation and audit log. Garden owners and designated managers may
+replace values. Other garden editors may fill missing defaults and add named
+recipes. Imported proposals and ordinary catalog edits use reference review.
+New allocation previews use current garden defaults and capture their reference
+version for planting creation. Legacy SQLite default operations retain their
+existing per-operation database transactions. <!-- CHANGE -->
+Default saves check current ownership and grants again after asynchronous
+validation. Restoring removed defaults preserves their portable identities and
+the historical versions used by existing plantings. <!-- CHANGE -->
 No transaction is claimed across graph state and either storage path. Existing
 schema initialization remains a legacy database responsibility. <!-- CHANGE -->
 
@@ -78,6 +85,18 @@ use the shared native owner at their graph-write boundaries. Detached inventory
 services and private reference drafting retain their storage-specific validation
 and persistence. Late detached seed/equipment replies update the submitted base
 without marking newer editor entries clean. <!-- CHANGE -->
+
+## Editor recovery <!-- NEW -->
+
+Temporary `SESSION_OFFLINE` losses preserve private canvas and editor snapshots before rollback. Once the complete loss batch settles, the shared lifecycle attempts continuation automatically under fresh claims. Access changes, handoffs, competing editors, deleted saved objects, page changes and identifier collisions remain review boundaries. Recovery never confirms a form or publishes an unfinished creation. <!-- NEW -->
+
+`registerEditor` and `registerObjectForm` accept a versioned `recovery` adapter: `id`, optional serialized `context`, named `capture`/`apply`, coupled field `groups`, optional dependency `validate`, and `fields`/`fieldGroups` for accessible update annotations. Forms can supply named DOM `fields` instead of capture/apply. `defineRecoveryAdapter(id, open)` registers a reconstruction factory when its plugin loads. Lazy editors checkpoint after their initial controls mount; navigation checkpoints cannot replace an active draft's opening values. <!-- NEW -->
+
+Three-way comparison uses opening, retained and current editor values. Draft changes survive only where current saved values are unchanged; current changes win overlaps and deletions. Coupled groups use current values together, rich text is atomic, and collections merge only by stable identity. Updated values are annotated and displaced entries remain available for reference. Domain confirmation still performs normal validation and generated-effect calculation. <!-- NEW -->
+
+Private records retain opening values, adapter identity/context, saved baseline, creation XML and native action groups. `recover-editor` verifies active authors, creation permissions, references, identities and complete dependencies against accepted content. Model defaults materialized by native loading do not imply new pages: recovery adopts current model settings while retaining page identity checks. Restored native insertion edits remain pending permission evidence. Private-view acknowledgement rechecks accepted content, and failed installation restores the previous local view. <!-- NEW -->
+
+On reopen, unfinished setup is offered before allocating a replacement garden. Other editors are available through the **Continue unfinished work** status action and Recovery copies. Reconstruction never revives old claims. After confirmation and project-save completion, a content-bound private marker stops offering that exact record; original records remain accessible. Legacy records without adapter metadata retain their existing review/copy/export behavior. No shared project format or signed protocol changes. <!-- NEW -->
 
 ## Verification
 

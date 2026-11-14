@@ -4404,6 +4404,7 @@ Draw.loadPlugin(function (ui) {
             session.holdLost = false; // NEW
             const plannerPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             const plannerHold = window.Trellis?.sharing?.registerEditor?.({ // NEW
+                recovery: { id: 'year-plan', context: { year: currentYear }, fields: () => ({ plan: card.querySelectorAll('[data-year-plan-field]') }), groups: [['plan']], capture: () => ({ year: currentYear, plan: PlanSchema.serializeForPersistence(plan) }), apply: draft => { const restored = PlanSchema.normalizeForRuntime(JSON.parse(JSON.stringify(draft.plan)), currentYear); Object.keys(plan).forEach(key => delete plan[key]); Object.assign(plan, restored); refreshDerived(); renderSelectedEditor(); renderFooter(); } }, // NEW
                 kind: 'year-planner', title: 'Year plan', isDirty: () => !!state.baselineSnapshot && YearPlanDashboard.isDirty(state, plan), targets: [JSON.stringify([plannerPage, cellStableId(moduleCell)])], // NEW
                 resume() { session.holdLost = false; state.extraDiagnostics = []; renderFooter(); }, reopen: cell => openPlanModal(cell, currentYear, { editTransitionResolved: true }), // CHANGE
                 element: () => card, freeze() { session.holdLost = true; if (refreshTimer) clearTimeout(refreshTimer); pendingRefreshOptions = null; addCropOptionsLoadVersion++; nutritionLoadVersion++; session.expiredHarvestRequestVersion = harvestRequestVersion++; }, // CHANGE: expire outstanding suggestions before another editing generation can resume.
@@ -7030,13 +7031,7 @@ Draw.loadPlugin(function (ui) {
                 const settings = options || {};
                 const crop = (plan.crops || []).find(item => String(item && item.id || "") === String(cropId));
                 if (!crop) return false;
-                if (!settings.editTransitionResolved && plannerHold?.dirty?.() && (String(state.selectedCropId) !== String(crop.id) || settings.activeTab && settings.activeTab !== state.activeTab)) { // CHANGE
-                    void plannerHold.transition(() => { // CHANGE
-                        if (!setSelectedCropEverywhere(cropId, { ...settings, editTransitionResolved: true })) return false; // CHANGE
-                        renderSelectedEditor(); renderCropList(); refreshDerived(); plannerHold.checkpoint(); return true; // CHANGE
-                    }); return false; // CHANGE
-                } // CHANGE
-                const selectedId = String(crop.id);
+                const selectedId = String(crop.id); // CHANGE: crops and tabs share one garden/year draft and its saved baseline.
                 state.selectedCropId = selectedId;
                 state.activeTab = settings.activeTab || "basics";
                 if (settings.expandCropPlan) state.cropPlanExpanded = true;
@@ -7880,7 +7875,7 @@ Draw.loadPlugin(function (ui) {
                 PlanSchema.clearUnavailableQuantityUnits(plan); // CHANGE: package edits immediately clear row units that no longer exist.
                 runtime = PlanRuntimeService.recalculate(moduleCell, currentYear, plan);
                 const dirty = state.baselineSnapshot ? YearPlanDashboard.isDirty(state, plan) : false;
-                if (dirty) plannerHold?.touch(); // NEW: viewing/collapsing clean plans never claims the garden.
+                if (dirty && options.notifyEdit !== false) plannerHold?.touch(); // CHANGE: save-time recalculation already owns editing access.
                 dashboard = YearPlanDashboard.compute(plan, runtime, { dirty, extraDiagnostics: state.extraDiagnostics, extraValidationErrors: state.saveValidationErrors }); // CHANGE: include save-only validation after failed saves.
                 const demandErrors = PlanSchema.validateDemand(plan);
                 const selfSufficiencyErrors = PlanSchema.validateSelfSufficiency(plan);
@@ -9056,7 +9051,7 @@ Draw.loadPlugin(function (ui) {
                 for (const tab of [{ id: "basics", label: "Basics" }, { id: "packages", label: "Packages" }]) {
                     const button = mkBtn(tab.label, "neutral");
                     if (tab.id === 'basics') button.setAttribute('data-trellis-quickstart', 'plan-basics'); // NEW
-                    button.addEventListener("click", () => { const change = () => { state.activeTab = tab.id; renderSelectedEditor(); syncEditorDerived(); plannerHold?.checkpoint?.(); }; if (state.activeTab !== tab.id && plannerHold?.transition) void plannerHold.transition(change); else change(); }); // CHANGE
+                    button.addEventListener("click", () => { state.activeTab = tab.id; renderSelectedEditor(); syncEditorDerived(); }); // CHANGE: internal navigation preserves the dirty draft and discard/recovery baselines.
                     tabs.appendChild(button);
                 }
                 editorBox.appendChild(head); editorBox.appendChild(tabs); editorBox.appendChild(content);
@@ -9199,9 +9194,16 @@ Draw.loadPlugin(function (ui) {
                 loadAddCropOptions(false);
             }
 
+            function savePackageDefault(plantId, packages) { // CHANGE
+                const graph = ui.editor.graph, references = graph.__trellisReferences;
+                const access = references?.defaultAccess(moduleCell);
+                if (access) window.TrellisReferenceCore.requireDefaultEdit(access, PlanRepository.getDefaultsForPlant(plantId), packages);
+                PlanRepository.saveDefaultsForPlant(plantId, packages); // CHANGE: the existing diagram metadata permission still applies.
+                if (JSON.stringify(PlanRepository.getDefaultsForPlant(plantId)) !== JSON.stringify(packages)) throw new Error('Could not save package defaults in the diagram.'); // CHANGE
+            } // CHANGE
             function persistPackageDefaults() {
                 for (const crop of (plan.crops || [])) {
-                    if (crop.savePackagesAsDefault && crop.plantId && Array.isArray(crop.packages)) PlanRepository.saveDefaultsForPlant(crop.plantId, crop.packages);
+                    if (crop.savePackagesAsDefault && crop.plantId && Array.isArray(crop.packages)) savePackageDefault(crop.plantId, crop.packages); // CHANGE
                 }
             }
 
@@ -9257,7 +9259,7 @@ Draw.loadPlugin(function (ui) {
             function saveCurrent(closeAfter, requireCommit = false) { const quickstartCapture = graph.__trellisQuickstart?.capture(); return plannerHold?.commit ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture }) : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture)); } // CHANGE: capture before asynchronous hold acquisition.
             function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) { // CHANGE
                 state.saveValidationErrors = validateSaveReadiness(); // CHANGE: save-only rule runs for Save/commit readiness and draft diagnostics.
-                refreshDerived();
+                refreshDerived(null, { notifyEdit: false }); // CHANGE: do not start another access check just before completing this edit.
                 const validationErrors = commitValidationErrors(); // CHANGE
                 if (validationErrors.length) {
                     if (!requireCommit) { saveDraft(validationErrors); plannerHold?.complete?.(); } // CHANGE: a navigation failure retains the unfinished draft.
@@ -9284,7 +9286,7 @@ Draw.loadPlugin(function (ui) {
                 refreshDerived();
                 plannerHold?.complete?.(); // CHANGE: the open, clean planner stops pinning the garden.
                 graph.__trellisQuickstart?.recordPlanAction?.('plan-committed', quickstartCapture); // NEW: drafts and failed validation never reach this path.
-                if (context?.saveDefaults && defaults.length) void context.saveDefaults({ id: 'year-plan-defaults:' + moduleCell.id + ':' + currentYear, title: 'Year plan applied', notify: true, tasks: defaults.map(item => ({ name: 'crop ' + item.plantId + ' packages', save: async guard => { guard(); PlanRepository.saveDefaultsForPlant(item.plantId, item.packages); } })) }); else if (!context?.saveDefaults) persistPackageDefaults(); // CHANGE
+                if (context?.saveDefaults && defaults.length) void context.saveDefaults({ id: 'year-plan-defaults:' + moduleCell.id + ':' + currentYear, title: 'Year plan applied', notify: true, tasks: defaults.map(item => ({ name: 'crop ' + item.plantId + ' packages', save: async guard => { guard(); savePackageDefault(item.plantId, item.packages); } })) }); else if (!context?.saveDefaults) persistPackageDefaults(); // CHANGE
                 if (closeAfter) { // CHANGE: only a committed Save & Close can complete this round trip.
                     const returnTarget = session.returnToAllocate; // CHANGE
                     SessionController.close(); // CHANGE: remove the modal and release its session resources before reopening Allocate.
@@ -10329,6 +10331,7 @@ Draw.loadPlugin(function (ui) {
             renderAll();
             YearPlanDashboard.markBaseline(state, plan, null);
             refreshDerived();
+            plannerHold?.checkpoint?.(); // NEW: recovery opens from the fully rendered initial plan.
             return session;
         }
 
@@ -10356,6 +10359,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     /** Starts the single year-plan modal session. */
+    window.TrellisEditingHolds?.defineRecoveryAdapter('year-plan', (draft, cell) => openPlanModal(cell, draft.year, { editTransitionResolved: true })); // NEW
     function openPlanModal(moduleCell, year, options = {}) {
         const sharing = graph.__trellisSharing; // CHANGE
         if (!options.editTransitionResolved && sharing?.transitionEditor) return sharing.transitionEditor(() => openPlanModal(moduleCell, year, { ...options, editTransitionResolved: true })); // CHANGE // CHANGE: preserve optional return behavior across the existing event entry point.

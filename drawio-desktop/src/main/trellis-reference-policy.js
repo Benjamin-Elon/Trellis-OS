@@ -1,5 +1,6 @@
 /** Reference approval is independent of general administrator/editor ranks. */ // NEW
 import '../../drawio/src/main/webapp/js/trellis-reference-core.js';
+import '../../drawio/src/main/webapp/js/trellis-permission-core.js'; // CHANGE
 import { inspectDiagram, activeAccessTeams } from './trellis-share-protocol.js';
 const C = globalThis.TrellisReferenceCore;
 const attrs = cell => Object.fromEntries(Array.from(cell.node.attributes || []).map(item => [item.name, item.value])); // NEW
@@ -7,13 +8,19 @@ const geometry = cell => { const node = cell.node.getElementsByTagName('mxGeomet
 function under(cell, garden) { const seen = new Set(); for (let current = cell; current && !seen.has(current); current = current.page.get(current.parentId)) { if (current === garden) return true; seen.add(current); } return false; } // NEW
 function validateConsumers(before, after, garden, nextGarden, decisions, at) { // NEW
     const accepted = decisions.filter(item => item.status === 'accepted'); if (!accepted.length) return; // NEW
+    const defaultsOnly = accepted.every(item => item.kind === 'save-defaults'); // CHANGE
     const ids = accepted.flatMap(item => item.plantingIds || []), selected = new Set(ids); if (selected.size !== ids.length) throw new Error('A planting was selected more than once.'); // NEW
     const oldStore = C.resolveReference(garden.node.getAttribute(C.ATTR)), nextStore = C.resolveReference(nextGarden.node.getAttribute(C.ATTR)); // CHANGE: signed pointers resolve through the project's verified snapshot owner.
     const nextPage = after.cells.filter(item => item.node.ownerDocument === nextGarden.node.ownerDocument); // NEW
     const children = before.cells.filter(cell => cell !== garden && under(cell, garden)); // NEW
     for (const cell of children) { // NEW
         const values = attrs(cell), pin = values[C.PIN]; if (!pin || !values.plant_id) continue; // NEW
-        const matches = nextPage.filter(next => next.id === cell.id); if (matches.length !== 1) throw new Error('Reference acceptance cannot remove an existing planting.'); const next = matches[0]; // NEW
+        const matches = nextPage.filter(next => next.id === cell.id); // CHANGE
+        if (defaultsOnly) { // CHANGE: a document save can also include independently authorized planting or task edits.
+            if (matches.some(next => next.node.getAttribute(C.PIN) !== pin)) throw new Error('Saving defaults cannot change an existing planting pin.');
+            continue;
+        } // CHANGE
+        if (matches.length !== 1) throw new Error('Reference acceptance cannot remove an existing planting.'); const next = matches[0]; // NEW
         if (!selected.has(cell.id)) { // NEW
             if (!C.equal(values, attrs(next)) || !C.equal(geometry(cell), geometry(next))) throw new Error('Acceptance changed an unselected planting.'); // CHANGE
             const linkedTasks = (state, source) => state.cells.filter(item => item.node.ownerDocument === source.node.ownerDocument && String(item.node.getAttribute('linkedTo') || '').split(',').map(id => id.trim()).includes(cell.id)).map(item => [item.id, attrs(item)]).sort((a, b) => a[0].localeCompare(b[0])); // NEW
@@ -27,16 +34,21 @@ function validateConsumers(before, after, garden, nextGarden, decisions, at) { /
     } // NEW
     if (selected.size) throw new Error('A selected planting is missing its prior reference pin.'); // NEW
 } // NEW
+function referenceGrants(state, cell, actor) { // CHANGE
+    const cells = Object.create(null); // CHANGE: share the renderer's preset and derived-grant semantics.
+    for (let current = cell; current && !cells[current.id]; current = current.page.get(current.parentId)) {
+        cells[current.id] = { key: current.id, parent: current.parentId || null, attributes: attrs(current) };
+    }
+    return globalThis.TrellisPermissionCore.directCapabilities({ cells, memberships: { [actor]: [...activeAccessTeams(state, actor)] } }, actor, cell.id); // CHANGE
+} // CHANGE
 export function referenceEditor(state, cell, actor) {
     const user = state.store.users?.find(user => user.id === actor && !user.disabled); if (!user) return false;
-    if (user.admin) return true;
-    const teams = activeAccessTeams(state, actor), seen = new Set();
-    for (let current = cell; current && !seen.has(current); current = current.page.get(current.parentId)) {
-        seen.add(current);
+    if (user.admin || C.defaultAccess(false, referenceGrants(state, cell, actor)).create) return true; // CHANGE
+    const seen = new Set(); // CHANGE
+    for (let current = cell; current && !seen.has(current); current = current.page.get(current.parentId)) { // CHANGE
         if (current.node.getAttribute('trellis_owner_user_id') === actor) return true;
-        const grants = JSON.parse(current.node.getAttribute('trellis_access_grants_json') || '[]');
-        if (grants.some(grant => !grant.derived && (grant.userId === actor || grant.subjectType === 'team' && teams.has(grant.teamId)) && grant.capabilities?.some(cap => ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details', 'manage_scope_content'].includes(cap)))) return true;
-    }
+        seen.add(current);
+    } // CHANGE
     return false;
 }
 function states(state) {
@@ -45,16 +57,28 @@ function states(state) {
     return result;
 }
 function data(cell) { return { references: cell?.node.getAttribute(C.ATTR) || '', proposals: cell?.node.getAttribute(C.PROPOSALS) || '', catalogs: Object.fromEntries(C.CATALOGS.map(name => [name, cell?.node.getAttribute(name) || ''])) }; }
-export function validateReferenceChanges(beforeXml, afterXml, actor, at = Date.now()) {
-    if (![C.ATTR, C.PROPOSALS].some(name => beforeXml.includes(name) || afterXml.includes(name))) return; // NEW: diagrams without portable references keep the existing replay cost.
+export function validateReferenceChanges(beforeXml, afterXml, actor, at = Date.now(), authority = null) { // CHANGE
+    if (![C.ATTR, C.PROPOSALS, ...C.GARDEN_DEFAULT_ATTRIBUTES].some(name => beforeXml.includes(name) || afterXml.includes(name))) return; // CHANGE
     const before = inspectDiagram(beforeXml), after = inspectDiagram(afterXml), old = states(before);
     for (const [key, cell] of states(after)) {
         const previous = old.get(key), original = data(previous), next = data(cell);
+        const owner = previous?.node.getAttribute('trellis_owner_user_id') || cell.node.getAttribute('trellis_owner_user_id'); // CHANGE
+        const user = before.store.users?.find(user => user.id === actor && !user.disabled); // CHANGE
+        const currentAccount = authority?.store.users?.find(account => account.id === actor && !account.disabled); // CHANGE
+        const currentCell = authority && (authority.cells[key] || authority.cells[JSON.stringify(['', cell.id])]); // CHANGE
+        const defaults = authority && previous ? C.defaultAccess(!authority.store.usersEnabled || !!currentAccount && currentCell?.attributes.trellis_owner_user_id === actor,
+            currentAccount && currentCell ? globalThis.TrellisPermissionCore.directCapabilities(authority, actor, currentCell.key) : []) :
+            C.defaultAccess(!before.store.usersEnabled || !!user && owner === actor, user && previous ? referenceGrants(before, previous, actor) : []); // CHANGE: shared preflight must respect revocation in the current policy.
+        for (const name of C.GARDEN_DEFAULT_ATTRIBUTES.filter(name => !next.references || !C.CATALOGS.includes(name))) { // CHANGE
+            const prior = previous?.node.getAttribute(name), value = cell.node.getAttribute(name);
+            if ((prior || '') !== (value || '')) {
+                if (!['garden_module', 'trellis_garden_module'].some(key => cell.node.getAttribute(key) === '1') && cell.node.getAttribute('module_type') !== 'garden') throw new Error('Garden defaults must belong to a garden.');
+                C.validateGardenDefaultAttributes(name, prior, value, defaults);
+            }
+        } // CHANGE
         if (original.references === next.references && original.proposals === next.proposals && C.CATALOGS.every(name => original.catalogs[name] === next.catalogs[name])) continue; // CHANGE: ordinary edits do not canonicalize large unchanged snapshots.
         if (!original.references && !next.references && !original.proposals && !next.proposals) continue;
-        const owner = previous?.node.getAttribute('trellis_owner_user_id') || cell.node.getAttribute('trellis_owner_user_id');
-        const user = before.store.users?.find(user => user.id === actor && !user.disabled);
-        C.validateTransition(original, next, { actor, owner: !!user && owner === actor, editor: referenceEditor(before, previous || cell, actor), initializing: !previous || previous.node.getAttribute('trellis_reference_pending') === '1', gardenId: cell.id });
+        C.validateTransition(original, next, { actor, owner: !!user && owner === actor, editor: referenceEditor(before, previous || cell, actor), defaults, initializing: !previous || previous.node.getAttribute('trellis_reference_pending') === '1', gardenId: cell.id }); // CHANGE
         if (previous && original.references && next.references) { const a = JSON.parse(original.proposals || '{"decisions":[]}'), b = JSON.parse(next.proposals || '{"decisions":[]}'); validateConsumers(before, after, previous, cell, b.decisions.filter(item => !a.decisions.some(old => old.id === item.id)), at); } // NEW
     }
 }

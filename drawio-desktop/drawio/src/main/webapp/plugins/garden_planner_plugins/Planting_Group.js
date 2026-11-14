@@ -63,8 +63,6 @@ Draw.loadPlugin(function (ui) {
     const CM_PER_METER = 100;
     const CM_PER_FOOT = 30.48;
     const CM_PER_INCH = CM_PER_FOOT / 12; // NEW: path widths display in inches for short imperial distances.
-    const DEFAULT_CREATED_GARDEN_MODULE_WIDTH_UNITS = 160; // NEW: used to recognize the unsized garden shell created before settings are chosen.
-    const DEFAULT_CREATED_GARDEN_MODULE_HEIGHT_UNITS = 100; // NEW: used to recognize the unsized garden shell created before settings are chosen.
     const DEFAULT_METRIC_GARDEN_WIDTH_CM = 4 * CM_PER_METER; // NEW: new metric gardens start as whole-number presets.
     const DEFAULT_METRIC_GARDEN_LENGTH_CM = 8 * CM_PER_METER; // NEW: new metric gardens start as whole-number presets.
     const DEFAULT_IMPERIAL_GARDEN_WIDTH_CM = 12 * CM_PER_FOOT; // NEW: new imperial gardens start as whole-number presets.
@@ -1824,58 +1822,6 @@ Draw.loadPlugin(function (ui) {
         return units === "imperial" ? n * CM_PER_FOOT : n * CM_PER_METER;
     } // CHANGE
 
-    function geometryDimensionsCm(moduleCell) {
-        const geo = moduleCell && moduleCell.getGeometry ? moduleCell.getGeometry() : null;
-        return geo ? { widthCm: graphUnitsToCm(Number(geo.width) || 0), lengthCm: graphUnitsToCm(Number(geo.height) || 0) } : null;
-    } // CHANGE
-
-    function isDefaultCreatedGardenGeometry(moduleCell) {
-        const geo = moduleCell && moduleCell.getGeometry ? moduleCell.getGeometry() : null; // NEW
-        if (!geo) return false; // NEW
-        return Math.abs((Number(geo.width) || 0) - DEFAULT_CREATED_GARDEN_MODULE_WIDTH_UNITS) < BED_FIT_TOLERANCE
-            && Math.abs((Number(geo.height) || 0) - DEFAULT_CREATED_GARDEN_MODULE_HEIGHT_UNITS) < BED_FIT_TOLERANCE; // NEW
-    } // NEW
-
-    function shouldUseNewGardenDimensionPresets(moduleCell) {
-        if (!moduleCell || !isDefaultCreatedGardenGeometry(moduleCell)) return false; // NEW
-        const city = String(getXmlAttr(moduleCell, "city_id", "") || getXmlAttr(moduleCell, "city_name", "") || "").trim(); // NEW
-        const units = String(getXmlAttr(moduleCell, "unit_system", "") || "").trim(); // NEW
-        return !city && !units && !getSavedDefaultBedDimensionsCm(moduleCell); // NEW
-    } // NEW
-
-    function getModuleHeaderHeightForSettings(moduleCell) {
-        if (!moduleCell) return 0;
-        if (graph.getStartSize) {
-            const size = graph.getStartSize(moduleCell) || {};
-            return Number(size.height) || 0;
-        }
-        const match = getStyleSafe(moduleCell).match(/(?:^|;)startSize=(\d+)(?=;|$)/);
-        return match ? parseInt(match[1], 10) : 0;
-    } // CHANGE
-
-    function childUnionRelative(moduleCell) {
-        const graphModel = graph.getModel && graph.getModel();
-        const children = graphModel && graphModel.getChildren ? graphModel.getChildren(moduleCell) || [] : [];
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-        let any = false;
-        children.forEach(child => {
-            if (!(child && child.isVertex && child.isVertex())) return;
-            const geo = graphModel.getGeometry ? graphModel.getGeometry(child) : child.getGeometry && child.getGeometry();
-            if (!geo || geo.relative) return;
-            const x = Number(geo.x) || 0;
-            const y = Number(geo.y) || 0;
-            const width = Number(geo.width) || 0;
-            const height = Number(geo.height) || 0;
-            left = Math.min(left, x);
-            top = Math.min(top, y);
-            right = Math.max(right, x + width);
-            bottom = Math.max(bottom, y + height);
-            any = true;
-        });
-        return any ? { left, top, right, bottom, width: right - left, height: bottom - top } : null;
-    } // CHANGE
-
-
     function hasGardenSettingsSet(moduleCell) {
         if (!(moduleCell && moduleCell.getAttribute)) return false;
         const city = String(moduleCell.getAttribute("city_id") || moduleCell.getAttribute("city_name") || "").trim();
@@ -2200,32 +2146,34 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-    // garden settings dialog (city + units + garden dimensions + default bed dimensions) // CHANGE
+    // Garden Settings configures defaults; only first setup assigns the garden size. // CHANGE
     async function showGardenSettingsDialog(ui, graph, moduleCell, onClose, transitionResolved = false, starter = null) { // CHANGE
         if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter)); // CHANGE
         const model = graph.getModel();
         const references = graph.__trellisReferences, creating = getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
         if ((creating || getXmlAttr(moduleCell, 'trellis_references_json', '')) && !references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
         let preparedReferences = creating ? await references.initialize(moduleCell) : null; // NEW
+        starter?.assertCurrent(); // NEW: a late defaults result cannot prepare a stale starter form.
         let settingsReferenceContext = references?.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}), templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
+        starter?.registerPreparationCleanup?.(() => { settingsReferenceContext?.release().catch(() => {}); }); // NEW: release a captured context even if its pending query never returns.
+        let settingsHold = null; // NEW: preparation cleanup also covers failures before the dialog mounts.
+        try { // NEW: preparation errors and invalidated attempts release their captured SQL context.
         const curGardenName = String(getXmlAttr(moduleCell, "garden_name", "") || getXmlAttr(moduleCell, "label", "") || "Garden").trim() || "Garden";
         const curCityId = getXmlAttr(moduleCell, "city_id", "");
         const curCity = getXmlAttr(moduleCell, "city_name", "");
         const curUnits = getXmlAttr(moduleCell, "unit_system", "");
         const curModuleExternalMargin = getGardenModuleExternalMargin(moduleCell); // NEW
-        const useNewGardenDimensionPresets = shouldUseNewGardenDimensionPresets(moduleCell); // NEW
-        const curGardenDimsCm = useNewGardenDimensionPresets ? null : geometryDimensionsCm(moduleCell); // CHANGE
         const savedBedDimsCm = getSavedDefaultBedDimensionsCm(moduleCell);
         const savedPathPresetsCm = hasSavedPathWidthPresetAttrs(moduleCell) ? getSavedPathWidthPresetsCm(moduleCell) : null; // NEW
-        let activeGardenDisplayUnits = curUnits || ""; // CHANGE
         let activeMarginDisplayUnits = curUnits || ""; // CHANGE
         let activeBedDisplayUnits = curUnits || "";
         let activePathDisplayUnits = curUnits || ""; // NEW
         let bedDimensionsEdited = false;
         let pathWidthsEdited = false; // NEW
-        let closeNotified = false, settingsHold = null, starterApplied = false, starterComplete = false; // CHANGE
+        let closeNotified = false, starterApplied = false, starterComplete = false, recoveryReopening = false; // CHANGE
 
         function notifyClose() {
+            if (recoveryReopening) { settingsReferenceContext?.release().catch(() => {}); return; } // NEW: replacement recovery keeps the original starter completion pending.
             if (starter && !starterComplete && starter.isCurrent()) return false; // CHANGE: Escape and implicit dismissal cannot cancel required setup.
             if (closeNotified) return;
             closeNotified = true; settingsHold?.dispose(true); // CHANGE
@@ -2239,7 +2187,7 @@ Draw.loadPlugin(function (ui) {
             starter?.assertCurrent(); // CHANGE
             if (starter && !cities.length) throw new Error('No cities are available for Garden Settings.'); // CHANGE
         } catch (e) {
-            if (starter) { await settingsReferenceContext?.release().catch(() => {}); throw e; } // CHANGE: setup displays its required retry dialog.
+            if (starter) throw e; // CHANGE: the outer preparation cleanup releases its context once.
             mxUtils.alert("Error loading cities: " + e.message);
             notifyClose();
             return;
@@ -2354,20 +2302,6 @@ Draw.loadPlugin(function (ui) {
             });
         row("Units:", unitsSel);
 
-        const gardenWidthInput = document.createElement("input"); // CHANGE
-        gardenWidthInput.type = "number"; // CHANGE
-        gardenWidthInput.step = "0.1"; // CHANGE
-        gardenWidthInput.min = "0.01"; // CHANGE
-        gardenWidthInput.style.flex = "1"; // CHANGE
-        const gardenWidthRow = row("Garden width:", gardenWidthInput); // CHANGE
-
-        const gardenLengthInput = document.createElement("input"); // CHANGE
-        gardenLengthInput.type = "number"; // CHANGE
-        gardenLengthInput.step = "0.1"; // CHANGE
-        gardenLengthInput.min = "0.01"; // CHANGE
-        gardenLengthInput.style.flex = "1"; // CHANGE
-        const gardenLengthRow = row("Garden length:", gardenLengthInput); // CHANGE
-
         const bedWidthInput = document.createElement("input");
         bedWidthInput.type = "number";
         bedWidthInput.step = "0.1"; // CHANGE
@@ -2415,30 +2349,6 @@ Draw.loadPlugin(function (ui) {
         moduleExternalMarginInput.min = "0"; // NEW
         moduleExternalMarginInput.style.flex = "1"; // NEW
         const moduleExternalMarginRow = row("External margin:", moduleExternalMarginInput); // NEW
-
-        function readGardenInputsAsCm(units) {
-            if (!units) return null; // CHANGE
-            const widthCm = positiveLengthDisplayToCm(gardenWidthInput.value, units); // CHANGE
-            const lengthCm = positiveLengthDisplayToCm(gardenLengthInput.value, units); // CHANGE
-            return widthCm && lengthCm ? { widthCm, lengthCm } : null; // CHANGE
-        }
-
-        function gardenDimensionDisplayValue(cm, units, roundWhole) {
-            const displayValue = lengthCmToDisplay(cm, units); // NEW
-            if (!roundWhole) return formatBedDisplayValue(displayValue); // NEW
-            return String(Math.max(1, Math.round(displayValue))); // NEW
-        } // NEW
-
-        function setGardenInputsFromCm(dimsCm, units, options) {
-            if (!dimsCm || !units) {
-                gardenWidthInput.value = ""; // CHANGE
-                gardenLengthInput.value = ""; // CHANGE
-                return;
-            }
-            const roundWhole = !!(options && options.roundWhole); // NEW
-            gardenWidthInput.value = gardenDimensionDisplayValue(dimsCm.widthCm, units, roundWhole); // CHANGE
-            gardenLengthInput.value = gardenDimensionDisplayValue(dimsCm.lengthCm, units, roundWhole); // CHANGE
-        }
 
         function setModuleMarginInputFromUnits(inputEl, marginUnits, units) {
             if (!units) {
@@ -2496,20 +2406,6 @@ Draw.loadPlugin(function (ui) {
             }); // NEW
         } // NEW
 
-        function syncGardenDimensionInputs(nextUnits) {
-            const priorDims = activeGardenDisplayUnits ? readGardenInputsAsCm(activeGardenDisplayUnits) : null; // CHANGE
-            const priorUnits = activeGardenDisplayUnits; // NEW
-            const nextDims = priorDims || curGardenDimsCm || defaultGardenDimensionsCmForUnits(nextUnits); // CHANGE
-            const enabled = !!nextUnits; // CHANGE
-            const unitLabel = enabled ? bedDisplayUnitLabel(nextUnits) : ""; // CHANGE
-            activeGardenDisplayUnits = nextUnits || ""; // CHANGE
-            gardenWidthRow.label.textContent = enabled ? `Garden width (${unitLabel}):` : "Garden width:"; // CHANGE
-            gardenLengthRow.label.textContent = enabled ? `Garden length (${unitLabel}):` : "Garden length:"; // CHANGE
-            gardenWidthInput.disabled = !enabled; // CHANGE
-            gardenLengthInput.disabled = !enabled; // CHANGE
-            setGardenInputsFromCm(enabled ? nextDims : null, nextUnits, { roundWhole: !!(priorDims && priorUnits !== nextUnits) }); // CHANGE
-        }
-
         function syncModuleExternalMarginInput(nextUnits) {
             const priorExternalMargin = activeMarginDisplayUnits ? readModuleMarginInput(moduleExternalMarginInput, activeMarginDisplayUnits) : null; // NEW
             const nextExternalMargin = priorExternalMargin == null ? curModuleExternalMargin : priorExternalMargin; // NEW
@@ -2551,52 +2447,33 @@ Draw.loadPlugin(function (ui) {
             setPathWidthInputsFromCm(enabled ? nextPresets : null, nextUnits); // NEW
         } // NEW
 
-        function gardenDimensionsFit(widthUnits, heightUnits) {
-            const union = childUnionRelative(moduleCell); // CHANGE
-            if (!union) return true; // CHANGE
-            const neededWidth = union.right; // CHANGE
-            const neededHeight = union.bottom + getModuleHeaderHeightForSettings(moduleCell); // CHANGE
-            return widthUnits + 0.5 >= neededWidth && heightUnits + 0.5 >= neededHeight; // CHANGE
-        }
-
-        function requiredGardenFitMessage(units) {
-            const union = childUnionRelative(moduleCell); // CHANGE
-            if (!union) return ""; // CHANGE
-            const neededWidth = union.right; // CHANGE
-            const neededHeight = union.bottom + getModuleHeaderHeightForSettings(moduleCell); // CHANGE
-            const width = formatBedDisplayValue(lengthCmToDisplay(graphUnitsToCm(neededWidth), units)); // CHANGE
-            const length = formatBedDisplayValue(lengthCmToDisplay(graphUnitsToCm(neededHeight), units)); // CHANGE
-            return `Garden dimensions must be at least ${width} by ${length} ${bedDisplayUnitLabel(units)} to fit existing contents.`; // CHANGE
-        }
-
         mxEvent.addListener(unitsSel, "change", function () {
             const nextUnits = (unitsSel.value || "").trim(); // CHANGE
-            syncGardenDimensionInputs(nextUnits); // CHANGE
             syncModuleExternalMarginInput(nextUnits); // CHANGE
             syncBedDimensionInputs(nextUnits); // CHANGE
             syncPathWidthInputs(nextUnits); // NEW
         });
-        syncGardenDimensionInputs(curUnits); // CHANGE
         syncModuleExternalMarginInput(curUnits); // CHANGE
         syncBedDimensionInputs(curUnits);
         syncPathWidthInputs(curUnits); // NEW
         if (templateSelect) { // NEW
             const choices = await references.templates(moduleCell); // NEW
-            choices.forEach((source, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = source.name; templateSelect.appendChild(option); }); // NEW
+            const templateKey = source => JSON.stringify(source.source); // NEW: source identity remains stable when available templates reorder.
+            choices.forEach(source => { const option = document.createElement('option'); option.value = templateKey(source); option.textContent = source.name; templateSelect.appendChild(option); }); // CHANGE
             templateSelect.addEventListener('change', async () => { // NEW
                 const version = ++templateVersion; templateLoading = true; templateError = ''; try { // CHANGE
-                    const source = templateSelect.value === '' ? null : choices[Number(templateSelect.value)]; // NEW
+                    const source = templateSelect.value === '' ? null : choices.find(item => templateKey(item) === templateSelect.value); // CHANGE
+                    if (templateSelect.value && !source) throw new Error('The selected template is no longer available. Choose a current template.'); // NEW
                     const prepared = await references.initialize(moduleCell, source); // NEW
                     const nextContext = references.sqlContext(moduleCell, { store: prepared.store }), nextCities = await loadCities(nextContext); // CHANGE
                     if (version !== templateVersion) { await nextContext.release(); return; } // NEW
                     const previousContext = settingsReferenceContext; preparedReferences = prepared; settingsReferenceContext = nextContext; await previousContext?.release(); // CHANGE
                     cities = nextCities; refreshCityOptions(source?.settings.city_id || curCityId, source?.settings.city_name || curCity); // CHANGE
-                    activeGardenDisplayUnits = activeBedDisplayUnits = activePathDisplayUnits = activeMarginDisplayUnits = ''; bedDimensionsEdited = pathWidthsEdited = false; // NEW: a source change resets the form before applying the chosen settings.
+                    activeBedDisplayUnits = activePathDisplayUnits = activeMarginDisplayUnits = ''; bedDimensionsEdited = pathWidthsEdited = false; // CHANGE: reset form units without changing garden geometry.
                     unitsSel.value = source?.settings.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
                     circleInputs.forEach(item => { item.input.value = String(item.value); }); err.style.display = 'none'; // NEW
                     if (source) { // CHANGE: reflect all copied settings in the editable creation form.
                         const saved = source.settings; unitsSel.value = saved.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
-                        if (saved.geometry) setGardenInputsFromCm({ widthCm: graphUnitsToCm(saved.geometry.width), lengthCm: graphUnitsToCm(saved.geometry.height) }, unitsSel.value); // NEW
                         if (saved.default_bed_width_cm && saved.default_bed_length_cm) setBedInputsFromCm({ widthCm: Number(saved.default_bed_width_cm), lengthCm: Number(saved.default_bed_length_cm) }, unitsSel.value); // NEW
                         pathPresetRows.forEach(item => { item.enabledInput.checked = saved[pathPresetEnabledAttr(item.preset.id)] !== '0'; item.widthInput.disabled = !item.enabledInput.checked; const width = saved[pathPresetWidthAttr(item.preset.id)]; if (width != null) item.widthInput.value = formatBedDisplayValue(lengthCmToDisplay(Number(width), unitsSel.value)); }); // NEW
                         if (saved.module_external_margin != null) setModuleMarginInputFromUnits(moduleExternalMarginInput, Number(saved.module_external_margin), unitsSel.value); // NEW
@@ -2646,12 +2523,10 @@ Draw.loadPlugin(function (ui) {
             const chosenCity = String(chosenCityRow?.city_name || "").trim();
             const chosenCityId = chosenCityRow?.city_id != null ? String(chosenCityRow.city_id) : "";
             const chosenUnits = (unitsSel.value || "").trim();
-            const chosenGardenDimsCm = readGardenInputsAsCm(chosenUnits); // CHANGE
+            const initialGardenDimsCm = creating ? defaultGardenDimensionsCmForUnits(chosenUnits) : null; // CHANGE: templates and pre-setup resizing do not override the first-save preset.
             const chosenBedDimsCm = readBedInputsAsCm(chosenUnits);
             const chosenPathPresetsCm = readPathWidthInputsAsCm(chosenUnits); // NEW
             const chosenModuleExternalMargin = readModuleMarginInput(moduleExternalMarginInput, chosenUnits); // NEW
-            const chosenGardenWidthUnits = chosenGardenDimsCm ? cmToGraphUnits(chosenGardenDimsCm.widthCm) : null; // CHANGE
-            const chosenGardenHeightUnits = chosenGardenDimsCm ? cmToGraphUnits(chosenGardenDimsCm.lengthCm) : null; // CHANGE
             const circleAttrs = {}; // NEW: disabled inputs must not silently activate limits in a legacy garden.
             if (canConfigurePlantCircleLimits(moduleCell)) for (const setting of circleInputs) { // NEW
                 const raw = setting.input.value.trim(), value = Number(raw); // NEW
@@ -2661,24 +2536,22 @@ Draw.loadPlugin(function (ui) {
 
             if (!chosenCity) { showError("City is required."); citySel.focus(); return false; }
             if (!chosenUnits) { showError("Units are required."); unitsSel.focus(); return false; }
-            if (!chosenGardenDimsCm) { showError("Garden width and length must be positive numbers."); gardenWidthInput.focus(); return false; } // CHANGE
             if (!chosenBedDimsCm) { showError("Default bed width and length must be positive numbers."); bedWidthInput.focus(); return false; }
             if (!chosenPathPresetsCm || chosenPathPresetsCm.length !== DEFAULT_PATH_WIDTH_PRESETS.length) { showError("Enabled path widths must be positive numbers."); pathPresetRows[0].widthInput.focus(); return false; } // NEW
             if (chosenModuleExternalMargin == null) { showError("External margin must be a non-negative number."); moduleExternalMarginInput.focus(); return false; } // NEW
-            if (!gardenDimensionsFit(chosenGardenWidthUnits, chosenGardenHeightUnits)) { showError(requiredGardenFitMessage(chosenUnits)); gardenWidthInput.focus(); return false; } // CHANGE
             try { preparedReferences?.finalize(chosenCityId); } catch (error) { showError(error.message); return false; } // NEW: bind the first snapshot to the reviewed city before writing the garden.
 
             const apply = () => { // CHANGE: garden initialization, geometry and settings have one rollback boundary.
             model.beginUpdate(); // CHANGE
             try {
-                preparedReferences?.apply(); // NEW: one creation/settings transaction, with fresh factory ownership and linked modules.
                 const geo = model.getGeometry(moduleCell); // CHANGE
-                if (geo) { // CHANGE
+                if (geo && initialGardenDimsCm) { // CHANGE: existing gardens retain exact dimensions, including when units change.
                     const nextGeo = geo.clone ? geo.clone() : new mxGeometry(geo.x, geo.y, geo.width, geo.height); // CHANGE
-                    nextGeo.width = chosenGardenWidthUnits; // CHANGE
-                    nextGeo.height = chosenGardenHeightUnits; // CHANGE
+                    nextGeo.width = cmToGraphUnits(initialGardenDimsCm.widthCm); // CHANGE
+                    nextGeo.height = cmToGraphUnits(initialGardenDimsCm.lengthCm); // CHANGE
                     model.setGeometry(moduleCell, nextGeo); // CHANGE
                 } // CHANGE
+                preparedReferences?.apply(); // CHANGE: complete initialization after sizing, within the same undoable transaction.
                 setCellAttrsNoTxn(model, moduleCell, {
                     garden_name: chosenGardenName,
                     label: chosenGardenName,
@@ -2718,14 +2591,18 @@ Draw.loadPlugin(function (ui) {
 
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         starter?.assertCurrent(); // CHANGE: reference and template loading cannot publish a form for a stale document or account.
-        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({ resume() {}, reopen: cell => showGardenSettingsDialog(ui, graph, cell, onClose, true, starter), title: 'Garden settings', element: div, targets: [JSON.stringify([pageId, String(moduleCell.id)])], save: commitGardenSettings, discard: () => ui.hideDialog() }); // CHANGE
-        ui.showDialog(div, 460, 640, true, !starter, notifyClose); // CHANGE
+        const recoveryFields = { template: templateSelect, name: gardenNameInput, city: citySel, units: unitsSel, bedWidth: bedWidthInput, bedLength: bedLengthInput, margin: moduleExternalMarginInput, ...Object.fromEntries(circleInputs.map(item => [item.key, item.input])), ...Object.fromEntries(pathPresetRows.flatMap(item => [['pathEnabled_' + item.preset.id, item.enabledInput], ['pathWidth_' + item.preset.id, item.widthInput]])) }; // CHANGE: recover only remaining settings fields.
+        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({ recovery: { id: 'garden-settings', fields: recoveryFields, groups: [['template', 'city', 'units', 'bedWidth', 'bedLength', 'margin', ...pathPresetRows.flatMap(item => ['pathEnabled_' + item.preset.id, 'pathWidth_' + item.preset.id])]], retire() { recoveryReopening = true; ui.hideDialog(); recoveryReopening = false; }, async prepare(values) { if (templateSelect && templateSelect.value !== values.template) { if (![...templateSelect.options].some(option => option.value === values.template)) throw new Error('The previous template is no longer available. Choose a current template.'); templateSelect.value = values.template; templateSelect.dispatchEvent(new Event('change')); const deadline = Date.now() + 10000; while (templateLoading && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20)); if (templateLoading || templateError) throw new Error(templateError || 'Template recovery is still loading.'); } }, validate: () => !templateLoading && !templateError }, resume() {}, reopen: cell => showGardenSettingsDialog(ui, graph, cell, onClose, true, starter), title: 'Garden settings', element: div, targets: [JSON.stringify([pageId, String(moduleCell.id)])], save: commitGardenSettings, discard: () => ui.hideDialog() }); // CHANGE
+        ui.showDialog(div, 460, 576, true, !starter, notifyClose); // CHANGE: remove the two garden dimension rows.
         elevateTrellisDialog();
         div.dataset.quickstartSurface = 'settings'; div.dataset.quickstartGarden = String(moduleCell.id); // NEW
-        for (const [key, node] of Object.entries({ 'settings-source': templateSelect, 'settings-name': gardenNameInput, 'settings-city': citySel, 'settings-units': unitsSel, 'settings-width': gardenWidthInput, 'settings-length': gardenLengthInput, 'settings-bed-width': bedWidthInput, 'settings-bed-length': bedLengthInput, 'settings-save': okBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
+        for (const [key, node] of Object.entries({ 'settings-source': templateSelect, 'settings-name': gardenNameInput, 'settings-city': citySel, 'settings-units': unitsSel, 'settings-bed-width': bedWidthInput, 'settings-bed-length': bedLengthInput, 'settings-save': okBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // CHANGE: garden dimensions are canvas-only.
+        starter?.onSettingsReady?.(); // NEW: mounted and populated; release the opaque cover before focusing native input.
         gardenNameInput.focus();
+        } catch (error) { settingsHold?.dispose(true); await settingsReferenceContext?.release().catch(() => {}); throw error; } // NEW
     }
 
+    window.TrellisEditingHolds?.defineRecoveryAdapter('garden-settings', (_draft, cell) => showGardenSettingsDialog(ui, graph, cell, undefined, true, ui.getCurrentFile()?.__trellisStarterSetup)); // NEW
     let openGardenSettingsDialogWithOverlaySuppressed = null;
 
     function cellBoundsInModel(cell) { // NEW
@@ -3307,7 +3184,7 @@ Draw.loadPlugin(function (ui) {
             allocateModeBtn.style.display = bedMode ? "" : "none"; // NEW
             irrigationModeBtn.style.display = ""; // CHANGE
             settingsBtn.textContent = hasSettings ? "Edit Garden Settings" : "Set Garden Settings";
-            settingsBtn.title = "Edit this garden module\'s location, dimensions, default bed sizes, and growing settings."; // CHANGE
+            settingsBtn.title = "Edit this garden module\'s location, default bed sizes, and growing settings."; // CHANGE
             addBedBtn.disabled = !hasSettings;
             addBedBtn.title = hasSettings ? "Add the default-sized garden bed at the selected location" : "Set garden settings before adding beds";
             addBedBtn.style.opacity = hasSettings ? "1" : "0.55";
@@ -5370,7 +5247,7 @@ Draw.loadPlugin(function (ui) {
 
         if (groupCell) { // NEW
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; div.dataset.collaborationObjectId = String(groupCell.id); div.dataset.trellisCollaborativeEditor = 'planting'; // NEW
-            editingHold = window.Trellis?.sharing?.registerEditor?.({ kind: 'planting', title: 'Planting spacing', resume() {}, reopen: cell => runSetGroupSpacingOn(graph, cell), restore: draft => { if (draft) { inputX.value = draft.spacingX; inputY.value = draft.spacingY; } }, element: div, targets: [JSON.stringify([pageId, String(groupCell.id)])], capture: () => ({ pageId, objectId: String(groupCell.id), spacingX: inputX.value, spacingY: inputY.value }), save: submitSpacing, discard: () => { inputX.disabled = true; inputY.disabled = true; okBtn.disabled = true; } }); // CHANGE
+            editingHold = window.Trellis?.sharing?.registerEditor?.({ recovery: { id: 'planting-spacing', groups: [['spacingX', 'spacingY']], fields: { spacingX: inputX, spacingY: inputY }, retire: () => ui.hideDialog() }, kind: 'planting', title: 'Planting spacing', resume() {}, reopen: cell => runSetGroupSpacingOn(graph, cell), restore: draft => { if (draft) { inputX.value = draft.spacingX; inputY.value = draft.spacingY; } }, element: div, targets: [JSON.stringify([pageId, String(groupCell.id)])], capture: () => ({ pageId, objectId: String(groupCell.id), spacingX: inputX.value, spacingY: inputY.value }), save: submitSpacing, discard: () => { inputX.disabled = true; inputY.disabled = true; okBtn.disabled = true; } }); // CHANGE
             div.addEventListener('input', () => editingHold?.touch()); // NEW
         } // NEW
         ui.showDialog(div, 360, 170, true, true, () => editingHold?.dispose(true)); // CHANGE
@@ -5378,6 +5255,7 @@ Draw.loadPlugin(function (ui) {
         inputX.focus();
     }
 
+    window.TrellisEditingHolds?.defineRecoveryAdapter('planting-spacing', (_draft, cell) => runSetGroupSpacingOn(graph, cell)); // NEW
     function runSetGroupSpacingOn(graph, groupCell) {
         if (!groupCell || !isTilerGroup(groupCell)) {
             log("[spacing] not a planting group");
@@ -6126,11 +6004,51 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
 
     /** Count a shifted lattice analytically, trimming to the bed's allowed circle overhang as well as content centers. */ // CHANGE
-    function fittedOffsetAxisRange(length, pitch, offset, gridCount, diameter) { // CHANGE
+    function fittedOffsetAxisRange(length, pitch, offset, gridCount, diameter, epsilon = 0.01) { // CHANGE: allocation uses the committed classifier's stricter physical-boundary tolerance.
         const radius = diameter / 2; // CHANGE: the expanded fitted frame already includes the allowed bed overhang.
-        const first = Math.max(0, Math.ceil((radius - pitch / 2 - offset - 0.01) / pitch)); // CHANGE
-        const last = Math.min(gridCount - 1, Math.floor((length - radius - pitch / 2 - offset + 0.01) / pitch)); // CHANGE
+        const first = Math.max(0, Math.ceil((radius - pitch / 2 - offset - epsilon) / pitch)); // CHANGE
+        const last = Math.min(gridCount - 1, Math.floor((length - radius - pitch / 2 - offset + epsilon) / pitch)); // CHANGE
         return { first, last, count: Math.max(0, last - first + 1) }; // CHANGE
+    } // CHANGE
+
+    /** Expand one assigned axis toward shifted circles, clipping growth to the bed's permitted overhang. */ // CHANGE
+    function expandedPlantingOffsetAxis(start, length, limitStart, limitLength, pitch, baseline, offset, count, diameter) { // CHANGE
+        const firstCenter = start + pitch / 2 + baseline + offset; // CHANGE
+        const min = count ? Math.max(limitStart, Math.min(start, firstCenter - diameter / 2)) : start; // CHANGE
+        const max = count ? Math.min(limitStart + limitLength, Math.max(start + length, firstCenter + (count - 1) * pitch + diameter / 2)) : start + length; // CHANGE
+        const baseOffset = baseline + start - min; // CHANGE: changing the frame origin must not change any plant's model-space displacement.
+        return { start: min, length: max - min, baseOffset, active: fittedOffsetAxisRange(max - min, pitch, baseOffset + offset, count, diameter, 1e-7) }; // CHANGE
+    } // CHANGE
+
+    /** Apply offsets after demand fitting and placement; surviving original slots never recruit replacement rows. */ // CHANGE
+    function applyFittedPlantingOffsets(input, base, frame, bedRect, rotation) { // CHANGE
+        const ox = toPx(Number(input.offsetXCm) || 0), oy = toPx(Number(input.offsetYCm) || 0); // CHANGE
+        base.fittedPlantCount = base.plantCount; base.offsetOmittedPlantCount = 0; // CHANGE: baseline capacity and completion remain independent of offset omissions.
+        base.activeColumns = { first: 0, last: base.cols - 1, count: base.cols }; // CHANGE
+        base.activeRows = { first: 0, last: base.rows - 1, count: base.rows }; // CHANGE
+        if ((!ox && !oy) || !base.plantCount) return base; // CHANGE: omitted and explicit zero offsets share exactly the same proposal.
+        const center = { x: bedRect.x + bedRect.width / 2, y: bedRect.y + bedRect.height / 2 }; // CHANGE
+        const origin = rotatePointAround(modelPointForLocalPoint(base.geometry, { x: GROUP_PADDING_PX, y: GROUP_PADDING_PX + base.labelBandPx }, rotation), center, -rotation); // CHANGE
+        const sx = base.spacingXpx, sy = base.spacingYpx, diameter = base.iconDiameterPx; // CHANGE
+        const xAxis = expandedPlantingOffsetAxis(origin.x, base.geometry.width - GROUP_PADDING_PX * 2, bedRect.x - frame.overhang, frame.width, sx, toPx(base.layoutBaseOffsetXCm), ox, base.cols, diameter); // CHANGE
+        const yAxis = expandedPlantingOffsetAxis(origin.y, base.geometry.height - GROUP_PADDING_PX * 2 - base.labelBandPx, bedRect.y - frame.overhang, frame.height, sy, toPx(base.layoutBaseOffsetYCm), oy, base.rows, diameter); // CHANGE
+        const width = xAxis.length + GROUP_PADDING_PX * 2; // CHANGE
+        const solved = solveOuterHeightForPlantingFrame(yAxis.length, width, base.geometry.height); // CHANGE
+        const geometry = { x: base.geometry.x, y: base.geometry.y, width, height: solved.outerHeight }; // CHANGE
+        positionGeometryForLocalPoint(geometry, { x: GROUP_PADDING_PX, y: GROUP_PADDING_PX + solved.bandPx }, rotatePointAround({ x: xAxis.start, y: yAxis.start }, center, rotation), rotation); // CHANGE
+        const plantCount = xAxis.active.count * yAxis.active.count; // CHANGE
+        const localRect = { x: xAxis.start + sx / 2 + xAxis.baseOffset + ox + xAxis.active.first * sx - diameter / 2, // CHANGE
+            y: yAxis.start + sy / 2 + yAxis.baseOffset + oy + yAxis.active.first * sy - diameter / 2, // CHANGE
+            width: plantCount ? (xAxis.active.count - 1) * sx + diameter : 0, height: plantCount ? (yAxis.active.count - 1) * sy + diameter : 0 }; // CHANGE
+        const target = rotatePointAround({ x: localRect.x + localRect.width / 2, y: localRect.y + localRect.height / 2 }, center, rotation); // CHANGE
+        const overlaps = plantCount ? plantingProposalOccupancy(input, bedRect, rotation).map(entry => ({ item: entry.item, polygon: clipPlantingFootprint(entry.points, localRect) })) // CHANGE
+            .filter(entry => plantingFootprintUnionArea([entry.polygon]) > 1e-7) : []; // CHANGE: evaluate the shifted occupancy without moving the accepted baseline placement.
+        const conflicts = overlaps.map(entry => entry.item); // CHANGE
+        return Object.assign(base, { geometry, plantCount, offsetOmittedPlantCount: base.fittedPlantCount - plantCount, activeColumns: xAxis.active, activeRows: yAxis.active, // CHANGE
+            layoutOffsetXCm: Number(input.offsetXCm) || 0, layoutOffsetYCm: Number(input.offsetYCm) || 0, // CHANGE
+            layoutBaseOffsetXCm: xAxis.baseOffset / toPx(1), layoutBaseOffsetYCm: yAxis.baseOffset / toPx(1), labelBandPx: solved.bandPx, // CHANGE
+            plantingRect: { x: target.x - localRect.width / 2, y: target.y - localRect.height / 2, width: localRect.width, height: localRect.height, rotation }, // CHANGE
+            conflicts, area: plantingFootprintUnionArea(overlaps.map(entry => entry.polygon)), rank: input.overlapPolicy === 'warn' ? 0 : plantingProposalConflictRank(conflicts) }); // CHANGE
     } // CHANGE
 
     /** Fit demand in complete surviving rows without normalizing away the user's grid offsets. */ // CHANGE
@@ -6172,7 +6090,8 @@ Draw.loadPlugin(function (ui) {
 
     /** Creates a read-only fitted lattice; group bounds retain grid pitch while occupancy trims to circles. */ // CHANGE
     function fittedPlantingProposalCandidate(input, axis, sx, sy, diameter, bedRect, rotation) { // CHANGE
-        if (input.offsetXCm != null || input.offsetYCm != null) return fittedOffsetPlantingProposalCandidate(input, axis, sx, sy, diameter, bedRect, rotation); // CHANGE: explicit offsets use the committed tiler's center-in-bounds rule.
+        const allocation = input.fillCompleteRows && input.fillAvailableBed !== true; // CHANGE: ordinary Allocate fits demand first; scheduler whole-bed and companion behavior stay independent.
+        if (!allocation && (input.offsetXCm != null || input.offsetYCm != null)) return fittedOffsetPlantingProposalCandidate(input, axis, sx, sy, diameter, bedRect, rotation); // CHANGE
         const frame = plantingProposalFrame(bedRect.width, bedRect.height, sx, sy, diameter, input.allowedOverhangPct); // CHANGE
         const requested = Math.max(0, Math.trunc(Number(input.plantCount) || 0)); // CHANGE
         const fullBed = input.fillAvailableBed === true; // CHANGE
@@ -6197,7 +6116,8 @@ Draw.loadPlugin(function (ui) {
             spacingXpx: sx, spacingYpx: sy, iconDiameterPx: diameter, labelBandPx: solved.bandPx, // CHANGE
             layoutOffsetXCm: 0, layoutOffsetYCm: 0, layoutBaseOffsetXCm: offsetX / toPx(1), layoutBaseOffsetYCm: offsetY / toPx(1), layoutAlignment: 'centered', rotation, // CHANGE
             geometry: { x: bedRect.x, y: bedRect.y, width, height: solved.outerHeight }, complete: capacity > 0 && (fullBed || plantCount >= requested) }; // CHANGE
-        return chooseFittedPlantingProposalPlacement(input, base, frame, bedRect, rotation, localRect); // CHANGE
+        const placed = chooseFittedPlantingProposalPlacement(input, base, frame, bedRect, rotation, localRect); // CHANGE
+        return allocation ? applyFittedPlantingOffsets(input, placed, frame, bedRect, rotation) : placed; // CHANGE
     } // CHANGE
 
     /** Ranks positions along the free bed axis by relationship policy and occupied union area. */ // CHANGE
@@ -6244,6 +6164,8 @@ Draw.loadPlugin(function (ui) {
      * fitAxisOverride selects width/height explicitly; otherwise use the shorter axis (width on ties). // CHANGE
      * fillCompleteRows keeps spacing fixed and rounds demand upward. capacity is the physical whole-row // CHANGE
      * maximum; an oversized request returns ok=false and its capped geometry for a partial-count retry. // CHANGE
+     * Ordinary allocation fits zero-offset demand first, then expands its assigned frame toward shifted // CHANGE
+     * circles within bed limits. fittedPlantCount is the baseline count; offsetOmittedPlantCount is temporary. // CHANGE
      * fillAvailableBed occupies both dimensions and retains the scheduler's spacing-orientation selection. // CHANGE
      * overlapPolicy="warn" permits every temporal overlap; the default blocks incompatible relationships. // CHANGE
      * plantingRect trims occupancy to plant circles; geometry includes the dynamic header and padding. // CHANGE
@@ -6290,9 +6212,9 @@ Draw.loadPlugin(function (ui) {
         }); // CHANGE
         return Object.assign({}, best, { // CHANGE
             allowedOverhangPct: resolveAllowedOverhangPct(input.allowedOverhangPct), // CHANGE
-            ok: !blocked && best.capacity > 0 && (fillAvailableBed || best.complete), // CHANGE
+            ok: !blocked && best.capacity > 0 && (fillAvailableBed || best.complete) && (best.fittedPlantCount == null || resolvedPlantCount > 0), // CHANGE
             status: blocked ? "blocked" : (conflicts.length ? "warning" : "compatible"), // CHANGE
-            reason: blocked ? "incompatible_overlap" : !best.capacity ? "no_row_capacity" : !best.complete ? "insufficient_space" : "", // CHANGE
+            reason: blocked ? "incompatible_overlap" : !best.capacity ? "no_row_capacity" : !best.complete ? "insufficient_space" : best.fittedPlantCount != null && !resolvedPlantCount ? "offset_outside_bed" : "", // CHANGE
             warnings, conflicts, conflictGroupIds: conflicts.map(item => String(item.groupId || item.cellId || "")).filter(Boolean), // CHANGE
             plantCount: resolvedPlantCount, // CHANGE
             lodCollapsed: resolvedPlantCount > LOD_TILE_THRESHOLD, // CHANGE
@@ -6310,9 +6232,8 @@ Draw.loadPlugin(function (ui) {
         const limit = Math.min(Math.max(0, Math.trunc(Number(plantCount) || 0)), LOD_TILE_THRESHOLD); // CHANGE
         const out = []; // CHANGE
         if (!best || !best.geometry) return out; // CHANGE
-        for (let r = 0; r < best.rows && out.length < limit; r++) { // CHANGE
-            for (let c = 0; c < best.cols && out.length < limit; c++) { // CHANGE
-                if (best.activeColumns && (c < best.activeColumns.first || c > best.activeColumns.last) || best.activeRows && (r < best.activeRows.first || r > best.activeRows.last)) continue; // CHANGE: omit shifted-out slots rather than drawing them at the edge.
+        for (let r = Math.max(0, best.activeRows?.first || 0); r < Math.min(best.rows, best.activeRows ? best.activeRows.last + 1 : best.rows) && out.length < limit; r++) { // CHANGE: skip omitted ranges analytically even for very large lattices.
+            for (let c = Math.max(0, best.activeColumns?.first || 0); c < Math.min(best.cols, best.activeColumns ? best.activeColumns.last + 1 : best.cols) && out.length < limit; c++) { // CHANGE
                 out.push({ row: r, col: c, // CHANGE
                     x: GROUP_PADDING_PX + best.spacingXpx / 2 + c * best.spacingXpx + toPx(best.layoutBaseOffsetXCm || 0) + toPx(best.layoutOffsetXCm || 0), // CHANGE
                     y: GROUP_PADDING_PX + best.labelBandPx + best.spacingYpx / 2 + r * best.spacingYpx + toPx(best.layoutBaseOffsetYCm || 0) + toPx(best.layoutOffsetYCm || 0), // CHANGE
@@ -6680,11 +6601,11 @@ Draw.loadPlugin(function (ui) {
                     writeBedFitAxesNoTxn(model, group, proposal.fitAxis === "width" || proposal.fillAvailableBed === true, proposal.fitAxis === "height" || proposal.fillAvailableBed === true); // CHANGE
                     setCellRotationDeg(group, proposal.rotation || 0); // CHANGE
                     const grid = computeGridStatsXY(group, toPx(proposal.spacingXCm), toPx(proposal.spacingYCm)); // CHANGE
-                    const disabled = new Set(); // CHANGE
+                    const disabled = readDisabledSet(group); // CHANGE: preserve authored disabled slots; offset omissions remain transient for ordinary allocations.
                     for (let r = 0; r < grid.rows; r++) { // CHANGE
                         for (let c = 0; c < grid.cols; c++) { // CHANGE
                             const outsideOffsetRange = proposal.activeColumns && (c < proposal.activeColumns.first || c > proposal.activeColumns.last) || proposal.activeRows && (r < proposal.activeRows.first || r > proposal.activeRows.last); // CHANGE
-                            if (outsideOffsetRange || r >= proposal.rows || c >= proposal.cols || !proposal.activeRows && r * proposal.cols + c >= proposal.plantCount) disabled.add(`${r},${c}`); // CHANGE: shifted rows retain their original grid keys at commit.
+                            if (proposal.fittedPlantCount == null && outsideOffsetRange || r >= proposal.rows || c >= proposal.cols || !proposal.activeRows && r * proposal.cols + c >= proposal.plantCount) disabled.add(`${r},${c}`); // CHANGE: exclude expansion-only grid slots without disabling original plants omitted by offsets.
                         } // CHANGE
                     } // CHANGE
                     writeDisabledSet(model, group, disabled); // CHANGE
@@ -10768,6 +10689,7 @@ Draw.loadPlugin(function (ui) {
                 const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
                 entry.spacingEditorState = { targets: () => rowStates.filter(state => state.row.enabled !== false && spacingRowChanged(state)).map(state => JSON.stringify([pageId, String(state.row.cellId)])), capture: () => ({ pageId, objectId: entry.sourceId, rows: spacingDraftFromRowStates(rowStates), saveDefaults: saveDefaults.checked }), save: applySpacing }; // NEW: refresh controls without replacing the held editing generation.
                 if (!entry.spacingHold) entry.spacingHold = window.Trellis?.sharing?.registerEditor?.({ // CHANGE
+                    recovery: { id: 'planting-spacing-overlay', groups: [['rows', 'saveDefaults']], apply: draft => { for (const state of rowStates) { const saved = draft.rows.find(row => String(row.cellId) === String(state.row.cellId)); if (saved) { setSpacingIntegerValue(state.spacingX, saved.spacingXCm); setSpacingIntegerValue(state.spacingY, saved.spacingYCm); setSpacingOffsetValue(state.offsetX, saved.offsetXCm); setSpacingOffsetValue(state.offsetY, saved.offsetYCm); state.overhang.value = saved.allowedOverhangPct; state.overhangEdited = saved.overhangEdited; } } saveDefaults.checked = draft.saveDefaults; refreshDraftState(); } }, // NEW
                     kind: 'planting', title: 'Planting spacing', isDirty: () => entry.spacingEditorState.targets().length > 0, restore: () => { clearStoredSpacingDrafts(entry); clearSpacingPreview(); refresh(); }, targets: () => entry.spacingEditorState.targets(), capture: () => entry.spacingEditorState.capture(), save: () => entry.spacingEditorState.save(), // CHANGE
                     resume() { entry.spacingFrozen = false; if (entry.panel) registry.set(entry.sourceId, entry); }, reopen: cell => showScheduleOnly(cell), // CHANGE
                     element: () => entry.panel || wrap, freeze() { entry.spacingFrozen = true; entry.spacingRenderToken = (entry.spacingRenderToken || 0) + 1; if (registry.get(entry.sourceId) === entry) registry.delete(entry.sourceId); clearSpacingPreview(); }, // CHANGE: detach frozen overlays from model-driven rebuilds while keeping their original controls mounted.
@@ -11627,6 +11549,7 @@ Draw.loadPlugin(function (ui) {
             renderEntry(entry); // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
+        window.TrellisEditingHolds?.defineRecoveryAdapter('planting-spacing-overlay', (_draft, cell) => showScheduleOnly(cell)); // NEW
         function showScheduleOnly(source) { // CHANGE: migrated planting overlay.
             clear(); // CHANGE: migrated planting overlay.
             if (isTeamPermissionModeActiveForTaskScheduleOverlay()) return; // NEW

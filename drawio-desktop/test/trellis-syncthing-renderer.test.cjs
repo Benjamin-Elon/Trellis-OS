@@ -135,6 +135,26 @@ test('released Year Planner resumes unchanged entries with a new hold and an act
     const request = h.calls.find(call => call.collaboration?.kind === 'resume-holds').collaboration; assert.equal(request.baseXml, '<mxGraphModel><root/></mxGraphModel>'); assert.deepEqual(Array.from(request.claimIds), ['claim-a']); // CHANGE
     assert.equal(h.calls.filter(call => call.collaboration?.kind === 'resume-holds').length, 1); // CHANGE
 }); // CHANGE
+test('versioned forms resume automatically, keep independent entries, and highlight current-value replacements', async t => { // NEW
+    let revision = 0, holds = [activeHold()], losses = [], savedWidth = '4', panel, submissions = 0, currentCell = null; // CHANGE
+    const snapshot = () => observation(++revision, holds, { losses }), cell = { id: 'a', getAttribute: () => '' }; // NEW
+    const model = { addListener() {}, getRoot: () => null, getCell: id => id === 'a' ? currentCell : null, getParent: () => null }; // CHANGE
+    const h = harness(t, { explicitRefresh: true, editingHolds: true, model, activity: async () => ({ ok: true, collaboration: snapshot() }), recovery: async () => ({ ok: true, drafts: [] }) }); await settle(); // NEW
+    function open() { // NEW
+        const body = h.window.document.createElement('section'); body.innerHTML = '<input name="name" value="Garden"><input name="width">'; body.querySelector('[name=width]').value = savedWidth; h.window.document.body.append(body); panel = body; // NEW
+        return h.sharing.registerObjectForm({ recovery: { id: 'settings-test', fields: { name: body.querySelector('[name=name]'), width: body.querySelector('[name=width]') } }, resume() {}, reopen: open, element: body, targets: [activeHold().key], save() { submissions++; }, discard() { body.remove(); } }); // NEW
+    } // NEW
+    const editor = open(); panel.querySelector('[name=name]').value = 'Kitchen'; panel.querySelector('[name=width]').value = '6'; await editor.acquire(); // NEW
+    h.bridge.collaborationAction = async input => { // NEW
+        h.calls.push({ collaboration: input }); // NEW
+        if (input.kind === 'recover-editor') { currentCell = cell; holds = [{ ...activeHold(), claimId: 'fresh' }]; losses = []; return { ok: true, baseXml: h.ui.getFileData(), xml: h.ui.getFileData(), targets: [activeHold().key], creationKeys: [], collaboration: snapshot() }; } // CHANGE
+        return { ok: true, xml: h.ui.getFileData(), discardedKeys: [], collaboration: snapshot() }; // NEW
+    }; // NEW
+    savedWidth = '8'; holds = []; losses = [{ key: activeHold().key, claimId: 'claim-a', code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); await settle(); // NEW
+    assert.equal(h.calls.filter(call => call.collaboration?.kind === 'recover-editor').length, 1, JSON.stringify(h.calls.filter(call => call.status || call.collaboration).map(call => call.status || call.collaboration.kind))); assert.equal(submissions, 0); // CHANGE
+    assert.equal(panel.querySelector('[name=name]').value, 'Kitchen'); assert.equal(panel.querySelector('[name=width]').value, '8'); assert.match(panel.textContent, /Updated from saved work/); assert.equal(panel.hasAttribute('data-trellis-frozen'), false); // NEW
+}); // NEW
 test('changed inputs or another hold refuse resume without losing entries and retain review actions', async t => { // CHANGE
     for (const code of ['EDITING_INPUTS_CHANGED', 'EDITING_BUSY']) await t.test(code, async t => { // CHANGE
         const h = await releasedEditorHarness(t, { resume: async (_input, snapshot) => ({ ok: false, code, reason: 'Review the current object before continuing.', blocked: code === 'EDITING_BUSY' ? [{ key: activeHold().key, sessionId: 'peer' }] : [], collaboration: snapshot() }) }); // CHANGE

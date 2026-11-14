@@ -37,6 +37,325 @@ function fixture(t, storage) { // CHANGE
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 async function until(predicate) { for (let attempt = 0; attempt < 400; attempt++) { if (predicate()) return; await tick(); } throw new Error('Timed out waiting for the reference UI.'); }
 function changed(C, store, patch) { const [entity] = Object.entries(store.bindings).find(([, value]) => value.table === 'Plants'), revision = store.revisions[store.manifests[store.current].heads[entity]]; return C.publish(store, [C.revision(entity, revision.kind, { ...revision.data, ...patch }, false, { source: 'manual-test' })]); }
+
+/** Open actual allocation setup with deterministic accepted data and native mxGraph ancestry. */ // CHANGE
+async function allocationSetupFixture(t, { variety = false, missingMethod = false, missingGrowth = false, revalidateDraft, editDefaults = false } = {}) { // CHANGE
+    const h = fixture(t), garden = h.garden('allocation-setup'); await h.initialize(garden); // CHANGE
+    const original = h.api.read(garden), snapshot = h.C.project(original), plant = snapshot.tables.Plants[0]; // CHANGE
+    const plantId = plant.plant_id; // CHANGE: first-time setup also supports a previously removed stage set.
+    Object.assign(plant, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: null, days_germ: 5, days_transplant: 0, harvest_window_days: 7, default_planting_method: 'direct_sow.field', default_planting_method_category: 'direct_sow', tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, yield_per_plant_kg: 1, spacing_cm: 30 }); // CHANGE
+    if (missingMethod) plant.default_planting_method = null; // CHANGE
+    snapshot.tables.PlantTaskTemplates = snapshot.tables.PlantTaskTemplates.filter(row => row.plant_id !== plantId); // CHANGE
+    if (missingGrowth) snapshot.tables.PlantGrowthStages = snapshot.tables.PlantGrowthStages.filter(row => row.plant_id !== plantId); // CHANGE
+    if (!snapshot.tables.PlantAllowedMethodCategories.some(row => row.plant_id === plantId && row.method_category_id === 'direct_sow')) snapshot.tables.PlantAllowedMethodCategories.push({ plant_id: plantId, method_category_id: 'direct_sow' }); // CHANGE
+    const city = snapshot.tables.Cities.find(row => String(row.city_id) === garden.getAttribute('city_id')); city.last_spring_frost_doy = 1; // CHANGE
+    for (let month = 1; month <= 12; month++) { city['avg_monthly_high_c' + month] = 22; city['avg_monthly_low_c' + month] = 18; } // CHANGE
+    const selectedVariety = variety ? snapshot.tables.PlantVarieties.find(row => row.plant_id === plantId) : null; // CHANGE
+    if (variety) assert.ok(selectedVariety, 'seed plant must have a variety'); // CHANGE
+    if (selectedVariety) { selectedVariety.overrides_json = JSON.stringify({ spacing_cm: 17, notes: 'keep variety override' }); snapshot.tables.VarietyTaskTemplates = snapshot.tables.VarietyTaskTemplates.filter(row => row.variety_id !== selectedVariety.variety_id); } // CHANGE
+    const configured = h.C.capture(snapshot, original), proposal = h.api.submit(garden, garden, original, configured); h.api.commit(await h.api.preview(garden, proposal.id, proposal.changes.filter(item => !item.dependency).map(item => item.entityId))); // CHANGE
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name); // CHANGE
+    const scheduler = h.w.USL.scheduler.forGarden(garden), resolution = await scheduler.resolvePlantForPlanCrop({ plantId, varietyId: selectedVariety?.variety_id, growthStageKey: 'mature' }); assert.ok(resolution.ok, resolution.reason); // CHANGE
+    const bed = h.graph.insertVertex(garden, 'allocation-bed', '', 30, 30, 300, 120, ''); h.attrs(bed, { garden_bed: '1', label: 'Bed 1' }); // CHANGE
+    const draft = { moduleCell: garden, bed, city, allocationYear: 2030, crop: { id: 'crop', plantId: String(plantId), varietyId: selectedVariety ? String(selectedVariety.variety_id) : '', label: plant.plant_name, method: 'direct_sow.field', growthStageKey: 'mature', referenceManifestId: h.api.read(garden).current }, plantResolution: resolution, actionStartISO: '2030-04-01', targetDemandStartISO: '2030-05-01', targetDemandEndISO: '2030-05-08' }; // CHANGE
+    draft.lifecycle = await scheduler.proposeLifecycle({ plant: resolution.plant, city, primaryDateISO: draft.actionStartISO, methodId: 'direct_sow.field', methodCategoryId: 'direct_sow', seasonStartYear: 2030 }); assert.ok(draft.lifecycle.ok, draft.lifecycle.reason); // CHANGE
+    const status = await scheduler.resolveAllocationDefaultStatus(draft); assert.ok(status.missing.includes('tasks')); // CHANGE
+    const pending = scheduler.openAllocationScheduleDialog(h.ui, draft, { previewOnly: true, defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault: 'tasks', revalidateDraft, editDefaults }); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.classList.contains('usl-scheduler-dialog'))); // CHANGE
+    const panel = h.dialogs.at(-1).panel, button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); // CHANGE
+    if (editDefaults) await until(() => panel.getAttribute('data-allocation-defaults-ready') === '1'); // CHANGE
+    return { ...h, garden, scheduler, draft, pending, panel, button, plantId, selectedVariety }; // CHANGE
+} // CHANGE
+
+for (const variety of [false, true]) test(`explicit defaults editor saves edited ${variety ? 'variety' : 'plant'} timing in a new reference version without creating`, async t => { // CHANGE
+    const h = await allocationSetupFixture(t, { variety, editDefaults: true }), before = h.api.read(h.garden), beforeCells = Object.keys(h.model.cells).sort(), decisions = h.api.messages(h.garden).decisions.length; // CHANGE
+    await h.api.putDraft(h.garden, before, changed(h.C, before, { spacing_cm: 123 })); // CHANGE
+    const harvest = [...h.panel.querySelectorAll('input')].find(input => input.closest('.usl-scheduler-row')?.textContent.includes('Harvest window')), save = h.button('Save plant defaults'); // CHANGE
+    assert.equal(save.disabled, true); harvest.value = '14'; harvest.dispatchEvent(new h.w.Event('input', { bubbles: true })); await until(() => !save.disabled); save.click(); // CHANGE
+    await until(() => !h.panel.isConnected || /Scheduling error/.test(h.panel.textContent)); assert.equal(h.panel.isConnected, false, h.panel.textContent); // CHANGE
+    const result = await h.pending, current = h.api.read(h.garden), tables = h.C.project(current).tables; // CHANGE
+    assert.equal(result.defaultsSaved, true); assert.equal(result.action, 'preview'); assert.notEqual(current.current, before.current); assert.equal(result.draft.crop.referenceManifestId, current.current); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.length, decisions + 1); assert.deepEqual(Object.keys(h.model.cells).sort(), beforeCells); // CHANGE
+    assert.equal(tables.VarietyTaskTemplates.filter(row => row.variety_id === h.selectedVariety?.variety_id).length, 0); // CHANGE
+    assert.equal(tables.PlantTaskTemplates.filter(row => row.plant_id === h.plantId).length, 0); // CHANGE
+    if (variety) { // CHANGE
+        const overrides = JSON.parse(tables.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json); // CHANGE
+        assert.deepEqual(overrides, { spacing_cm: 17, notes: 'keep variety override', harvest_window_days: 14 }); assert.equal(tables.Plants.find(row => row.plant_id === h.plantId).harvest_window_days, 7); // CHANGE
+    } else assert.equal(tables.Plants.find(row => row.plant_id === h.plantId).harvest_window_days, 14); // CHANGE
+    assert.equal(h.C.project(h.api.getDraft(h.garden).candidate).tables.Plants.find(row => row.plant_id === h.plantId).spacing_cm, 123); // CHANGE
+    assert.equal(JSON.stringify(h.draft.crop.referenceManifestId), JSON.stringify(before.current)); assert.equal(result.draft.commitAllocationDefaults, undefined); // CHANGE
+}); // CHANGE
+
+test('explicit variety task edits save their complete template without copying lifecycle inheritance', async t => { // CHANGE
+    const h = await allocationSetupFixture(t, { variety: true, editDefaults: true }), before = h.C.project(h.api.read(h.garden)).tables, cells = Object.keys(h.model.cells).sort(); // CHANGE
+    h.w.confirm = () => true; h.button('Tasks').click(); await until(() => h.button('Delete')); // CHANGE
+    h.button('Delete').click(); await until(() => !h.button('Save plant defaults').disabled); h.button('Save plant defaults').click(); // CHANGE
+    await until(() => !h.panel.isConnected || /Scheduling error/.test(h.panel.textContent)); assert.equal(h.panel.isConnected, false, h.panel.textContent); // CHANGE
+    const result = await h.pending, after = h.C.project(h.api.read(h.garden)).tables, row = after.VarietyTaskTemplates.find(row => row.variety_id === h.selectedVariety.variety_id); // CHANGE
+    assert.ok(row); assert.equal(JSON.parse(row.template_json).rules.length, h.draft.lifecycle.taskTemplate.rules.length - 1); // CHANGE
+    assert.equal(after.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json, before.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json); // CHANGE
+    assert.equal(after.Plants.find(row => row.plant_id === h.plantId).harvest_window_days, 7); assert.equal(result.defaultsSaved, true); // CHANGE
+    assert.deepEqual(Object.keys(h.model.cells).sort(), cells); // CHANGE
+}); // CHANGE
+
+test('explicit defaults return a saved result with a failed refreshed fit and no planting creation', async t => { // CHANGE
+    let failFit = false; // CHANGE
+    const h = await allocationSetupFixture(t, { editDefaults: true, revalidateDraft: async draft => ({ ...draft, ok: !failFit, reason: failFit ? 'Saved defaults no longer fit this bed' : '' }) }), decisions = h.api.messages(h.garden).decisions.length, cells = Object.keys(h.model.cells).sort(); // CHANGE
+    const harvest = [...h.panel.querySelectorAll('input')].find(input => input.closest('.usl-scheduler-row')?.textContent.includes('Harvest window')); // CHANGE
+    harvest.value = '14'; harvest.dispatchEvent(new h.w.Event('input', { bubbles: true })); await until(() => !h.button('Save plant defaults').disabled); // CHANGE
+    failFit = true; h.button('Save plant defaults').click(); await until(() => !h.panel.isConnected || /Scheduling error/.test(h.panel.textContent)); assert.equal(h.panel.isConnected, false, h.panel.textContent); // CHANGE
+    const result = await h.pending; assert.equal(result.defaultsSaved, true); assert.equal(result.draft.ok, false); assert.match(result.draft.reason, /no longer fit/); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.length, decisions + 1); assert.equal(h.C.project(h.api.read(h.garden)).tables.Plants.find(row => row.plant_id === h.plantId).harvest_window_days, 14); // CHANGE
+    assert.deepEqual(Object.keys(h.model.cells).sort(), cells); // CHANGE
+}); // CHANGE
+
+for (const variety of [false, true]) test(`allocation accepts scoped ${variety ? 'variety' : 'plant'} defaults and named recipe while preserving unrelated drafts`, async t => { // CHANGE
+    let failFit = !variety; // CHANGE
+    const h = await allocationSetupFixture(t, { variety, revalidateDraft: async draft => ({ ...draft, ok: !failFit, reason: failFit ? 'Injected saved-default bed-fit failure' : '' }) }), oldPin = h.draft.crop.referenceManifestId, savedCrop = JSON.stringify(h.draft.crop); // CHANGE
+    const baseline = h.api.read(h.garden); await h.api.putDraft(h.garden, baseline, changed(h.C, baseline, { spacing_cm: 123 })); // CHANGE
+    const timeline = [...h.panel.querySelectorAll('[data-trellis-surface="section"]')].find(section => section.textContent.includes('Generated task timeline')); await until(() => timeline.textContent.includes('task occurrences shown')); // CHANGE
+    h.button('Edit').click(); await until(() => h.panel.querySelector('[aria-label="Task instructions"]')); assert.doesNotMatch(h.panel.textContent, /Unable to open task editor/); // CHANGE
+    const editor = h.panel.querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; [...editor.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // CHANGE
+    const saveRecipe = [...h.panel.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Save task recipe').querySelector('input'); saveRecipe.checked = true; saveRecipe.dispatchEvent(new h.w.Event('change')); // CHANGE
+    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); name.value = "Benny's kale"; name.dispatchEvent(new h.w.Event('input')); // CHANGE
+    const forGarden = h.w.USL.scheduler.forGarden; // CHANGE
+    const priorDecisions = h.api.messages(h.garden).decisions.length; // CHANGE
+    h.w.TrellisEditContext.install(h.ui); // CHANGE
+    h.load('js/trellis-editing-holds.js'); // CHANGE
+    const editors = h.w.TrellisEditingHolds.create(h.ui, { isCollaborative: () => false, status() {}, release: async () => {} }); // CHANGE
+    t.after(() => editors.reset()); // CHANGE
+    const pageId = h.ui.currentPage?.getId?.() || ''; // CHANGE
+    const bedKey = JSON.stringify([pageId, h.draft.bed.id]); // CHANGE
+    const bedForm = h.w.document.createElement('section'); // CHANGE
+    const bedName = h.w.document.createElement('input'); // CHANGE
+    bedName.value = 'Bed 1'; // CHANGE
+    bedForm.append(bedName); // CHANGE
+    h.w.document.body.append(bedForm); // CHANGE
+    const bedEditor = editors.registerForm({ title: 'Bed conditions', element: bedForm, targets: [bedKey] }); // CHANGE
+    bedName.value = 'Unfinished Bed 1 draft'; // CHANGE
+    bedName.dispatchEvent(new h.w.Event('input', { bubbles: true })); // CHANGE
+    h.graph.__trellisSharing = { automationHolds: () => editors.activeTargets().map(key => ({ key, local: true, active: true })) }; // CHANGE
+    assert.ok(bedEditor.dirty()); // CHANGE
+    const cellIds = Object.keys(h.model.cells).sort(); // CHANGE
+    h.button('Save defaults & preview').click(); // CHANGE
+    if (!variety) { // CHANGE
+        await until(() => /Injected saved-default bed-fit failure|Save failed:/.test(h.panel.textContent) && !h.button('Save defaults & preview').disabled); // CHANGE
+        assert.match(h.panel.textContent, /Defaults saved, but the preview could not be updated/); // CHANGE
+        assert.equal((await forGarden(h.garden).resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
+        assert.equal(forGarden(h.garden).taskGuide.readRecipes(h.garden).filter(recipe => recipe.name === name.value).length, 1); // CHANGE
+        failFit = false; h.button('Save defaults & preview').click(); // CHANGE
+    } // CHANGE
+    await until(() => !h.panel.isConnected || h.panel.textContent.includes('Save failed:')); assert.ok(!h.panel.isConnected, h.panel.textContent); // CHANGE
+    const result = await h.pending; assert.equal(result.action, 'preview'); assert.notEqual(result.draft.crop.referenceManifestId, oldPin); assert.equal(JSON.stringify(h.draft.crop), savedCrop); // CHANGE
+    assert.equal(h.panel.querySelector('[data-allocation-reference-review]'), null); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.length, priorDecisions + 1); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.at(-1).kind, 'save-defaults'); // CHANGE
+    assert.ok(h.api.messages(h.garden).requests.at(-1).changes.every(item => item.candidate.data.spacing_cm !== 123)); // CHANGE
+    const current = h.w.USL.scheduler.forGarden(h.garden); assert.equal((await current.resolveAllocationDefaultStatus(result.draft)).complete, true); // CHANGE
+    const accepted = h.C.project(h.api.read(h.garden)); assert.notEqual(accepted.tables.Plants.find(row => row.plant_id === h.plantId).spacing_cm, 123); assert.equal(h.C.project(h.api.getDraft(h.garden).candidate).tables.Plants.find(row => row.plant_id === h.plantId).spacing_cm, 123); // CHANGE
+    assert.equal(current.taskGuide.readRecipes(h.garden).filter(recipe => recipe.name === "Benny's kale").length, 1); // CHANGE
+    assert.deepEqual(Array.from(editors.activeTargets()), [bedKey]); // CHANGE
+    assert.ok(bedEditor.dirty()); // CHANGE
+    assert.ok(bedForm.isConnected); // CHANGE
+    assert.equal(bedName.value, 'Unfinished Bed 1 draft'); // CHANGE
+    assert.deepEqual(Object.keys(h.model.cells).sort(), cellIds); // CHANGE
+    if (variety) assert.equal(JSON.parse(accepted.tables.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json).notes, 'keep variety override'); // CHANGE
+    assert.equal(h.errors.length, 0, h.errors.map(error => error.message).join('; ')); // CHANGE
+}); // CHANGE
+
+test('garden and project holds block allocation defaults until released', async t => { // CHANGE
+    const h = await allocationSetupFixture(t); // CHANGE
+    h.w.TrellisEditContext.install(h.ui); // CHANGE
+    const pageId = h.ui.currentPage?.getId?.() || ''; // CHANGE
+    const gardenKey = JSON.stringify([pageId, h.garden.id]); // CHANGE
+    const decisionsBefore = h.api.messages(h.garden).decisions.length; // CHANGE
+    const manifestBefore = h.api.read(h.garden).current; // CHANGE
+    const saveRecipe = [...h.panel.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Save task recipe').querySelector('input'); // CHANGE
+    saveRecipe.checked = true; // CHANGE
+    saveRecipe.dispatchEvent(new h.w.Event('change')); // CHANGE
+    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); // CHANGE
+    name.value = 'Kale with editing holds'; // CHANGE
+    name.dispatchEvent(new h.w.Event('input')); // CHANGE
+    let hold, blocked; // CHANGE
+    h.graph.__trellisSharing = { automationHolds: () => hold ? [hold] : [], showBlockedEdit: error => { blocked = error; } }; // CHANGE
+    const submit = h.button('Save defaults & preview'); // CHANGE
+    for (const conflict of [ // CHANGE
+        { key: gardenKey, local: true, active: true }, // CHANGE
+        { key: gardenKey, local: false, name: 'Collaborator' }, // CHANGE
+        { key: '*', local: false, name: 'Collaborator' } // CHANGE
+    ]) { // CHANGE
+        hold = conflict; // CHANGE
+        blocked = null; // CHANGE
+        submit.click(); // CHANGE
+        await until(() => !h.panel.isConnected || (!submit.disabled && blocked)); // CHANGE
+        assert.ok(h.panel.isConnected, 'A conflicting hold must keep the scheduler open'); // CHANGE
+        assert.equal(blocked.code, 'TRELLIS_EDIT_BLOCKED'); // CHANGE
+        assert.deepEqual(Array.from(blocked.targets), [hold.key]); // CHANGE
+        assert.match(h.panel.textContent, /Save failed: Changes were blocked/); // CHANGE
+        assert.equal(name.value, 'Kale with editing holds'); // CHANGE
+        assert.ok(saveRecipe.checked); // CHANGE
+        assert.equal(h.api.read(h.garden).current, manifestBefore); // CHANGE
+        assert.equal(h.api.messages(h.garden).decisions.length, decisionsBefore); // CHANGE
+    } // CHANGE
+    hold = null; // CHANGE
+    submit.click(); // CHANGE
+    await until(() => !h.panel.isConnected || (!submit.disabled && h.panel.textContent.includes('Save failed:'))); // CHANGE
+    assert.ok(!h.panel.isConnected, h.panel.textContent); // CHANGE
+    assert.equal((await h.pending).action, 'preview'); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.length, decisionsBefore + 1); // CHANGE
+    const current = h.w.USL.scheduler.forGarden(h.garden); // CHANGE
+    assert.equal(current.taskGuide.readRecipes(h.garden).filter(recipe => recipe.name === 'Kale with editing holds').length, 1); // CHANGE
+    assert.equal((await current.resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
+}); // CHANGE
+
+test('an editor can fill a missing allocation task default without creating a planting', async t => { // CHANGE
+    const h = await allocationSetupFixture(t); h.button('Cancel').click(); await h.pending; h.user.id = 'editor'; // CHANGE
+    const scheduler = h.w.USL.scheduler.forGarden(h.garden), status = await scheduler.resolveAllocationDefaultStatus(h.draft), before = h.model.getChildCount(h.garden); // CHANGE
+    const pending = scheduler.openAllocationScheduleDialog(h.ui, h.draft, { previewOnly: true, defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault: 'tasks' }); await until(() => h.dialogs.length); // CHANGE
+    const panel = h.dialogs.at(-1).panel, button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); button('Save defaults & preview').click(); // CHANGE
+    await until(() => !panel.isConnected || panel.textContent.includes('Save failed:')); assert.ok(!panel.isConnected, panel.textContent); // CHANGE
+    assert.equal((await pending).action, 'preview'); assert.equal(h.model.getChildCount(h.garden), before); // CHANGE
+    assert.equal((await h.w.USL.scheduler.forGarden(h.garden).resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
+    assert.equal(h.api.messages(h.garden).decisions.at(-1).actor, 'editor'); // CHANGE
+    const pin = h.api.read(h.garden).current; // CHANGE
+    h.user.id = 'owner';
+    await h.api.saveDefaults(h.garden, async scope => { // CHANGE
+        const { dbId } = await scope.bridge.open('', { readOnly: false });
+        try { await scope.bridge.exec(dbId, 'DELETE FROM PlantTaskTemplates WHERE plant_id = ? AND method_id = ?', [h.plantId, 'direct_sow.field']); }
+        finally { await scope.bridge.close(dbId); }
+    });
+    const latest = h.w.USL.scheduler.forGarden(h.garden);
+    const missing = await latest.resolveAllocationDefaultStatus(h.draft);
+    assert.ok(missing.missing.includes('tasks'));
+    const pinned = h.w.USL.scheduler.forGarden(h.api.consumerCell(h.garden, pin));
+    assert.ok((await pinned.resolveAllocationDefaultStatus(h.draft)).complete);
+    h.user.id = 'editor';
+    const restore = h.w.USL.scheduler.forGarden(h.garden).openAllocationScheduleDialog(h.ui, h.draft, { previewOnly: true, defaultStatus: missing, requiredDefaults: missing.missing, focusMissingDefault: 'tasks' }); // CHANGE
+    await until(() => h.dialogs.length);
+    const restoredPanel = h.dialogs.at(-1).panel;
+    [...restoredPanel.querySelectorAll('button')].find(button => button.textContent === 'Save defaults & preview').click();
+    await until(() => !restoredPanel.isConnected || restoredPanel.textContent.includes('Save failed:'));
+    assert.ok(!restoredPanel.isConnected, restoredPanel.textContent);
+    assert.equal((await restore).action, 'preview');
+}); // CHANGE
+
+test('failed allocation default saves publish nothing and retry as one action', async t => { // CHANGE
+    const h = await allocationSetupFixture(t, { missingMethod: true, missingGrowth: true }), request = h.w.trellisReferenceDatabase.request, writes = []; let fail = true; // CHANGE
+    h.w.trellisReferenceDatabase.request = async (method, payload) => { // CHANGE
+        if (method === 'exec') { writes.push(payload.sql); if (fail && /INSERT INTO PlantTaskTemplates/.test(payload.sql)) throw new Error('Injected task storage failure'); } // CHANGE
+        return request(method, payload); // CHANGE
+    }; // CHANGE
+    h.button('Save defaults & preview').click(); await until(() => h.panel.textContent.includes('Injected task storage failure') && !h.button('Save defaults & preview').disabled); // CHANGE
+    assert.equal(h.panel.querySelector('[data-allocation-reference-review]'), null); assert.equal(h.api.getDraft(h.garden), undefined); // CHANGE
+    assert.ok((await h.scheduler.resolveAllocationDefaultStatus(h.draft)).missing.includes('method')); // CHANGE
+    const methodWrites = writes.filter(sql => /UPDATE Plants/.test(sql)).length; assert.equal(methodWrites, 1); // CHANGE
+    fail = false; h.button('Save defaults & preview').click(); await until(() => !h.panel.isConnected || h.panel.textContent.includes('Save failed:')); assert.ok(!h.panel.isConnected, h.panel.textContent); // CHANGE
+    assert.ok(writes.some(sql => /UPDATE PlantGrowthStages/.test(sql))); // CHANGE: a removed stage keeps its existing identity when restored.
+    assert.equal((await h.w.USL.scheduler.forGarden(h.garden).resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
+    assert.equal((await h.pending).action, 'preview'); // CHANGE
+}); // CHANGE
+
+test('concurrent first recipe saves reuse a matching value and reject a different value', async t => { // CHANGE
+    const h = fixture(t), garden = h.garden('concurrent-defaults'); await h.initialize(garden);
+    h.user.id = 'editor';
+    const kind = 'task_recipe_library_json', initial = h.api.catalog(garden, kind);
+    const plantId = h.C.project(h.api.read(garden)).tables.Plants[0].plant_id;
+    const recipe = { id: 'first-recipe', name: 'New garden recipe', plantId, template: { version: 2, rules: [] } };
+    let release, started;
+    const gate = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { started = resolve; });
+    const first = h.api.saveDefaults(garden, async scope => {
+        scope.saveCatalog(kind, { ...initial, items: [...initial.items, recipe] }); started(); await gate;
+    });
+    await ready;
+    const matching = h.api.saveDefaults(garden, scope => scope.saveCatalog(kind, { ...initial, items: [...initial.items, { ...recipe, id: 'matching-recipe' }] }));
+    const conflict = h.api.saveDefaults(garden, async scope => {
+        scope.saveCatalog(kind, { ...initial, items: [...initial.items, { ...recipe, id: 'conflicting-recipe', template: { version: 2, rules: [{ id: 'other' }] } }] });
+        await gate;
+    });
+    await matching; release();
+    await Promise.all([first, assert.rejects(conflict, /saved a different default/)]);
+    assert.equal(h.api.catalog(garden, kind).items.filter(item => item.name === recipe.name).length, 1);
+    assert.equal(h.api.messages(garden).decisions.filter(decision => decision.kind === 'save-defaults').length, 1);
+    const before = h.api.read(garden).current;
+    await assert.rejects(h.api.saveDefaults(garden, scope => {
+        scope.saveCatalog(kind, { ...initial, items: [...initial.items, { ...recipe, name: 'Cannot save after a switch' }] });
+        h.user.id = 'viewer';
+    }), /garden or active user changed/);
+    assert.equal(h.api.read(garden).current, before);
+}); // CHANGE
+
+test('native user guards permit scoped default saves and enforce current garden authority', async t => { // CHANGE
+    const h = fixture(t), garden = h.garden('native-defaults'); await h.initialize(garden);
+    h.load('js/trellis-permission-core.js');
+    h.load('plugins/garden_planner_plugins/Trellis_Users.js');
+    const users = h.w.Trellis.users, owner = users.enableUsers('Owner', '1111').user;
+    const editor = users.createUser('Editor', '2222', false).user;
+    const manager = users.createUser('Manager', '3333', false).user;
+    users.createUser('Administrator', '4444', true); // CHANGE
+    users.setOwner(garden, owner.id);
+    users.setScopeGrant(garden, { userId: editor.id, preset: 'gardener' });
+    users.setScopeGrant(garden, { userId: manager.id, preset: 'coordinator' });
+    const diagramId = users.getDiagramKey({ create: true }); // CHANGE
+    const kind = 'task_recipe_library_json';
+    const saveRecipe = name => h.api.saveDefaults(garden, scope => {
+        const library = h.C.catalog(scope.store, kind);
+        scope.saveCatalog(kind, { ...library, items: [...library.items, { id: name, name, plantId: 1, template: { version: 2, rules: [] } }] });
+    });
+    assert.equal(users.login('Editor', '2222').ok, true);
+    await saveRecipe('Editor recipe');
+    const original = h.api.read(garden).current;
+    const plantId = h.C.project(h.api.read(garden)).tables.Plants[0].plant_id; // CHANGE
+    const replace = () => h.api.saveDefaults(garden, async scope => { // CHANGE
+        const library = h.C.catalog(scope.store, kind);
+        scope.saveCatalog(kind, { ...library, items: library.items.map(item => item.id === 'Editor recipe' ? { ...item, name: 'Updated recipe' } : item) });
+        const { dbId } = await scope.bridge.open('', { readOnly: false }); // CHANGE
+        try { await scope.bridge.exec(dbId, 'UPDATE Plants SET spacing_cm = ? WHERE plant_id = ?', [32, plantId]); }
+        finally { await scope.bridge.close(dbId); }
+    });
+    await assert.rejects(replace(), /replace an existing default/);
+    assert.equal(h.api.read(garden).current, original);
+    assert.equal(users.login('Manager', '3333').ok, true);
+    await replace();
+    assert.equal(h.api.catalog(garden, kind).items.find(item => item.id === 'Editor recipe').name, 'Updated recipe');
+    assert.equal(h.C.project(h.api.read(garden)).tables.Plants.find(row => row.plant_id === plantId).spacing_cm, 32); // CHANGE
+    const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js'); // CHANGE
+    const { permissionSnapshot } = await import('../src/main/trellis-permission-policy.js');
+    const xml = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model));
+    const policy = permissionSnapshot(inspectDiagram(xml));
+    const installPolicy = (grants, ownerId = owner.id) => { // CHANGE
+        const cells = Object.values(policy.cells).map(cell => cell.id === garden.id ? { ...cell, attributes: { ...cell.attributes, trellis_owner_user_id: ownerId, trellis_access_grants_json: JSON.stringify(grants) } } : cell); // CHANGE
+        h.graph.__trellisSharedPolicy = { ...policy, diagramId, teams: {}, cells: new Map(cells.map(cell => [cell.key, cell])) }; // CHANGE
+    };
+    const grants = JSON.parse(garden.getAttribute('trellis_access_grants_json'));
+    installPolicy(grants);
+    const request = h.w.trellisReferenceDatabase.request, beforeRevocation = h.api.read(garden).current;
+    h.w.trellisReferenceDatabase.request = async (method, payload) => {
+        const result = await request(method, payload);
+        if (method === 'validate') { // CHANGE
+            installPolicy(grants.map(grant => grant.userId === manager.id ? { ...grant, preset: 'gardener' } : grant));
+            assert.equal(users.directCapabilitiesForCell(garden, manager.id).has('manage_scope_content'), false); // CHANGE
+        }
+        return result;
+    };
+    await assert.rejects(h.api.saveDefaults(garden, scope => {
+        const library = h.C.catalog(scope.store, kind);
+        scope.saveCatalog(kind, { ...library, items: library.items.map(item => item.id === 'Editor recipe' ? { ...item, name: 'Revoked replacement' } : item) });
+    }), /garden or active user changed|permission/);
+    assert.equal(h.api.read(garden).current, beforeRevocation);
+    h.w.trellisReferenceDatabase.request = request;
+    delete h.graph.__trellisSharedPolicy;
+    assert.equal(users.login('Administrator', '4444').ok, true);
+    await assert.rejects(saveRecipe('Administrator recipe'), /permission/);
+    assert.equal(users.login('Owner', '1111').ok, true);
+    installPolicy(grants, manager.id); // CHANGE: ownership can advance before the displayed garden refreshes.
+    await assert.rejects(saveRecipe('Former owner recipe'), /permission/);
+    delete h.graph.__trellisSharedPolicy;
+    users.setScopeGrant(garden, { userId: editor.id, preset: 'visitor' });
+    assert.equal(users.login('Editor', '2222').ok, true);
+    await assert.rejects(saveRecipe('Viewer recipe'), /permission|active user changed/);
+    assert.equal(h.api.messages(garden).decisions.filter(item => item.kind === 'save-defaults').length, 2);
+}); // CHANGE
+
 test('creation captures the chosen climate, compacts manifests, and templates reset inventory without copying children', async t => {
     const h = fixture(t), source = h.garden('source', 'Source Garden'); await h.initialize(source);
     let base = h.api.read(source), candidate = h.C.putCatalog(base, 'equipment_inventory_json', { version: 1, items: [{ id: 'tractor', name: 'Tractor', status: 'owned', purchaseDate: '2026-01-01' }] });
@@ -86,7 +405,84 @@ test('creation dropdown copies reviewed settings and an empty garden through the
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); await tick();
     assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id'));
     assert.equal(target.getAttribute('default_bed_width_cm'), '120'); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); assert.equal(h.model.getChildCount(target), 0);
+    assert.equal(target.geometry.width, 360); assert.equal(target.geometry.height, 720); // CHANGE: source geometry is ignored in favor of the metric preset.
 });
+
+/** Exercise sizing through the production dialog and native undo manager, including pre-setup resizing. */ // CHANGE
+for (const units of ['metric', 'imperial']) test(`first settings save uses the final ${units} preset in one undoable edit`, async t => { // CHANGE
+    const h = fixture(t), target = h.garden('first-size-' + units), before = target.geometry.clone(); // CHANGE
+    const initialize = h.api.initialize; let rejectApply = units === 'metric'; // CHANGE
+    h.api.initialize = async (...args) => { // CHANGE
+        const prepared = await initialize(...args), apply = prepared.apply; // CHANGE
+        prepared.apply = () => { apply(); if (rejectApply) { rejectApply = false; throw new Error('Injected initialization failure'); } }; // CHANGE
+        return prepared; // CHANGE
+    }; // CHANGE
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, field = id => panel.querySelector(`[data-trellis-quickstart="settings-${id}"]`); // CHANGE
+    assert.equal(field('width'), null); assert.equal(field('length'), null); // CHANGE
+    assert.ok(field('bed-width')); assert.ok(field('bed-length')); // CHANGE
+    assert.ok(field('city').value); // CHANGE: the existing picker selects its first available city.
+    field('save').click(); await tick(); // CHANGE
+    assert.match(panel.textContent, /Units are required/); // CHANGE
+    assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+    for (const nextUnits of [units === 'metric' ? 'imperial' : 'metric', units]) { field('units').value = nextUnits; field('units').dispatchEvent(new h.w.Event('change')); } // CHANGE
+    const bedWidth = field('bed-width').value; field('bed-width').value = '0'; field('save').click(); await tick(); // CHANGE
+    assert.match(panel.textContent, /Default bed width and length must be positive/); assert.equal(target.geometry.width, before.width); // CHANGE
+    field('bed-width').value = bedWidth; h.undoManager.clear(); // CHANGE
+    if (units === 'metric') { // CHANGE: failures after sizing and reference writes must roll both back.
+        field('save').click(); await until(() => panel.textContent.includes('Injected initialization failure')); // CHANGE
+        assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+        assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(h.undoManager.history.length, 0); // CHANGE
+    } // CHANGE
+    field('save').click(); // CHANGE
+    await until(() => target.getAttribute('trellis_reference_pending') === '0' && !panel.isConnected); // CHANGE
+    const expected = units === 'metric' ? [360, 720] : [329.184, 658.368]; // CHANGE
+    assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); assert.ok(Math.abs(target.geometry.height - expected[1]) < 1e-8); // CHANGE
+    assert.equal(h.undoManager.history.length, 1); h.undoManager.undo(); // CHANGE
+    assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(target.value.hasAttribute('unit_system'), false); // CHANGE
+    assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+    h.undoManager.redo(); assert.equal(target.getAttribute('unit_system'), units); assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); // CHANGE
+}); // CHANGE
+
+test('cancelling first setup leaves the garden geometry and pending initialization intact', async t => { // CHANGE
+    const h = fixture(t), target = h.garden('cancel-size'), before = target.geometry; // CHANGE
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // CHANGE
+    assert.equal(target.geometry, before); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); // CHANGE
+}); // CHANGE
+
+for (const legacy of [false, true]) test(`editing ${legacy ? 'legacy' : 'initialized'} settings preserves exact geometry when units change`, async t => { // CHANGE
+    const h = fixture(t), target = h.garden('existing-size'); await h.initialize(target); // CHANGE
+    if (legacy) { const value = target.value.cloneNode(true); value.removeAttribute('trellis_reference_pending'); h.model.setValue(target, value); } // CHANGE
+    const geometry = target.geometry.clone(); geometry.width = 713.123456789; geometry.height = 823.987654321; h.model.setGeometry(target, geometry); // CHANGE
+    h.graph.setSelectionCell(target); h.graph.__plantTilerRefreshGardenModuleOverlay(); // CHANGE
+    await until(() => [...h.w.document.querySelectorAll('button')].some(button => button.textContent === 'Edit Garden Settings')); // CHANGE
+    [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Edit Garden Settings').click(); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    assert.equal(panel.querySelector('[data-trellis-quickstart="settings-width"]'), null); // CHANGE
+    units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); // CHANGE
+    await until(() => !panel.isConnected); assert.equal(target.geometry, geometry); assert.equal(target.getAttribute('unit_system'), 'imperial'); // CHANGE
+}); // CHANGE
+
+test('template creation without source geometry uses the final selected unit preset', async t => { // CHANGE
+    const h = fixture(t), source = h.garden('source-without-size', 'No source size'); await h.initialize(source); // CHANGE
+    h.attrs(source, { plant_circle_max_per_planting: '55' }); // CHANGE
+    const snapshot = h.api.snapshot(source); delete snapshot.settings.geometry; h.api.templates = async () => [snapshot]; // CHANGE
+    const target = h.garden('template-size'); h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, select = panel.querySelector('[data-trellis-quickstart="settings-source"]'); // CHANGE
+    select.value = select.options[1].value; select.dispatchEvent(new h.w.Event('change')); // CHANGE
+    await until(() => panel.querySelector('[data-trellis-quickstart="settings-bed-width"]').value === '1.2'); // CHANGE
+    const units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); await until(() => !panel.isConnected); // CHANGE
+    assert.ok(Math.abs(target.geometry.width - 329.184) < 1e-8); assert.ok(Math.abs(target.geometry.height - 658.368) < 1e-8); // CHANGE
+    assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id')); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); // CHANGE
+}); // CHANGE
 test('scoped scheduler reads the embedded data after the active garden changes, with no local SQLite fallback', async t => {
     const h = fixture(t), garden = h.garden('schedule'); await h.initialize(garden);
     for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name);

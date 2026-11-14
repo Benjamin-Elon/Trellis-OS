@@ -19,6 +19,28 @@ async function setup(t, options = {}) { // CHANGE
     return Object.assign(h, fixture, { writes }); // CHANGE
 } // CHANGE
 
+test('normal spacing restores allocation offset omissions while preserving authored disabled plants', async t => { // CHANGE
+    const h = await setup(t, { bedAngle: 0 }), { graph, window: w } = h, tiler = w.USL.tiler; // CHANGE
+    graph.removeCells(h.groups); // CHANGE
+    const pxPerCm = 1 / tiler.graphUnitsToCm(1), bedGeometry = h.bed.geometry.clone(); // CHANGE
+    bedGeometry.width = 100 * pxPerCm; bedGeometry.height = 200 * pxPerCm; graph.getModel().setGeometry(h.bed, bedGeometry); // CHANGE
+    const proposal = tiler.proposePlantingGeometry({ bedCell: h.bed, plantCount: 3, spacingXCm: 45, spacingYCm: 60, vegDiameterCm: 60, allowedOverhangPct: 30, offsetYCm: 120, fillCompleteRows: true, overlapPolicy: 'warn' }); // CHANGE
+    const group = tiler.createPlantingFromProposal({ moduleCell: h.garden, bedCell: h.bed, proposal, attributes: { plant_name: 'Kale', plant_abbr: 'KAL', plant_yield: '0.8' } }); // CHANGE
+    assert.equal(Number(group.getAttribute('plant_count_actual')), 2); // CHANGE
+    const disabled = JSON.parse(group.getAttribute('disabled_plants')); disabled.push([0, 0]); // CHANGE
+    graph.getModel().execute(new w.mxCellAttributeChange(group, 'disabled_plants', JSON.stringify(disabled))); // CHANGE
+    tiler.retileGroup(graph, group); assert.equal(Number(group.getAttribute('plant_count_actual')), 1); // CHANGE
+    const context = await h.tools.buildSpacingLayoutRows(graph, group); // CHANGE
+    const rows = context.rows.map(row => ({ ...row, enabled: row.cellId === group.id, offsetYCm: row.cellId === group.id ? 0 : row.offsetYCm })); // CHANGE
+    const preview = h.tools.buildSpacingPreviewModel(graph, rows), selected = preview.rows.find(row => row.cellId === group.id); // CHANGE
+    assert.equal(preview.status, 'ok'); assert.equal(selected.groupPreview.actual, 3); // CHANGE
+    await h.tools.applySpacingDraft(graph, rows, { saveDefaults: false }); // CHANGE
+    assert.equal(Number(group.getAttribute('plant_count_actual')), 3); // CHANGE
+    const finalDisabled = JSON.parse(group.getAttribute('disabled_plants')); // CHANGE
+    assert.ok(finalDisabled.some(([row, col]) => row === 0 && col === 0)); // CHANGE
+    assert.ok(!finalDisabled.some(([row]) => row === 1)); assert.ok(finalDisabled.some(([row]) => row === 2)); // CHANGE
+}); // CHANGE
+
 /** Compare generated frames and every circle against their canonical geometry plus the current anchor displacement. */ // CHANGE
 function assertAligned(h, preview, sourceRows = null) { // CHANGE
     const { graph, window: w } = h, view = graph.view, scale = view.scale, tr = view.translate; // CHANGE

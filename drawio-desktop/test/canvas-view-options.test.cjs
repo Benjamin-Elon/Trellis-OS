@@ -22,7 +22,7 @@ test('view dropdown replaces inline checkboxes, delegates unchanged scopes and r
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
     assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisHarvestSize, '1'); // NEW
-    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false]); // NEW
+    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: attribution stays disabled until its controller is installed.
     inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     assert.match(f.popover.textContent, /Side lengths are always shown while editing a footprint/); // NEW

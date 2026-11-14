@@ -15,6 +15,7 @@ import { prepareSeedTransaction } from './trellis-seed-effects.js'; // NEW
 import { createReferenceSnapshots } from './trellis-reference-snapshots.js'; // NEW
 import { analyzeDocument } from './trellis-analysis-worker.js'; // NEW
 import { documentContentHash, changedEditingInputs } from './trellis-collaboration-protocol.js'; // CHANGE
+import { prepareEditorRecovery } from './trellis-editor-recovery.js'; // NEW
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
 export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
     let nextOperationId = 0, activeOperationId = 0; // NEW
@@ -153,6 +154,17 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 const active = new Set(sessions.values()), abandoned = new Map(); // NEW
                 for (const hold of state.holds) if (hold.deviceId === deviceId && !active.has(hold.sessionId)) abandoned.set(hold.sessionId, hold); // NEW
                 for (const hold of abandoned.values()) { await current.append(hold, 'release', {}); state = await read(); } // NEW
+            } // NEW
+            if (input.kind === 'recover-editor') { // NEW
+                const view = await views.open(actor, state); // NEW
+                if (documentContentHash(view.xml) !== documentContentHash(input.viewXml)) throw new Error('The saved view changed. Retry recovery with the current view.'); // NEW
+                let prepared; try { prepared = prepareEditorRecovery(input, state.xml, userId, now()); } catch (error) { return { ok: false, code: 'RECOVERY_REVIEW_REQUIRED', reason: error.message, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
+                if (input.targets.some(key => !prepared.creationKeys.includes(key) && authorityFor(state.xml, key, userId, authorityContext) < 1)) return { ok: false, code: 'PERMISSION_DENIED', reason: 'Your editing access changed.', collaboration: publicState(state, actor.sessionId) }; // NEW
+                if (!acquireEditing) throw new Error('Editing access cannot be confirmed.'); // NEW
+                const receipt = await views.prepareRecovery(actor, state, prepared.baseXml); // CHANGE: prepare all fallible view work before acquiring fresh ownership.
+                const result = await acquireEditing(actor, input); actor.assertActive(); // NEW
+                if (!result.ok) return { ...result, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
+                return { ...prepared, ok: true, receipt, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
             } // NEW
             if (input.kind === 'resume-holds') { // CHANGE: compare against accepted content and acquire inside the same local content queue.
                 const changed = changedEditingInputs(input.baseXml, state.xml, input.targets, input.dependencies, input.scope); // CHANGE

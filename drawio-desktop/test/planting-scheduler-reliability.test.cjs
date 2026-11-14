@@ -3302,9 +3302,9 @@ test('task recipe ownership blocks updates when users are enabled', () => {
         plantName: 'Carrot',
         methodIds: ['direct_sow.pre_germinated'],
         template
-    }, { allowUpdateId: first.id }), /Only the recipe owner/);
+    }, { allowUpdateId: first.id }), /garden owner or a designated manager/); // CHANGE
 
-    assert.throws(() => hooks.deleteTaskRecipe(current, first.id), /Only the recipe owner/);
+    assert.throws(() => hooks.deleteTaskRecipe(current, first.id), /garden owner or a designated manager/); // CHANGE
 
     delete hooks.__testWindow.Trellis;
 });
@@ -3324,7 +3324,7 @@ test('Guide scheduler facade reads saved instructions offline and saves recipe l
     assert.equal(transactions, 1); assert.equal(sourceValue.getAttribute('task_recipe_library_json'), null); assert.notEqual(garden.value, sourceValue); // CHANGE
     assert.equal(api.readRecipes(garden)[0].template.rules[0].instructions, 'Plant seeds'); // CHANGE
     const prior = garden.value; assert.throws(() => api.saveRecipe(garden, { ...recipe, id: '', name: 'My sowing' }), /already exists/); assert.equal(garden.value, prior); // CHANGE
-    local.__testWindow.Trellis = { users: { canEditCell: () => false } }; // CHANGE
+    local.__testWindow.Trellis = { users: { isEnabled: () => true, getCurrentUser: () => ({ id: 'viewer' }), directCapabilitiesForCell: () => [] } }; // CHANGE
     assert.throws(() => api.saveRecipe(garden, recipe, { allowUpdateId: recipe.id }), /permission/); assert.equal(garden.value, prior); // CHANGE
     delete local.__testWindow.Trellis; garden.value = previous[0]; assert.equal(api.readRecipes(garden).length, 0); // CHANGE: restoring the model value undoes the entire library save.
     dom.window.close(); // CHANGE
@@ -4251,7 +4251,7 @@ test('save path passes the in-memory task template to graph application', () => 
 
 test('scheduler tab buttons do not style an out-of-scope save button', () => { // FIX: guard against copied button styling references that break dialog open
     const source = fs.readFileSync(schedulerPath, 'utf8'); // FIX
-    const tabsStart = source.indexOf('const scheduleTabBtn = makeTabButton("Schedule", div);'); // FIX
+    const tabsStart = source.indexOf('const scheduleTabBtn = makeTabButton('); // CHANGE: the defaults entry point labels this tab Lifecycle.
     const tabsEnd = source.indexOf('tabsHeader.appendChild(scheduleTabBtn);', tabsStart); // FIX
     const tabsBlock = source.slice(tabsStart, tabsEnd); // FIX
     const saveStart = source.indexOf("const okBtn = mxUtils.button('Save'"); // NEW

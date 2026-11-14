@@ -63,11 +63,10 @@
         for (const event of ['fileLoaded', 'pageSelected']) ui.editor.addListener?.(event, () => { hovered = null; render(); });
         for (const event of ['trellisUsersStoreChanged', 'trellisUsersSessionChanged']) root.addEventListener(event, render); // CHANGE
         root.addEventListener('storage', event => { if (event.key) preferences.delete(event.key); else preferences.clear(); render(); }); // NEW
-        const action = ui.actions?.addAction('trellisShowObjectAttribution', () => { const value = !enabled(), key = preferenceKey(); preferences.set(key, value); try { root.localStorage.setItem(key, String(value)); } catch (_) {} render(); }); // CHANGE
-        if (action) { action.label = 'Show object attribution'; action.setToggleAction?.(true); action.setSelectedCallback?.(enabled); }
-        const menu = ui.menus?.get?.('view') || ui.menus?.get?.('extras');
-        if (menu) { const original = menu.funct; menu.funct = function (menu, parent) { original?.apply(this, arguments); ui.menus.addMenuItems(menu, ['-', 'trellisShowObjectAttribution'], parent); }; }
-        const api = { read, description, render, enabled }; graph.__trellisObjectAttribution = api; render(); return api; // CHANGE: honor an existing selection when attribution is installed after dimensions.
+        const action = ui.actions?.addAction('trellisShowObjectAttribution', () => { const value = !enabled(), key = preferenceKey(); preferences.set(key, value); try { root.localStorage.setItem(key, String(value)); } catch (_) {} render(); graph.fireEvent(new root.mxEventObject('trellisObjectAttributionChanged')); }); // CHANGE: notify View options after the existing preference and badges have settled.
+        if (action) { action.label = 'Show authorship'; action.setToggleAction?.(true); action.setSelectedCallback?.(enabled); } // CHANGE: retain the action for compatibility; View options owns its visible checkbox.
+        const api = { read, description, render, enabled }; graph.__trellisObjectAttribution = api; render(); // CHANGE: publish the controller before announcing readiness.
+        graph.fireEvent(new root.mxEventObject('trellisObjectAttributionChanged')); return api; // NEW: refresh controls regardless of plugin installation order.
     }
     root.TrellisObjectAttribution = { install, relativeTime }; // NEW
 })(window);

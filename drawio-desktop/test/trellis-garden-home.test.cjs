@@ -886,7 +886,12 @@ function creationMechanics(f) { // NEW
     const children = [], seeded = [], invited = [], saved = [], completed = [], forms = []; // CHANGE
     f.window.trellisGardenLibrary.completeStarter = async input => { completed.push(input.path); if (mechanics.completeError) throw new Error(mechanics.completeError); return { ok: true }; }; // CHANGE
     const graph = { __trellisTaskManager: {}, __trellisRoadmapManager: {}, getDefaultParent: () => ({}), model: { getChildren: () => children }, setSelectionCell: garden => { graph.selected = garden; }, __trellisModules: { createModuleAtPoint: (_point, type) => { seeded.push(type); const garden = { value: { getAttribute: name => name === 'garden_module' ? '1' : null } }; children.push(garden); return garden; } } }; // NEW
-    graph.__trellisStarterSettings = { isConfigured: garden => !!garden.configured, open: (garden, setup, close) => forms.push({ garden, confirm: async () => { await setup.finish(); close(true); } }) }; // CHANGE
+    graph.__trellisStarterSettings = { isConfigured: garden => !!garden.configured, open: async (garden, setup, close) => { // CHANGE: model the mounted-and-focused readiness contract, independently of completion.
+        if (mechanics.beforeSettings) await mechanics.beforeSettings(); setup.assertCurrent(); // NEW
+        const panel = f.window.document.createElement('section'), name = f.window.document.createElement('input'); panel.append(name); // NEW
+        f.ui.showDialog(panel, 460, 640, true, false); setup.onSettingsReady?.(); name.focus(); // NEW
+        forms.push({ garden, name, confirm: async () => { await setup.finish(); f.ui.hideDialog(); close(true); } }); // NEW
+    } }; // CHANGE
     f.ui.editor = { graph }; f.window.Trellis = { users: { restorePortableLogin: async () => true, isLoggedIn: () => true } }; // NEW
     f.ui.actions.addAction('trellisShareGardenProject', () => invited.push(graph.selected)); // NEW
     f.window.LocalFile.prototype.save = function (_force, success, error, _unloading, _overwrite, _manual, _cancel, setup) { // CHANGE
@@ -923,6 +928,90 @@ test('starter initialization waits for coordinator readiness and cancels after a
     } // NEW
 }); // NEW
 
+
+test('creation stays covered through storage, tool readiness and settings preparation, then releases native input', async () => { // NEW
+    const f = await loginFixture(), mechanics = creationMechanics(f); let releaseCreate, releaseSettings; // NEW
+    f.setSession({ identityId: 'alice', username: 'Alice' }); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); await tick(); // NEW
+    const settings = f.ui.editor.graph.__trellisStarterSettings; f.ui.editor.graph.__trellisStarterSettings = null; // NEW
+    mechanics.beforeSettings = () => new Promise(resolve => { releaseSettings = resolve; }); // NEW
+    f.window.trellisGardenLibrary.create = () => new Promise(resolve => { releaseCreate = resolve; }); // NEW
+    f.find('Create New Private Garden Project').click(); f.window.document.querySelector('input[aria-label="Project name"]').value = 'Covered'; f.find('Create project').click(); await tick(); // NEW
+    const cover = f.window.document.querySelector('.trellis-garden-loading-starter'); assert.ok(cover); assert.match(cover.textContent, /Creating garden project/); // NEW
+    assert.equal(cover.querySelector('ol').hidden, true); assert.equal(cover.querySelector('progress').hasAttribute('value'), false); // NEW
+    const escape = new f.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); cover.dispatchEvent(escape); assert.equal(escape.defaultPrevented, true); // NEW
+    releaseCreate({ path: '/covered', entry: { diagramId: 'covered' } }); await tick(); assert.equal(f.window.document.querySelector('.trellis-garden-loading'), cover); assert.equal(mechanics.seeded.length, 0); // NEW
+    f.ui.editor.graph.__trellisStarterSettings = settings; f.window.dispatchEvent(new f.window.Event('trellisGardenToolsReady')); await tick(); // NEW
+    assert.equal(f.window.document.querySelector('.trellis-garden-loading'), cover); assert.match(cover.textContent, /Loading Garden Settings/); assert.equal(mechanics.forms.length, 0); // NEW
+    releaseSettings(); await tick(); assert.equal(f.window.document.querySelector('.trellis-garden-loading'), null); assert.equal(f.window.document.activeElement, mechanics.forms[0].name); // NEW
+    assert.equal(!!mechanics.forms[0].name.closest('.geDialog').inert, false); assert.equal(f.ui.__trellisGardenOpening, false); // CHANGE
+    mechanics.forms[0].name.value = 'Ready for typing'; await mechanics.forms[0].confirm(); await tick(); assert.equal(f.ui.getCurrentFile().__trellisStarterSetup, undefined); // NEW
+}); // NEW
+
+test('creation timeout retries the same unresolved storage request and never navigates after returning to Projects', async () => { // NEW
+    for (const retry of [true, false]) { // NEW
+        const f = await loginFixture(), mechanics = creationMechanics(f), clock = homeClock(f); let release, creates = 0; // NEW
+        f.setSession({ identityId: 'alice', username: 'Alice' }); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); await tick(); // NEW
+        f.window.trellisGardenLibrary.create = () => { creates++; return new Promise(resolve => { release = resolve; }); }; // NEW
+        f.find('Create New Private Garden Project').click(); f.window.document.querySelector('input[aria-label="Project name"]').value = 'Slow'; f.find('Create project').click(); await tick(); // NEW
+        await clock.advance(10000); assert.match(f.window.document.querySelector('.trellis-garden-loading').textContent, /longer than usual/); // NEW
+        await clock.advance(20000); assert.ok(f.find('Retry')); assert.equal(creates, 1); assert.match(f.window.document.querySelector('.trellis-garden-loading-starter').textContent, /stopped responding/); // NEW
+        f.find(retry ? 'Retry' : 'Garden Projects').click(); await tick(); assert.equal(creates, 1); // NEW
+        release({ path: '/slow', entry: { diagramId: 'slow', name: 'Slow', starterPending: true } }); await tick(); // NEW
+        assert.equal(creates, 1); assert.equal(mechanics.forms.length, retry ? 1 : 0); // NEW
+        if (retry) { assert.equal(f.ui.getCurrentFile().fileObject.path, '/slow'); await mechanics.forms[0].confirm(); } else { assert.equal(f.ui.getCurrentFile(), null); assert.equal(f.ui.__trellisGardenHome.projectSnapshot.libraryProjects.some(project => project.diagramId === 'slow'), true); } // NEW
+        await tick(); assert.equal(f.window.document.querySelector('.trellis-garden-loading'), null); assert.equal(clock.timers.size, 0); // NEW
+    } // NEW
+}); // NEW
+
+test('a timed-out Settings preparation cannot mount late or overlap its retry', async () => { // NEW
+    const f = fixture(), mechanics = creationMechanics(f), clock = homeClock(f); let release, attempts = 0; // NEW
+    mechanics.beforeSettings = () => { attempts++; return new Promise(resolve => { release = resolve; }); }; // NEW
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); const file = f.ui.getCurrentFile(); // NEW
+    await clock.advance(30000); f.window.document.querySelector('.trellis-garden-loading button:not([hidden])').click(); await tick(); // NEW
+    assert.equal(attempts, 1); assert.equal(mechanics.seeded.length, 1); mechanics.beforeSettings = () => { attempts++; }; release(); await tick(); // NEW
+    assert.equal(attempts, 2); assert.equal(mechanics.forms.length, 1); assert.equal(f.ui.getCurrentFile(), file); assert.equal(mechanics.seeded.length, 1); // NEW
+    await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.equal(clock.timers.size, 0); // NEW
+}); // NEW
+
+test('leaving failed starter preparation closes only its document and preserves a recovered draft', async () => { // NEW
+    const f = fixture(), mechanics = creationMechanics(f), deleted = []; f.window.electron = { request: (input, done) => { deleted.push(input.file); done(); } }; // NEW
+    f.ui.chooseGardenDraft = async input => ({ ...input, modified: true, draftPath: '/recovered.dtmp' }); // NEW
+    mechanics.beforeSettings = async () => { throw new Error('City loading failed'); }; // NEW
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); // NEW
+    assert.ok(f.ui.getCurrentFile().__trellisStarterSetup); assert.deepEqual(deleted, []); // NEW
+    [...f.window.document.querySelectorAll('.trellis-garden-loading button')].find(node => node.textContent === 'Garden Projects').click(); // NEW
+    assert.equal(await opening, false); assert.equal(f.ui.getCurrentFile(), null); assert.deepEqual(deleted, []); assert.equal(f.ui.__trellisGardenOpening, false); // NEW
+}); // NEW
+
+test('retrying a downloaded starter reuses its loaded file without downloading or reading it again', async () => { // NEW
+    const f = fixture(), mechanics = creationMechanics(f); let downloads = 0, reads = 0; const read = f.ui.readGraphFile; // NEW
+    f.ui.readGraphFile = (...args) => { reads++; return read(...args); }; // NEW
+    f.window.trellisGardenLibrary.download = async () => { downloads++; }; f.window.trellisGardenLibrary.list = async () => ({ gardens: [{ diagramId: 'pending', path: '/downloaded', available: true, starterPending: true }] }); // NEW
+    mechanics.beforeSettings = async () => { throw new Error('Reference lookup failed'); }; // NEW
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, null, { download: 'pending' }); await tick(); const file = f.ui.getCurrentFile(); // NEW
+    mechanics.beforeSettings = null; [...f.window.document.querySelectorAll('.trellis-garden-loading button')].find(node => node.textContent === 'Retry').click(); await tick(); // NEW
+    assert.equal(f.ui.getCurrentFile(), file); assert.equal(downloads, 1); assert.equal(reads, 1); assert.equal(mechanics.seeded.length, 1); // NEW
+    await mechanics.forms[0].confirm(); assert.equal(await opening, true); // NEW
+}); // NEW
+
+test('starter prompts keep an opaque background and pause preparation deadlines', async () => { // NEW
+    const f = fixture(), mechanics = creationMechanics(f), clock = homeClock(f); let answer; // NEW
+    f.ui.chooseGardenDraft = (input, operation) => operation.prompt(() => { const prompt = f.window.document.createElement('section'); prompt.textContent = 'Choose recovered draft'; f.ui.showDialog(prompt, 400, 200, true, false); return new Promise(resolve => { answer = () => { f.ui.hideDialog(); resolve(input); }; }); }); // NEW
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); // NEW
+    const cover = f.window.document.querySelector('.trellis-garden-loading-starter'); assert.ok(cover); assert.equal(cover.hidden, false); assert.equal(cover.querySelector('section').hidden, true); // NEW
+    assert.equal(!!f.ui.dialog.container.inert, false); assert.equal(f.ui.dialog.container.style.zIndex, '2000000002'); // NEW
+    await clock.advance(60000); assert.doesNotMatch(cover.textContent, /stopped responding|longer than usual/); // NEW
+    answer(); await tick(); assert.equal(mechanics.forms.length, 1); assert.equal(f.window.document.querySelector('.trellis-garden-loading'), null); // NEW
+    await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.equal(clock.timers.size, 0); // NEW
+}); // NEW
+
+test('recovered starter data is consumed only after settings and starter bookkeeping succeed', async () => { // NEW
+    const f = fixture(), mechanics = creationMechanics(f), deleted = []; f.window.electron = { request: (input, done) => { deleted.push(input.file); done(); } }; // NEW
+    f.ui.chooseGardenDraft = async input => ({ ...input, modified: true, draftPath: '/recovered.dtmp' }); // NEW
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); assert.deepEqual(deleted, []); // NEW
+    mechanics.completeError = 'Library unavailable'; await assert.rejects(mechanics.forms[0].confirm(), /Library unavailable/); assert.deepEqual(deleted, []); // NEW
+    mechanics.completeError = null; await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.deepEqual(deleted, ['/recovered.dtmp']); // NEW
+}); // NEW
 
 test('starter confirmation retries diagram and library failures independently', async () => { // CHANGE
     const f = await loginFixture(), mechanics = creationMechanics(f); // CHANGE
@@ -969,8 +1058,8 @@ test('creation cancellation does not create, and a failed opening retries withou
     let created = 0; f.window.trellisGardenLibrary.create = async () => { created++; return { path: '/created' }; }; // NEW
     f.setCurrent({ isModified: () => true }); f.ui.confirm = (_text, cancel) => cancel(); // NEW
     f.find('Create New Private Garden Project').click(); f.window.document.querySelector('input[aria-label="Project name"]').value = 'One project'; f.find('Create project').click(); await tick(); assert.equal(created, 0); // NEW
-    f.ui.confirm = (_text, _cancel, ok) => ok(); f.find('Create project').click(); await tick(); assert.equal(created, 1); assert.ok(f.find('Retry opening created project')); // NEW
-    creationMechanics(f); f.find('Retry opening created project').click(); await tick(); assert.equal(created, 1); assert.equal(f.ui.getCurrentFile().fileObject.path, '/created'); // NEW
+    f.ui.confirm = (_text, _cancel, ok) => ok(); f.find('Create project').click(); await tick(); assert.equal(created, 1); assert.ok(f.find('Retry')); // CHANGE
+    creationMechanics(f); f.find('Retry').click(); await tick(); assert.equal(created, 1); assert.equal(f.ui.getCurrentFile().fileObject.path, '/created'); // CHANGE
 }); // NEW
 
 test('constructor-time detached splash status remains registered until mounting', async () => { // NEW

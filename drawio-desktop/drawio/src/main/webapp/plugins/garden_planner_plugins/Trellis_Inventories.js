@@ -119,6 +119,7 @@
                 const unit = select([{ id: 'seed', label: 'Seeds' }, { id: 'g', label: 'Grams' }, { id: 'packet', label: 'Packets' }], item.unit, value => { item.unit = value; item.seedsPerUnit = value === 'seed' ? 1 : item.seedsPerUnit || 1; render(); }); // NEW
                 const conversion = input(item.seedsPerUnit, value => { if (!(Number(value) > 0)) { view.status.textContent = 'Enter a positive estimated seed count per unit.'; return; } item.seedsPerUnit = Number(value); render(); }, 'number'); conversion.required = true; conversion.min = '0.000001'; conversion.step = 'any'; conversion.disabled = item.unit === 'seed'; // NEW
                 const quantity = input(item.seeds / item.seedsPerUnit, value => { const number = Number(value); if (!Number.isFinite(number)) return; item.seeds = Math.sign(number) * S.counts(Math.abs(number), item); render(); }, 'number'); quantity.required = true; quantity.step = 'any'; // NEW
+                for (const [name, control] of Object.entries({ unit, conversion, quantity })) { control.dataset.seedRecoveryKey = S.key(item); control.dataset.seedRecoveryField = name; } // NEW
                 for (const control of [unit, conversion, quantity]) { if (!snapshot.canEdit) control.disabled = true; const cell = element('td'); cell.append(control); row.append(cell); } // NEW
                 for (const value of [item.seeds, entry.planned, entry.reserved, entry.available]) row.append(element('td', value == null ? 'Unknown' : String(value))); // CHANGE
                 if (entry.shortage) { row.style.color = '#a82020'; row.lastChild.textContent += ' — short ' + entry.shortage; } // NEW
@@ -127,6 +128,11 @@
         } // NEW
         const pageId = options.ui?.currentPage?.getId?.() || options.ui?.currentPage?.node?.getAttribute('id') || ''; // NEW
         const hold = options.garden && options.ui ? root.Trellis?.sharing?.registerEditor?.({ // NEW
+            recovery: { id: 'seed-inventory', groups: items.map(item => ['items[' + S.key(item) + ']']), capture: () => ({ items: items.map(item => ({ ...item, key: S.key(item), inputs: Object.fromEntries([...view.body.querySelectorAll('[data-seed-recovery-key]')].filter(field => field.dataset.seedRecoveryKey === S.key(item)).map(field => [field.dataset.seedRecoveryField, field.value])) })) }), apply: draft => { // CHANGE
+                items.splice(0, items.length, ...draft.items.map(({ key, inputs, ...item }) => item)); render(); // NEW
+                for (const field of view.body.querySelectorAll('[data-seed-recovery-key]')) { const item = draft.items.find(item => item.key === field.dataset.seedRecoveryKey); if (item?.inputs && Object.hasOwn(item.inputs, field.dataset.seedRecoveryField)) field.value = item.inputs[field.dataset.seedRecoveryField]; } // NEW
+                view.dirty(() => baseline !== JSON.stringify(items) || [...view.body.querySelectorAll('input')].some(field => field.value !== field.defaultValue)); // NEW
+            } }, // NEW
             kind: 'inventory', inventoryType: 'seeds', targets: [JSON.stringify([pageId, options.garden.id])], // NEW
             resume() { view.dirty(() => baseline !== JSON.stringify(items)); }, reopen: cell => openSeeds({ ...options, garden: cell, editTransitionResolved: true }), // CHANGE
             element: view.body.closest('[role="dialog"]'), freeze() { view.dirty(() => false); }, // CHANGE
@@ -153,7 +159,7 @@
             view.body.append(picker, button('Add seed definition', () => { const choice = choices.find(choice => S.key(choice) === picker.value); if (!choice || items.some(item => S.key(item) === S.key(choice))) return; items.push({ ...choice, seeds: 0, unit: 'seed', seedsPerUnit: 1 }); render(); })); // NEW
             view.footer.prepend(button('Save', save)); // NEW
         } // NEW
-        render(); // NEW
+        render(); hold?.checkpoint?.(); // CHANGE: capture named inventory controls after their first render.
     } // NEW
     function showMenu(anchor, options = {}) { // NEW
         const menu = element('div'), bounds = anchor.getBoundingClientRect(); menu.setAttribute('role', 'menu'); // NEW
@@ -286,5 +292,5 @@
         if (options.publishCsa) { content.append(element('p', 'CSA publication uses the saved yearly plan. Save your plan before publishing.')); } // NEW
     } // NEW
     root.TrellisInventories = Object.freeze({ showMenu, bindExchangeButton, openSeeds: options => openSeeds(options).catch(showError), openExchange: options => openExchange(options).catch(showError) }); // CHANGE: both entry surfaces share availability, styling, and explanation behavior.
-    if (root.Draw?.loadPlugin) root.Draw.loadPlugin(function () {}); // NEW: complete the startup reservation after registration.
+    if (root.Draw?.loadPlugin) root.Draw.loadPlugin(function (ui) { root.TrellisEditingHolds?.defineRecoveryAdapter('seed-inventory', (_draft, cell) => openSeeds({ ui, garden: cell, editTransitionResolved: true })); }); // CHANGE
 })(window); // NEW

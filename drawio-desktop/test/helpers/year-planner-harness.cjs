@@ -17,6 +17,36 @@ const PLUGIN_PATH = path.join(
 );
 const PLUGIN_SOURCE = fs.readFileSync(PLUGIN_PATH, "utf8");
 
+/** Connect the shipped guard while keeping claims and persistence deterministic and in memory. */ // CHANGE
+function installEditingHolds(context, graph, settings = {}) { // CHANGE
+    const { window } = context, calls = [], statuses = [], editors = []; // CHANGE
+    const managed = settings.managed !== false; let holds = [], nextClaim = 0; // CHANGE
+    const source = path.resolve(path.dirname(PLUGIN_PATH), '../../js/trellis-editing-holds.js'); // CHANGE
+    vm.runInContext(fs.readFileSync(source, 'utf8'), context, { filename: source }); // CHANGE
+    const manager = window.TrellisEditingHolds.create({ editor: { graph } }, { // CHANGE
+        isCollaborative: () => managed, status: message => statuses.push(message), validate() {}, // CHANGE
+        async claim(targets) { // CHANGE
+            calls.push({ kind: 'claim', targets: Array.from(targets) }); // CHANGE
+            const result = await settings.claim?.(targets) || { ok: true }; // CHANGE
+            if (result.ok) { // CHANGE
+                holds = targets.map(key => ({ key, sessionId: 'local', claimId: String(++nextClaim), expiresAt: null })); // CHANGE
+                manager.update(holds, 'local'); // CHANGE
+            } // CHANGE
+            return result; // CHANGE
+        }, // CHANGE
+        async release(targets, releaseOptions) { // CHANGE
+            calls.push({ kind: 'release', targets: Array.from(targets) }); // CHANGE
+            holds = holds.filter(hold => !targets.includes(hold.key) || releaseOptions?.claims?.get(hold.key) !== hold.claimId || releaseOptions?.shouldRelease?.(hold.key) === false); // CHANGE
+            manager.update(holds, 'local'); // CHANGE
+        }, // CHANGE
+        async lose(targets, reason) { calls.push({ kind: 'lose', reason }); manager.freeze(targets, reason); }, // CHANGE
+    }); // CHANGE
+    window.Trellis = { sharing: { getInfo: () => ({ managed }), registerEditor(config) { // CHANGE
+        const handle = manager.register(config); editors.push({ config, handle }); return handle; // CHANGE
+    } } }; // CHANGE
+    return { manager, calls, statuses, editors }; // CHANGE
+} // CHANGE
+
 /** Minimal mxCell-compatible object used by repository and diagram-reader tests. */
 class TestCell {
     constructor(id, attributes = {}) {
@@ -196,6 +226,7 @@ function createYearPlannerHarness(options = {}) {
         }
     });
 
+    const editing = options.editingHolds ? installEditingHolds(context, graph, options.editingHolds) : null; // CHANGE: opt in to real navigation and claim lifecycles.
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Allocation_Core.js'), 'utf8'), context); // NEW
     vm.runInContext(PLUGIN_SOURCE, context, { filename: PLUGIN_PATH });
     if (options.allocate) { // CHANGE: integration tests drive the real Allocate/Year Plan event transition in one window.
@@ -264,6 +295,7 @@ function createYearPlannerHarness(options = {}) {
         confirmations,
         document,
         dom,
+        editing, // CHANGE
         findButton,
         graph,
         moduleCell,

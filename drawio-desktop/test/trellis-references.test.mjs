@@ -18,6 +18,20 @@ const plantEntity = store => Object.entries(store.bindings).find(([, value]) => 
 function edit(store, patch) { const entity = plantEntity(store), old = store.revisions[store.manifests[store.current].heads[entity]]; return C.publish(store, [C.revision(entity, old.kind, { ...old.data, ...patch }, false, { source: 'test' })]); }
 const proposal = (base, candidate) => C.proposal(base, candidate, 'editor', { gardenId: 'source' }, { gardenId: 'garden' });
 
+test('variety default saves allow updated timestamps while protecting identity and unrelated overrides', () => { // CHANGE
+    const snapshot = C.project(fixture()); // CHANGE
+    snapshot.schema.PlantVarieties.columns.push(...['overrides_json', 'updated_at'].map(name => ({ name, type: 'TEXT', notnull: 0, dflt_value: null, pk: 0 }))); // CHANGE
+    Object.assign(snapshot.tables.PlantVarieties[0], { overrides_json: JSON.stringify({ notes: 'keep' }), updated_at: '2026-01-01' }); // CHANGE
+    const base = C.capture(snapshot), update = patch => { // CHANGE
+        const next = C.project(base); Object.assign(next.tables.PlantVarieties[0], patch); return C.capture(next, base); // CHANGE
+    }; // CHANGE
+    const timing = { overrides_json: JSON.stringify({ notes: 'keep', harvest_window_days: 14 }), updated_at: '2026-11-13' }; // CHANGE
+    assert.doesNotThrow(() => C.validateDefaultSave(base, update(timing), { create: true, replace: true })); // CHANGE
+    assert.throws(() => C.validateDefaultSave(base, update({ ...timing, variety_name: 'Renamed' }), { create: true, replace: true }), /outside variety defaults/); // CHANGE
+    assert.throws(() => C.validateDefaultSave(base, update({ ...timing, overrides_json: JSON.stringify({ notes: 'changed', harvest_window_days: 14 }) }), { create: true, replace: true }), /outside reusable defaults/); // CHANGE
+    assert.throws(() => C.validateDefaultSave(base, update(timing), { create: false, replace: false }), /permission/); // CHANGE
+}); // CHANGE
+
 test('layout lookup strings and climate override keys follow portable dependencies across different numeric bindings', () => { // NEW
     const snapshot = C.project(fixture()); snapshot.schema.Cities = table([['city_id', 'INTEGER'], ['city_name', 'TEXT']], ['city_id']); snapshot.tables.Cities = [{ city_id: 1, city_name: 'Test City' }]; // NEW
     snapshot.schema.CompanionSetLayoutDefaults = table([['set_default_id', 'INTEGER'], ['crop_set_key', 'TEXT'], ['layout_json', 'TEXT']], ['set_default_id']); snapshot.tables.CompanionSetLayoutDefaults = [{ set_default_id: 1, crop_set_key: 'p:1+v:10', layout_json: JSON.stringify({ cropSetKey: 'p:1+v:10', rows: [{ identityKey: 'p:1', plantId: 1 }, { identityKey: 'v:10', plantId: 1, varietyId: 10 }] }) }]; // NEW
@@ -135,12 +149,85 @@ test('the shipped reference snapshot materializes without local database access'
     finally { source.close(); }
 });
 const escaped = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); // NEW
-function canvas(store, log, group = null, taskState = '') { // NEW
-    const users = { usersEnabled: true, users: [{ id: 'owner' }, { id: 'editor' }, { id: 'admin', admin: true }, { id: 'viewer' }] }; // NEW
-    const grants = [{ userId: 'editor', capabilities: ['create_plantings'] }]; // NEW
+function canvas(store, log, group = null, taskState = '', garden = {}) { // CHANGE
+    const users = { usersEnabled: true, users: [{ id: 'owner' }, { id: 'editor' }, { id: 'manager' }, { id: 'admin', admin: true }, { id: 'viewer' }] }; // CHANGE
+    const grants = [{ userId: 'editor', preset: 'gardener' }, { userId: 'manager', preset: 'coordinator' }]; // CHANGE
     const attr = values => Object.entries(values).map(([key, value]) => key + '="' + escaped(value) + '"').join(' '); // NEW
-    return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + escaped(JSON.stringify(users)) + '"><mxCell parent="0"/></object><object id="garden" ' + attr({ garden_module: '1', trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify(grants), [C.ATTR]: JSON.stringify(store), [C.PROPOSALS]: JSON.stringify(log) }) + '><mxCell vertex="1" parent="1"/></object>' + (group ? '<object id="planting" ' + attr(group) + '><mxCell vertex="1" parent="garden"><mxGeometry x="1" y="2" width="100" height="100" as="geometry"/></mxCell></object><object id="task" linkedTo="planting" workflow_state="' + taskState + '"><mxCell vertex="1" parent="garden"/></object>' : '') + '</root></mxGraphModel>'; // NEW
+    return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + escaped(JSON.stringify(users)) + '"><mxCell parent="0"/></object><object id="garden" ' + attr({ garden_module: '1', trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify(grants), [C.ATTR]: store ? JSON.stringify(store) : '', [C.PROPOSALS]: log ? JSON.stringify(log) : '', ...garden }) + '><mxCell vertex="1" parent="1"/></object>' + (group ? '<object id="planting" ' + attr(group) + '><mxCell vertex="1" parent="garden"><mxGeometry x="1" y="2" width="100" height="100" as="geometry"/></mxCell></object><object id="task" linkedTo="planting" workflow_state="' + taskState + '"><mxCell vertex="1" parent="garden"/></object>' : '') + '</root></mxGraphModel>'; // CHANGE
 } // NEW
+function directSave(base, candidate, actor, log = emptyLog()) { // CHANGE
+    const scope = { gardenId: 'garden', pageId: '' };
+    const request = C.proposal(base, candidate, actor, scope, scope);
+    const items = request.changes.filter(change => !change.dependency).map(change => change.entityId);
+    request.changes = request.changes.filter(change => items.includes(change.entityId));
+    const { store } = C.review(base, request, items);
+    const decision = { id: C.uuid(), kind: 'save-defaults', proposalId: request.id, actor, items, status: 'accepted', before: base.current, after: store.current };
+    return { store, log: { ...log, requests: [...log.requests, request], decisions: [...log.decisions, decision] } };
+} // CHANGE
+
+test('signed default saves let editors fill a gap and require a designated manager to replace it', () => { // CHANGE
+    const base = edit(fixture(), { spacing_cm: null }), before = canvas(base, emptyLog());
+    for (const [actor, permitted] of [['editor', true], ['manager', true], ['owner', true], ['admin', false], ['viewer', false]]) {
+        const save = directSave(base, edit(base, { spacing_cm: 24 }), actor);
+        const after = canvas(save.store, save.log);
+        if (permitted) assert.doesNotThrow(() => validateReferenceChanges(before, after, actor));
+        else assert.throws(() => validateReferenceChanges(before, after, actor), /permission|editor/);
+    }
+    const first = directSave(base, edit(base, { spacing_cm: 24 }), 'editor');
+    const second = directSave(first.store, edit(first.store, { spacing_cm: 28 }), 'editor', first.log);
+    assert.throws(() => validateReferenceChanges(before, canvas(second.store, second.log), 'editor'), /replace an existing default/);
+    for (const actor of ['owner', 'manager']) {
+        const one = directSave(base, edit(base, { spacing_cm: 24 }), actor);
+        const two = directSave(one.store, edit(one.store, { spacing_cm: 28 }), actor, one.log);
+        assert.doesNotThrow(() => validateReferenceChanges(before, canvas(two.store, two.log), actor));
+    }
+    const disguised = directSave(base, edit(base, { spacing_cm: 24, plant_name: 'Changed crop' }), 'manager');
+    assert.throws(() => validateReferenceChanges(before, canvas(disguised.store, disguised.log), 'manager'), /outside reusable defaults/);
+    const delta = diffObjects(before, canvas(first.store, first.log));
+    const hold = { id: 'default-hold', kind: 'claim', schema: 2, deviceId: 'device', sessionId: 'session', userId: 'editor', clock: 1, parents: [], at: 1000, targets: delta.targets };
+    const result = transactCurrent(before, [hold, { ...hold, id: 'save-default', kind: 'edit', clock: 2, parents: [hold.id], claimIds: [hold.id], at: 1001, ...delta }], 2000);
+    assert.ok(result.accepted.some(item => (item.id || item) === 'save-default'), JSON.stringify(result.rejected));
+}); // CHANGE
+
+test('diagram-stored defaults preserve existing values and legacy bed defaults when editors fill gaps', () => { // CHANGE
+    const recipe = { id: 'one', plantId: 1, name: 'Sow', template: { rules: [] } };
+    const season = 'season_extension_defaults_json', recipes = 'task_recipe_library_json';
+    const prior = { [season]: JSON.stringify({ tunnel: { advance: 5 } }) };
+    const added = { [season]: JSON.stringify({ schemaVersion: 1, defaults: { tunnel: { advance: 5 }, cover: { advance: 2 } } }), [recipes]: JSON.stringify({ items: [recipe] }) };
+    const duplicate = { ...added, [recipes]: JSON.stringify({ items: [recipe, { ...recipe, id: 'two', name: ' sow ' }] }) };
+    const replace = { ...added, [season]: JSON.stringify({ schemaVersion: 1, defaults: { tunnel: { advance: 9 }, cover: { advance: 2 } } }) };
+    const diagram = garden => canvas(null, null, null, '', garden);
+    assert.doesNotThrow(() => validateReferenceChanges(diagram(prior), diagram(added), 'editor'));
+    assert.throws(() => validateReferenceChanges(diagram(prior), diagram(added), 'admin'), /permission/);
+    assert.throws(() => validateReferenceChanges(diagram(added), diagram(duplicate), 'editor'), /name already exists/);
+    assert.throws(() => validateReferenceChanges(diagram(added), diagram(replace), 'editor'), /replace an existing default/);
+    assert.doesNotThrow(() => validateReferenceChanges(diagram(added), diagram(replace), 'manager'));
+}); // CHANGE
+
+test('signed setup cannot disguise an existing companion default as a new record', () => { // CHANGE
+    for (const [name, id, fields] of [
+        ['CompanionSetLayoutDefaults', 'set_default_id', { crop_set_key: 'p:1+v:10' }],
+        ['CompanionLayoutGroupDefaults', 'group_default_id', { plant_set_key: '1', anchor_plant_id: 1 }] // CHANGE
+    ]) {
+        const snapshot = C.project(fixture());
+        snapshot.schema[name] = table([[id, 'INTEGER'], ...Object.keys(fields).map(key => [key, key === 'anchor_plant_id' ? 'INTEGER' : 'TEXT']), ['layout_json', 'TEXT']], [id]);
+        snapshot.tables[name] = [{ [id]: 1, ...fields, layout_json: JSON.stringify({ rows: [] }) }];
+        const base = C.capture(snapshot);
+        snapshot.tables[name].push({ [id]: 2, ...fields, layout_json: JSON.stringify({ rows: [{ spacingXCm: 40 }] }) });
+        const save = directSave(base, C.capture(snapshot, base), 'editor');
+        assert.throws(() => validateReferenceChanges(canvas(base, emptyLog()), canvas(save.store, save.log), 'editor'), /replace an existing.*default/);
+    }
+}); // CHANGE
+
+test('saving optional defaults can accompany a planting edit with its original reference pin', () => { // CHANGE
+    const base = fixture(), save = directSave(base, edit(base, { spacing_cm: 24 }), 'owner');
+    const planting = { plant_id: 1, [C.PIN]: base.current, label: 'Lettuce' };
+    const before = canvas(base, emptyLog(), planting, 'planned');
+    const after = canvas(save.store, save.log, { ...planting, label: 'Lettuce in Bed 2' }, 'started');
+    assert.doesNotThrow(() => validateReferenceChanges(before, after, 'owner'));
+    const repinned = canvas(save.store, save.log, { ...planting, [C.PIN]: save.store.current }, 'started');
+    assert.throws(() => validateReferenceChanges(before, repinned, 'owner'), /cannot change an existing planting pin/);
+}); // CHANGE
 test('the actual signed collaboration replay rejects an administrator acceptance despite their higher editing rank', () => { // NEW
     const base = fixture(), request = proposal(base, edit(base, { spacing_cm: 31 })), log = { ...emptyLog(), requests: [request] }, reviewed = C.review(base, request, [plantEntity(base)]); // NEW
     const decision = { id: 'admin-decision', proposalId: request.id, actor: 'admin', items: [plantEntity(base)], status: 'accepted', before: base.current, after: reviewed.store.current, resolutions: {} }; // NEW

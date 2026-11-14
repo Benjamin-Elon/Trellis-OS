@@ -9,9 +9,89 @@ const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-quickstart-drag-')); // NEW
 app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 
+/** Exercise real shared handles created after Quickstart, including occupied-bed move units. */ // NEW
+async function verifyWorkspaceHandleLayering(win, run, settle, mouse) { // NEW
+    win.setSize(1100, 850); await settle(); // NEW
+    await run('graph.isSpecialColor=()=>false;graph.getCompositeParent=cell=>cell;graph.setGridEnabled(false);void 0'); // NEW: supply draw.io shell helpers and measure native movement without grid snapping.
+    for (const name of ['Bed_Succession_Navigator.js', 'Deep_Click_Through.js']) { // NEW
+        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
+    } // NEW
+    await run(` // NEW
+        /** Position the selected cell's real handle over a Quickstart control without restyling it. */ // NEW
+        window.alignWorkspaceHandle=point=>{ // NEW
+            const policy=graph.__trellisWorkspaceDragPolicy; // NEW
+            policy.setHoveredCellForTests(null);policy.refreshHandles(); // NEW
+            const handle=graph.container.querySelector('[data-trellis-workspace-drag-handle="1"]'),box=handle.getBoundingClientRect(); // NEW
+            graph.moveCells(policy.getHandleDragCellsForTests(workspaceCell),point.x-(box.left+box.width/2),point.y-(box.top+box.height/2)); // NEW
+            graph.view.validate();policy.refreshHandles(); // NEW
+            const placed=handle.getBoundingClientRect(); // NEW
+            if(point.x<placed.left||point.x>=placed.right||point.y<placed.top||point.y>=placed.bottom)throw new Error('Workspace handle must overlap the Quickstart control'); // NEW
+        }; // NEW
+        void 0; // NEW
+    `); // NEW
+    for (const kind of ['module', 'occupied bed']) { // NEW
+        console.log('Quickstart native stage: overlapping ' + kind + ' handle'); // NEW
+        await run(` // NEW
+            if(${JSON.stringify(kind)}==='occupied bed'){ // NEW
+                const gardenGeometry=garden.geometry.clone();gardenGeometry.width=800;gardenGeometry.height=700;graph.model.setGeometry(garden,gardenGeometry); // NEW: leave room to align the occupied bed without parent-boundary clamping.
+                const bedValue=mxUtils.createXmlDocument().createElement('object');bedValue.setAttribute('garden_bed','1'); // NEW
+                window.bed=graph.insertVertex(garden,'layer-bed',bedValue,40,40,120,100); // NEW
+                const cropValue=mxUtils.createXmlDocument().createElement('object');cropValue.setAttribute('tiler_group','1'); // NEW
+                window.crop=graph.insertVertex(garden,'layer-crop',cropValue,55,55,60,50); // NEW
+            } // NEW
+            window.workspaceCell=${kind === 'module' ? 'garden' : 'bed'}; // NEW
+            graph.__trellisWorkspaceDragPolicy.setHoveredCellForTests(null);graph.setSelectionCell(workspaceCell); // NEW
+            graph.view.validate();graph.__trellisWorkspaceDragPolicy.refreshHandles(); // NEW
+            void 0; // NEW
+        `); await settle(); // NEW
+        if (kind === 'occupied bed') { // NEW
+            assert.deepEqual(await run('graph.__trellisBedSuccessionNavigator.resolveOccupiedBedMoveUnit(bed).cells.map(cell=>cell.id)'), ['layer-bed', 'layer-crop']); // NEW
+        } // NEW
+        const collapse = await run(`(()=>{const box=document.querySelector('[aria-controls=trellis-quickstart-body]').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`); // NEW
+        await run(`alignWorkspaceHandle(${JSON.stringify(collapse)});void 0`); await settle(); // NEW
+        const clickBefore = await run('snapshot()'); // NEW
+        assert.equal(await run(`document.elementFromPoint(${collapse.x},${collapse.y})===document.querySelector('[aria-controls=trellis-quickstart-body]')`), true, kind + ': Quickstart button must cover the handle'); // NEW
+        for (const collapsed of [true, false]) { // NEW
+            mouse('mouseDown', collapse.x, collapse.y);mouse('mouseUp', collapse.x, collapse.y);await settle(); // NEW
+            assert.equal(await run('graph.__trellisQuickstart.getState().preferences.collapsed'), collapsed); // NEW
+            const clicked = await run('snapshot()'); // NEW
+            assert.equal(clicked.xml, clickBefore.xml, kind + ': Quickstart clicks must preserve graph contents'); // NEW
+            assert.deepEqual(clicked.selection, clickBefore.selection); // NEW
+        } // NEW
+        const grip = (await run('snapshot()')).grip; // NEW
+        await run(`alignWorkspaceHandle(${JSON.stringify(grip)});void 0`); await settle(); // NEW
+        const dragBefore = await run('snapshot()'); // NEW
+        const originalHandle = await run(` // NEW
+            window.originalWorkspaceHandle=graph.container.querySelector('[data-trellis-workspace-drag-handle="1"]'); // NEW
+            getComputedStyle(originalWorkspaceHandle).zIndex; // NEW
+        `); // NEW
+        assert.equal(originalHandle, '10020'); // NEW
+        await run('graph.clearSelection();graph.__trellisWorkspaceDragPolicy.refreshHandles();graph.setSelectionCell(workspaceCell);graph.__trellisWorkspaceDragPolicy.refreshHandles();void 0'); await settle(); // NEW
+        assert.equal(await run('originalWorkspaceHandle.isConnected'), false, kind + ': selection must recreate the handle'); // NEW
+        assert.equal(await run(`document.elementFromPoint(${grip.x},${grip.y})===document.querySelector('[data-trellis-quickstart-drag-handle]')`), true, kind + ': recreated handle must stay below Quickstart'); // NEW
+        mouse('mouseDown', grip.x, grip.y);await settle(); // NEW
+        mouse('mouseMove', grip.x + 60, grip.y + 45);await settle(); // NEW
+        mouse('mouseUp', grip.x + 60, grip.y + 45);await settle(); // NEW
+        const dragged = await run('snapshot()'); // NEW
+        assert.equal(dragged.x, dragBefore.x + 60);assert.equal(dragged.y, dragBefore.y + 45); // NEW
+        assert.equal(dragged.xml, dragBefore.xml, kind + ': Quickstart dragging must preserve graph contents'); // NEW
+        assert.deepEqual(dragged.selection, dragBefore.selection); // NEW
+        assert.equal(await run(`document.elementFromPoint(${grip.x},${grip.y}).closest('[data-trellis-workspace-drag-handle="1"]')===graph.container.querySelector('[data-trellis-workspace-drag-handle="1"]')`), true, kind + ': uncovered handle must receive native input'); // NEW
+        const moveBefore = await run('graph.__trellisWorkspaceDragPolicy.getHandleDragCellsForTests(workspaceCell).map(cell=>({id:cell.id,x:cell.geometry.x,y:cell.geometry.y}))'); // NEW
+        mouse('mouseDown', grip.x, grip.y);await settle(); // NEW
+        mouse('mouseMove', grip.x - 30, grip.y + 20);await settle(); // NEW
+        mouse('mouseUp', grip.x - 30, grip.y + 20);await settle(); // NEW
+        const moveAfter = await run('graph.__trellisWorkspaceDragPolicy.getHandleDragCellsForTests(workspaceCell).map(cell=>({id:cell.id,x:cell.geometry.x,y:cell.geometry.y}))'); // NEW
+        assert.deepEqual(moveAfter, moveBefore.map(cell=>({id:cell.id,x:cell.x-30,y:cell.y+20})), kind + ': uncovered handle must move its complete unit'); // NEW
+        assert.equal(await run('!!graph.__trellisWorkspaceHandleDragActive'), false); // NEW
+    } // NEW
+    assert.deepEqual(await run('errors'), []); // NEW
+} // NEW
+
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
-    const run = expression => win.webContents.executeJavaScript(expression); // NEW
+    win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Quickstart renderer: ' + event.message); }); // NEW: expose failures in the real workspace plugins.
+    const run = expression => win.webContents.executeJavaScript('try {\n' + expression + '\n} catch(error) { console.error(error.stack); throw error; }'); // CHANGE: preserve renderer diagnostics for native regression failures.
     const settle = () => run('new Promise(resolve=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)),50))'); // NEW
     const mouse = (type, x, y) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); // NEW
     try { // NEW
@@ -37,6 +117,10 @@ app.whenReady().then(async () => { // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         await run('graph.__trellisQuickstart.show()'); await settle(); // NEW
+        if (process.argv.includes('--workspace-layering')) { // NEW: isolate pointer layering from independent narration and workflow checks.
+            await verifyWorkspaceHandleLayering(win, run, settle, mouse); // NEW
+            console.log('Native workspace handle layering checks passed'); // NEW
+        } else { // NEW
         console.log('Quickstart native stage: canvas input'); // CHANGE
         const before = await run('snapshot()'); // NEW
         await run(` // CHANGE: prepend overlapping controls so hit-testing depends on layers rather than DOM order.
@@ -139,6 +223,7 @@ app.whenReady().then(async () => { // NEW
         console.log('Quickstart native stage: screenshot'); // CHANGE
         fs.writeFileSync(path.join(output, 'quickstart-drag-electron.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
         console.log('Native Quickstart drag checks passed'); // NEW
+        } // NEW
     } finally { win.destroy(); } // NEW
     app.quit(); // NEW
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW

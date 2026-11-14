@@ -396,6 +396,7 @@ export function createSyncthingService(options) {
         if (input.kind === 'checkpoint') return drafts.checkpoint(session.userId, sessionId, input); // NEW
         if (input.kind === 'retain') return drafts.retain(session.userId, sessionId, input); // CHANGE: retain under the authenticated author, never under a caller-provided user ID.
         if (input.kind === 'restore') return drafts.restore(session.userId); // NEW
+        if (input.kind === 'complete') return drafts.complete(session.userId, input.draftId, input.draftHash, input.editorId); // CHANGE
         if (input.kind === 'discard') return drafts.discard(session.userId, sessionId, input.revision); // NEW
         throw new Error('Unsupported recovery operation.'); // NEW
     } // NEW
@@ -408,7 +409,7 @@ export function createSyncthingService(options) {
             return activityAction(callerId, { ...input, targets }); // NEW
         } // NEW
         const actorSession = collaborationStore(canvas).sessionFor(callerId, session.userId); // NEW
-        const { claimIds, ...contentInput } = input; if (input.kind === 'resume-holds') contentInput.claimIds = claimIds; // CHANGE // NEW: activity lease IDs are not durable claims; the content store acquires and validates its own signed commit claims.
+        const { claimIds, ...contentInput } = input; if (['resume-holds', 'recover-editor'].includes(input.kind)) contentInput.claimIds = claimIds; // CHANGE: recovery always acquires a fresh activity generation.
         const result = await collaborationStore(canvas).action(callerId, session.userId, contentInput); // CHANGE
         if (result.collaboration) result.collaboration = { ...result.collaboration, ...activityService(canvas).snapshot(actorSession, session.userId) }; // CHANGE
         if (result.collaboration) statuses.set(canvas.shareId, { ...(statuses.get(canvas.shareId) || {}), collaboration: result.collaboration }); // NEW

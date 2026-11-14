@@ -11,3 +11,12 @@ test('native Quickstart companions drag, follow dialogs, cancel before picker Es
     assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
     assert.match(result.stdout, /Native Quickstart drag checks passed/); // NEW
 }); // NEW
+
+/** Keep real workspace-handle overlap checks independent of bundled speech playback. */ // NEW
+test('native workspace handles stay behind Quickstart and remain draggable when uncovered', { timeout: 95000 }, () => { // NEW
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/quickstart-drag-electron.cjs'), '--workspace-layering'], { env, windowsHide: true, encoding: 'utf8', timeout: 90000 }); // NEW
+    const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); // NEW
+    assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
+    assert.match(result.stdout, /Native workspace handle layering checks passed/); // NEW
+}); // NEW

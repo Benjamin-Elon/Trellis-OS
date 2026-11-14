@@ -83,36 +83,50 @@
     let openSequence = 0; // NEW
     /** Own one navigation's presentation and cancellation, independently of shared verification. */ // NEW
     function openingOperation(ui, options) { // NEW
-        const previousFocus = document.activeElement, baseDialog = ui.dialog, blocked = new Map(), frames = new Set(); // CHANGE
+        const previousFocus = document.activeElement, baseDialog = ui.dialog, blocked = new Map(), frames = new Set(), promptLayers = new Map(); // CHANGE
         const overlay = element('div', null, 'trellis-garden-loading'), card = element('section', null, 'trellis-home-panel'); // NEW
         const title = element('h2', 'Opening garden'), stages = element('ol'), status = element('p', '', 'trellis-home-muted'), bar = element('progress'), slow = element('p', '', 'trellis-home-muted'); // NEW
-        const labels = { download: 'Download garden', check: 'Check garden', read: 'Read project', validate: 'Validate project', open: 'Open editor', prepare: 'Prepare garden' }; // NEW
-        const rows = new Map(Object.entries(labels).map(([key, label]) => { const row = element('li', label); row.dataset.openStage = key; stages.append(row); return [key, row]; })); // NEW
-        let closed = false, canceled = false, switching = false, suspended = false, paused = false, currentStage, timer, cancelWait, paintedStage, lastPaint = 0, yieldTimer; // CHANGE
+        const labels = { create: 'Creating project…', download: 'Download garden', check: 'Check garden', read: 'Read project', validate: 'Validate project', open: 'Open editor', prepare: 'Prepare garden', settings: 'Loading Garden Settings…' }; // CHANGE: starter preparation shares the opening lifecycle.
+        const rows = new Map(Object.entries(labels).map(([key, label]) => { const row = element('li', label); row.dataset.openStage = key; row.hidden = key === 'create' || key === 'settings'; stages.append(row); return [key, row]; })); // CHANGE
+        let closed = false, canceled = false, switching = false, suspended = false, paused = false, currentStage, timer, deadline, cancelWait, paintedStage, lastPaint = 0, yieldTimer, failure = OPEN_CANCELED, recovering = false, handedOff = false, starter = false; // CHANGE
+        const login = projectLoginKey(ui.__trellisGardenHome?.session); // NEW: retries cannot silently switch the project owner.
         const cancellation = new Promise(resolve => { cancelWait = resolve; }); // NEW
         const cancel = button('Cancel opening', () => operation.cancel(), 'close'); // NEW
         const requestId = 'garden-open-' + Date.now() + '-' + (++openSequence); // NEW
         title.id = requestId; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', title.id); card.tabIndex = -1; // NEW
         status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); slow.setAttribute('role', 'status'); bar.max = 1; bar.setAttribute('aria-label', 'Current loading stage'); // NEW
         card.append(title, stages, status, bar, slow, cancel); overlay.append(card); // NEW
-        if (!options.creating) document.body.append(overlay); // NEW: creation retains its existing presentation.
+        document.body.append(overlay); // CHANGE: creation is visible before storage or editor work begins.
         function releaseControls() { for (const [node, value] of blocked) node.inert = value; blocked.clear(); } // NEW
+        function releasePromptLayers() { for (const [node, value] of promptLayers) node.style.zIndex = value; promptLayers.clear(); } // NEW
+        function armTimers() { // NEW: only preparation time counts, never time spent answering a prompt.
+            root.clearTimeout(timer); root.clearTimeout(deadline); // NEW
+            if (paused || suspended || handedOff || recovering || closed) return; // NEW
+            timer = root.setTimeout(() => { if (operation.active()) slow.textContent = 'This is taking longer than usual. Trellis is still waiting for this step to finish.'; }, 10000); // NEW
+            if (starter) deadline = root.setTimeout(() => operation.invalidate(new Error('Garden preparation stopped responding. Retry or return to Garden Projects.')), 30000); // NEW
+        } // NEW
         function syncPrompts() { // NEW
-            if (closed || options.creating) return; // NEW
-            const next = paused || !!(ui.dialog && ui.dialog !== baseDialog) || !!document.querySelector('.trellis-users-auth-overlay'); // NEW
-            overlay.hidden = next; // NEW
+            if (closed || handedOff || !root.document) return; // CHANGE
+            const next = paused || (!starter && !!(ui.dialog && ui.dialog !== baseDialog)) || !!document.querySelector('.trellis-users-auth-overlay'); // CHANGE: Settings mounting must not prematurely expose the canvas.
+            overlay.hidden = !starter && next; card.hidden = starter && next; // CHANGE: retain an opaque screen behind starter prompts.
+            releasePromptLayers(); // NEW
+            if (starter && next) for (const node of [ui.dialog?.bg, ui.dialog?.container, document.querySelector('.trellis-users-auth-overlay')].filter(Boolean)) { promptLayers.set(node, node.style.zIndex); node.style.zIndex = '2000000002'; } // CHANGE: raise only the explicit prompt, keeping the opaque cover above editor overlays.
             if (next) releaseControls(); // NEW
             else { // NEW
                 for (const node of document.body.children) if (node !== overlay && !blocked.has(node)) { blocked.set(node, node.inert); node.inert = true; } // NEW
-                if (suspended || !overlay.contains(document.activeElement)) (switching ? card : cancel).focus({ preventScroll: true }); // NEW
+                if (suspended || !overlay.contains(document.activeElement)) (recovering ? card.querySelector('button:not([hidden]):not(:disabled)') || card : starter || switching ? card : cancel).focus({ preventScroll: true }); // CHANGE
             } // NEW
-            suspended = next; // NEW
+            if (suspended !== next) { suspended = next; armTimers(); } // CHANGE
         } // NEW
         const observer = new root.MutationObserver(syncPrompts); observer.observe(document.body, { childList: true, subtree: true }); // NEW
         function keydown(event) { // NEW
-            if (closed || suspended || options.creating) return; // NEW
-            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!switching) operation.cancel(); } // CHANGE
-            else if (event.key === 'Tab' || !overlay.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); (switching ? card : cancel).focus({ preventScroll: true }); } // NEW
+            if (closed || suspended || handedOff) return; // CHANGE
+            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!starter && !switching) operation.cancel(); } // CHANGE
+            else if (event.key === 'Tab' || !overlay.contains(event.target)) { // CHANGE: recovery exposes two keyboard-accessible actions.
+                event.preventDefault(); event.stopImmediatePropagation(); // NEW
+                const controls = [...card.querySelectorAll('button')].filter(node => !node.hidden && !node.disabled), index = controls.indexOf(document.activeElement); // NEW
+                (controls.length ? controls[index < 0 ? event.shiftKey ? controls.length - 1 : 0 : (index + (event.shiftKey ? controls.length - 1 : 1)) % controls.length] : card).focus({ preventScroll: true }); // CHANGE
+            } // NEW
             else event.stopImmediatePropagation(); // NEW: editor shortcuts cannot operate behind the active card; button defaults remain available.
         } // NEW
         document.addEventListener('keydown', keydown, true); // NEW
@@ -122,10 +136,17 @@
         const unload = () => { operation.invalidate(); operation.dispose(); }; root.addEventListener('unload', unload); // NEW
         const operation = { // NEW
             requestId, // NEW
+            get starter() { return starter; }, get handedOff() { return handedOff; }, // NEW
+            useStarter(creating = false) { // NEW: promotion also covers pending projects discovered during verification.
+                starter = true; overlay.classList.add('trellis-garden-loading-starter'); title.textContent = creating ? 'Creating garden project…' : 'Preparing garden project…'; stages.hidden = true; cancel.hidden = true; armTimers(); syncPrompts(); // NEW
+            }, // NEW
+            assertOwner() { // NEW
+                if (starter && (login !== projectLoginKey(ui.__trellisGardenHome?.session) || this.file && this.file !== ui.getCurrentFile())) throw new Error('The project or signed-in user changed during garden setup. Reopen the project to continue.'); // NEW
+            }, // NEW
             active: () => !closed && !canceled && (switching || !options.isActive || options.isActive()), // CHANGE: hiding the source dialog is part of a committed switch.
-            assertActive() { if (!this.active()) throw OPEN_CANCELED; }, // NEW
-            cancel() { if (!switching) this.invalidate(); }, // NEW
-            invalidate() { if (!closed) { canceled = true; cancelWait(OPEN_CANCELED); } }, // NEW
+            assertActive() { if (!this.active()) throw failure; this.assertOwner(); }, // CHANGE
+            cancel() { if (!starter && !switching) this.invalidate(); }, // CHANGE: starter preparation cannot be dismissed through the opening control.
+            invalidate(error = OPEN_CANCELED) { if (!closed) { canceled = true; failure = error; cancelWait(error); } }, // CHANGE
             async wait(task) { try { const result = await Promise.race([task, cancellation]); this.assertActive(); return result; } catch (error) { this.assertActive(); throw error; } }, // CHANGE: obsolete reads cannot publish late failures.
             async paint() { // NEW: a double animation frame gives Chromium a paint before synchronous work.
                 this.assertActive(); // NEW
@@ -138,26 +159,42 @@
                 paintedStage = currentStage; lastPaint = root.performance.now(); // NEW
                 this.assertActive(); // NEW
             }, // NEW
-            async prompt(action) { paused = true; syncPrompts(); try { return await this.wait(action()); } finally { paused = false; syncPrompts(); } }, // NEW
+            async prompt(action) { paused = true; armTimers(); syncPrompts(); try { return await this.wait(action()); } finally { paused = false; syncPrompts(); armTimers(); } }, // CHANGE
             skip(key) { rows.get(key).textContent = labels[key] + ' — Skipped'; rows.get(key).dataset.state = 'skipped'; }, // NEW
             stage(key, progress = {}) { // NEW
-                if (!this.active()) return; // NEW
+                if (!this.active() || handedOff) return; // CHANGE
                 if (currentStage !== key) { // NEW
                     if (currentStage) { const previous = rows.get(currentStage); if (previous.dataset.state !== 'skipped') { previous.dataset.state = 'complete'; previous.textContent = labels[currentStage] + ' — Done'; } previous.removeAttribute('aria-current'); } // CHANGE
-                    currentStage = key; root.clearTimeout(timer); slow.textContent = ''; // NEW
-                    timer = root.setTimeout(() => { if (this.active()) slow.textContent = 'This is taking longer than usual. Trellis is still waiting for this step to finish.'; }, 10000); // NEW
+                    currentStage = key; slow.textContent = ''; armTimers(); // CHANGE
                 } // NEW
                 const row = rows.get(key); row.dataset.state = 'active'; row.setAttribute('aria-current', 'step'); // NEW
                 const measured = Number.isFinite(progress.total) && progress.total > 0 && Number.isFinite(progress.completed); // NEW
-                const detail = progress.message || labels[key] + '…'; // NEW
-                status.textContent = detail + (measured ? ' ' + progress.completed + ' of ' + progress.total + (key === 'validate' ? ' pages' : ' items') : ''); // NEW
+                const detail = starter ? key === 'create' || key === 'settings' ? labels[key] : 'Preparing garden…' : progress.message || labels[key] + '…'; // CHANGE
+                status.textContent = detail + (measured && !starter ? ' ' + progress.completed + ' of ' + progress.total + (key === 'validate' ? ' pages' : ' items') : ''); // CHANGE
                 bar.setAttribute('aria-label', labels[key]); // NEW
-                if (measured) { bar.max = progress.total; bar.value = Math.max(0, Math.min(progress.completed, progress.total)); } else bar.removeAttribute('value'); // NEW
+                if (measured && !starter) { bar.max = progress.total; bar.value = Math.max(0, Math.min(progress.completed, progress.total)); } else bar.removeAttribute('value'); // CHANGE
+            }, // NEW
+            handoff() { // NEW: release inertness before Garden Settings focuses its first input.
+                this.assertActive(); handedOff = true; root.clearTimeout(timer); root.clearTimeout(deadline); observer.disconnect(); releaseControls(); releasePromptLayers(); overlay.remove(); // CHANGE
+                this.cleanupSettings = null; // NEW: the mounted Settings dialog now owns its reference context.
+                document.removeEventListener('keydown', keydown, true); // NEW
+                if (ui.__trellisOpenOperation === this) { ui.__trellisOpenOperation = null; ui.__trellisGardenOpening = false; } // NEW
+            }, // NEW
+            async recover(error) { // NEW: recovery stays above the opaque cover and cannot dismiss into an unfinished canvas.
+                this.invalidate(error); recovering = true; root.clearTimeout(timer); root.clearTimeout(deadline); slow.textContent = ''; // NEW
+                this.cleanupSettings?.(); this.cleanupSettings = null; // NEW
+                title.textContent = 'Garden project needs attention'; status.textContent = error.message; bar.hidden = true; stages.hidden = true; cancel.hidden = true; // NEW
+                return new Promise(resolve => { // NEW
+                    const retry = button('Retry', () => resolve(true), 'open'), projects = button('Garden Projects', () => resolve(false), 'open'); // NEW
+                    try { this.assertOwner(); } catch (_) { retry.disabled = true; } // NEW
+                    card.append(retry, projects); syncPrompts(); (retry.disabled ? projects : retry).focus({ preventScroll: true }); // NEW
+                    this.cleanupRecovery = () => resolve(false); // NEW
+                }); // NEW
             }, // NEW
             commit() { this.assertActive(); switching = true; cancel.hidden = true; card.focus({ preventScroll: true }); }, // NEW
             dispose() { // NEW
-                if (closed) return; closed = true; root.clearTimeout(timer); root.clearTimeout(yieldTimer); observer.disconnect(); unsubscribe?.(); root.trellisGardenLibrary?.detachOpenProgress?.(requestId); // CHANGE
-                root.removeEventListener('unload', unload); document.removeEventListener('keydown', keydown, true); this.cleanupTools?.(); this.cleanupDraft?.(); for (const id of frames) root.cancelAnimationFrame(id); frames.clear(); releaseControls(); overlay.remove(); // CHANGE
+                if (closed) return; closed = true; root.clearTimeout(timer); root.clearTimeout(deadline); root.clearTimeout(yieldTimer); observer.disconnect(); unsubscribe?.(); root.trellisGardenLibrary?.detachOpenProgress?.(requestId); this.cleanupRecovery?.(); // CHANGE
+                root.removeEventListener('unload', unload); document.removeEventListener('keydown', keydown, true); this.cleanupTools?.(); this.cleanupDraft?.(); this.cleanupSettings?.(); for (const id of frames) root.cancelAnimationFrame(id); frames.clear(); releaseControls(); releasePromptLayers(); overlay.remove(); // CHANGE
                 if (ui.__trellisOpenOperation === this) { ui.__trellisOpenOperation = null; ui.__trellisGardenOpening = false; } // NEW
                 const target = switching ? ui.diagramContainer : previousFocus; // NEW
                 if (!ui.dialog && !document.querySelector('.trellis-users-auth-overlay') && target?.isConnected) target.focus({ preventScroll: true }); // NEW
@@ -165,15 +202,38 @@
             } // NEW
         }; // NEW
         ui.__trellisOpenOperation = operation; ui.__trellisGardenOpening = true; // NEW
-        if (!options.download) operation.skip('download'); operation.stage(options.download ? 'download' : 'check'); syncPrompts(); // NEW
+        if (options.starter) operation.useStarter(options.creating); // NEW
+        if (!options.download) operation.skip('download'); operation.stage(options.creating ? 'create' : options.download ? 'download' : 'check'); syncPrompts(); // CHANGE
         return operation; // NEW
+    } // NEW
+    /** Own retries and cleanup across storage, loading and required setup; timeouts never cancel disk work. */ // NEW
+    async function runOpening(ui, options, action) { // NEW
+        let starter = !!options.starter, retrying = false, file; // CHANGE
+        for (;;) { // NEW
+            const operation = openingOperation(ui, { ...options, starter, isActive: retrying ? undefined : options.isActive }); // CHANGE
+            operation.file = file; // NEW: retries retain the exact loaded file even when opening began as a download.
+            try { return await action(operation); } catch (error) { // NEW
+                if (error === OPEN_CANCELED) return false; // NEW
+                if (!operation.starter || operation.handedOff) throw error; // NEW
+                starter = true; // NEW
+                if (await operation.recover(error)) { retrying = true; file = operation.file; continue; } // CHANGE
+                if (operation.file === ui.getCurrentFile() && operation.file?.__trellisStarterSetup) await ui.fileLoaded(null, true); // NEW: close only this attempt's generated, unsaved starter state.
+                ui.hideDialog(); showProjects(ui); return false; // NEW
+            } finally { root.clearTimeout(operation.downloadTimer); operation.dispose(); } // NEW
+        } // NEW
     } // NEW
     /** The argument loader creates blank files on ENOENT; never use it here. */ // CHANGE
     async function openPath(ui, filename, options = {}) { // CHANGE
-        if (options.isActive && !options.isActive()) return false; // CHANGE
-        if (editorBusy(ui, options.creating)) { showEditorBusy(); return false; } // CHANGE
-        const operation = openingOperation(ui, options); // CHANGE
-        let resumeStarter = false; // CHANGE: open required settings after the loading overlay releases focus.
+        if (!options.operation && options.isActive && !options.isActive()) return false; // CHANGE
+        if (!options.operation && editorBusy(ui, options.creating)) { showEditorBusy(); return false; } // CHANGE
+        if (!options.operation) return runOpening(ui, { ...options, starter: options.creating || options.starterPending }, operation => openPath(ui, filename, { ...options, operation })); // NEW
+        const operation = options.operation; // CHANGE: creation can begin this operation before its first storage request.
+        const current = ui.getCurrentFile(); // NEW
+        if (operation.starter && current?.__trellisStarterSetup && (operation.file === current || projectPathKey(current.fileObject?.path) === projectPathKey(filename))) { // CHANGE: retries initialize the existing file instead of reloading or duplicating its garden.
+            operation.file = current; operation.commit(); operation.stage('prepare'); // NEW
+            return initializeProject(ui, !!options.shared, operation); // NEW
+        } // NEW
+        let resumeStarter = false; // CHANGE: keep this opening operation through required starter setup.
         try { // CHANGE
             if (options.approval) validateReplacement(ui, options.approval); // CHANGE
             else if (!await operation.prompt(() => mayReplace(ui))) return false; // CHANGE
@@ -202,6 +262,7 @@
                 if (prepared?.path) filename = prepared.path; // CHANGE
                 if ((options.resumeStarter || options.starterPending !== undefined || options.download) && typeof prepared?.starterPending === 'boolean') starterPending = prepared.starterPending; // CHANGE
             } else operation.skip('check'); // CHANGE
+            if (starterPending && !operation.starter) operation.useStarter(false); // NEW
             operation.stage('read'); await operation.paint(); // CHANGE
             const input = await operation.wait(new Promise((resolve, reject) => { // CHANGE
                 ui.readGraphFile((entry, data, stat, name, modified) => resolve({ entry, data, stat, name, modified }), reject, filename, true, { prepared: true }); // CHANGE
@@ -224,9 +285,10 @@
             await operation.paint(); validateReplacement(ui, snapshot); // CHANGE
             const file = new LocalFile(ui, input.data, input.name || filename.replace(/^.*[\\/]/, '')); // CHANGE
             file.fileObject = input.entry; file.stat = input.stat; file.setModified(!!input.modified); // CHANGE
-            if (starterPending || options.creating) file.__trellisStarterSetup = { restoredDraft: !!input.modified }; // CHANGE: guard before loading the model.
+            if (starterPending || options.creating) file.__trellisStarterSetup = { restoredDraft: !!input.modified, draftPath: input.draftPath }; // CHANGE: retain recovered data until required setup is saved.
             operation.stage('open'); await operation.paint(); validateReplacement(ui, snapshot); operation.commit(); // CHANGE
             ui.hideDialog(); // CHANGE
+            operation.file = file; // NEW: recovery may close only the file this attempt actually loaded.
             await operation.wait(Promise.resolve(ui.fileLoaded(file))); // CHANGE
             if (ui.fileLoadedError) throw ui.fileLoadedError; // CHANGE
             if (ui.getCurrentFile() !== file) throw new Error('The garden could not be opened.'); // CHANGE
@@ -239,12 +301,13 @@
             } // CHANGE
             if (ui.getCurrentFile() !== file) throw new Error('The garden changed during opening.'); // CHANGE
             await operation.paint(); // CHANGE
-            if (input.draftPath) await request({ action: 'deleteFile', file: input.draftPath }); // CHANGE
+            if (input.draftPath && !file.__trellisStarterSetup) await operation.wait(request({ action: 'deleteFile', file: input.draftPath })); // CHANGE
+            if (resumeStarter || options.creating) return await initializeProject(ui, !!options.shared, operation); // NEW: the same cover survives until Settings explicitly hands off focus.
         } catch (error) { // CHANGE
             if (error === OPEN_CANCELED) return false; // CHANGE
             throw error; // CHANGE
-        } finally { root.clearTimeout(operation.downloadTimer); operation.dispose(); } // CHANGE
-        return resumeStarter ? initializeProject(ui, false) : true; // CHANGE
+        } // CHANGE: the outer opening operation owns presentation disposal and recovery.
+        return true; // CHANGE
     } // CHANGE
     /** Wait for the shipped tools on production editors, using their installation event rather than polling. */ // CHANGE
     async function waitForOpeningTools(ui, file, operation) { // CHANGE
@@ -775,54 +838,44 @@
     } // NEW
     /** Seed only this newly created project, through the same module mechanics as New Diagram. */ // NEW
     const starterInitializations = new WeakMap(); // NEW: concurrent submissions share this exact file's initializer.
-    /** Retry preparation or saved-project bookkeeping without dismissing required setup. */ // CHANGE
-    async function retryStarterStep(ui, setup, step) { // CHANGE
-        for (;;) { // CHANGE
-            setup.assertCurrent(); // CHANGE
-            try { return await step(); } catch (error) { // CHANGE
-                setup.assertCurrent(); // CHANGE
-                await new Promise(resolve => { // CHANGE
-                    const panel = element('section', null, 'trellis-home-panel'); // CHANGE
-                    let retrying = false; // CHANGE
-                    const retry = button('Retry', () => { retrying = true; ui.hideDialog(); resolve(); }, 'open'); // CHANGE
-                    panel.append(element('h3', 'Finish garden setup'), element('p', error.message), retry); // CHANGE
-                    ui.showDialog(panel, 460, 180, true, false, () => { if (!retrying && setup.isCurrent()) return false; resolve(); }, false, false, null, true); // CHANGE
-                    retry.focus(); // CHANGE
-                }); // CHANGE
-            } // CHANGE
-        } // CHANGE
-    } // CHANGE
-    function initializeProject(ui, shared) { // CHANGE
+    const starterPreparations = new WeakMap(); // NEW: a timed-out Settings preparation must settle before another can start for this file.
+    function initializeProject(ui, shared, presentation) { // CHANGE
         const file = ui.getCurrentFile(); if (!file) return Promise.reject(new Error('Open the created project before initializing its garden.')); // NEW
         if (starterInitializations.has(file)) return starterInitializations.get(file); // NEW
-        const operation = initializeStarter(ui, shared).catch(error => { starterInitializations.delete(file); throw error; }); // NEW
+        const operation = initializeStarter(ui, shared, presentation).catch(error => { if (starterInitializations.get(file) === operation) starterInitializations.delete(file); throw error; }); // CHANGE
         starterInitializations.set(file, operation); return operation; // NEW
     } // NEW
-    async function initializeStarter(ui, shared) { // NEW
+    async function initializeStarter(ui, shared, presentation) { // CHANGE
         const graph = ui.editor.graph, file = ui.getCurrentFile(); // CHANGE
+        presentation.stage('prepare'); presentation.assertActive(); // CHANGE
         const ready = () => graph.__trellisStarterSettings && graph.__trellisModules && graph.__trellisTaskManager && graph.__trellisRoadmapManager && root.Trellis?.users && (!root.trellisShare || root.Trellis?.sharing) && (!shared || ui.actions.get('trellisShareGardenProject')); // CHANGE
-        if (!ready()) await new Promise((resolve, reject) => { // CHANGE: react to real plugin installation instead of polling startup timing.
+        if (!ready()) await presentation.wait(new Promise((resolve, reject) => { // CHANGE: react to real plugin installation instead of polling startup timing.
             const finish = error => { root.clearTimeout(timer); root.removeEventListener('trellisGardenToolsReady', check); ui.editor.removeListener?.(check); error ? reject(error) : resolve(); }; // NEW
             const check = () => { if (file !== ui.getCurrentFile()) finish(new Error('The document changed during garden initialization.')); else if (ready()) finish(); }; // NEW
             const timer = root.setTimeout(() => finish(new Error('The garden tools did not finish loading. Retry opening this project.')), 10000); // NEW
+            presentation.cleanupTools = () => finish(new Error('Garden preparation was interrupted.')); // CHANGE
             root.addEventListener('trellisGardenToolsReady', check); ui.editor.addListener?.('fileLoaded', check); check(); // NEW
-        });
-        const users = root.Trellis?.users; await users?.restorePortableLogin(); // CHANGE: finish the existing login transition before binding the document/actor generation.
+        })); // CHANGE
+        const users = root.Trellis?.users; await presentation.wait(users?.restorePortableLogin()); // CHANGE: finish the existing login transition before binding the document/actor generation.
         if (file !== ui.getCurrentFile()) return false; // NEW
-        if (root.Trellis?.sharing?.whenDocumentReady) await root.Trellis.sharing.whenDocumentReady(); else await root.Trellis?.sharing?.refresh?.(); // CHANGE: share policy and remembered-view setup with history and watching.
+        if (root.Trellis?.sharing?.whenDocumentReady) await presentation.wait(root.Trellis.sharing.whenDocumentReady()); else await presentation.wait(root.Trellis?.sharing?.refresh?.()); // CHANGE: share policy and remembered-view setup with history and watching.
         if (file !== ui.getCurrentFile()) return false; // NEW
         const sharing = root.Trellis?.sharing, coordinationDeadline = root.performance.now() + 10000; // NEW
         while (sharing?.getInfo?.()?.editingAvailability?.available === false || sharing?.getStatus?.()?.editingAvailability?.available === false) { // NEW
             if (root.performance.now() >= coordinationDeadline) throw new Error(sharing.getStatus?.()?.editingAvailability?.reason || sharing.getInfo?.()?.editingAvailability?.reason || 'Saving is not ready. Retry opening this project.'); // NEW
-            await new Promise(resolve => root.setTimeout(resolve, 100)); if (file !== ui.getCurrentFile()) return false; // NEW
-            await sharing.refresh?.(); if (file !== ui.getCurrentFile()) return false; // NEW
+            await presentation.wait(new Promise(resolve => root.setTimeout(resolve, 100))); if (file !== ui.getCurrentFile()) return false; // CHANGE
+            await presentation.wait(sharing.refresh?.()); if (file !== ui.getCurrentFile()) return false; // CHANGE
         } // NEW: starter factories use the same verified editing boundary as ordinary user commands.
         if (!ready() || !users?.isLoggedIn()) throw new Error('The project was created. Retry after the garden tools finish loading.'); // CHANGE
-        const setup = file.__trellisStarterSetup ||= {}; // CHANGE
+        const setup = file.__trellisStarterSetup = { ...file.__trellisStarterSetup }; // CHANGE: late preparations retain their original attempt's guards.
         const actor = users.getCurrentUser?.()?.id, login = projectLoginKey(ui.__trellisGardenHome?.session); // CHANGE
         setup.isCurrent = () => file === ui.getCurrentFile() && users.isLoggedIn() && actor === users.getCurrentUser?.()?.id && login === projectLoginKey(ui.__trellisGardenHome?.session); // CHANGE
-        setup.assertCurrent = () => { if (!setup.isCurrent() || root.__trellisClosing) throw new Error('The project or signed-in user changed during garden setup. Reopen the project to continue.'); }; // CHANGE
+        setup.assertCurrent = () => { presentation.assertActive(); if (!setup.isCurrent() || root.__trellisClosing) throw new Error('The project or signed-in user changed during garden setup. Reopen the project to continue.'); }; // CHANGE
+        setup.onSettingsReady = () => { setup.assertCurrent(); presentation.handoff(); }; // CHANGE
+        setup.registerPreparationCleanup = cleanup => { presentation.cleanupSettings = cleanup; }; // NEW: the cover releases reference resources if preparation times out or unloads.
+        setup.assertCurrent(); // NEW
         file.clearAutosave?.(); // CHANGE
+        const restoredEditor = sharing?.offerStarterRecovery ? await presentation.prompt(() => sharing.offerStarterRecovery()) : null; setup.assertCurrent(); if (restoredEditor) setup.restoredDraft = true; // NEW: restore the original creation before allocating a new starter identity.
         const parent = graph.getDefaultParent(), children = graph.model.getChildren(parent) || []; // NEW
         const existingGarden = children.find(cell => cell.value?.getAttribute?.('garden_module') === '1'); // NEW
         const settings = graph.__trellisStarterSettings; // CHANGE
@@ -845,13 +898,23 @@
             } // CHANGE
             await root.trellisGardenLibrary.completeStarter({ path: file.fileObject.path }); // CHANGE
             setup.assertCurrent(); // CHANGE
+            if (setup.draftPath) { await request({ action: 'deleteFile', file: setup.draftPath }); setup.assertCurrent(); } // NEW: never consume recovered authored work on preparation failure.
             delete file.__trellisStarterSetup; // CHANGE
         }; // CHANGE
-        if (saved) await retryStarterStep(ui, setup, setup.finish); // CHANGE
+        if (saved) { // CHANGE
+            await presentation.wait(setup.finish()); presentation.handoff(); // CHANGE
+        } // NEW
         else { // CHANGE
             let finish; // CHANGE
             const completed = new Promise(resolve => { finish = resolve; }); // CHANGE
-            await retryStarterStep(ui, setup, () => settings.open(garden, setup, finish)); // CHANGE
+            presentation.stage('settings'); // NEW
+            const previous = starterPreparations.get(file); if (previous) await presentation.wait(previous.catch(() => {})); // CHANGE
+            setup.assertCurrent(); // NEW
+            const preparing = Promise.resolve().then(() => { setup.assertCurrent(); return settings.open(garden, setup, finish); }); // NEW
+            starterPreparations.set(file, preparing); // NEW
+            void preparing.finally(() => { if (starterPreparations.get(file) === preparing) starterPreparations.delete(file); }).catch(() => {}); // NEW
+            await presentation.wait(preparing); // CHANGE
+            if (restoredEditor) await presentation.wait(sharing.finishStarterRecovery(restoredEditor)); // NEW: populate the mounted editor without confirming or publishing setup.
             if (!await completed) return false; // CHANGE
         } // CHANGE
         if (!setup.isCurrent()) return false; // CHANGE
@@ -862,6 +925,26 @@
         } // NEW
         return true; // NEW
     } // NEW
+    /** Retain one storage request independently of its foreground timeout and publish its late library result. */ // NEW
+    async function createStarterProject(ui, draft, options) { // NEW
+        if (!await mayReplace(ui) || options.isActive && !options.isActive()) return false; // NEW
+        const approval = replacementSnapshot(ui), state = ui.__trellisGardenHome, cache = state.projectSnapshot, login = projectLoginKey(state.session); // NEW
+        return runOpening(ui, { starter: true, creating: true, isActive: options.isActive }, async operation => { // NEW
+            await operation.paint(); // CHANGE: paint the creation dialog before starting storage work.
+            if (!draft.created) { // NEW
+                draft.request ||= root.trellisGardenLibrary.create({ name: options.name }).then(created => { // NEW
+                    draft.created = created; // NEW
+                    if (cache === state.projectSnapshot && login === projectLoginKey(state.session) && created.entry) { // NEW
+                        cache.revision = (cache.revision || 0) + 1; cache.rowVersions ||= new Map(); cache.rowVersions.set(created.entry.diagramId, cache.revision); // NEW
+                        cache.libraryProjects = [...cache.libraryProjects.filter(project => project.diagramId !== created.entry.diagramId), { ...created.entry, path: created.path, source: 'library', available: true, classification: options.shared ? 'shared' : 'private' }]; // NEW
+                    } // NEW
+                    return created; // NEW
+                }).catch(error => { draft.request = null; throw error; }); // NEW
+                await operation.wait(draft.request); // NEW
+            } // NEW
+            return openPath(ui, draft.created.path, { approval, creating: true, shared: options.shared, operation }); // NEW
+        }); // NEW
+    } // NEW
     /** Cancellation precedes creation; retries reuse the exact project already created. */ // NEW
     function showCreationForm(ui, state, section, kind) { // NEW
         if (!state.session || state.creating) return; // NEW
@@ -870,41 +953,18 @@
         name.control.required = true; name.control.maxLength = 240; // CHANGE: the shared validator counts up to 120 Unicode code points rather than UTF-16 units.
         const submit = button('Create project', null, 'add'); submit.type = 'submit'; // CHANGE: retain native form submission and the shared add style.
         form.append(name.wrap, submit, button('Cancel', () => form.remove(), 'close'), status); section.insertBefore(form, section.children[2]); state.creationForm = form; // CHANGE
-        let created = null; // NEW
+        const draft = {}; // CHANGE: retain pending creation as well as its eventual project.
         form.addEventListener('submit', async event => { // NEW
             event.preventDefault(); if (state.creating || !name.control.value.trim()) return; // NEW
             state.creating = true; submit.disabled = true; // NEW
             try { // NEW
-                if (!await mayReplace(ui)) return; // NEW
-                const approval = replacementSnapshot(ui); // NEW: creation may await storage while the existing garden continues changing.
-                if (!form.isConnected) return; // NEW
-                if (!created) { const cache = state.projectSnapshot, login = projectLoginKey(state.session); created = await root.trellisGardenLibrary.create({ name: name.control.value }); if (cache === state.projectSnapshot && login === projectLoginKey(state.session) && created.entry) { cache.revision = (cache.revision || 0) + 1; cache.rowVersions ||= new Map(); cache.rowVersions.set(created.entry.diagramId, cache.revision); cache.libraryProjects = [...cache.libraryProjects.filter(project => project.diagramId !== created.entry.diagramId), { ...created.entry, path: created.path, source: 'library', available: true, classification: kind }]; } } // CHANGE: a completed create remains immediately visible even if its form closed or an older read finishes later.
-                if (!form.isConnected) return; // NEW
-                if (await openPath(ui, created.path, { approval, creating: true, isActive: () => form.isConnected })) await initializeProject(ui, kind === 'shared'); // CHANGE
+                await createStarterProject(ui, draft, { name: name.control.value, shared: kind === 'shared', isActive: () => form.isConnected }); // CHANGE
             } catch (error) { // NEW
                 status.textContent = error.message; // NEW
-                if (created) { // NEW
-                    submit.textContent = 'Retry opening created project'; name.control.disabled = true; // NEW
-                    if (!form.isConnected) { // NEW
-                        showCreationRecovery(ui, created, kind, error); // CHANGE
-                    } // NEW
-                } // NEW
+                if (!form.isConnected) ui.handleError(error); // CHANGE: preparation failures are handled by their covered recovery screen.
             } finally { state.creating = false; submit.disabled = false; } // NEW
         }); // NEW
         name.control.focus(); // NEW
-    } // NEW
-    /** A failed opening/setup step keeps a concrete retry target without another create call. */ // NEW
-    function showCreationRecovery(ui, project, kind, error) { // NEW
-        const panel = element('div', null, 'trellis-home-open'), status = element('p', error.message); // NEW
-        const state = ui.__trellisGardenHome; // NEW: retry shares the creation guard without issuing another library create.
-        const retry = button('Retry opening created project', async () => { // CHANGE
-            if (state.creating) return; state.creating = true; retry.disabled = true; // NEW
-            try { if (await openPath(ui, project.path, { creating: true })) await initializeProject(ui, kind === 'shared'); } // CHANGE: the recovery operation owns its creation guard.
-            catch (failure) { if (panel.isConnected) status.textContent = failure.message; else showCreationRecovery(ui, project, kind, failure); } // NEW
-            finally { state.creating = false; retry.disabled = false; } // NEW
-        }, 'open'); // CHANGE
-        panel.append(element('h3', project.entry?.name || 'Created garden project'), status, retry, button('Garden Projects', () => { ui.hideDialog(); showProjects(ui); }, 'open'), button('Close', () => ui.hideDialog(), 'close')); // CHANGE
-        ui.showDialog(panel, 500, 240, true, true); // NEW
     } // NEW
     /** Background refreshes never rebuild a focused filter or an open city picker. */ // CHANGE
     async function renderReferenceCity(ui, state) { // CHANGE
@@ -1174,16 +1234,16 @@
         const quickstartToken = ui.editor?.graph?.__trellisQuickstart?.capture(); // NEW
         const draft = state.communityDraft || {}; name.control.value = draft.name || ''; description.control.value = draft.description || ''; gardenDescription.control.value = draft.gardenDescription || ''; newName.control.value = draft.newGardenName || ''; // NEW
         name.control.required = true; name.control.maxLength = 120; fresh.value = '__new'; garden.append(fresh); newName.wrap.hidden = garden.value !== '__new'; garden.addEventListener('change', () => { newName.wrap.hidden = garden.value !== '__new'; }); // NEW
-        let created = draft.created || null; if (created) { garden.value = '__new'; newName.wrap.hidden = false; } // CHANGE: retry the exact retained first garden after an interrupted navigation/setup.
+        if (draft.created || draft.request) { garden.value = '__new'; newName.wrap.hidden = false; } // CHANGE: resume the exact retained first garden or its pending creation request.
         communityForm(ui, state, 'Create Garden Community', [name.wrap, description.wrap, garden, newName.wrap, gardenDescription.wrap], 'Create community', async () => { // NEW
             Object.assign(draft, { name: name.control.value, description: description.control.value, gardenDescription: gardenDescription.control.value, newGardenName: newName.control.value }); state.communityDraft = draft; // NEW
             try { // NEW
             let diagramId = garden.value; // NEW
             if (diagramId === '__new') { // NEW
                 if (!newName.control.value.trim()) throw new Error('Enter a name for the first garden.'); // NEW
-                if (!created) { created = await root.trellisGardenLibrary.create({ name: newName.control.value.trim() }); draft.created = created; } // CHANGE
-                if (!await openPath(ui, created.path, { starterPending: true })) throw new Error('Finish the new garden setup before creating its community.'); // CHANGE
-                diagramId = created.entry.diagramId; // NEW
+                if (state.creating) throw new Error(EDITOR_BUSY); state.creating = true; // NEW
+                try { if (!await createStarterProject(ui, draft, { name: newName.control.value.trim(), shared: false, isActive: () => garden.isConnected })) return { status: 'interrupted' }; } finally { state.creating = false; } // CHANGE
+                diagramId = draft.created.entry.diagramId; // CHANGE
             } // NEW
             const result = await root.trellisGardenCommunities.create({ name: name.control.value, description: description.control.value, gardenDescription: gardenDescription.control.value, diagramId });
             if (diagramId === quickstartToken?.diagramId) ui.editor.graph.__trellisQuickstart?.record('community', quickstartToken); // NEW // NEW

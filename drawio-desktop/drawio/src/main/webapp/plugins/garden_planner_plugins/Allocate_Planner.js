@@ -40,9 +40,13 @@ Draw.loadPlugin(function (ui) {
         return window.Trellis.interactionModes;
     }
 
-    function schedulerForCrop(state, crop) { // NEW: allocation reads the selected crop's saved reference version.
+    function currentReferenceManifest(state) { // CHANGE
+        const garden = state?.moduleCell;
+        return garden?.getAttribute?.('trellis_references_json') ? graph.__trellisReferences?.read(garden).current : null;
+    } // CHANGE
+    function schedulerForCrop(state, crop) { // CHANGE
         const scheduler = window.USL?.scheduler, references = graph.__trellisReferences; // NEW
-        return scheduler?.forGarden && state?.moduleCell ? scheduler.forGarden(references ? references.consumerCell(state.moduleCell, crop?.referenceManifestId) : state.moduleCell) : scheduler; // CHANGE
+        return scheduler?.forGarden && state?.moduleCell ? scheduler.forGarden(references ? references.consumerCell(state.moduleCell, crop?.allocationReferenceManifestId || currentReferenceManifest(state)) : state.moduleCell) : scheduler; // CHANGE
     } // NEW
     function cellId(cell) {
         return String(cell && (cell.getId ? cell.getId() : cell.id) || "");
@@ -779,6 +783,7 @@ Draw.loadPlugin(function (ui) {
             crop && crop.varietyId || "",
             crop && crop.growthStageKey || "mature", stableSignature(crop && crop.growthStage || null), crop && crop.kgPerPlant, // CHANGE
             crop && (crop.method || crop.methodId) || "",
+            crop?.allocationReferenceManifestId || currentReferenceManifest(state) || "", // CHANGE
             demandWeekKey(state, crop)
         ].join("|");
     }
@@ -894,7 +899,7 @@ Draw.loadPlugin(function (ui) {
             plantCount,
             spacingXCm: layout.spacingXCm ?? context.plantResolution.plant.spacing_x_cm ?? context.plantResolution.plant.spacing_cm ?? 30, // CHANGE
             spacingYCm: layout.spacingYCm ?? context.plantResolution.plant.spacing_y_cm ?? context.plantResolution.plant.spacing_cm ?? 30, // CHANGE
-            offsetXCm: layout.offsetXCm, offsetYCm: layout.offsetYCm, // CHANGE: undefined keeps the existing automatic centered lattice.
+            offsetXCm: layout.offsetXCm, offsetYCm: layout.offsetYCm, // CHANGE: omitted and explicit zero offsets share the same demand-fitted baseline.
             vegHeightCm: context.plantResolution.plant.veg_height_cm || null,
             vegDiameterCm: context.plantResolution.plant.veg_diameter_cm || null, // CHANGE
             allowedOverhangPct: layout.allowedOverhangPct ?? context.plantResolution.plant.allowed_overhang_pct ?? 30, // CHANGE
@@ -1004,6 +1009,8 @@ Draw.loadPlugin(function (ui) {
             geometry,
             plantCount,
             fullPlantCount,
+            fittedPlantCount: geometry.fittedPlantCount ?? plantCount, offsetOmittedPlantCount: geometry.offsetOmittedPlantCount || 0, // CHANGE: offset losses do not redefine baseline capacity or rounded demand.
+            offsetNotice: geometry.offsetOmittedPlantCount ? geometry.offsetOmittedPlantCount + ' plants omitted by offsets at the bed limit.' : '', // CHANGE: informational feedback follows the same count through preview and creation.
             requestedPlantCount: requestedPlantCount == null ? fullPlantCount : requestedPlantCount, allocationContext: context, // CHANGE: rotation always rounds from original demand and reuses resolved relationship data.
             partialPlanting: !!partialWarning,
             partialWarning: partialWarning || "",
@@ -1030,6 +1037,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     async function computeBedResult(state, crop, bed) {
+        const manifestId = currentReferenceManifest(state); // CHANGE
+        if (manifestId && !crop.allocationReferenceManifestId) crop = { ...crop, referenceManifestId: manifestId, allocationReferenceManifestId: manifestId }; // CHANGE: the preview and eventual planting share one captured version.
         const cacheKey = state && state.bedResultCache && !(crop && crop.allocationLifecycle) ? bedResultCacheKey(state, crop, bed) : ""; // CHANGE: edited scheduler lifecycles must not reuse stale bed results.
         if (cacheKey && state.bedResultCache.has(cacheKey)) {
             noteCacheAccess(state, true);
@@ -1056,15 +1065,17 @@ Draw.loadPlugin(function (ui) {
             return buildBedResult(state, crop, bed, context, fullGeometry, count, fullPlantCount, "", requestedPlantCount); // CHANGE
         } // CHANGE
         const capacity = Math.max(0, Math.trunc(Number(fullGeometry && fullGeometry.capacity) || 0)); // CHANGE
-        if (capacity > 0 && capacity < fullPlantCount) { // CHANGE
+        let failedGeometry = fullGeometry; // CHANGE: a partial retry can expose an offset-only empty result.
+        if (capacity > 0 && capacity < fullPlantCount && (fullGeometry.fittedPlantCount == null || fullGeometry.reason === 'insufficient_space')) { // CHANGE: only baseline capacity shortages may request a smaller demand fit.
             const partialGeometry = proposeGeometryForPlantCount(state, crop, bed, context, capacity, fullGeometry.fitAxis || fitAxisOverride); // CHANGE
             if (partialGeometry && partialGeometry.ok) { // CHANGE
                 const count = partialGeometry.plantCount == null ? capacity : partialGeometry.plantCount; // CHANGE
                 return buildBedResult(state, crop, bed, context, partialGeometry, count, fullPlantCount, partialAllocationWarning(count, fullPlantCount), requestedPlantCount); // CHANGE
             } // CHANGE
+            failedGeometry = partialGeometry || fullGeometry; // CHANGE
         } // CHANGE
-        const result = buildBedResult(state, crop, bed, context, fullGeometry || {}, 0, fullPlantCount, "", requestedPlantCount); // CHANGE
-        return Object.assign(result, { ok: false, status: "unavailable", reason: capacity > 0 ? "Need " + fullPlantCount + " plants" : "No bed capacity: no complete row fits on this axis.", capacity }); // CHANGE
+        const result = buildBedResult(state, crop, bed, context, failedGeometry || {}, 0, fullPlantCount, "", requestedPlantCount); // CHANGE
+        return Object.assign(result, { ok: false, status: "unavailable", reason: failedGeometry?.reason === 'offset_outside_bed' ? "No plants remain within this bed's allowed overhang. Reduce the offsets." : capacity > 0 ? "Need " + fullPlantCount + " plants" : "No bed capacity: no complete row fits on this axis.", capacity }); // CHANGE
     } // CHANGE
 
     /** Rotate means a different bed axis, never swapped spacing or cumulative count rounding. */ // CHANGE
@@ -1193,10 +1204,12 @@ Draw.loadPlugin(function (ui) {
 
     function applyScheduleModel(state) {
         if (!state) return;
-        const retainingHistoryChoice = state.awaitingBedSelection && state.scheduleProgress?.phase !== "complete"; // CHANGE: partial scan results cannot invalidate the retained crop/week.
-        if (!retainingHistoryChoice) chooseFirstActionWeek(state); // CHANGE
+        const scanning = state.scheduleProgress?.phase !== "complete"; // CHANGE
+        const retainChoice = scanning && (state.awaitingBedSelection || state.refreshingDefaults); // CHANGE: partial scan results cannot invalidate the selected crop and week.
+        if (!retainChoice) chooseFirstActionWeek(state); // CHANGE
         state.opportunityModel = buildSowWeekOpportunityModel(state, state.weekIndex);
-        if (!retainingHistoryChoice && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE
+        if (!retainChoice && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE
+        if (!scanning) state.refreshingDefaults = false; // CHANGE
     }
 
     function createButton(label, variant, tooltip, ariaLabel) { // CHANGE: callers supply action-specific help rather than repeating labels.
@@ -1379,13 +1392,18 @@ Draw.loadPlugin(function (ui) {
             return jobId;
         }
 
-        function scheduleStateRefresh(state) {
+        function scheduleStateRefresh(state, refreshingDefaults = false) { // CHANGE
             if (!state || state.closed) return;
+            state.refreshingDefaults = refreshingDefaults; // CHANGE
+            const notice = refreshingDefaults ? state.noticeMessage : ''; // CHANGE
             state.yearPlanActionAvailable = false; // CHANGE: a pending reload must not expose a stale empty-plan action.
             cancelSowWeekScheduleJob(state, "cancelled");
             const refreshId = (Number(state.refreshJobId) || 0) + 1;
             state.refreshJobId = refreshId;
             state.draft = null; state.cancelCompanionPreview?.(); state.bedResults?.clear(); // CHANGE
+            if (refreshingDefaults) { // CHANGE: stale spacing controls must wait for the recalculated fit.
+                state.spacingRevision++; state.spacingPending = false; state.spacingBase = null; state.spacingContextKey = '';
+            } // CHANGE
             state.overlayEvaluationSignature = ""; state.overlayHost.innerHTML = ""; // CHANGE: actual model changes invalidate old badge actions immediately.
             state.overlayVersion += 1; // CHANGE: reject bed evaluations and scheduler edits based on the old model.
             state.selectedBedId = ""; // CHANGE
@@ -1399,6 +1417,7 @@ Draw.loadPlugin(function (ui) {
                     if (state.closed || state.refreshJobId !== refreshId) return;
                     await loadState(state);
                     if (state.closed || state.refreshJobId !== refreshId) return;
+                    if (notice) state.noticeMessage = notice; // CHANGE
                     renderHud(state);
                     if (!state.message && state.scheduleRows && state.scheduleRows.length) startSowWeekScheduleJob(state);
                     else scheduleOverlayEvaluation(state);
@@ -1538,7 +1557,7 @@ Draw.loadPlugin(function (ui) {
             state.actionSchedule = emptyActionSchedule();
             state.scheduleProgress = createScheduleProgress(state.scheduleRows.length ? "scanning demand" : "complete", state.scheduleRows.length);
             state.opportunityModel = buildSowWeekOpportunityModel(state, state.weekIndex);
-            if (!state.awaitingBedSelection && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE: history choices are validated when the full opportunity scan finishes.
+            if (!state.awaitingBedSelection && !state.refreshingDefaults && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE: validate retained choices when the full scan finishes.
             state.noticeMessage = state.awaitingBedSelection ? "Choose a bed to preview another planting." : ""; // CHANGE
             state.yearPlanActionAvailable = !(state.plan.crops || []).length || state.coverage.totals.targetKg <= EPS || state.coverage.totals.shortKg <= EPS; // CHANGE: distinguish plan navigation eligibility from unrelated errors.
             if (!(state.plan.crops || []).length) state.message = "No crops in the Year Plan."; // CHANGE: explain the missing prerequisite directly.
@@ -1739,6 +1758,7 @@ Draw.loadPlugin(function (ui) {
             const cropSelect = document.createElement("select");
             cropSelect.style.cssText = "width:100%;box-sizing:border-box;";
             cropSelect.addEventListener("change", function () {
+                state.draftVersion++; // CHANGE: returning to the same crop cannot revive an earlier scheduler submission.
                 state.selectedCropId = String(cropSelect.value || "");
                 synchronizeSpacingCrop(state); // CHANGE: switching crops discards the previous crop's layout drafts.
                 state.draft = null; state.overlayEvaluationSignature = ""; // CHANGE
@@ -1771,14 +1791,18 @@ Draw.loadPlugin(function (ui) {
             actions.appendChild(companion); // CHANGE
             const create = createButton("Create planting", "add"); // CHANGE: valid saved defaults and the accepted preview lead directly to creation.
             create.addEventListener("click", () => beginCreate(state));
+            const editDefaults = createButton('Edit plant defaults…', 'open', 'Edit reusable lifecycle and task defaults, then return to Allocate.'); // CHANGE
+            editDefaults.setAttribute('data-allocation-edit-defaults', '1'); // CHANGE
+            editDefaults.addEventListener('click', () => { void beginDefaultsEdit(state); }); // CHANGE
             actions.appendChild(findBest); // CHANGE
             actions.appendChild(rotate);
+            actions.appendChild(editDefaults); // CHANGE
             actions.appendChild(create);
             panel.appendChild(actions);
 
             panel.dataset.quickstartSurface = 'allocation'; panel.dataset.quickstartGarden = cellId(state.moduleCell); panel.dataset.quickstartYear = String(state.year); // NEW
             for (const [key, node] of Object.entries({ 'allocation-week': weekSelect, 'allocation-crop': cropSelect, 'allocation-bed': findBest, 'allocation-defaults': defaultsBox, 'allocation-preview': draftBox, 'allocation-create': create, 'mode-close': closeBtn })) node.setAttribute('data-trellis-quickstart', key); // NEW
-            state.hudRefs = { title, status, openYearPlan, progress, weekRow, prev, weekSelect, next, unresolvedBox, cropSelect, draftBox, defaultsBox, actions, findBest, rotate, create, companion }; // CHANGE
+            state.hudRefs = { title, status, openYearPlan, progress, weekRow, prev, weekSelect, next, unresolvedBox, cropSelect, draftBox, defaultsBox, actions, findBest, rotate, create, editDefaults, companion }; // CHANGE
             return state.hudRefs;
         }
 
@@ -1827,9 +1851,12 @@ Draw.loadPlugin(function (ui) {
                 : !graph.__trellisPlantingSpacingEditor ? 'The planting Spacing editor is unavailable.' : 'Choose a companion and preview spacing before creating.'; // CHANGE
             refs.rotate.disabled = state.awaitingBedSelection || state.spacingPending || !state.spacingValid || !state.draft || !state.draft.geometry || !!state.draft.companionLayout; // CHANGE: invalid or pending layouts cannot rotate a stale proposal.
             refs.rotate.title = refs.rotate.disabled ? "Choose a planting placement before rotating it." : "Rotate the proposed planting by 90 degrees."; // CHANGE
-            const defaultsReady = state.defaultsLookup?.status?.complete && !state.defaultsLookup.pending && !state.defaultsLookup.error; // CHANGE
+            const defaultsReady = !!state.defaultsLookup?.status && !state.defaultsLookup.pending && !state.defaultsLookup.error; // CHANGE: missing saved defaults are valid when the preview resolves built-in fallbacks.
+            const defaultAccess = schedulerForCrop(state, allocationDefaultsDraft(state)?.crop)?.taskGuide?.defaultAccess?.(state.moduleCell); // CHANGE
+            refs.editDefaults.disabled = state.reviewing || state.spacingPending || !allocationDefaultsDraft(state)?.plantResolution || !defaultsReady || defaultAccess?.create === false; // CHANGE
+            refs.editDefaults.title = defaultAccess?.create === false ? 'You do not have permission to save garden defaults.' : 'Edit reusable lifecycle and task defaults, then return to Allocate.'; // CHANGE
             refs.create.disabled = state.awaitingBedSelection || state.reviewing || !defaultsReady || state.spacingPending || state.spacingValid === false || !graph.__trellisPlantingGroup?.preview || !state.draft?.geometry?.ok || state.draft.status === "structural_failure" || state.draft.status === "unavailable"; // CHANGE
-            refs.create.title = !defaultsReady ? 'Save the required crop defaults before creating. Use the missing-item links above.' : refs.create.disabled ? 'Choose a valid, available planting preview first.' : 'Create this planting and its generated tasks.'; // CHANGE
+            refs.create.title = !defaultsReady ? 'Wait for the defaults check, or retry if it failed.' : refs.create.disabled ? 'Choose a valid, available planting preview first.' : 'Create this planting using saved defaults and built-in fallbacks.'; // CHANGE
         }
 
         const REQUIRED_DEFAULT_LABELS = { method: 'Planting method', tasks: 'Task recipe', grownFor: 'Grown-for stage' }; // CHANGE
@@ -1844,7 +1871,7 @@ Draw.loadPlugin(function (ui) {
 
         function allocationDefaultsKey(state) { // CHANGE
             const draft = allocationDefaultsDraft(state); // CHANGE
-            return draft ? stableSignature({ crop: state.selectedCropId, plant: draft.crop.plantId, variety: draft.crop.varietyId || '', method: draft.lifecycle?.methodId || draft.methodId || draft.crop.method || '', bed: state.targetBedId, revision: state.refreshJobId }) : ''; // CHANGE
+            return draft ? stableSignature({ crop: state.selectedCropId, plant: draft.crop.plantId, variety: draft.crop.varietyId || '', method: draft.lifecycle?.methodId || draft.methodId || draft.crop.method || '', referenceManifestId: currentReferenceManifest(state) || draft.crop.referenceManifestId || '', bed: state.targetBedId, revision: state.refreshJobId }) : ''; // CHANGE
         } // CHANGE
 
         /** Publish only the current lookup; failures fail closed and can be retried without discarding the draft. */ // CHANGE
@@ -1881,24 +1908,21 @@ Draw.loadPlugin(function (ui) {
                 const retry = createButton('Retry defaults check'); retry.disabled = state.reviewing; // CHANGE
                 retry.addEventListener('click', () => { void refreshAllocationDefaults(state, true); renderHud(state); }); box.appendChild(retry); return; // CHANGE
             } // CHANGE
-            if (lookup.status?.complete) return; // CHANGE
-            const heading = document.createElement('div'); heading.textContent = 'Save required defaults to enable Create planting:'; box.appendChild(heading); // CHANGE
-            for (const key of lookup.status?.missing || []) { // CHANGE
-                const link = createButton(REQUIRED_DEFAULT_LABELS[key] || key, 'open', 'Open the scheduler to save this required default.'); // CHANGE
-                link.setAttribute('data-allocation-missing-default', key); // CHANGE
-                link.disabled = state.reviewing || state.spacingPending || !allocationDefaultsDraft(state)?.plantResolution; // CHANGE
-                link.addEventListener('click', () => { void beginRequiredDefaultsSetup(state, key); }); box.appendChild(link); // CHANGE
-            } // CHANGE
+            const missing = (lookup.status?.missing || []).filter(key => key !== 'method'); // CHANGE: the planting method comes from the Year Plan even when no reusable method default exists.
+            box.textContent = 'Uses the Year Plan method and saved plant defaults.' + (missing.length ? ' Built-in settings for missing defaults: ' + missing.map(key => REQUIRED_DEFAULT_LABELS[key] || key).join(', ') + '.' : ''); // CHANGE
         } // CHANGE
 
-        async function beginRequiredDefaultsSetup(state, key) { // CHANGE
-            const draft = allocationDefaultsDraft(state), status = state.defaultsLookup?.status; // CHANGE
-            if (state.reviewing || state.spacingPending || !draft?.plantResolution || !status || status.complete) return; // CHANGE
-            const historyRevision = state.historyRevision; // CHANGE: this setup owns busy state only until the next history action.
+        /** Defaults editing is explicit and never creates a planting, including first-time setup. */ // CHANGE
+        async function beginDefaultsEdit(state) { // CHANGE
+            const draft = allocationDefaultsDraft(state); // CHANGE
+            if (state.closed || state.reviewing || state.spacingPending || !draft?.plantResolution) return; // CHANGE
+            const access = schedulerForCrop(state, draft.crop)?.taskGuide?.defaultAccess?.(state.moduleCell); // CHANGE
+            if (access?.create === false) return; // CHANGE
+            const historyRevision = state.historyRevision; // CHANGE
             state.reviewing = true; state.requiredDefaultsSetup = true; renderHud(state); // CHANGE
-            try { await openAllocationSchedulerAndPreview(state, draft, { defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault: key }); } // CHANGE
-            catch (error) { if (!state.closed && state.historyRevision === historyRevision) state.noticeMessage = error.message || 'Unable to configure required defaults.'; } // CHANGE
-            finally { if (state.historyRevision === historyRevision) { state.requiredDefaultsSetup = false; state.reviewing = false; if (!state.closed) { await refreshAllocationDefaults(state, true); renderHud(state); } } } // CHANGE: discarded setup cannot unlock a new review.
+            try { await openAllocationSchedulerAndPreview(state, draft, { editDefaults: true }); } // CHANGE
+            catch (error) { if (!state.closed && state.historyRevision === historyRevision) state.noticeMessage = error.message || 'Unable to edit plant defaults.'; } // CHANGE
+            finally { if (state.historyRevision === historyRevision) { state.reviewing = false; state.requiredDefaultsSetup = false; if (!state.closed) { await refreshAllocationDefaults(state, true); renderHud(state); } } } // CHANGE
         } // CHANGE
 
         function renderUnresolvedReasons(state, box) {
@@ -1940,6 +1964,7 @@ Draw.loadPlugin(function (ui) {
                 String(d.plantCount || 0) + " plants - " + formatKg(d.projectedKg) + " projected",
                 d.requestedPlantCount < d.plantCount ? "Rounded from " + d.requestedPlantCount + " plants to complete rows" : "", // CHANGE
                 d.partialPlanting ? "Partial: " + d.plantCount + " of " + d.fullPlantCount + " plants" : "",
+                d.offsetNotice, // CHANGE: offset omissions are distinct from a bed-capacity partial allocation.
                 "Harvest " + (d.harvestStart || "n/a") + " to " + (d.harvestEnd || "n/a"),
                 "Serves " + formatKg(d.demandServedKg || 0) + " unmet demand",
                 !(d.taskPreview || []).length ? allocationTaskWarning(d) : "", // CHANGE
@@ -2031,9 +2056,9 @@ Draw.loadPlugin(function (ui) {
 
         function overlayModel(result) { // CHANGE
             if (!result || !result.ok) return { label: [result && result.reason || "No current fit", ...bedRelationshipLabels(result?.bedRelationships)].join("\n"), description: bedRelationshipLabels(result?.bedRelationships, true).join("\n"), tone: "bad", result }; // CHANGE // CHANGE
-            const label = result.partialPlanting ? "Partial fit" : (result.status === "warning" ? "Needs review" : "Good fit"); // CHANGE
+            const label = result.partialPlanting ? 'Partial fit' : result.offsetOmittedPlantCount ? 'Offset limited' : (result.status === 'warning' ? 'Warnings' : 'Good fit'); // CHANGE: warnings are reviewed inline before direct creation.
             const counts = result.partialPlanting ? `${result.plantCount} of ${result.fullPlantCount} plants fit` : `${result.plantCount} plants fit`; // CHANGE
-            return { label: [label, ...bedRelationshipLabels(result.bedRelationships)].join("\n"), description: [result.crop.label, counts, ...(result.warnings || []), ...bedRelationshipLabels(result.bedRelationships, true)].filter(Boolean).join("\n"), tone: result.status === "warning" ? "warn" : "good", result }; // CHANGE
+            return { label: [label, ...bedRelationshipLabels(result.bedRelationships)].join("\n"), description: [result.crop.label, counts, result.offsetNotice, ...(result.warnings || []), ...bedRelationshipLabels(result.bedRelationships, true)].filter(Boolean).join("\n"), tone: result.status === "warning" || result.offsetOmittedPlantCount ? "warn" : "good", result }; // CHANGE
         } // CHANGE
 
         function renderBedOverlay(state, bed, modelValue) {
@@ -2112,7 +2137,7 @@ Draw.loadPlugin(function (ui) {
             state.spacingContextKey = key; state.spacingBase = base; // CHANGE
             const body = document.createElement('div'); state.spacingBody = body; // CHANGE
             const hint = document.createElement('div'); hint.style.cssText = 'font-size:11px;margin-bottom:6px;'; // CHANGE
-            hint.textContent = state.companionMode ? 'Spacing and offsets (cm). Companion crops share the chosen existing footprint.' : 'Spacing and offsets (cm). The footprint resizes to meet demand, limited by bed capacity.'; // CHANGE
+            hint.textContent = state.companionMode ? 'Spacing and offsets (cm). Companion crops share the chosen existing footprint.' : 'Spacing fits demand. Offsets expand the footprint as needed, limited by the bed\'s allowed overhang; plants beyond that limit are omitted.'; // CHANGE
             body.appendChild(hint); // CHANGE
             if (state.companionMode) { // CHANGE
                 const select = document.createElement('select'); select.setAttribute('aria-label', 'Companion footprint'); select.style.cssText = 'max-width:100%;margin-bottom:6px;'; // CHANGE
@@ -2174,7 +2199,7 @@ Draw.loadPlugin(function (ui) {
                     const next = Object.assign({}, base, result, { spacingSaveDefaults: state.spacingSaveDefaults, spacingDefaultRows: rows }); // CHANGE
                     setDraft(state, next); // CHANGE
                 } else { state.draft = null; state.targetFailure = state.noticeMessage; renderHud(state); renderTimelinePreview(state); } // CHANGE
-                const feedback = result.ok ? result.plantCount + ' plants · ' + formatKg(result.demandServedKg) + ' demand served' + (result.partialPlanting ? ' · Partial: bed capacity reached' : '') + (result.coverageChanges?.length ? '\n' + result.coverageChanges.join('\n') : '') : state.noticeMessage; // CHANGE
+                const feedback = result.ok ? result.plantCount + ' plants · ' + formatKg(result.demandServedKg) + ' demand served' + (result.partialPlanting ? ' · Partial: bed capacity reached' : '') + (result.offsetNotice ? '\n' + result.offsetNotice : '') + (result.coverageChanges?.length ? '\n' + result.coverageChanges.join('\n') : '') : state.noticeMessage; // CHANGE
                 const neighborCounts = result.ok && state.companionMode ? (preview?.rows || []).filter(row => !row.proposed).map(row => (row.label || row.cellId) + ': ' + row.groupPreview.committedCount + ' → ' + row.groupPreview.actual + ' plants').join('\n') : ''; // CHANGE
                 state.spacingEditorHandle?.setStatus(feedback + (neighborCounts ? '\n' + neighborCounts : '')); // CHANGE: live feedback includes the saved companion's count consequence too.
             } catch (error) { // CHANGE
@@ -2362,16 +2387,7 @@ Draw.loadPlugin(function (ui) {
                 let base = result.ok ? Object.assign({}, result) : buildBedResult(state, result.crop, result.bed, result.allocationContext, { ok: true }, 0, 0); // CHANGE
                 const scheduler = schedulerForCrop(state, base.crop), defaults = await scheduler.resolveAllocationDefaultStatus(base); // CHANGE
                 if (!isCurrent()) return; // CHANGE
-                if (!defaults.complete) { // CHANGE
-                    state.requiredDefaultsSetup = true; // CHANGE: stage-default notifications from this setup must not discard its accepted draft.
-                    const configured = await scheduler.openAllocationScheduleDialog(ui, Object.assign({}, base, { city: state.city, moduleCell: state.moduleCell, allocationYear: state.year, bedOccupancy: state.occupancy, companionAllocation: true }), { defaultStatus: defaults, requiredDefaults: defaults.missing, previewOnly: true, isCurrent, // CHANGE: first-time companion setup saves required records before its inline preview.
-                        revalidateDraft: candidate => recomputeDraftForSameBed(state, candidate) }); // CHANGE: companion configuration revalidates dates and overlaps before choosing its footprint.
-                    if (!configured || configured.action === 'cancel' || !isCurrent()) return; // CHANGE
-                    const edited = Object.assign({}, base, configured.draft); // CHANGE
-                    const context = await resolveAllocationContext(state, Object.assign({}, edited.crop, { allocationLifecycle: edited.lifecycle, allocationPlantResolution: edited.plantResolution }), base.bed); // CHANGE
-                    if (!context.ok) throw new Error(context.reason); // CHANGE
-                    base = Object.assign({}, edited, buildBedResult(state, edited.crop, base.bed, context, { ok: true }, 0, 0)); // CHANGE: retain reviewed lifecycle/default choices for the spacing preview.
-                } // CHANGE
+                if (!defaults) throw new Error('Unable to check crop defaults.'); // CHANGE: companions use resolved fallbacks; defaults editing is explicit.
                 if (!isCurrent()) return; // CHANGE
                 state.spacingBase = base; state.bedResults.set(cellId(base.bed), base); state.draft = null; // CHANGE
                 if (!state.companionMode) state.ordinarySpacingOverrides = state.spacingOverrides; // CHANGE: preserve independent crop edits when the companion target changes.
@@ -2384,24 +2400,18 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         async function beginCreate(state) {
+            if (state.closed || state.reviewing || state.committing) return; // CHANGE: reject repeated submissions before asynchronous validation.
             state.spacingEditorHandle?.commitSpacing?.(); // CHANGE: non-pointer submissions must correct spacing and await a fresh preview too.
             if (!state.draft || state.reviewing || state.spacingPending || state.spacingValid === false) return; // CHANGE
             const draft = state.draft, reviewRevision = state.historyRevision; // CHANGE: normal post-commit refresh still releases this review; history cancellation does not.
+            if (refreshOutdatedAllocation(state, draft)) return; // CHANGE
             state.reviewing = true; // CHANGE
             renderHud(state); // CHANGE
             try { // CHANGE: only one review/configuration operation may run for this proposal.
                 const defaults = await refreshAllocationDefaults(state, true); // CHANGE: the database, rather than an earlier preview or cached lookup, authorizes creation.
                 if (state.closed || state.draft !== draft) return; // CHANGE
-                if (!defaults?.complete) return; // CHANGE: missing/error states show setup links; creation never opens the scheduler implicitly.
-                const needsConfirmation = draft.status !== 'compatible' || draft.partialPlanting || (draft.warnings || []).length || !(draft.taskPreview || []).length; // CHANGE
-                if (!needsConfirmation) { // CHANGE: clean previews create directly, regardless of the old review-suppression preference.
-                    await createDraft(state, draft); // CHANGE
-                    return;
-                }
-                const reviewed = await showCreateReview(state, draft); // CHANGE
-                if (state.closed || state.draft !== draft) return; // CHANGE
-                if (reviewed && reviewed.action === "create") await createDraft(state, reviewed.draft);
-                else if (reviewed && reviewed.action === "scheduler") await openAllocationSchedulerAndPreview(state, reviewed.draft, { defaultStatus: defaults }); // CHANGE
+                if (!defaults) return; // CHANGE: lookup errors block creation; absent saved records do not.
+                await createDraft(state, draft); // CHANGE: warnings are visible beside Create; valid previews create in one click.
             } catch (error) { // CHANGE: preserve the accepted proposal when scheduling or creation fails.
                 if (!state.closed && state.historyRevision === reviewRevision) state.noticeMessage = error && error.message || "Unable to review this proposal."; // CHANGE
             } finally { if (state.historyRevision === reviewRevision) { state.reviewing = false; if (!state.closed) renderHud(state); } } // CHANGE: an obsolete review cannot unlock a newer one.
@@ -2409,7 +2419,7 @@ Draw.loadPlugin(function (ui) {
 
         async function openAllocationSchedulerAndPreview(state, draft, options = {}) { // CHANGE
             const version = state.draftVersion; // CHANGE: background badge updates do not cancel an accepted schedule edit. // CHANGE
-            const scheduler = schedulerForCrop(state, state.plan?.crops?.find(crop => String(crop.id) === String(state.selectedCropId))); // CHANGE
+            const scheduler = schedulerForCrop(state, draft.crop); // CHANGE: reopening setup retains this allocation's explicitly accepted definitions.
             if (!scheduler || typeof scheduler.openAllocationScheduleDialog !== "function") {
                 throw new Error('Allocation schedule setup is unavailable.'); // CHANGE: a setup action cannot silently become a creation action.
             }
@@ -2428,11 +2438,11 @@ Draw.loadPlugin(function (ui) {
                 revalidateDraft: candidate => recomputeDraftForSameBed(state, candidate) })); // CHANGE: lifecycle edits refresh capacity and coverage before Preview can be accepted.
             if (!edited || edited.action === "cancel") return;
             if (!isCurrent()) return; // CHANGE
-            const nextDraft = await recomputeDraftForSameBed(state, Object.assign({}, draft, edited.draft || edited));
+            const nextDraft = edited.draft?.defaultsFitError ? { ...draft, ...edited.draft, ok: false, reason: edited.draft.defaultsFitError } : await recomputeDraftForSameBed(state, Object.assign({}, draft, edited.draft || edited)); // CHANGE: do not resurrect an old preview after a successful save with no lifecycle fit.
             if (!isCurrent()) return; // CHANGE
             if (!nextDraft || !nextDraft.ok) {
-                state.noticeMessage = nextDraft && nextDraft.reason || "Edited schedule no longer fits the selected bed.";
-                if (options.requiredDefaults && nextDraft?.lifecycle?.ok) { // CHANGE: valid saved settings survive capacity failure; invalid lifecycle edits retain the previously accepted proposal.
+                state.noticeMessage = (edited.defaultsSaved ? 'Plant defaults saved. ' : '') + (nextDraft && nextDraft.reason || 'Edited schedule no longer fits the selected bed.'); // CHANGE
+                if (edited.defaultsSaved || options.requiredDefaults && nextDraft?.lifecycle?.ok) { // CHANGE: saved defaults invalidate the old preview; an unsaved invalid edit does not.
                     state.draft = null; state.spacingBase = nextDraft; state.bedResults.set(cellId(draft.bed), nextDraft); state.spacingValid = false; // CHANGE
                     state.lifecycleCache.clear(); state.bedResultCache.clear(); clearGhost(state); renderTimelinePreview(state); // CHANGE
                 } // CHANGE
@@ -2440,7 +2450,7 @@ Draw.loadPlugin(function (ui) {
                 await refreshAllocationDefaults(state, true); // CHANGE
                 return;
             }
-            state.noticeMessage = "Schedule updated. Review the preview before creating."; // CHANGE
+            state.noticeMessage = edited.defaultsSaved ? 'Plant defaults saved. Review the refreshed preview before creating.' : 'Schedule updated. Review the preview before creating.'; // CHANGE
             state.lifecycleCache.clear(); state.bedResultCache.clear(); // CHANGE: saved defaults invalidate fits without resetting the accepted crop-local draft.
             setDraft(state, nextDraft); // CHANGE
             await refreshAllocationDefaults(state, true); // CHANGE: Create becomes available only after the newly saved records are read back.
@@ -2450,6 +2460,7 @@ Draw.loadPlugin(function (ui) {
             const bed = draft && draft.bed;
             if (!bed) return Object.assign({}, draft, { ok: false, reason: "Selected bed is unavailable." });
             const crop = Object.assign({}, draft.crop || {}, {
+                allocationReferenceManifestId: draft.crop?.referenceManifestId, // CHANGE
                 cropId: String(draft.crop && (draft.crop.cropId || draft.crop.id) || state.selectedCropId || ""),
                 method: draft.methodId || draft.crop && draft.crop.method || "",
                 methodCategoryId: draft.methodCategoryId || draft.crop && draft.crop.methodCategoryId || "",
@@ -2482,84 +2493,18 @@ Draw.loadPlugin(function (ui) {
             });
         } // CHANGE: edited allocation drafts must be revalidated against the same bed.
 
-        async function showCreateReview(state, draft) {
-            const div = document.createElement("div");
-            div.style.cssText = "padding:14px;font:12px Arial,sans-serif;color:#111827;display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow:auto;";
-            const title = document.createElement("div");
-            title.style.cssText = "font-weight:700;font-size:15px;";
-            title.textContent = draft.status === "compatible" ? "Create Planting" : "Create Anyway";
-            div.appendChild(title);
-            [
-                draft.crop.label,
-                "Method " + (draft.lifecycle && draft.lifecycle.methodId || draft.crop.method || ""),
-                "Grown for " + (draft.lifecycle && draft.lifecycle.growthStageLabel || draft.crop.growthStageLabel || "Mature"),
-                "Start/sow " + (draft.actionStartISO || draft.lifecycle.startISO || ""),
-                draft.lifecycle.primaryDateISO && draft.lifecycle.primaryDateISO !== (draft.actionStartISO || draft.lifecycle.startISO || "") ? methodBedEntryLabel(draft.crop.method) + " " + draft.lifecycle.primaryDateISO : "",
-                draft.targetDemandStartISO ? "Targets demand " + draft.targetDemandStartISO + " to " + (draft.targetDemandEndISO || draft.targetDemandStartISO) : "",
-                String(draft.plantCount) + " plants",
-                draft.requestedPlantCount < draft.plantCount ? "Rounded from " + draft.requestedPlantCount + " plants to complete rows" : "", // CHANGE
-                draft.partialPlanting ? "Partial: " + draft.plantCount + " of " + draft.fullPlantCount + " plants fit in this bed" : "",
-                "Harvest " + draft.harvestStart + " to " + draft.harvestEnd,
-                "Serves " + formatKg(draft.demandServedKg),
-                "Bed: " + (getAttr(draft.bed, "label") || cellId(draft.bed))
-            ].filter(Boolean).forEach(text => {
-                const row = document.createElement("div");
-                row.textContent = text;
-                div.appendChild(row);
-            });
-            if (draft.coverageChanges?.length) { const coverage = document.createElement('div'); coverage.style.whiteSpace = 'pre-line'; coverage.textContent = draft.coverageChanges.join('\n'); div.appendChild(coverage); } // CHANGE
-            if ((draft.warnings || []).length) {
-                const warnings = document.createElement("div");
-                warnings.style.cssText = "border:1px solid #d97706;border-radius:6px;background:#fffbeb;color:#92400e;padding:8px;display:flex;flex-direction:column;gap:3px;";
-                (draft.warnings || []).forEach(warning => {
-                    const row = document.createElement("div");
-                    row.textContent = String(warning && warning.message || warning || "");
-                    warnings.appendChild(row);
-                });
-                div.appendChild(warnings);
-            }
-            const tasksTitle = document.createElement("div");
-            tasksTitle.style.cssText = "font-weight:700;margin-top:4px;";
-            tasksTitle.textContent = "Generated tasks";
-            div.appendChild(tasksTitle);
-            const taskList = document.createElement("div");
-            taskList.style.cssText = "border:1px solid #e5e7eb;border-radius:6px;padding:8px;background:#f9fafb;display:flex;flex-direction:column;gap:4px;";
-            (draft.taskPreview || []).forEach(task => {
-                const row = document.createElement("div");
-                row.textContent = [task.startISO, task.title].filter(Boolean).join(" - ");
-                taskList.appendChild(row);
-            });
-            if (!(draft.taskPreview || []).length) { // CHANGE: task-free creation is allowed with an explicit warning.
-                taskList.textContent = allocationTaskWarning(draft); // CHANGE
-                taskList.style.color = '#92400e';
-            } // CHANGE
-            div.appendChild(taskList);
-            // CHANGE: warnings always require confirmation; clean previews no longer need a suppression checkbox.
-            const buttons = document.createElement("div");
-            buttons.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
-            const edit = createButton("Edit", "open", "Open the scheduler to edit this proposed planting before creating it."); // CHANGE
-            const cancel = createButton("Cancel", "close"); // CHANGE: cancellation uses the dismissal variant.
-            const create = createButton(draft.status === "compatible" ? "Create" : "Create anyway", "add", draft.status === "compatible" ? "Create the reviewed planting and its scheduled tasks." : "Create the reviewed planting and tasks despite the compatibility warnings."); // CHANGE
-            buttons.appendChild(edit); // CHANGE: every allocation can unlock lifecycle settings while preserving its reviewed layout.
-            buttons.appendChild(cancel);
-            buttons.appendChild(create);
-            div.appendChild(buttons);
-            return await new Promise(resolve => {
-                cancel.addEventListener("click", function () { resolve(null); ui.hideDialog(); }); // CHANGE
-                edit.addEventListener("click", async function () {
-                    resolve({ action: "scheduler", draft }); ui.hideDialog(); // CHANGE: settle the action before the dialog close callback.
-                });
-                create.addEventListener("click", function () {
-                    resolve({ action: "create", draft }); ui.hideDialog(); // CHANGE
-                });
-                const cancelReview = () => { resolve(null); ui.hideDialog(); }; // CHANGE: history can dismiss this allocation-owned review.
-                state.cancelHistoryReview = cancelReview; // CHANGE
-                ui.showDialog(div, 560, 520, true, true, () => { if (state.cancelHistoryReview === cancelReview) state.cancelHistoryReview = null; resolve(null); }); // CHANGE
-            });
-        }
+        function refreshOutdatedAllocation(state, draft) { // CHANGE
+            const current = currentReferenceManifest(state);
+            if (!current || !draft?.bed || draft.crop.referenceManifestId === current) return false; // CHANGE
+            state.noticeMessage = 'Garden defaults changed. Review the refreshed planting preview before creating.';
+            state.lifecycleCache.clear(); state.bedResultCache.clear();
+            scheduleStateRefresh(state, true); // CHANGE
+            return true;
+        } // CHANGE
 
         async function createDraft(state, draft) {
             if (state.closed || state.spacingPending || state.spacingValid === false || state.draft !== draft || !draft.geometry || !draft.geometry.ok) return; // CHANGE: reject stale or invalid review results.
+            if (refreshOutdatedAllocation(state, draft)) return; // CHANGE
             const tiler = window.USL && window.USL.tiler;
             const tasks = window.USL && window.USL.tasks;
             if (!tiler || !tasks || typeof tasks.applySchedulerTaskReplacement !== "function") return;
@@ -2586,7 +2531,8 @@ Draw.loadPlugin(function (ui) {
                 if (preview.status !== 'ok' || preview.rows.some(row => row.groupPreview.actual !== (row.proposed ? draft.plantCount : draft.companionLayout.plantingCountOverrides[row.cellId]))) throw new Error('The planting capacity changed. Reopen the companion preview.'); // CHANGE
             } // CHANGE
             const defaults = await refreshAllocationDefaults(state, true); // CHANGE: a warning dialog or companion validation may outlive an earlier readiness check.
-            if (!defaults?.complete || state.closed || state.draft !== draft || state.spacingPending || state.spacingValid === false) return; // CHANGE
+            if (!defaults || state.closed || state.draft !== draft || state.spacingPending || state.spacingValid === false) return; // CHANGE: valid built-in fallbacks do not require saved records.
+            if (refreshOutdatedAllocation(state, draft)) return; // CHANGE: the last asynchronous lookup can overlap another defaults save.
             const editContext = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
             if (editContext && editContext.run('generated-content', { // NEW: creation, companion adjustments and generated tasks are one dependency group.
                 id: 'allocate-create:' + cellId(draft.bed), title: 'Create allocated planting', // NEW
@@ -2598,7 +2544,7 @@ Draw.loadPlugin(function (ui) {
                     const fresh = await recomputeDraftForSameBed(state, state.draft); // NEW
                     if (state.closed || state.draft !== originalDraft || model.getCell(cellId(state.moduleCell)) !== state.moduleCell || author !== window.Trellis?.users?.getCurrentUser?.()?.id) throw new Error('The allocation, document or user changed. Prepare a new preview.'); // NEW
                     if (!fresh.ok) throw new Error(fresh.reason || 'The planting no longer fits this bed.'); // NEW
-                    setDraft(state, fresh); return openAllocationSchedulerAndPreview(state, fresh); // NEW
+                    setDraft(state, fresh); state.noticeMessage = 'Planting preview refreshed. Review it before creating.'; renderHud(state); return true; // CHANGE: retry refreshes the inline preview without implicitly opening a scheduler.
                 }, deferredValue: false // NEW
             }, () => true) === false) return; // NEW: no source or task mutation occurs before successful preflight.
             state.committing = true; // CHANGE: graph notifications cannot replace a draft during its commit.
@@ -2693,6 +2639,7 @@ Draw.loadPlugin(function (ui) {
         function discardAllocationForHistory(state) { // CHANGE
             if (state.closed) return; // CHANGE
             state.awaitingBedSelection = true; state.targetBedId = ""; // CHANGE
+            state.refreshingDefaults = false; // CHANGE
             state.historyRevision++; state.draftVersion++; state.spacingRevision++; // CHANGE: reject schedule reviews and pending layout calculations.
             state.spacingOverrides = null; state.ordinarySpacingOverrides = null; state.spacingSaveDefaults = false; // CHANGE
             state.spacingBody = null; state.spacingEditorHandle = null; state.spacingContextKey = ""; state.spacingBase = null; // CHANGE
@@ -2743,6 +2690,13 @@ Draw.loadPlugin(function (ui) {
             }; // CHANGE
             window.addEventListener('usl:cropOverhangSaved', overhangRefresh); // CHANGE
             state.cleanups.push(() => window.removeEventListener('usl:cropOverhangSaved', overhangRefresh)); // CHANGE
+            const referencesChanged = event => { // CHANGE
+                if (String(event.detail?.gardenId) !== cellId(state.moduleCell)) return;
+                state.lifecycleCache.clear(); state.bedResultCache.clear();
+                if (!state.requiredDefaultsSetup && !state.committing) scheduleStateRefresh(state, true); // CHANGE
+            }; // CHANGE
+            window.addEventListener('trellisReferencesChanged', referencesChanged); // CHANGE
+            state.cleanups.push(() => window.removeEventListener('trellisReferencesChanged', referencesChanged)); // CHANGE
             const undoManager = ui && ui.editor && ui.editor.undoManager; // CHANGE
             if (undoManager && undoManager.addListener) { // CHANGE
                 const historyRefresh = () => discardAllocationForHistory(state); // CHANGE
@@ -2765,6 +2719,12 @@ Draw.loadPlugin(function (ui) {
                 const modelRefresh = function (sender, event) { // CHANGE
                     if (graph.__undoSuppressDepth > 0 || state.committing) return; // CHANGE
                     const edit = event && event.getProperty && event.getProperty("edit"); // CHANGE
+                    if (state.requiredDefaultsSetup && edit?.changes?.length && edit.changes.every(change => { // CHANGE: own proposal/acceptance writes invalidate caches without discarding their allocation.
+                        if (change.cell !== state.moduleCell || !change.value?.cloneNode || !change.previous?.cloneNode) return false; // CHANGE
+                        const before = change.previous.cloneNode(true), after = change.value.cloneNode(true), core = window.TrellisReferenceCore; // CHANGE
+                        for (const key of [core?.ATTR, core?.PROPOSALS, ...(core?.CATALOGS || []), 'trellis_reference_operations_json'].filter(Boolean)) { before.removeAttribute(key); after.removeAttribute(key); } // CHANGE
+                        return before.isEqualNode(after); // CHANGE
+                    })) { state.lifecycleCache.clear(); state.bedResultCache.clear(); return; } // CHANGE
                     if (edit && (edit.changes || []).some(allocationEditAffectsPlanning)) refresh(); // CHANGE
                 }; // CHANGE
                 model.addListener(mxEvent.CHANGE, modelRefresh); // CHANGE

@@ -16,10 +16,10 @@ function fixture(t) { // NEW
     graph.isSpecialColor = () => false;
     graph.convertValueToString = cell => cell?.getAttribute?.('label') || '';
     const editor = new w.mxEventSource(); Object.assign(editor, { graph, undoManager: undo });
-    const actions = new Map(), menu = { funct() {} }, file = {};
+    const actions = new Map(), menu = { funct() {} }, menuItems = [], file = {}; // CHANGE: inspect the composed menu, which other production plugins also extend.
     const ui = { editor, getCurrentFile: () => file, getFileData: () => w.mxUtils.getXml(new w.mxCodec().encode(model)), hideDialog() {},
         actions: { get: key => actions.get(key), addAction(key, funct) { const action = { funct, setToggleAction() {}, setSelectedCallback(fn) { action.selected = fn; } }; actions.set(key, action); return action; } },
-        menus: { get: () => menu, addMenuItems() {} } };
+        menus: { get: () => menu, addMenuItems(_menu, items) { menuItems.push(...items); } } }; // CHANGE
     w.Draw = { loadPlugin: callback => callback(ui) };
     load('js/trellis-permission-core.js'); // NEW: mirror the production dependency order.
     load('plugins/garden_planner_plugins/Trellis_Users.js');
@@ -30,7 +30,7 @@ function fixture(t) { // NEW
     const value = attrs => { const node = w.mxUtils.createXmlDocument().createElement('object'); for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val)); return node; };
     const create = (id, attrs = {}, parent) => graph.insertVertex(parent || graph.getDefaultParent(), id, value({ label: id, ...attrs }), 30, 30, 100, 60);
     const patch = (cell, attrs) => { const node = cell.value.cloneNode(true); for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val)); model.setValue(cell, node); };
-    return { w, graph, model, undo, users, ui, actions, create, patch, context: graph.__trellisEditContext, badge: graph.__trellisObjectAttribution, advance(ms = 60000) { time += ms; }, load };
+    return { w, graph, model, undo, users, ui, actions, menu, menuItems, create, patch, context: graph.__trellisEditContext, badge: graph.__trellisObjectAttribution, advance(ms = 60000) { time += ms; }, load }; // CHANGE
 }
 
 test('unselected content edits share Change Map facts, while maintenance and no-ops preserve them', t => { // NEW
@@ -91,12 +91,15 @@ test('deferred automation is coalesced and canceled when its actor or object dis
 test('attribution toggle is local per user; badges are bounded, escaped and read-only', t => { // NEW
     const h = fixture(t), cell = h.create('object', { label: '<img src=x>' }); h.graph.setSelectionCell(cell);
     const before = h.ui.getFileData(), action = h.actions.get('trellisShowObjectAttribution'); h.badge.render();
+    h.menu.funct({}, null); assert.equal(h.menuItems.includes('trellisShowObjectAttribution'), false); assert.equal(action.label, 'Show authorship'); // NEW: the retained action has no duplicate menu entry.
+    let notifications = 0; h.graph.addListener('trellisObjectAttributionChanged', () => { notifications++; assert.equal(action.selected(), h.badge.enabled()); }); // NEW
     assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 1);
     assert.match(h.w.document.querySelector('[data-trellis-attribution]').textContent, /Created by Alice/);
     assert.match(h.w.document.querySelector('[data-trellis-attribution]').getAttribute('aria-label'), /Last edited by Alice/);
     action.funct(); assert.equal(h.badge.enabled(), false); assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 0);
     h.w.dispatchEvent(new h.w.CustomEvent('trellisUsersSessionChanged')); assert.equal(h.badge.enabled(), false);
     action.funct(); assert.equal(h.badge.enabled(), true); assert.equal(h.ui.getFileData(), before);
+    assert.equal(notifications, 2); // NEW: consumers refresh after each completed preference update.
     assert.equal(h.w.TrellisObjectAttribution.relativeTime(null), 'time unknown');
     cell.value.removeAttribute('createdByUserId'); cell.value.removeAttribute('lastEditedByUserId');
     assert.match(h.badge.description(cell)[0], /Unknown/);

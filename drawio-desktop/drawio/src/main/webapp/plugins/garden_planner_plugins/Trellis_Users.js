@@ -3019,7 +3019,7 @@ Draw.loadPlugin(function (ui) {
     /** Delegate only actual reference-field changes already accepted by the existing domain guard. */ // NEW
     function referencePermissionEffects(changes) { // NEW
         const reference = window.TrellisReferenceCore, guard = graph.__trellisReferences; if (!reference || !guard) return new Set(); // NEW
-        const fields = new Set([reference.ATTR, reference.PROPOSALS, ...reference.CATALOGS]); // NEW
+        const fields = new Set([reference.ATTR, reference.PROPOSALS, ...reference.CATALOGS, ...reference.GARDEN_DEFAULT_ATTRIBUTES]); // CHANGE
         return new Set(changes.filter(change => { const names = changedAttributeNames(change); return names.length && names.every(name => fields.has(name)) && guard.changeAllowed(change, {}) === true; }).map(change => permissionFacts(cellFromChange(change)).key)); // NEW
     } // NEW
 
@@ -3054,7 +3054,7 @@ Draw.loadPlugin(function (ui) {
                 for (let i = 0; i < changes.length; i++) if (!(seedEffects.size && cellFromChange(changes[i]) && seedEffects.has(permissionFacts(cellFromChange(changes[i])).key) && changedAttributeNames(changes[i]).length === 1 && changedAttributeNames(changes[i])[0] === 'trellis_seeds_json') && !changeAllowed(changes[i], context)) { logDeniedChange(changes[i], i); rejectEdit(edit, 'Change rejected by Trellis user permissions.', { cell: cellFromChange(changes[i]) }); return; } // CHANGE
             } // CHANGE
             const referenceEffects = referencePermissionEffects(pending); // CHANGE
-            const result = window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { policy: priorPolicy, seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)), referenceChangeAllowed: (old, next, names) => { const core = window.TrellisReferenceCore; return referenceEffects.has(old.key) && !!(old.attributes[core.ATTR] || next.attributes[core.ATTR] || old.attributes[core.PROPOSALS] || next.attributes[core.PROPOSALS]) && names.every(name => [core.ATTR, core.PROPOSALS, ...core.CATALOGS].includes(name)); }, commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false }); // NEW
+            const result = window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { policy: priorPolicy, seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)), referenceChangeAllowed: (old, next, names) => { const core = window.TrellisReferenceCore; return referenceEffects.has(old.key) && names.every(name => [...core.GARDEN_DEFAULT_ATTRIBUTES, core.ATTR, core.PROPOSALS, ...core.CATALOGS].includes(name)); }, commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false }); // CHANGE
             if (!result.allowed) { rejectEdit(edit, result.reason, { cell: cellFromChange(changes[0]) }); return; } // NEW
             if (!graph[INTERNAL_FLAG]) stampAcceptedActorMetadata(edit, changes); // CHANGE
         } catch (_) { rejectEdit(edit, 'Invalid permission data.', { cell: cellFromChange(changes[0]) }); } finally { permissionOperation = null; permissionTransaction = null; operationFacts = null; } // CHANGE
@@ -5284,6 +5284,7 @@ Draw.loadPlugin(function (ui) {
         canMoveTask,
         canEditTaskDetails,
         effectiveCapabilitiesForCell,
+        directCapabilitiesForCell, // CHANGE: default saves require a grant independent of administrator rank.
         getAccessSummary,
         withActorMetadata,
         listUsers,

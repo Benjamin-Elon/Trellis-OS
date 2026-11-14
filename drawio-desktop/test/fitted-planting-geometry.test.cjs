@@ -50,9 +50,12 @@ test('offset-aware demand fitting agrees with committed circles on both axes and
     const api = loadFittedPlantingGeometry(); // CHANGE
     for (const axis of ['width', 'height']) for (const rotation of [0, 37, 90]) for (const [x, y] of [[0, 0], [-25, 12], [35, -40], [2.5, 7.25]]) { // CHANGE
         const proposal = api.proposePlantingGeometry(input({ bedCell: bed(300, 300, rotation), plantCount: 17, fitAxisOverride: axis, offsetXCm: x, offsetYCm: y })); // CHANGE
-        assert.equal(proposal.ok, true, JSON.stringify({ axis, rotation, x, y })); // CHANGE
-        assert.ok(proposal.plantCount >= 17); assert.equal(proposal.slots.length, proposal.plantCount); // CHANGE
+        assert.equal(proposal.ok, proposal.plantCount > 0, JSON.stringify({ axis, rotation, x, y })); // CHANGE: an offset can temporarily remove every plant from a small baseline section.
+        const baseline = api.proposePlantingGeometry(input({ bedCell: bed(300, 300, rotation), plantCount: 17, fitAxisOverride: axis })); // CHANGE: offsets may omit original plants but cannot recruit replacement rows.
+        assert.equal(proposal.fittedPlantCount, baseline.plantCount); assert.ok(proposal.fittedPlantCount >= 17); // CHANGE
+        assert.equal(proposal.plantCount + proposal.offsetOmittedPlantCount, baseline.plantCount); assert.equal(proposal.slots.length, proposal.plantCount); // CHANGE
         close(proposal.layoutOffsetXCm, x); close(proposal.layoutOffsetYCm, y); // CHANGE
+        if (!proposal.ok) { assert.equal(proposal.reason, 'offset_outside_bed'); continue; } // CHANGE
         const group = api.createPlantingFromProposal({ moduleCell: { getAttribute: () => null }, proposal }); // CHANGE
         const stats = api.classifyPlantingSlots(group, api.toPx(20), api.toPx(30), api.groupLabelMetrics(group).bandPx, api.readDisabledSet(group)); // CHANGE
         assert.equal(stats.actual, proposal.plantCount); assert.equal(Number(group.attrs.plant_count), proposal.plantCount); // CHANGE
@@ -64,7 +67,7 @@ test('offset-aware demand fitting agrees with committed circles on both axes and
     } // CHANGE
 }); // CHANGE
 
-test('offset-aware fitting reports reduced capacity, grows to demand, and recovers from extreme offsets', () => { // CHANGE
+test('offsets preserve baseline capacity, grow only for shifted plants, and recover from extreme offsets', () => { // CHANGE
     const api = loadFittedPlantingGeometry(); // CHANGE
     const request = input({ bedCell: bed(300, 300), fitAxisOverride: 'width', offsetXCm: -25, offsetYCm: 12 }); // CHANGE
     const small = api.proposePlantingGeometry({ ...request, plantCount: 7 }); // CHANGE
@@ -73,12 +76,98 @@ test('offset-aware fitting reports reduced capacity, grows to demand, and recove
     const tooMany = api.proposePlantingGeometry({ ...request, plantCount: 10000 }); // CHANGE
     assert.equal(tooMany.ok, false); assert.ok(tooMany.capacity > 0); // CHANGE
     const partial = api.proposePlantingGeometry({ ...request, plantCount: tooMany.capacity }); // CHANGE
-    assert.equal(partial.ok, true); assert.equal(partial.plantCount, tooMany.capacity); // CHANGE
+    assert.equal(partial.ok, true); assert.equal(partial.fittedPlantCount, tooMany.capacity); // CHANGE
+    assert.equal(partial.plantCount, 165); assert.equal(partial.offsetOmittedPlantCount, 22); // CHANGE: known bed-edge losses are not replaced to fill the original recommendation.
     for (const offset of [-100000, 100000]) { // CHANGE
         const none = api.proposePlantingGeometry({ ...request, offsetXCm: offset }); // CHANGE
-        assert.equal(none.ok, false); assert.equal(none.capacity, 0); assert.equal(none.slots.length, 0); // CHANGE
+        assert.equal(none.ok, false); assert.equal(none.capacity, tooMany.capacity); assert.equal(none.slots.length, 0); // CHANGE
+        assert.equal(none.reason, 'offset_outside_bed'); assert.equal(none.offsetOmittedPlantCount, none.fittedPlantCount); // CHANGE
     } // CHANGE
     assert.equal(api.proposePlantingGeometry({ ...request, offsetXCm: 0, offsetYCm: 0 }).ok, true); // CHANGE
+}); // CHANGE
+
+/** Screenshot fixture uses centimeters explicitly rather than the harness's model-pixel bed defaults. */ // CHANGE
+function kaleAllocation(api, overrides = {}) { // CHANGE
+    return input({ bedCell: bed(api.toPx(100), api.toPx(200)), plantCount: 3, spacingXCm: 45, spacingYCm: 60, vegDiameterCm: 60, allowedOverhangPct: 30, ...overrides }); // CHANGE
+} // CHANGE
+
+test('one centimeter of Y offset retains four kale plants and expands only one centimeter', () => { // CHANGE
+    const api = loadFittedPlantingGeometry(), request = kaleAllocation(api); // CHANGE
+    const baseline = api.proposePlantingGeometry(request); // CHANGE
+    assert.deepEqual(api.proposePlantingGeometry({ ...request, offsetXCm: 0, offsetYCm: 0 }), baseline); // CHANGE
+    const shifted = api.proposePlantingGeometry({ ...request, offsetYCm: 1 }); // CHANGE
+    assert.equal(baseline.plantCount, 4); assert.equal(shifted.plantCount, 4); assert.equal(shifted.rows, 2); // CHANGE
+    assert.equal(shifted.capacity, 6); assert.equal(shifted.fittedPlantCount, 4); assert.equal(shifted.offsetOmittedPlantCount, 0); // CHANGE
+    close((baseline.geometry.height - 8 - baseline.labelBandPx) / api.toPx(1), 120); // CHANGE
+    close((shifted.geometry.height - 8 - shifted.labelBandPx) / api.toPx(1), 121); // CHANGE
+    shifted.slots.forEach((slot, index) => { // CHANGE
+        const before = api.modelPointForLocalPoint(baseline.geometry, baseline.slots[index], 0), after = api.modelPointForLocalPoint(shifted.geometry, slot, 0); // CHANGE
+        close(after.x, before.x); close(after.y - before.y, api.toPx(1)); // CHANGE
+    }); // CHANGE
+    api.proposePlantingGeometry({ ...request, offsetYCm: 120 }); // CHANGE: repeated edits must not mutate the zero-offset baseline or accumulate rounding.
+    assert.deepEqual(api.proposePlantingGeometry(request), baseline); // CHANGE
+}); // CHANGE
+
+test('kale spacing across maximum-row thresholds retains a demand-sized footprint', () => { // CHANGE
+    const api = loadFittedPlantingGeometry(); // CHANGE
+    for (const [spacing, length, capacity] of [[78, 156, 6], [79, 158, 4], [80, 160, 4]]) { // CHANGE
+        const proposal = api.proposePlantingGeometry(kaleAllocation(api, { spacingYCm: spacing, offsetXCm: 0, offsetYCm: 0 })); // CHANGE
+        assert.equal(proposal.plantCount, 4); assert.equal(proposal.rows, 2); assert.equal(proposal.capacity, capacity); // CHANGE
+        close((proposal.geometry.height - 8 - proposal.labelBandPx) / api.toPx(1), length); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('expanding offset frames preserve exact plant movement across fit axes, rotations and overhang limits', () => { // CHANGE
+    const api = loadFittedPlantingGeometry(); // CHANGE
+    for (const rotation of [0, 37, 90, -30]) for (const fitAxis of ['width', 'height']) for (const percentage of [0, 30, 50]) { // CHANGE
+        const vertical = fitAxis === 'width', sx = vertical ? 45 : 60, sy = vertical ? 60 : 45; // CHANGE
+        const request = kaleAllocation(api, { bedCell: bed(api.toPx(vertical ? 100 : 200), api.toPx(vertical ? 200 : 100), rotation), fitAxisOverride: fitAxis, spacingXCm: sx, spacingYCm: sy, allowedOverhangPct: percentage }); // CHANGE
+        const baseline = api.proposePlantingGeometry(request), offset = { x: vertical ? 0 : 1.25, y: vertical ? 1.25 : 0 }; // CHANGE
+        const shifted = api.proposePlantingGeometry({ ...request, offsetXCm: offset.x, offsetYCm: offset.y }); // CHANGE
+        const expected = percentage === 30 ? 4 : 3; // CHANGE: row capacities are one, two and three plants at 0%, 30% and 50% overhang respectively.
+        assert.equal(shifted.plantCount, expected); assert.equal(shifted.fittedPlantCount, expected); // CHANGE
+        const angle = rotation * Math.PI / 180, dx = api.toPx(offset.x * Math.cos(angle) - offset.y * Math.sin(angle)), dy = api.toPx(offset.x * Math.sin(angle) + offset.y * Math.cos(angle)); // CHANGE
+        shifted.slots.forEach((slot, index) => { // CHANGE
+            const before = api.modelPointForLocalPoint(baseline.geometry, baseline.slots[index], rotation), after = api.modelPointForLocalPoint(shifted.geometry, slot, rotation); // CHANGE
+            close(after.x - before.x, dx); close(after.y - before.y, dy); // CHANGE
+        }); // CHANGE
+        const group = api.createPlantingFromProposal({ moduleCell: { getAttribute: () => null }, proposal: shifted }); // CHANGE
+        assert.equal(Number(group.attrs.plant_count_actual), expected); // CHANGE
+        const footprint = api.readPlantingFootprint(group); // CHANGE
+        for (const key of ['x', 'y', 'width', 'height', 'rotation']) close(footprint[key], shifted.plantingRect[key]); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('bed-edge omissions restore after serialization while expansion-only and manually disabled slots stay disabled', () => { // CHANGE
+    const api = loadFittedPlantingGeometry(), request = kaleAllocation(api, { offsetYCm: 120 }); // CHANGE
+    const proposal = api.proposePlantingGeometry(request); // CHANGE
+    assert.equal(proposal.ok, true); assert.equal(proposal.fittedPlantCount, 4); assert.equal(proposal.plantCount, 2); assert.equal(proposal.offsetOmittedPlantCount, 2); // CHANGE
+    const group = api.createPlantingFromProposal({ moduleCell: { getAttribute: () => null }, proposal }); // CHANGE
+    assert.equal(Number(group.attrs.plant_count_actual), 2); // CHANGE
+    assert.equal(api.readDisabledSet(group).has('1,0'), false); assert.equal(api.readDisabledSet(group).has('2,0'), true); // CHANGE
+    const saved = JSON.parse(JSON.stringify({ attrs: group.attrs, geometry: group.geometry })); // CHANGE
+    const reopened = { ...saved, getAttribute(key) { return this.attrs[key]; }, getGeometry() { return this.geometry; } }; // CHANGE
+    const classify = () => api.classifyPlantingSlots(reopened, api.toPx(45), api.toPx(60), api.groupLabelMetrics(reopened).bandPx, api.readDisabledSet(reopened)); // CHANGE
+    assert.equal(classify().actual, 2); reopened.attrs.layout_offset_y_cm = '0'; assert.equal(classify().actual, 4); // CHANGE
+    const disabled = JSON.parse(reopened.attrs.disabled_plants); disabled.push([0, 0]); reopened.attrs.disabled_plants = JSON.stringify(disabled); // CHANGE
+    reopened.attrs.layout_offset_y_cm = '120'; assert.equal(classify().actual, 1); // CHANGE
+    reopened.attrs.layout_offset_y_cm = '0'; assert.equal(classify().actual, 3); assert.ok(api.readDisabledSet(reopened).has('0,0')); // CHANGE
+    const negative = api.proposePlantingGeometry({ ...request, offsetYCm: -1 }); // CHANGE
+    assert.equal(negative.plantCount, 2); assert.equal(negative.activeRows.first, 1); // CHANGE
+    const empty = api.proposePlantingGeometry({ ...request, offsetYCm: -120 }); // CHANGE
+    assert.equal(empty.ok, false); assert.equal(empty.reason, 'offset_outside_bed'); assert.equal(empty.capacity, 6); // CHANGE
+}); // CHANGE
+
+test('offset occupancy is reevaluated without selecting another placement', () => { // CHANGE
+    const api = loadFittedPlantingGeometry(), request = kaleAllocation(api); // CHANGE
+    const baseline = api.proposePlantingGeometry(request), rect = baseline.plantingRect; // CHANGE
+    const existing = occupancy({ x: rect.x, y: rect.y + rect.height + api.toPx(0.25), width: rect.width, height: api.toPx(10) }, { conflictKind: 'incompatible' }); // CHANGE
+    const initial = api.proposePlantingGeometry({ ...request, occupancy: [existing] }); // CHANGE
+    assert.equal(initial.conflicts.length, 0); // CHANGE
+    const shifted = api.proposePlantingGeometry({ ...request, offsetYCm: 1, occupancy: [existing] }); // CHANGE
+    assert.equal(shifted.plantCount, 4); assert.equal(shifted.conflicts.length, 1); assert.equal(shifted.status, 'warning'); // CHANGE
+    close(shifted.plantingRect.y - initial.plantingRect.y, api.toPx(1)); // CHANGE
+    assert.equal(shifted.geometry.y, initial.geometry.y); // CHANGE
 }); // CHANGE
 
 test('small offsets move circles within the bed-fitted frame instead of being cancelled by placement', () => { // CHANGE

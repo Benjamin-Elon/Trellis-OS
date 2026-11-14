@@ -5663,7 +5663,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Escape') ui.hideDialog();
         });
 
-        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, datesEditableAtOpen ? 310 : 230, true, true, { title: 'Task card', reopen: cell => showEditCardDialogImpl(cell, true), cells: [card], save: applyCardEdit }); // CHANGE
+        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, datesEditableAtOpen ? 310 : 230, true, true, { recovery: { id: 'task-card', fields: { note: noteInput, startDate: startInput, seedQuantity: seedQuantityInput }, groups: [['startDate', 'seedQuantity']] }, title: 'Task card', reopen: cell => showEditCardDialogImpl(cell, true), cells: [card], save: applyCardEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -5954,7 +5954,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         buttons.appendChild(cancel);
         buttons.appendChild(save);
         div.appendChild(buttons);
-        hoursEditor = taskDialogs.showTaskManagerDialog(div, 660, 600, true, true, { title: 'Board work hours', reopen: cell => showEditHoursDialogImpl(cell, true), cells: [board], save: applyWeekHours }); // CHANGE
+        hoursEditor = taskDialogs.showTaskManagerDialog(div, 660, 600, true, true, { recovery: { id: 'board-hours', context: { weekStart }, fields: () => Object.fromEntries(rows.flatMap(row => [['closed_' + row.kind + row.index, row.closed], ['start_' + row.kind + row.index, row.start], ['end_' + row.kind + row.index, row.end]])), groups: rows.map(row => ['closed_' + row.kind + row.index, 'start_' + row.kind + row.index, 'end_' + row.kind + row.index]) }, title: 'Board work hours', reopen: cell => showEditHoursDialogImpl(cell, true), cells: [board], save: applyWeekHours }); // CHANGE
     }
 
     function showEditDayHoursDialogImpl(board, laneKey, transitionResolved = false) {
@@ -6021,7 +6021,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         buttons.appendChild(cancel);
         buttons.appendChild(save);
         div.appendChild(buttons);
-        hoursEditor = taskDialogs.showTaskManagerDialog(div, 360, 210, true, true, { title: 'Day work hours', reopen: cell => showEditDayHoursDialogImpl(cell, laneKey, true), cells: [board], save: applyDayHours }); // CHANGE
+        hoursEditor = taskDialogs.showTaskManagerDialog(div, 360, 210, true, true, { recovery: { id: 'day-hours', context: { laneKey, weekStart: editState.weekStart }, fields: { closed, start, end }, groups: [['closed', 'start', 'end']] }, title: 'Day work hours', reopen: cell => showEditDayHoursDialogImpl(cell, laneKey, true), cells: [board], save: applyDayHours }); // CHANGE
     }
 
     function saveBoardWeekWorkHours(board, weekStart, weeks, nextDefaults, nextWeek) {
@@ -7818,7 +7818,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Enter') saveButton.click();
             if (evt.key === 'Escape') ui.hideDialog();
         });
-        bulkEditor = taskDialogs.showTaskManagerDialog(div, 460, dateEditable.length ? 260 : 230, true, true, { title: 'Selected tasks', reopen: () => showBulkEditCardsDialogImpl(selected.map(cell => model.getCell(cell.id)).filter(Boolean), true), cells: selected, save: applyBulkEdit }); // CHANGE
+        bulkEditor = taskDialogs.showTaskManagerDialog(div, 460, dateEditable.length ? 260 : 230, true, true, { recovery: { id: 'bulk-tasks', context: { ids: selected.map(cell => String(cell.id)) }, fields: { replaceNote: noteCheck, note: noteInput, setStartDate: dateCheck, startDate: startInput }, groups: [['replaceNote', 'note'], ['setStartDate', 'startDate']] }, title: 'Selected tasks', reopen: () => showBulkEditCardsDialogImpl(selected.map(cell => model.getCell(cell.id)).filter(Boolean), true), cells: selected, save: applyBulkEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -7833,6 +7833,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
+    window.TrellisEditingHolds?.defineRecoveryAdapter('task-card', (_draft, cell) => showEditCardDialogImpl(cell, true)); // NEW
+    window.TrellisEditingHolds?.defineRecoveryAdapter('board-hours', (draft, cell) => { if (getSelectedWeekStart(cell) !== draft.recovery.context.weekStart) throw new Error('The selected week changed. Select the original week before recovering its hours.'); return showEditHoursDialogImpl(cell, true); }); // NEW
+    window.TrellisEditingHolds?.defineRecoveryAdapter('day-hours', (draft, cell) => { if (getSelectedWeekStart(cell) !== draft.recovery.context.weekStart) throw new Error('The selected week changed. Select the original week before recovering its hours.'); return showEditDayHoursDialogImpl(cell, draft.recovery.context.laneKey, true); }); // NEW
+    window.TrellisEditingHolds?.defineRecoveryAdapter('bulk-tasks', draft => showBulkEditCardsDialogImpl(draft.recovery.context.ids.map(id => model.getCell(id)).filter(Boolean), true)); // NEW
     const taskDialogs = createTaskDialogRuntime({
         ui,
         document,
@@ -8469,6 +8473,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         let planningSignature = '', planningCard = null, planningHold = null, planningTransition = false; // CHANGE // CHANGE
 
         /** Keep an open checkbox draft and keyboard focus during unrelated graph/view refreshes. */ // NEW
+        window.TrellisEditingHolds?.defineRecoveryAdapter('task-planning', (_draft, cell) => { planningHold = null; planningSignature = ''; renderPlanningControls(cell); graph.setSelectionCell(cell); }); // NEW
         function renderPlanningControls(card) { // CHANGE
             if (planningHold?.frozen?.()) return; // CHANGE: model updates must not replace a retained planning draft.
             if (!card || !graph.__trellisEquipment) { if (!planningHold?.dirty?.()) { planningHold?.dispose(true); planningHold = null; } planning.style.display = planningHold?.dirty?.() ? 'flex' : 'none'; planningSignature = ''; planningCard = null; return; } // CHANGE
@@ -8579,6 +8584,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             planning.appendChild(tools); // CHANGE
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
             planningHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
+                recovery: { id: 'task-planning', capture: () => ({ equipmentIds: [...draft] }) }, // NEW
                 kind: 'object-form', title: 'Task planning', element: planning, targets: [JSON.stringify([pageId, String(card.id)])], // CHANGE
                 capture: () => ({ pageId, objectId: String(card.id), equipmentIds: [...draft] }), // CHANGE
                 restore: baseline => { draft.clear(); for (const id of baseline?.equipmentIds || []) draft.add(id); planning.querySelectorAll('input[type="checkbox"]').forEach(field => { field.checked = draft.has(field.value); }); updateEstimate(); }, // CHANGE

@@ -354,7 +354,7 @@ test('allocation reusable task defaults persist actual rules rather than dated t
 });
 
 /** Reference-data bridge exercises real template resolution and the complete scheduler, without Electron or a database write. */ // CHANGE
-function allocationSchedulerFixture({ varietyTemplate = null, plantTemplate = null, varietyOverrides = {}, relationships = [], neighbors = [], setDefault = null, trackDefaultWrites = false, missingMethod = false, growthStages = [] } = {}) { // CHANGE: stateful defaults exercise the required-save/readiness loop through real model services.
+function allocationSchedulerFixture({ varietyTemplate = null, plantTemplate = null, varietyOverrides = {}, relationships = [], neighbors = [], setDefault = null, trackDefaultWrites = false, missingMethod = false, growthStages = [], nativeGraph = null } = {}) { // CHANGE: recipe persistence can exercise native commits while retaining deterministic legacy SQL fixtures.
     let plant, city;
     const writes = [];
     const queries = [];
@@ -391,7 +391,7 @@ function allocationSchedulerFixture({ varietyTemplate = null, plantTemplate = nu
             return { rows };
         }
     };
-    const api = loadSchedulerHooks({ dbBridge });
+    const api = loadSchedulerHooks({ dbBridge, graph: nativeGraph || undefined }); // CHANGE
     plant = makePlant(api, { plant_name: 'Lettuce', default_planting_method: missingMethod ? null : method.method_id, default_planting_method_category: method.method_category_id, spacing_cm: 30 }); // CHANGE
     city = makeCity(api); city.city_id = 1;
     const moduleCell = { id: 'module', getAttribute: () => null };
@@ -401,12 +401,112 @@ function allocationSchedulerFixture({ varietyTemplate = null, plantTemplate = nu
     const model = { getParent: cell => cell?.parent || null, getRoot: () => rootCell, getCell: id => neighbors.find(cell => cell.id === id) || null, // CHANGE
         getChildCount: cell => cell?.children?.length || 0, getChildAt: (cell, index) => cell.children[index], beginUpdate() { graphWrites++; }, endUpdate() {}, execute() { graphWrites++; } };
     const graph = { getModel: () => model, getSelectionCell: () => bed, __trellisBedSuccessionNavigator: { getSelectedClusterOccupancy: () => ({ items: [] }) } };
-    const ui = { editor: { graph }, showDialog(node, width, height, modal, closable, close) { dialog = node; onClose = close; api.__testWindow.document.body.appendChild(node); }, hideDialog() { dialog?.remove(); onClose?.(); } };
+    const ui = { editor: { graph: nativeGraph || graph }, showDialog(node, width, height, modal, closable, close) { dialog = node; onClose = close; api.__testWindow.document.body.appendChild(node); }, hideDialog() { dialog?.remove(); onClose?.(); } }; // CHANGE
     const draft = { allocationYear: 2026, moduleCell, bed, bedProfile: null, city,
         crop: { plantId: '1', varietyId: '7', label: 'Lettuce - Test variety', method: method.method_id },
         plantResolution: { ok: true, plant, plantId: '1', varietyId: '7', varietyName: 'Test variety' }, actionStartISO: '2026-04-01', targetDemandStartISO: '2026-05-01', targetDemandEndISO: '2026-05-08' }; // CHANGE
     return { api, plant, city, ui, draft, writes, queries, defaultFailure, getOverrides: () => varietyOverrides, getDialog: () => dialog, getGraphWrites: () => graphWrites }; // CHANGE
 } // CHANGE
+
+/** Open the explicit defaults editor with a real demand-derived lifecycle. */ // CHANGE
+async function editableAllocationDefaults(fixture, extra = {}) { // CHANGE
+    const methodId = fixture.draft.crop.method, methodCategoryId = methodId.split('.')[0]; // CHANGE
+    fixture.draft.lifecycle = await fixture.api.proposeLifecycle({ plant: fixture.plant, city: fixture.city, primaryDateISO: fixture.draft.actionStartISO, methodId, methodCategoryId, seasonStartYear: 2026 }); // CHANGE
+    const pending = fixture.api.openAllocationScheduleDialog(fixture.ui, fixture.draft, { editDefaults: true, ...extra }); // CHANGE
+    const dialog = await waitForSchedulerDialog(fixture); // CHANGE
+    await waitForAllocationState(() => dialog.getAttribute('data-allocation-defaults-ready') === '1'); // CHANGE
+    const save = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Save plant defaults'); // CHANGE
+    const harvest = [...dialog.querySelectorAll('input')].find(input => input.closest('.usl-scheduler-row')?.textContent.includes('Harvest window')); // CHANGE
+    return { pending, dialog, save, harvest, change(value) { harvest.value = String(value); harvest.dispatchEvent(new fixture.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); } }; // CHANGE
+} // CHANGE
+
+test('explicit allocation defaults show Lifecycle and Tasks, preserve fixed identity, and cancel without writes', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture(); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const { pending, dialog, save, harvest } = await editableAllocationDefaults(fixture); // CHANGE
+    assert.deepEqual([...dialog.querySelectorAll('.usl-scheduler-tab')].map(button => button.textContent), ['Lifecycle', 'Tasks']); // CHANGE
+    assert.equal(save.disabled, true); assert.equal(harvest.disabled, false); // CHANGE
+    const lifecycleToggle = dialog.querySelector('[data-allocation-save-lifecycle]'); assert.equal(lifecycleToggle.checked, true); assert.equal(lifecycleToggle.disabled, true); // CHANGE
+    assert.match(dialog.textContent, /Editing defaults for Lettuce — Test variety/); // CHANGE
+    const climate = [...dialog.querySelectorAll('[data-trellis-surface="section"]')].find(section => section.textContent.startsWith('Climate model')); assert.equal(climate.style.display, 'none'); // CHANGE
+    assert.equal(dialog.querySelector('[data-allocation-start-date]').readOnly, true); // CHANGE
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Tasks').click(); // CHANGE
+    const tasksToggle = dialog.querySelector('[data-allocation-save-tasks]'); assert.equal(tasksToggle.checked, true); assert.equal(tasksToggle.disabled, true); // CHANGE
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); assert.equal((await pending).action, 'cancel'); // CHANGE
+    assert.equal(fixture.writes.some(write => /^\s*(?:UPDATE|INSERT INTO|DELETE FROM)\s/i.test(write.sql)), false); assert.equal(fixture.getGraphWrites(), 0); // CHANGE
+}); // CHANGE
+
+test('allocation defaults save only edited variety timing immediately and preserve inherited tasks and unrelated overrides', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture({ trackDefaultWrites: true, varietyOverrides: { notes: 'keep', days_maturity: 50 } }); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const { pending, dialog, save, change } = await editableAllocationDefaults(fixture); // CHANGE
+    change(14); await waitForAllocationState(() => !save.disabled); save.click(); // CHANGE
+    await waitForAllocationState(() => !dialog.isConnected || /Scheduling error/.test(dialog.textContent)); assert.equal(dialog.isConnected, false, dialog.textContent); // CHANGE
+    const result = await pending; assert.equal(result.action, 'preview'); assert.equal(result.defaultsSaved, true); // CHANGE
+    assert.deepEqual(fixture.getOverrides(), { notes: 'keep', days_maturity: 50, harvest_window_days: 14 }); // CHANGE
+    assert.equal(fixture.writes.some(write => /INSERT INTO (VarietyTaskTemplates|PlantTaskTemplates|PlantGrowthStages)/.test(write.sql)), false); // CHANGE
+    assert.equal(result.draft.commitAllocationDefaults, undefined); assert.equal(fixture.getGraphWrites(), 0); // CHANGE
+}); // CHANGE
+
+test('variety transplant defaults keep the Year Plan method fixed and save only edited lead days', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture({ trackDefaultWrites: true, varietyOverrides: { days_transplant: 14, notes: 'keep' } }); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    fixture.plant.days_transplant = 14; fixture.draft.crop.method = 'transplant.indoor'; // CHANGE
+    const { pending, dialog, save } = await editableAllocationDefaults(fixture), view = fixture.api.__testWindow.document.defaultView; // CHANGE
+    const method = [...dialog.querySelectorAll('select')].find(select => [...select.options].some(option => option.textContent === 'Indoor transplant')); // CHANGE
+    assert.equal(method.disabled, true); // CHANGE
+    const leadRow = [...dialog.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent.includes('Transplant lead')), lead = leadRow.querySelector('input[type="number"]'); // CHANGE
+    assert.equal(lead.disabled, false); lead.value = '21'; lead.dispatchEvent(new view.Event('input', { bubbles: true })); await waitForAllocationState(() => !save.disabled); // CHANGE
+    save.click(); await waitForAllocationState(() => !dialog.isConnected || /Scheduling error/.test(dialog.textContent)); assert.equal(dialog.isConnected, false, dialog.textContent); // CHANGE
+    const result = await pending; assert.deepEqual(fixture.getOverrides(), { days_transplant: 21, notes: 'keep' }); // CHANGE
+    assert.equal(result.draft.methodId, 'transplant.indoor'); assert.equal(result.draft.lifecycle.effectiveTransplantDays, 21); assert.equal(fixture.getGraphWrites(), 0); // CHANGE
+}); // CHANGE
+
+test('edited defaults write base plants without a variety and keep unchanged recipes inherited', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture(); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    fixture.draft.crop.varietyId = ''; fixture.draft.plantResolution.varietyId = null; // CHANGE
+    const baseline = await fixture.api.readAllocationDefaults(fixture.draft); // CHANGE
+    await fixture.api.persistAllocationDefaultEdits(fixture.draft, { baseline, patch: { harvest_window_days: 14 } }, { enabled: false }); // CHANGE
+    assert.equal(fixture.writes.filter(write => /UPDATE Plants\b/.test(write.sql)).length, 1); // CHANGE
+    assert.equal(fixture.writes.some(write => /UPDATE PlantVarieties|INSERT INTO (VarietyTaskTemplates|PlantTaskTemplates|PlantGrowthStages)/.test(write.sql)), false); // CHANGE
+}); // CHANGE
+
+test('task-only variety edits save their full recipe without timing or shared-stage writes', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture({ trackDefaultWrites: true, varietyOverrides: { notes: 'keep' } }); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const baseline = await fixture.api.readAllocationDefaults(fixture.draft); // CHANGE
+    await fixture.api.persistAllocationDefaultEdits(fixture.draft, { baseline, patch: {}, template: { version: 2, rules: [] } }, { enabled: false }); // CHANGE
+    const writes = fixture.writes.filter(write => /INSERT INTO VarietyTaskTemplates/.test(write.sql)); // CHANGE
+    assert.equal(writes.length, 1); assert.deepEqual(JSON.parse(writes[0].params[2]), { version: 2, rules: [] }); // CHANGE
+    assert.equal(fixture.writes.some(write => /UPDATE (Plants|PlantVarieties)|INSERT INTO (PlantTaskTemplates|PlantGrowthStages)/.test(write.sql)), false); // CHANGE
+}); // CHANGE
+
+test('defaults edits require write permission before changing any reusable values', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture(); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const baseline = await fixture.api.readAllocationDefaults(fixture.draft); // CHANGE
+    fixture.api.__testWindow.Trellis = { users: { isEnabled: () => true, getCurrentUser: () => ({ id: 'viewer' }) } }; // CHANGE: the domain writer checks its scheduler's graph and current actor.
+    const before = fixture.writes.length; // CHANGE
+    await assert.rejects(fixture.api.persistAllocationDefaultEdits(fixture.draft, { baseline, patch: { harvest_window_days: 14 } }, { enabled: false }), /permission/); // CHANGE
+    assert.equal(fixture.writes.length, before); // CHANGE
+}); // CHANGE
+
+test('defaults editor disables Save again when timing edits are reverted', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture(); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const { pending, dialog, save, harvest, change } = await editableAllocationDefaults(fixture), initial = harvest.value; // CHANGE
+    change(14); await waitForAllocationState(() => !save.disabled); change(initial); await waitForAllocationState(() => save.disabled); // CHANGE
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); await pending; // CHANGE
+    assert.equal(fixture.writes.some(write => /^\s*(?:UPDATE|INSERT INTO|DELETE FROM)\s/i.test(write.sql)), false); // CHANGE
+}); // CHANGE
+
+test('edited defaults reject concurrent changes and retry partial writes without repeating successful lifecycle updates', async t => { // CHANGE
+    const fixture = allocationSchedulerFixture({ trackDefaultWrites: true, varietyOverrides: { notes: 'keep' } }); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    const baseline = await fixture.api.readAllocationDefaults(fixture.draft); // CHANGE
+    const edits = { baseline, patch: { harvest_window_days: 14 }, template: { version: 2, rules: [] } }; // CHANGE
+    fixture.defaultFailure.key = 'tasks'; // CHANGE
+    await assert.rejects(fixture.api.persistAllocationDefaultEdits(fixture.draft, edits, { enabled: false }), /Task default storage failed/); // CHANGE
+    assert.equal(fixture.writes.filter(write => /UPDATE PlantVarieties/.test(write.sql)).length, 1); // CHANGE
+    fixture.defaultFailure.key = ''; await fixture.api.persistAllocationDefaultEdits(fixture.draft, edits, { enabled: false }); // CHANGE
+    assert.equal(fixture.writes.filter(write => /UPDATE PlantVarieties/.test(write.sql)).length, 1); // CHANGE
+    assert.equal(fixture.writes.filter(write => /INSERT INTO VarietyTaskTemplates/.test(write.sql)).length, 2); // CHANGE
+    fixture.getOverrides().harvest_window_days = 20; // CHANGE
+    await assert.rejects(fixture.api.persistAllocationDefaultEdits(fixture.draft, edits, { enabled: false }), /defaults changed/); // CHANGE
+}); // CHANGE
 
 async function waitForSchedulerDialog(fixture) { // CHANGE
     const start = Date.now();
@@ -422,6 +522,29 @@ async function requiredDefaultsDialog(fixture, focusMissingDefault = null) { // 
     const pending = fixture.api.openAllocationScheduleDialog(fixture.ui, fixture.draft, { previewOnly: true, defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault }); // CHANGE
     return { pending, dialog: await waitForSchedulerDialog(fixture), status }; // CHANGE
 } // CHANGE
+
+test('legacy allocation explicitly saves its named recipe and initializes Tasks without a tab round trip', async t => { // CHANGE
+    const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness.cjs'), native = loadPlantTilerMxGraph(); t.after(native.close); // CHANGE
+    const fixture = allocationSchedulerFixture({ nativeGraph: native.graph, trackDefaultWrites: true, growthStages: [{ stage_key: 'mature', stage_label: 'Mature', active: 1 }] }); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
+    fixture.draft.moduleCell = native.moduleCell; const { pending, dialog } = await requiredDefaultsDialog(fixture, 'tasks'); // CHANGE
+    const timeline = [...dialog.querySelectorAll('[data-trellis-surface="section"]')].find(section => section.textContent.includes('Generated task timeline')); await waitForAllocationState(() => timeline.textContent.includes('task occurrences shown')); // CHANGE
+    const button = label => [...dialog.querySelectorAll('button')].find(node => node.textContent === label); // CHANGE
+    button('Add Task').click(); // CHANGE
+    await waitForAllocationState(() => dialog.querySelector('[aria-label="Task instructions"]')); // CHANGE
+    const instructions = dialog.querySelector('[aria-label="Task instructions"]'); // CHANGE
+    instructions.value = 'Unsaved task instructions'; // CHANGE
+    button('Schedule').click(); button('Tasks — default required').click(); // CHANGE
+    assert.equal(dialog.querySelector('[aria-label="Task instructions"]'), instructions); // CHANGE
+    assert.equal(instructions.value, 'Unsaved task instructions'); // CHANGE
+    const editor = instructions.closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
+    [...editor.querySelectorAll('button')].find(node => node.textContent === 'Cancel').click(); // CHANGE
+    const recipeToggle = [...dialog.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Save task recipe').querySelector('input'); recipeToggle.checked = true; recipeToggle.dispatchEvent(new fixture.api.__testWindow.document.defaultView.Event('change')); // CHANGE
+    const name = dialog.querySelector('input[placeholder="Recipe name"]'); name.value = 'Legacy kale recipe'; name.dispatchEvent(new fixture.api.__testWindow.document.defaultView.Event('input')); // CHANGE
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Save defaults & preview').click(); // CHANGE
+    await waitForAllocationState(() => !dialog.isConnected || dialog.textContent.includes('Save failed:')); assert.ok(!dialog.isConnected, dialog.textContent); // CHANGE
+    const result = await pending; assert.equal(result.action, 'preview'); assert.equal(fixture.api.readTaskRecipeLibrary(native.moduleCell).filter(recipe => recipe.name === 'Legacy kale recipe').length, 1); // CHANGE
+    assert.equal(native.graph.getModel().getChildCount(native.moduleCell), 0); assert.equal(fixture.writes.filter(write => /INSERT INTO VarietyTaskTemplates/.test(write.sql)).length, 1); // CHANGE
+}); // CHANGE
 
 for (const key of ['method', 'tasks', 'grownFor']) test(`required ${key} default is highlighted, checked and locked without writes on cancellation`, async () => { // CHANGE
     const template = { version: 2, rules: [] }; // CHANGE
@@ -1492,7 +1615,7 @@ test('scheduler adjacent gap hints support companion-own window and turnover bas
 });
 
 test('scheduler dialog removes Layout tab while exposing diagram spacing tools', () => {
-    assert.match(schedulerSource, /const scheduleTabBtn = makeTabButton\("Schedule", div\)/);
+    assert.match(schedulerSource, /const scheduleTabBtn = makeTabButton\(allocationEditDefaults \? 'Lifecycle' : 'Schedule', div\)/);
     assert.match(schedulerSource, /const tasksTabBtn = mxUtils\.button\("Tasks"/);
     assert.match(schedulerSource, /tabsHeader\.appendChild\(scheduleTabBtn\);[\s\S]*tabsHeader\.appendChild\(tasksTabBtn\);/);
     assert.doesNotMatch(schedulerSource, /const layoutTabBtn = mxUtils\.button\("Layout"/); // CHANGE: physical layout editing moved out of the scheduler dialog.

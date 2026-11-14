@@ -127,7 +127,8 @@
             if (options.metadata && history?.run && !history.isRestoring?.()) return history.run(options.metadata, () => apply({ ...options, metadata: null }, operation)); // CHANGE: native events retain domain history metadata through finalization and rollback.
             if (captureFailure) throw captureFailure; // CHANGE
             const cells = (typeof options.cells === 'function' ? options.cells() : options.cells || []).filter(Boolean); // CHANGE
-            const holds = blocked(cells, options.manualSources || [], options.includeAncestors !== false, options.exactCells?.() || []); // CHANGE
+            const exactCells = (options.exactCells?.() || []).filter(Boolean); // CHANGE: capture exact targets once for preflight and permission diagnostics.
+            const holds = blocked(cells, options.manualSources || [], options.includeAncestors !== false, exactCells); // CHANGE
             if (holds.length) { // CHANGE
                 options.onBlocked?.(holds); // CHANGE
                 const error = new Error('Changes were blocked by ' + describeHolds(holds) + '. Your entries remain in this editor.'); error.code = 'TRELLIS_EDIT_BLOCKED'; error.blocked = holds; error.targets = holds.map(hold => hold.key); graph.__trellisSharing?.showBlockedEdit?.(error, options.editor?.element?.()); throw error; // CHANGE
@@ -150,7 +151,10 @@
                 return value; // CHANGE
             } catch (error) { // CHANGE
                 owner.failed = true; // CHANGE
-                if (error.code === 'TRELLIS_EDIT_REJECTED') graph.__trellisSharing?.showBlockedEdit?.({ ...error, message: error.message, targets: cells.map(cell => JSON.stringify([page(), String(cell.id)])) }, options.editor?.element?.()); // CHANGE
+                if (error.code === 'TRELLIS_EDIT_REJECTED') { // CHANGE
+                    const rejectedTargets = [...new Set([...cells, ...exactCells].map(cell => JSON.stringify([page(), String(cell.id)])))]; // CHANGE: access requests include garden-only writes and deduplicate shared targets.
+                    graph.__trellisSharing?.showBlockedEdit?.({ ...error, message: error.message, targets: rejectedTargets }, options.editor?.element?.()); // CHANGE
+                } // CHANGE
                 try { restoreCommit(owner, error); } catch (rollbackError) { // CHANGE
                     captureFailure = new Error('Editor rollback failed. Saving is blocked until the diagram is reopened or recovered: ' + rollbackError.message); captureFailure.cause = rollbackError; // CHANGE
                     try { (options.recoveryEditor || options.editor)?.freeze?.(captureFailure.message); graph.__trellisSharing?.retainFailedCommit?.(captureFailure.message); } catch (preservationError) { root.console?.error('Failed to preserve the frozen editor', preservationError); } // CHANGE: preservation failure cannot release quarantine or replace the original operation error.

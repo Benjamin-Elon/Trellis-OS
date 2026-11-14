@@ -27,6 +27,8 @@ function fixture(saved = {}, order = ['Vertex_Linking_Standalone.js', 'Garden_Da
     h.snapshot = () => Object.fromEntries(Array.from({ length: window.localStorage.length }, (_, i) => { const key = window.localStorage.key(i); return [key, window.localStorage.getItem(key)]; })); // NEW
     h.switchUser = value => { user = value; window.dispatchEvent(new window.CustomEvent('trellisUsersSessionChanged')); }; // NEW
     h.context = (nextDiagram, nextPage) => { diagram = nextDiagram; page = nextPage; }; // NEW
+    h.installAttribution = () => { window.eval(fs.readFileSync(path.join(plugins, '../../js/trellis-object-attribution.js'), 'utf8')); return window.TrellisObjectAttribution.install(ui); }; // NEW: integrate the real preference owner with the complete dashboard.
+    h.authorship = () => document.querySelector('[data-trellis-show-authorship]'); // NEW
     h.settle = () => new Promise(resolve => window.setTimeout(resolve, 30)); // NEW
     return h; // NEW
 } // NEW
@@ -57,6 +59,63 @@ test('controls live after zoom, follow active gardens in every workspace and sur
         delete graph.__trellisPlantingGroup.growth; window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); await h.settle(); assert.equal(harvest.disabled, true); // NEW
         graph.__trellisPlantingGroup.growth = h.growth; window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); await h.settle(); assert.equal(harvest.disabled, false); // NEW
     } finally { h.close(); } // NEW
+}); // NEW
+
+test('authorship reuses the existing action, updates both badge lines and never edits the document', async () => { // NEW
+    const h = fixture(), { graph, window, ui } = h; // NEW
+    try { // NEW
+        await h.settle(); assert.equal(h.authorship().disabled, true); h.installAttribution(); await h.settle(); // NEW
+        const input = h.authorship(), action = ui.actions.get('trellisShowObjectAttribution'); // NEW
+        assert.equal(input.disabled, false); assert.equal(input.checked, true); assert.equal(action.label, 'Show authorship'); // NEW
+        assert.equal(input.parentElement.textContent, 'Show authorship'); assert.equal(input.parentElement.title, 'Show who created and last edited selected or hovered objects. This is your personal view preference.'); // NEW
+        assert.deepEqual(Array.from(input.closest('[role="dialog"]').querySelectorAll('label'), label => label.textContent), ['Show harvest size', 'Show links', 'Show structure side lengths', 'Show authorship']); // NEW
+        graph.insertVertex(null, 'another-garden', h.value({ garden_module: '1', label: 'Another garden' }), 2500, 0, 100, 100, 'module=1;'); // NEW: clearing selection has no active garden when more than one is available.
+        graph.setSelectionCell(h.left); await h.settle(); graph.setEnabled(false); h.undoManager.clear(); // NEW
+        ui.editor.modified = false; graph.model.addListener(window.mxEvent.CHANGE, () => { ui.editor.modified = true; }); // NEW: detect changes reaching the editor's document lifecycle.
+        const before = h.serialize(), selection = graph.getSelectionCells().slice(), popover = input.closest('[role="dialog"]'); // NEW
+        ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls] button').click(); // NEW
+        assert.match(window.document.querySelector('[data-trellis-attribution]').textContent, /Created by .*Last edited by /); // NEW
+        input.click(); assert.equal(graph.__trellisObjectAttribution.enabled(), false); assert.equal(window.document.querySelector('[data-trellis-attribution]'), null); assert.equal(popover.hidden, false); // NEW
+        input.click(); assert.equal(graph.__trellisObjectAttribution.enabled(), true); assert.match(window.document.querySelector('[data-trellis-attribution]').textContent, /Created by .*Last edited by /); // NEW
+        let calls = 0; const toggle = action.funct; action.funct = () => { calls++; toggle(); }; // NEW
+        input.dispatchEvent(new window.Event('change')); assert.equal(calls, 0, 'an unchanged request must not toggle the action'); // NEW
+        action.funct(); await h.settle(); assert.equal(input.checked, false, 'legacy action updates the new checkbox'); // NEW
+        graph.clearSelection(); await h.settle(); assert.equal(h.harvest().disabled, true); assert.equal(input.disabled, false); // NEW
+        graph.setSelectionCells(selection); assert.equal(h.serialize(), before); assert.equal(h.undoManager.history.length, 0); assert.equal(ui.editor.modified, false); assert.deepEqual(graph.getSelectionCells(), selection); // NEW
+        const controller = graph.__trellisObjectAttribution; delete graph.__trellisObjectAttribution; input.dispatchEvent(new window.Event('change')); assert.equal(input.disabled, true); assert.equal(calls, 1); // NEW
+        graph.__trellisObjectAttribution = controller; const savedAction = ui.actions.actions.trellisShowObjectAttribution; delete ui.actions.actions.trellisShowObjectAttribution; // NEW
+        graph.fireEvent(new window.mxEventObject('trellisObjectAttributionChanged')); await h.settle(); assert.equal(input.disabled, true); // NEW
+        ui.actions.actions.trellisShowObjectAttribution = savedAction; graph.fireEvent(new window.mxEventObject('trellisObjectAttributionChanged')); await h.settle(); assert.equal(input.disabled, false); // NEW
+    } finally { h.close(); } // NEW
+}); // NEW
+
+test('authorship keeps saved user and anonymous choices across reloads, storage changes and unavailable storage', async () => { // NEW
+    const h = fixture({ 'trellis.objectAttribution:alice': 'false' }, []), { window, graph, ui } = h; // NEW
+    let saved; // NEW
+    try { // NEW
+        h.installAttribution(); h.load('Garden_Dashboard.js'); await h.settle(); assert.equal(h.authorship().checked, false); // NEW: attribution may install before the dashboard.
+        const before = h.serialize(); h.undoManager.clear(); // NEW
+        h.switchUser('bob'); await h.settle(); assert.equal(h.authorship().checked, true); h.authorship().click(); // NEW
+        h.switchUser(null); await h.settle(); assert.equal(h.authorship().checked, true); h.authorship().click(); // NEW
+        h.switchUser('alice'); await h.settle(); assert.equal(h.authorship().checked, false); h.authorship().click(); saved = h.snapshot(); // NEW
+        h.switchUser('bob'); await h.settle(); assert.equal(h.authorship().checked, false); // NEW
+        window.localStorage.setItem('trellis.objectAttribution:bob', 'true'); window.dispatchEvent(new window.StorageEvent('storage', { key: 'trellis.objectAttribution:bob', newValue: 'true' })); // NEW
+        await h.settle(); assert.equal(h.authorship().checked, true); assert.equal(graph.__trellisObjectAttribution.enabled(), true); // NEW
+        window.localStorage.clear(); window.dispatchEvent(new window.StorageEvent('storage', { key: null })); await h.settle(); assert.equal(h.authorship().checked, true); // NEW
+        h.switchUser('blocked'); Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('Storage blocked'); } }); // NEW
+        await h.settle(); h.authorship().click(); assert.equal(h.authorship().checked, false); // NEW
+        h.switchUser(null); await h.settle(); assert.equal(h.authorship().checked, true); h.authorship().click(); // NEW
+        h.switchUser('blocked'); await h.settle(); assert.equal(h.authorship().checked, false); // NEW
+        const input = h.authorship(), nodes = Array.from(ui.toolbar.container.childNodes); ui.toolbar.container.replaceChildren(); await h.settle(); ui.toolbar.container.replaceChildren(...nodes); await h.settle(); assert.equal(h.authorship(), input); assert.equal(input.checked, false); // NEW
+        for (const name of ['fileLoaded', 'pageSelected']) { ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls] button').click(); ui.editor.fireEvent(new window.mxEventObject(name)); await h.settle(); assert.equal(input.checked, false); assert.equal(input.closest('[role="dialog"]').hidden, true); } // NEW
+        assert.equal(h.serialize(), before); assert.equal(h.undoManager.history.length, 0); // NEW
+        graph.destroy(); graph.fireEvent(new window.mxEventObject('trellisObjectAttributionChanged')); await h.settle(); assert.equal(h.authorship(), null); // NEW
+    } finally { h.close(); } // NEW
+    const reopened = fixture(saved); // NEW
+    try { // NEW
+        reopened.installAttribution(); await reopened.settle(); assert.equal(reopened.authorship().checked, true); // NEW
+        for (const user of ['bob', null]) { reopened.switchUser(user); await reopened.settle(); assert.equal(reopened.authorship().checked, false); } // NEW
+    } finally { reopened.close(); } // NEW
 }); // NEW
 
 test('link hiding removes lines, labels and hit targets through redraws while retaining highlights and roadmap arrows', async () => { // NEW

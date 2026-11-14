@@ -399,7 +399,7 @@
             settings: [
                 ['settings-source', narration.text("settings-source")], // CHANGE: shared narration catalog.
                 ['settings-name', narration.text('settings-name')], ['settings-city', narration.text("settings-city")], // CHANGE: shared narration catalog.
-                ['settings-units', narration.text("settings-units")], ['settings-width', narration.text('settings-width')], ['settings-length', narration.text('settings-length')], // CHANGE: shared narration catalog.
+                ['settings-units', narration.text("settings-units")], // CHANGE: garden dimensions are no longer settings steps.
                 ['settings-bed-width', narration.text("settings-bed-width")], ['settings-bed-length', narration.text("settings-bed-length")], ['settings-save', narration.text("settings-save")] // CHANGE: shared narration catalog.
             ],
             plan: [ // CHANGE: preserve only legacy field IDs for position migration.

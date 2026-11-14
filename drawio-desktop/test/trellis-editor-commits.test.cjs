@@ -36,6 +36,23 @@ test('native permission rejection is an explicit rejected outcome', async t => {
     const result = await h.context.commit({ cells: [h.cell], prepare: async () => ({ apply: () => h.write(h.cell, 'forbidden') }) }); // CHANGE
     assert.equal(result.status, 'rejected'); assert.match(result.reason, /Access revoked/); assert.equal(h.cell.getAttribute('label'), 'Bed'); assert.equal(h.undoManager.history.length, 0); // CHANGE
 }); // CHANGE
+test('a rejected exact-cell write reports the garden and rolls back', t => { // CHANGE
+    const h = fixture(t), garden = h.moduleCell; // CHANGE
+    let notice; // CHANGE
+    h.graph.__trellisSharing = { showBlockedEdit: error => { notice = error; } }; // CHANGE
+    h.graph.model.addListener(h.window.mxEvent.CHANGE, (_sender, event) => { // CHANGE
+        const edit = event.getProperty('edit'); // CHANGE
+        if (!edit.undone && !edit.__trellisUsersRejected) { // CHANGE
+            edit.__trellisUsersRejected = true; // CHANGE
+            edit.__trellisUsersRejectedReason = 'Access revoked'; // CHANGE
+        } // CHANGE
+    }); // CHANGE
+    assert.throws(() => h.context.apply({ exactCells: () => [garden] }, () => h.write(garden, 'forbidden')), { code: 'TRELLIS_EDIT_REJECTED' }); // CHANGE
+    const pageId = h.ui.currentPage?.getId?.() || ''; // CHANGE
+    assert.deepEqual(Array.from(notice.targets), [JSON.stringify([pageId, garden.id])]); // CHANGE
+    assert.equal(garden.getAttribute('label'), 'Garden'); // CHANGE
+    assert.equal(h.undoManager.history.length, 0); // CHANGE
+}); // CHANGE
 test('failed rollback blocks later captures and freezes its recoverable editor', async t => { // CHANGE
     const h = fixture(t); let frozen = false; const refresh = h.graph.refresh; h.graph.refresh = () => { throw new Error('renderer broken'); }; // CHANGE
     assert.throws(() => h.context.apply({ cells: [h.cell], editor: { freeze() { frozen = true; } }, finalize() { throw new Error('finalize'); } }, () => h.write(h.cell, 'draft')), /finalize/); // CHANGE

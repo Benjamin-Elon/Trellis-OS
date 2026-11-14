@@ -711,7 +711,7 @@ Draw.loadPlugin(function (ui) {
         handle.type = 'button';
         handle.setAttribute('data-trellis-workspace-drag-handle', '1');
         handle.style.position = 'absolute';
-        handle.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL_TOP);
+        handle.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL); // CHANGE: body-level Quickstart follows graph-hosted handles at the same control layer.
         handle.style.width = WORKSPACE_HANDLE_SIZE + 'px';
         handle.style.height = WORKSPACE_HANDLE_SIZE + 'px';
         handle.style.padding = '0';

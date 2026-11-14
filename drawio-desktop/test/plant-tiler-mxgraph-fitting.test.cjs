@@ -127,6 +127,37 @@ function serializeModel(harness) { // CHANGE
     return harness.window.mxUtils.getXml(new harness.window.mxCodec().encode(harness.graph.getModel())); // CHANGE
 } // CHANGE
 
+test('expanded allocation offsets retain reviewed slots through production tiling, LOD and reopening', () => { // CHANGE
+    for (const [rotation, offset, dense] of [[0, 1, false], [37, 120, false], [90, 120, false], [-30, 1.25, true]]) { // CHANGE
+        const h = loadPlantTilerMxGraph(); // CHANGE
+        try { // CHANGE
+            const pxPerCm = 1 / h.tiler.graphUnitsToCm(1), target = h.bed((dense ? 1500 : 100) * pxPerCm, (dense ? 1500 : 200) * pxPerCm, rotation, 600, 400); // CHANGE: keep rotated outer frames inside the fixture module's native constraint bounds.
+            const { group, proposal } = create(h, target, { plantCount: dense ? 1200 : 3, spacingXCm: dense ? 20 : 45, spacingYCm: dense ? 20 : 60, vegDiameterCm: dense ? 10 : 60, allowedOverhangPct: 30, offsetYCm: offset }); // CHANGE
+            assert.equal(proposal.ok, true); assert.equal(proposal.plantCount, dense ? proposal.fittedPlantCount : offset === 1 ? 4 : 2); // CHANGE
+            const assertSaved = cell => { // CHANGE
+                assert.equal(Number(cell.getAttribute('plant_count_actual')), proposal.plantCount); // CHANGE
+                const preview = h.tiler.buildDraftTilerGroupPreview(h.graph, cell); // CHANGE
+                assert.equal(preview.actual, proposal.plantCount); // CHANGE
+                for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(cell.geometry[key] - proposal.geometry[key]) < 1e-6, key); // CHANGE
+                const footprint = h.tiler.readPlantingFootprint(cell); // CHANGE
+                for (const key of ['x', 'y', 'width', 'height', 'rotation']) assert.ok(Math.abs(footprint[key] - proposal.plantingRect[key]) < 1e-6, key); // CHANGE
+                if (!dense) assert.equal(preview.circles.length, proposal.plantCount); // CHANGE
+            }; // CHANGE
+            assertSaved(group); // CHANGE
+            h.tiler.retileGroup(h.graph, group, { forceCollapse: true }); assertSaved(group); // CHANGE
+            h.tiler.retileGroup(h.graph, group, { forceExpand: true }); assertSaved(group); // CHANGE
+            const document = h.window.mxUtils.parseXml(serializeModel(h)); // CHANGE
+            new h.window.mxCodec(document).decode(document.documentElement, h.graph.getModel()); // CHANGE
+            const reopened = h.graph.getModel().getCell(group.id); assert.notEqual(reopened, group); // CHANGE
+            h.tiler.retileGroup(h.graph, reopened); assertSaved(reopened); // CHANGE
+            if (!dense && offset === 120) { // CHANGE
+                const disabled = JSON.parse(reopened.getAttribute('disabled_plants')); // CHANGE
+                assert.ok(!disabled.some(([row]) => row === 1)); assert.ok(disabled.some(([row]) => row === 2)); // CHANGE
+            } // CHANGE
+        } finally { h.close(); } // CHANGE
+    } // CHANGE
+}); // CHANGE
+
 test('small fitted resizes release only changed local dimensions and undo in one step', () => { // CHANGE
     for (const rotation of [0, 37, 90]) { // CHANGE
         for (const dimensions of [['width'], ['height'], ['width', 'height']]) { // CHANGE

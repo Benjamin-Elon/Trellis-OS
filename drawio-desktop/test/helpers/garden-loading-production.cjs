@@ -39,5 +39,40 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-garden-loading')`), true); // NEW
     assert.equal(await run(`Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length`), 1); // NEW
     assert.equal(await run(`downloadObserver.disconnect();downloadSeen&&loadingCards.size===1`), true); // NEW
-    fs.writeFileSync(path.join(output, 'garden-loading-checks.json'), JSON.stringify({ ok: true, keyboardCancellation: true, measuredPages: true, recoveryPrompt: true, continuousDownload: true, managedReadiness: true })); // NEW
+    // NEW: create through the shipped Projects action and hold real reference preparation behind one opaque cover.
+    const { ipcMain } = require('electron'), [handler] = ipcMain.listeners('rendererReq'); let releaseCreation, releaseCities, releaseTemplates, creationCalls = 0, holdCities = true, holdTemplates = true; // CHANGE
+    assert.ok(handler); const intercept = (event, args) => { // CHANGE
+        if (args.action === 'trellisGardenLibrary' && args.method === 'create') { creationCalls++; releaseCreation = () => handler(event, args); return; } // NEW
+        if (holdCities && args.action === 'trellisReferences' && args.method === 'query' && /SELECT\s+\*\s+FROM\s+Cities\s+ORDER/i.test(args.payload?.sql || '')) { holdCities = false; releaseCities = () => handler(event, args); return; } // NEW
+        if (holdTemplates && args.action === 'trellisGardenLibrary' && args.method === 'referenceTemplates') { holdTemplates = false; releaseTemplates = () => handler(event, args); return; } // NEW
+        return handler(event, args); // NEW
+    }; // NEW
+    ipcMain.removeListener('rendererReq', handler); ipcMain.on('rendererReq', intercept); // NEW: the preload bridge is intentionally frozen; hold its real IPC boundary instead.
+    try { // NEW
+    await run(`window.creationOriginalInitialize=smokeUi.editor.graph.__trellisReferences.initialize;window.creationCards=new Set();window.creationObserver=new MutationObserver(()=>{const cover=document.querySelector('.trellis-garden-loading');if(cover)creationCards.add(cover)});creationObserver.observe(document.body,{childList:true,subtree:true});smokeUi.editor.graph.__trellisReferences.initialize=async function(...args){await new Promise(resolve=>{window.releaseCreationReferences=resolve});return creationOriginalInitialize.apply(this,args)};TrellisGardenHome.showProjects(smokeUi);void 0;`); // NEW
+    await wait(`!![...document.querySelectorAll('button')].find(node=>node.textContent==='Create New Private Garden Project'&&!node.disabled)`, 'new project controls'); // NEW
+    await run(`[...document.querySelectorAll('button')].find(node=>node.textContent==='Create New Private Garden Project').click();document.querySelector('input[aria-label="Project name"]').value='Covered creation';[...document.querySelectorAll('button')].find(node=>node.textContent==='Create project').click();void 0;`); // NEW
+    await until(() => !!releaseCreation && run(`!!document.querySelector('.trellis-garden-loading-starter')`), 'creation before storage completes', 20000); // CHANGE
+    assert.equal(await run(`getComputedStyle(document.querySelector('.trellis-garden-loading-starter')).backgroundColor`), 'rgb(255, 253, 246)'); // NEW
+    assert.equal(await run(`document.querySelector('.trellis-garden-loading h2').textContent`), 'Creating garden project…'); // NEW
+    assert.equal(await run(`getComputedStyle(document.querySelector('.trellis-garden-loading button')).display`), 'none'); // NEW: the shared button theme must not override the hidden attribute.
+    await releaseCreation(); await wait(`!!window.releaseCreationReferences`, 'starter reference preparation'); // CHANGE
+    assert.equal(await run(`creationCards.size===1&&!!document.querySelector('.trellis-garden-loading-starter')&&!document.querySelector('[data-trellis-quickstart=settings-name]')`), true); // NEW
+    fs.writeFileSync(path.join(output, 'garden-creation-preparing.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    await run(`smokeUi.editor.graph.__trellisReferences.initialize=creationOriginalInitialize;releaseCreationReferences();void 0;`); // CHANGE
+    await until(() => !!releaseCities, 'starter city loading', 20000); // NEW
+    assert.equal(await run(`!!document.querySelector('.trellis-garden-loading-starter')&&!document.querySelector('[data-trellis-quickstart=settings-name]')`), true); await releaseCities(); // NEW
+    await until(() => !!releaseTemplates, 'starter template loading', 20000); // NEW
+    assert.equal(await run(`!!document.querySelector('.trellis-garden-loading-starter')&&!document.querySelector('[data-trellis-quickstart=settings-name]')`), true); await releaseTemplates(); // NEW
+    await wait(`!!document.querySelector('[data-trellis-quickstart=settings-name]')&&!document.querySelector('.trellis-garden-loading')`, 'creation settings handoff'); // NEW
+    assert.equal(await run(`document.activeElement===document.querySelector('[data-trellis-quickstart=settings-name]')&&!document.activeElement.closest('[inert]')&&!smokeUi.__trellisGardenOpening`), true); assert.equal(creationCalls, 1); // CHANGE
+    window.webContents.focus(); for (const keyCode of ' Native') window.webContents.sendInputEvent({ type: 'char', keyCode }); // NEW
+    await wait(`document.querySelector('[data-trellis-quickstart=settings-name]').value.endsWith(' Native')`, 'native typing after creation'); // NEW
+    fs.writeFileSync(path.join(output, 'garden-creation-settings.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    await run(`(()=>{const form=smokeUi.dialog.container,units=form.querySelector('[data-trellis-quickstart=settings-units]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));form.querySelector('[data-trellis-quickstart=settings-save]').click()})();void 0;`); // NEW
+    await wait(`!smokeUi.getCurrentFile().__trellisStarterSetup&&!smokeUi.__trellisGardenHome.creating`, 'created starter saved'); // NEW
+    await run(`creationObserver.disconnect();void 0;`); // NEW
+    assert.equal(await run(`creationCards.size===1&&Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length===1`), true); // NEW
+    } finally { ipcMain.removeListener('rendererReq', intercept); ipcMain.on('rendererReq', handler); } // NEW
+    fs.writeFileSync(path.join(output, 'garden-loading-checks.json'), JSON.stringify({ ok: true, keyboardCancellation: true, measuredPages: true, recoveryPrompt: true, continuousDownload: true, managedReadiness: true, opaqueCreation: true, creationNativeInput: true })); // CHANGE
 }; // NEW

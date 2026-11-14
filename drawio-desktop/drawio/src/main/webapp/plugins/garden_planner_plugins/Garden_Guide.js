@@ -165,8 +165,9 @@
                 if (!context) return 'Choose a linked planting with an available task template.';
                 if (!exists(selectedPlanting()) || !plantingLinks(card).includes(selectedPlanting())) return 'The linked planting is no longer available.'; // CHANGE
                 if (!exists(context.moduleCell)) return 'The linked garden is unavailable.';
+                const access = window.USL?.scheduler?.taskGuide?.defaultAccess?.(context.moduleCell); // CHANGE
                 const policy = users(); // CHANGE
-                if (policy && policy.canEditCell && !policy.canEditCell(context.moduleCell)) return 'You do not have permission to save recipes in this garden.'; // CHANGE
+                if (access ? !access.create : policy?.canEditCell && !policy.canEditCell(context.moduleCell)) return 'You do not have permission to save recipes in this garden.'; // CHANGE
                 if (!context.rule || !context.template || !context.template.rules.length) return 'This task does not match exactly one rule in its planting template.';
                 if (!context.plantId || !context.methodId) return 'Recipe saving requires a crop and planting method.';
                 return '';
@@ -176,12 +177,13 @@
             function refreshRecipeActions() {
                 const reason = recipeReason();
                 [newRecipe, updateRecipe].forEach(node => { node.disabled = !!reason || !canEdit(card); node.title = reason || ''; });
+                if (context && window.USL?.scheduler?.taskGuide?.defaultAccess?.(context.moduleCell)?.replace === false) updateRecipe.disabled = true; // CHANGE
                 recipeNotice.textContent = context ? reason : ''; // CHANGE: loading/manual-task notices already explain missing context.
             }
             function compatibleRecipes() {
                 const api = window.USL && window.USL.scheduler && window.USL.scheduler.taskGuide;
                 if (!api || !context) return [];
-                return api.readRecipes(context.moduleCell).filter(recipe => recipe.plantId === context.plantId && recipe.methodIds.includes(context.methodId) && recipe.growthStageKeys.includes(context.growthStageKey) && api.canUpdateRecipe(recipe) && recipe.template.rules.filter(rule => String(rule.id) === String(context.rule.id)).length === 1);
+                return api.readRecipes(context.moduleCell).filter(recipe => recipe.plantId === context.plantId && recipe.methodIds.includes(context.methodId) && recipe.growthStageKeys.includes(context.growthStageKey) && api.canUpdateRecipe(recipe, context.moduleCell) && recipe.template.rules.filter(rule => String(rule.id) === String(context.rule.id)).length === 1); // CHANGE
             }
             function showRecipeForm(update) {
                 if (!autosave.flush()) return;
@@ -193,7 +195,8 @@
                     if (!input.options.length) { message.textContent = 'No compatible recipe you can update was found in this garden.'; return; }
                 } else { input.value = (attr(card, 'plant_name') || 'Plant') + ' — my recipe'; }
                 const feedback = document.createElement('div'); feedback.setAttribute('role', 'status'); recipePanel.appendChild(feedback);
-                button(update ? 'Update recipe instructions' : 'Create recipe', async () => { // CHANGE
+                const save = button(update ? 'Update recipe instructions' : 'Create recipe', async () => { // CHANGE
+                    if (save.disabled) return; save.disabled = true; // CHANGE
                     try {
                         if (!autosave.flush()) return;
                         assertEditable(card);
@@ -210,9 +213,10 @@
                         if (update && !target) throw new Error('The selected recipe is no longer editable or compatible.');
                         const recipe = target ? { ...target } : { name: input.value.trim(), plantId: context.plantId, plantName: attr(card, 'plant_name') || attr(selectedPlanting(), 'plant_name') || '', methodIds: [context.methodId], growthStageKeys: [context.growthStageKey], growthStageLabels: [attr(selectedPlanting(), 'growth_stage_label') || context.growthStageKey] };
                         recipe.template = withInstructions(target ? target.template : context.template, context.rule.id, textarea.value, provenance);
-                        api.saveRecipe(context.moduleCell, recipe, target ? { allowUpdateId: target.id } : {});
+                        await api.saveRecipe(context.moduleCell, recipe, target ? { allowUpdateId: target.id } : {}); // CHANGE
                         feedback.textContent = 'Recipe saved.';
-                    } catch (error) { feedback.textContent = error.message; }
+                    } catch (error) { feedback.textContent = error.message; } // CHANGE
+                    finally { save.disabled = false; } // CHANGE
                 }, 'add', recipePanel);
             }
 

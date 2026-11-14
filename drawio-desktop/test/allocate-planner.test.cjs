@@ -1157,7 +1157,7 @@ test('allocation invalidates timing and geometry edits but ignores presentation-
 });
 
 /** Opens a real Allocate controller with deterministic scheduling and navigator spies. */ // CHANGE
-async function previewSession({ selectBed = true, sharedButtons = false } = {}) { // CHANGE: exercise both normal and standalone button rendering.
+async function previewSession({ selectBed = true, sharedButtons = false, cropFields = {} } = {}) { // CHANGE: exercise both normal and standalone button rendering.
     const api = loadAllocatePlugin();
     if (sharedButtons) { // CHANGE: load the production contract into the existing controller harness.
         api.__document.getElementById = id => api.__root.children.find(node => node.id === id) || null; // CHANGE
@@ -1165,7 +1165,7 @@ async function previewSession({ selectBed = true, sharedButtons = false } = {}) 
         vm.runInNewContext(sharedSource.slice(0, sharedSource.indexOf('Draw.loadPlugin')), { window: api.__window, document: api.__document }); // CHANGE
     } // CHANGE
     const bed = { id: 'bed-preview', getAttribute: () => 'Bed', getGeometry: () => ({ x: 0, y: 0, width: 100, height: 40 }) };
-    const crop = { id: 'crop', cropId: 'crop', plantId: '1', plant: 'Lettuce', label: 'Lettuce', method: 'direct_sow.field', kgPerPlant: 1 };
+    const crop = { id: 'crop', cropId: 'crop', plantId: '1', plant: 'Lettuce', label: 'Lettuce', method: 'direct_sow.field', kgPerPlant: 1, ...cropFields }; // CHANGE
     const coverage = { totals: { targetKg: 4, shortKg: 4 }, cropSummaries: [{ cropId: 'crop', targetKg: 4, shortKg: 4 }], weekStarts: [{ iso: '2027-01-04' }, { iso: '2027-01-11' }], weekSummaries: [{ weekIndex: 0, start: '2027-01-04', targetKg: 0, shortKg: 0, cropShortages: [] }, { weekIndex: 1, start: '2027-01-11', targetKg: 4, shortKg: 4, cropShortages: [{ cropId: 'crop', shortKg: 4 }] }] };
     const lifecycle = { ok: true, status: 'compatible', startISO: '2027-01-04', primaryDateISO: '2027-01-04', attributePatch: { harvest_start: '2027-01-11', harvest_end: '2027-01-17' }, taskPreview: [], warnings: [] };
     const previews = [];
@@ -1223,7 +1223,7 @@ test('saving an edited schedule updates both previews without creating the plant
         assert.equal(options.previewOnly, true);
         return { action: 'preview', draft: { ...draft, actionStartISO: '2027-01-05', lifecycle: { ...lifecycle, startISO: '2027-01-05', primaryDateISO: '2027-01-05' } } };
     };
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE: missing defaults have a separate setup link while Create stays disabled.
+    state.hudRefs.editDefaults.click(); // CHANGE: missing defaults have a separate setup link while Create stays disabled.
     await waitUntil(() => state.draft.actionStartISO === '2027-01-05' && !state.reviewing);
     assert.equal(state.draft.actionStartISO, '2027-01-05');
     assert.equal(previews.at(-1).entryISO, '2027-01-05');
@@ -1233,21 +1233,31 @@ test('saving an edited schedule updates both previews without creating the plant
     assert.equal(harness.cleared.at(-1), state.ownerId);
 });
 
-test('required-default checklist stays mounted through resize and its setup save enables direct creation without a scheduler loop', async () => { // CHANGE
+test('explicit defaults editing stays separate from direct creation and survives resize', async () => { // CHANGE
     const h = await previewSession(), { api, state } = h; // CHANGE
-    const link = state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]'); link.focus(); // CHANGE
-    assert.equal(state.hudRefs.create.textContent, 'Create planting'); assert.equal(state.hudRefs.create.disabled, true); // CHANGE
-    api.__window.dispatchEvent({ type: 'resize' }); assert.equal(state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]'), link); assert.equal(api.__document.activeElement, link); // CHANGE
+    const link = state.hudRefs.editDefaults; link.focus(); // CHANGE
+    assert.equal(state.hudRefs.create.textContent, 'Create planting'); assert.equal(state.hudRefs.create.disabled, false); // CHANGE // CHANGE
+    api.__window.dispatchEvent({ type: 'resize' }); assert.equal(state.hudRefs.editDefaults, link); assert.equal(api.__document.activeElement, link); // CHANGE
     let saved = false, opened = 0; const tasks = [{ title: 'Saved recipe sow', startISO: '2027-01-04' }]; // CHANGE
     api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: saved, missing: saved ? [] : ['tasks'] }); // CHANGE
     api.__window.USL.scheduler.openAllocationScheduleDialog = async (ui, draft, options) => { // CHANGE
-        opened++; assert.deepEqual(Array.from(options.requiredDefaults), ['tasks']); assert.equal(options.focusMissingDefault, 'tasks'); // CHANGE
+        opened++; assert.equal(options.editDefaults, true); assert.equal(options.requiredDefaults, undefined); // CHANGE // CHANGE
         api.__window.dispatchEvent({ type: 'usl:growthStagesSaved', detail: { plantId: '1' } }); assert.equal(options.isCurrent(), true); // CHANGE: a setup's save notification must not cancel its own draft.
         saved = true; return { action: 'preview', draft: { ...draft, taskPreview: tasks, lifecycle: { ...draft.lifecycle, taskPreview: tasks } } }; // CHANGE
     }; // CHANGE
     link.click(); await waitUntil(() => !state.reviewing); assert.equal(h.getCreates(), 0); assert.equal(state.hudRefs.create.disabled, false); // CHANGE
     state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); assert.equal(h.getCreates(), 1); assert.equal(opened, 1); assert.equal(api.__document.lastDialog, undefined); // CHANGE
     api.__window.USL.allocate.close(); // CHANGE
+}); // CHANGE
+
+test('default-write permission disables editing without blocking authorized direct creation', async () => { // CHANGE
+    const h = await previewSession(), { api, state } = h; let opened = 0; // CHANGE
+    api.__window.USL.scheduler.taskGuide = { defaultAccess: () => ({ create: false, replace: false }) }; // CHANGE
+    api.__window.USL.scheduler.openAllocationScheduleDialog = async () => { opened++; }; // CHANGE
+    api.__window.dispatchEvent({ type: 'resize' }); // CHANGE
+    assert.equal(state.hudRefs.editDefaults.disabled, true); assert.match(state.hudRefs.editDefaults.title, /permission/); assert.equal(state.hudRefs.create.disabled, false); // CHANGE
+    state.hudRefs.editDefaults.click(); state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); // CHANGE
+    assert.equal(opened, 0); assert.equal(h.getCreates(), 1); api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
 test('a failed default lookup is separate from missing records and retry restores readiness without replacing the draft', async () => { // CHANGE
@@ -1261,36 +1271,99 @@ test('a failed default lookup is separate from missing records and retry restore
     assert.equal(state.hudRefs.create.disabled, false); assert.equal(state.draft, draft); api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
+test('accepted setup keeps its reference version through allocation validation and creation without changing the Year Plan', async () => { // CHANGE
+    const h = await previewSession(), { api, state, crop } = h, scheduler = api.__window.USL.scheduler; crop.referenceManifestId = 'original-version'; // CHANGE
+    const savedPlan = JSON.stringify(state.plan), pins = [], proposals = [], { JSDOM } = require('jsdom'), dom = new JSDOM(); // CHANGE
+    try { // CHANGE
+        api.__window.TrellisReferenceCore = { ATTR: 'trellis_references_json', PROPOSALS: 'trellis_reference_proposals_json', CATALOGS: [] }; // CHANGE
+        api.__graph.__trellisReferences = { consumerCell: (_garden, manifestId) => ({ manifestId }) }; // CHANGE
+        scheduler.forGarden = consumer => ({ ...scheduler, resolveAllocationDefaultStatus: async () => { pins.push(consumer.manifestId); return { complete: consumer.manifestId === 'accepted-version', missing: consumer.manifestId === 'accepted-version' ? [] : ['tasks'] }; } }); // CHANGE
+        scheduler.openAllocationScheduleDialog = async (_ui, draft, options) => { // CHANGE
+            const before = dom.window.document.createElement('object'), after = before.cloneNode(true); after.setAttribute('trellis_references_json', 'accepted-version'); // CHANGE
+            api.__graph.getModel().fireEvent('change', { getProperty: () => ({ changes: [{ cell: state.moduleCell, value: after, previous: before }] }) }); assert.equal(options.isCurrent(), true); // CHANGE
+            const tasks = [{ title: 'Accepted sow task', startISO: '2027-01-04' }]; return { action: 'preview', draft: { ...draft, crop: { ...draft.crop, referenceManifestId: 'accepted-version' }, taskPreview: tasks, lifecycle: { ...draft.lifecycle, taskPreview: tasks } } }; // CHANGE
+        }; // CHANGE
+        const create = api.__window.USL.tiler.createPlantingFromProposal; api.__window.USL.tiler.createPlantingFromProposal = (...args) => { proposals.push(args); return create(...args); }; // CHANGE
+        state.hudRefs.editDefaults.click(); await waitUntil(() => !state.reviewing); // CHANGE
+        assert.equal(state.draft.crop.referenceManifestId, 'accepted-version'); assert.equal(state.hudRefs.create.disabled, false); assert.equal(JSON.stringify(state.plan), savedPlan); // CHANGE
+        state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); assert.equal(h.getCreates(), 1); assert.ok(pins.includes('accepted-version')); // CHANGE
+        assert.equal(proposals[0][0].attributes.trellis_reference_pin, 'accepted-version'); // CHANGE
+    } finally { api.__window.USL.allocate.close(); dom.window.close(); } // CHANGE
+}); // CHANGE
+
+test('a Year Plan row uses current defaults and a changed manifest forces a new preview before Create', async () => { // CHANGE
+    const h = await previewSession({ cropFields: { referenceManifestId: 'plan-version', varietyId: '7', growthStageKey: 'baby_leaf' } }), { api, state, crop, lifecycle } = h; // CHANGE
+    const scheduler = api.__window.USL.scheduler, resolutions = [], proposals = [];
+    const savedPlan = JSON.stringify(state.plan);
+    let manifest = 'current-defaults';
+    state.moduleCell.getAttribute = name => name === 'trellis_references_json' ? manifest : null;
+    api.__graph.__trellisReferences = { read: () => ({ current: manifest }), consumerCell: (_garden, manifestId) => ({ manifestId }) };
+    scheduler.forGarden = consumer => ({
+        ...scheduler,
+        resolvePlantForPlanCrop: async selection => { resolutions.push([consumer.manifestId, selection]); return scheduler.resolvePlantForPlanCrop(selection); },
+        proposeLifecycleForDemandWindow: async () => ({ ...lifecycle, taskPreview: [{ title: 'Sow', startISO: lifecycle.startISO }] }), // CHANGE
+        resolveAllocationDefaultStatus: async () => ({ complete: true, missing: [] })
+    });
+    const create = api.__window.USL.tiler.createPlantingFromProposal;
+    api.__window.USL.tiler.createPlantingFromProposal = proposal => { proposals.push(proposal); return create(proposal); };
+    try {
+        state.hudRefs.cropSelect.dispatchEvent({ type: 'change' });
+        await waitUntil(() => state.draft?.crop.referenceManifestId === manifest && !state.hudRefs.create.disabled, 1200); // CHANGE
+        assert.equal(state.draft.crop.referenceManifestId, manifest); // CHANGE
+        assert.ok(resolutions.some(([pin, selection]) => pin === manifest && selection.varietyId === '7' && selection.growthStageKey === 'baby_leaf'));
+        assert.equal(state.draft.crop.method, crop.method);
+        manifest = 'newer-defaults';
+        state.hudRefs.create.click();
+        await waitUntil(() => state.draft?.crop.referenceManifestId === manifest && !state.hudRefs.create.disabled, 1200); // CHANGE
+        assert.equal(state.draft.crop.referenceManifestId, manifest); // CHANGE
+        assert.equal(h.getCreates(), 0);
+        state.hudRefs.create.click();
+        await waitUntil(() => h.getCreates() === 1 || api.__document.lastDialog); // CHANGE
+        if (api.__document.lastDialog) { // CHANGE: confirm any ordinary planting preview warning.
+            const createButton = api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create' || node.textContent === 'Create anyway'); // CHANGE
+            assert.ok(createButton, collectText(api.__document.lastDialog).join(' '));
+            createButton.click(); await waitUntil(() => h.getCreates() === 1);
+        }
+        assert.equal(h.getCreates(), 1, state.noticeMessage); // CHANGE
+        assert.equal(proposals[0].attributes.trellis_reference_pin, manifest);
+        assert.equal(JSON.stringify(state.plan), savedPlan);
+    } finally { api.__window.USL.allocate.close(); }
+}); // CHANGE
+
+test('switching away from a crop clears its unsaved allocation draft and invalidates an open scheduler result', async () => { // CHANGE
+    const { api, state } = await previewSession(); let finish, current; // CHANGE
+    api.__window.USL.scheduler.openAllocationScheduleDialog = (_ui, _draft, options) => { current = options.isCurrent; return new Promise(resolve => { finish = resolve; }); }; // CHANGE
+    state.spacingCropId = state.selectedCropId; state.spacingOverrides = { spacingXCm: 17 }; state.ordinarySpacingOverrides = state.spacingOverrides; state.spacingSaveDefaults = true; // CHANGE
+    state.hudRefs.editDefaults.click(); await waitUntil(() => !!finish); const discarded = state.draft; // CHANGE
+    state.hudRefs.cropSelect.value = ''; state.hudRefs.cropSelect.dispatchEvent({ type: 'change' }); assert.equal(current(), false); assert.equal(state.spacingOverrides, null); assert.equal(state.ordinarySpacingOverrides, null); assert.equal(state.spacingSaveDefaults, false); // CHANGE
+    finish({ action: 'preview', draft: discarded }); await waitUntil(() => !state.reviewing); assert.equal(state.draft, null); api.__window.USL.allocate.close(); // CHANGE
+}); // CHANGE
+
 test('a late default lookup cannot enable creation for a newly selected method', async () => { // CHANGE
     const { api, state } = await previewSession(); let release; // CHANGE
     api.__window.USL.scheduler.resolveAllocationDefaultStatus = draft => draft.lifecycle?.methodId === 'transplant.indoor' ? Promise.resolve({ complete: false, missing: ['tasks'] }) : new Promise(resolve => { release = resolve; }); // CHANGE
     state.defaultsLookup = null; api.__window.dispatchEvent({ type: 'resize' }); await waitUntil(() => !!release); assert.equal(state.hudRefs.create.disabled, true); // CHANGE
     state.draft.lifecycle = { ...state.draft.lifecycle, methodId: 'transplant.indoor' }; api.__window.dispatchEvent({ type: 'resize' }); await waitUntil(() => !state.defaultsLookup.pending); // CHANGE
     release({ complete: true, missing: [] }); await new Promise(resolve => setTimeout(resolve, 10)); // CHANGE
-    assert.equal(state.defaultsLookup.status.complete, false); assert.equal(state.hudRefs.create.disabled, true); api.__window.USL.allocate.close(); // CHANGE
+    assert.equal(state.defaultsLookup.status.complete, false); assert.equal(state.hudRefs.create.disabled, false); // CHANGE api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
-test('Create rereads saved defaults and rejects a formerly ready crop without opening setup or mutating the graph', async () => { // CHANGE
-    const h = await previewSession(), { api, state } = h; let complete = true, setupCalls = 0; // CHANGE
-    api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete, missing: complete ? [] : ['method'] }); // CHANGE
+for (const missing of [[], ['tasks'], ['method', 'tasks', 'grownFor']]) test('Create accepts valid fallbacks with missing saved defaults: ' + missing.join(','), async () => { // CHANGE
+    const h = await previewSession(), { api, state } = h; let setupCalls = 0; // CHANGE
+    api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: !missing.length, missing }); // CHANGE
     api.__window.USL.scheduler.openAllocationScheduleDialog = async () => { setupCalls++; }; // CHANGE
-    state.defaultsLookup = null; api.__window.dispatchEvent({ type: 'resize' }); await waitUntil(() => !state.defaultsLookup.pending); assert.equal(state.hudRefs.create.disabled, false); // CHANGE
-    complete = false; state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); // CHANGE
-    assert.equal(h.getCreates(), 0); assert.equal(setupCalls, 0); assert.equal(state.hudRefs.create.disabled, true); // CHANGE
-    assert.ok(state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="method"]')); api.__window.USL.allocate.close(); // CHANGE
+    state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); // CHANGE
+    assert.equal(h.getCreates(), 1); assert.equal(setupCalls, 0); assert.equal(api.__document.lastDialog, undefined); api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
-test('compatibility warnings always require confirmation even when a stored suppression preference exists', async () => { // CHANGE
+test('compatibility warnings, empty tasks and partial counts are inline and create without confirmation', async () => { // CHANGE
     const h = await previewSession(), { api, state } = h; // CHANGE
-    api.__window.localStorage.getItem = () => '1'; api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: true, missing: [] }); // CHANGE
-    state.draft.taskPreview = [{ title: 'Sow' }]; state.draft.warnings = ['Unknown crop relationship']; // CHANGE
-    state.hudRefs.create.click(); await waitUntil(() => !!api.__document.lastDialog); // CHANGE
-    assert.match(collectText(api.__document.lastDialog).join(' '), /Unknown crop relationship/); assert.equal(h.getCreates(), 0); // CHANGE
-    const cancel = api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Cancel'); // CHANGE
-    assert.equal(cancel.getAttribute('data-trellis-button-variant'), 'close'); assert.match(cancel.style.cssText, /border:1px solid #b91c1c;.*background:#fff/); // CHANGE: standalone review retains outlined dismissal.
-    assert.match(cancel.style.cssText, /border-radius:6px;padding:6px 10px/); // CHANGE
-    assert.equal(collectText(api.__document.lastDialog).some(text => text.includes("Don't show again")), false); // CHANGE
-    api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Cancel').click(); await waitUntil(() => !state.reviewing); api.__window.USL.allocate.close(); // CHANGE
+    state.draft.warnings = ['Unknown crop relationship']; state.draft.partialPlanting = true; state.draft.fullPlantCount = 12; // CHANGE
+    api.__window.dispatchEvent({ type: 'resize' }); // CHANGE
+    const text = collectText(state.hudRefs.draftBox).join(' '); // CHANGE
+    assert.match(text, /Unknown crop relationship/); assert.match(text, /without tasks/); assert.match(text, /Partial:/); // CHANGE
+    state.hudRefs.create.click(); state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); // CHANGE
+    assert.equal(h.getCreates(), 1); assert.equal(api.__document.lastDialog, undefined); api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
 test('crop selection requires a canvas bed or the explicit Find best bed action', async () => { // CHANGE
@@ -1387,7 +1460,7 @@ test('pending bed evaluations and editor results cannot restore a cleared module
     const { api, state, bed, lifecycle } = await previewSession();
     let resolveEdit;
     api.__window.USL.scheduler.openAllocationScheduleDialog = () => new Promise(resolve => { resolveEdit = resolve; });
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE
+    state.hudRefs.editDefaults.click(); // CHANGE
     await waitUntil(() => !!resolveEdit);
     const draft = state.draft;
     api.__graph.setSelectionCell(state.moduleCell);
@@ -1417,17 +1490,14 @@ test('Edit delegates to the scheduler and creation commits the exact reviewed ta
     api.__window.USL.scheduler.openAllocationScheduleDialog = async (ui, draft) => ({ action: 'preview', draft: { ...draft, taskPreview: tasks,
         lifecycle: { ...draft.lifecycle, taskPreview: tasks }, commitAllocationDefaults: async () => { assert.equal(harness.getCreates(), 1); assert.equal(committedTasks, tasks); persisted++; } } });
     api.__window.USL.tasks.applySchedulerTaskReplacement = input => { committedTasks = input.tasks; };
-    state.hudRefs.create.click();
-    await waitUntil(() => !!api.__document.lastDialog);
-    assert.match(collectText(api.__document.lastDialog).join(' '), /without tasks/);
-    api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Edit').click();
+    state.hudRefs.editDefaults.click(); // CHANGE: editing is available directly without a creation review.
     await waitUntil(() => !state.reviewing);
     assert.equal(persisted, 0);
     assert.equal(state.draft.taskPreview, tasks);
     assert.match(state.noticeMessage, /Schedule updated/); // CHANGE
     state.hudRefs.create.click();
     await waitUntil(() => !state.reviewing);
-    assert.equal(api.__document.lastDialog, null); // CHANGE: the accepted task-bearing clean preview creates directly.
+    assert.equal(api.__document.lastDialog, undefined); // CHANGE: the accepted preview creates without a dialog.
     assert.equal(persisted, 1, state.noticeMessage); // CHANGE: include deferred-default failure details in commit assertions.
     assert.equal(state.noticeMessage, ''); // CHANGE: creation clears the prior editor notice.
     api.__window.USL.allocate.close();
@@ -1438,17 +1508,36 @@ test('scheduler cancellation and invalid edits retain the accepted proposal', as
     const { api, state } = harness;
     const original = state.draft;
     api.__window.USL.scheduler.openAllocationScheduleDialog = async () => ({ action: 'cancel' });
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE
+    state.hudRefs.editDefaults.click(); // CHANGE
     await waitUntil(() => !state.reviewing);
     assert.equal(state.draft, original);
     api.__window.USL.scheduler.openAllocationScheduleDialog = async () => ({ action: 'preview', draft: { lifecycle: { ok: false, reason: 'Invalid edited timing' } } });
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE
+    state.hudRefs.editDefaults.click(); // CHANGE
     await waitUntil(() => !state.reviewing);
     assert.equal(state.draft, original);
     assert.match(state.noticeMessage, /Invalid edited timing/);
     assert.equal(harness.getCreates(), 0);
     api.__window.USL.allocate.close();
 });
+
+test('saved allocation defaults keep Create disabled when the edited schedule no longer fits', async () => { // CHANGE
+    const h = await previewSession(), { api, state } = h; // CHANGE
+    try { // CHANGE
+        api.__window.USL.scheduler.openAllocationScheduleDialog = async (_ui, draft) => { // CHANGE
+            api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: true, missing: [] }); // CHANGE
+            state.lifecycleCache.clear(); // CHANGE
+            state.bedResultCache.clear(); // CHANGE
+            api.__window.USL.tiler.proposePlantingGeometry = () => ({ ok: false, reason: 'Saved schedule no longer fits', capacity: 0 }); // CHANGE
+            return { action: 'preview', defaultsSaved: true, draft }; // CHANGE // CHANGE
+        }; // CHANGE
+        state.hudRefs.editDefaults.click(); // CHANGE
+        await waitUntil(() => !state.reviewing); // CHANGE
+        assert.equal(state.draft, null); // CHANGE
+        assert.equal(state.hudRefs.create.disabled, true); // CHANGE
+        assert.match(state.noticeMessage, /No bed capacity/); // CHANGE
+        assert.equal(h.getCreates(), 0); // CHANGE
+    } finally { api.__window.USL.allocate.close(); } // CHANGE
+}); // CHANGE
 
 test('allocation revalidation preserves lifecycle preferences and supplies the created cell to deferred defaults', async () => { // CHANGE
     const { api, state } = await previewSession(); // CHANGE
@@ -1459,13 +1548,12 @@ test('allocation revalidation preserves lifecycle preferences and supplies the c
         revalidated = await options.revalidateDraft(candidate); // CHANGE
         return { action: 'preview', draft: revalidated }; // CHANGE
     }; // CHANGE
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); await waitUntil(() => !state.reviewing); // CHANGE
+    state.hudRefs.editDefaults.click(); await waitUntil(() => !state.reviewing); // CHANGE
     assert.ok(revalidated.ok); assert.equal(savedCell, undefined); // CHANGE
     assert.equal(state.draft.saveLifecycleDefaults, true); assert.equal(state.draft.saveSpacingDefaults, true); // CHANGE
     assert.equal(state.draft.lifecycleOverrides.harvestWindowDays, 14); assert.equal(state.draft.bedTimingComparisons[0].cellId, 'other'); // CHANGE
     api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: true, missing: [] }); // CHANGE
-    state.hudRefs.create.click(); await waitUntil(() => !!api.__document.lastDialog); // CHANGE
-    api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create').click(); // CHANGE
+    state.hudRefs.create.click(); // CHANGE: valid previews create directly.
     await waitUntil(() => !state.reviewing); // CHANGE
     assert.equal(savedCell.id, 'new'); // CHANGE
     api.__window.USL.allocate.close(); // CHANGE
@@ -1478,19 +1566,17 @@ test('allocation failed creation skips defaults and a post-creation default fail
     api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: true, missing: [] }); // CHANGE
     const create = api.__window.USL.tiler.createPlantingFromProposal; // CHANGE
     api.__window.USL.tiler.createPlantingFromProposal = () => { throw new Error('Planting creation unavailable'); }; // CHANGE
-    state.hudRefs.create.click(); await waitUntil(() => !!api.__document.lastDialog); // CHANGE
-    api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create').click(); // CHANGE
+    state.hudRefs.create.click(); // CHANGE: valid previews create directly.
     await waitUntil(() => !state.reviewing); // CHANGE
     assert.equal(writes, 0); assert.match(state.noticeMessage, /Planting creation unavailable/); // CHANGE
     api.__window.USL.tiler.createPlantingFromProposal = create; // CHANGE
-    state.hudRefs.create.click(); await waitUntil(() => !!api.__document.lastDialog); // CHANGE
-    api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create').click(); // CHANGE
+    state.hudRefs.create.click(); // CHANGE: valid previews create directly.
     await waitUntil(() => !state.reviewing); // CHANGE
     assert.equal(writes, 1); assert.match(state.noticeMessage, /Planting created, but reusable defaults could not be saved: Default storage unavailable/); // CHANGE
     api.__window.USL.allocate.close(); // CHANGE
 }); // CHANGE
 
-test('an accepted preview creates a planting and its tasks only after explicit review confirmation', async () => { // CHANGE
+test('an accepted preview creates its planting and tasks in one transaction without confirmation', async () => { // CHANGE
     const harness = await previewSession();
     const { api, state } = harness;
     let taskCreations = 0;
@@ -1503,11 +1589,7 @@ test('an accepted preview creates a planting and its tasks only after explicit r
     api.__window.Trellis.history = { run(metadata, operation) { assert.equal(metadata.action, 'allocateCreate'); historyRuns++; return operation(); } };
     api.__window.USL.scheduler.resolveAllocationDefaultStatus = async () => ({ complete: true, missing: [] });
     state.hudRefs.create.click();
-    await waitUntil(() => !!api.__document.lastDialog);
-    assert.equal(harness.getCreates(), 0);
-    const create = api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create');
-    assert.ok(create);
-    create.click();
+    assert.equal(api.__document.lastDialog, undefined); // CHANGE
     await waitUntil(() => !state.reviewing);
     assert.equal(harness.getCreates(), 1);
     assert.equal(taskCreations, 1);
@@ -1521,7 +1603,7 @@ test('pending scheduler results cannot restore a closed or changed allocation pr
     const { api, state } = harness;
     let resolveEdit;
     api.__window.USL.scheduler.openAllocationScheduleDialog = () => new Promise(resolve => { resolveEdit = resolve; });
-    state.hudRefs.defaultsBox.querySelector('[data-allocation-missing-default="tasks"]').click(); // CHANGE
+    state.hudRefs.editDefaults.click(); // CHANGE
     await waitUntil(() => !!resolveEdit);
     const previewCount = harness.previews.length;
     api.__window.USL.allocate.close();
@@ -1616,6 +1698,49 @@ function fittedAllocationFixture(requested = 7) { // CHANGE
     return { api, state, crop, bed, counts }; // CHANGE
 } // CHANGE
 
+/** Allocation feedback uses the screenshot's physical bed and crop dimensions with real geometry. */ // CHANGE
+function kaleAllocationFixture(requested = 3) { // CHANGE
+    const fixture = fittedAllocationFixture(requested), { api, state, bed } = fixture; // CHANGE
+    const tiler = api.__window.USL.tiler, attempts = [], propose = tiler.proposePlantingGeometry; // CHANGE
+    bed.getGeometry = () => ({ x: 40, y: 60, width: tiler.toPx(100), height: tiler.toPx(200) }); // CHANGE
+    api.__window.USL.scheduler.resolvePlantForPlanCrop = async () => ({ ok: true, plant: { plant_id: 1, plant_name: 'Kale', spacing_x_cm: 45, spacing_y_cm: 60, veg_diameter_cm: 60, allowed_overhang_pct: 30 } }); // CHANGE
+    tiler.proposePlantingGeometry = input => { attempts.push(input.plantCount); return propose(input); }; // CHANGE
+    state.spacingCropId = 'crop'; state.spacingOverrides = { offsetXCm: 0, offsetYCm: 120 }; // CHANGE
+    return { ...fixture, attempts }; // CHANGE
+} // CHANGE
+
+test('offset-limited allocation simulates surviving plants without retrying to replace them', async () => { // CHANGE
+    const { api, state, crop, bed, counts, attempts } = kaleAllocationFixture(); // CHANGE
+    const result = await api.computeBedResult(state, crop, bed); // CHANGE
+    assert.equal(result.ok, true); assert.equal(result.plantCount, 2); assert.equal(result.fittedPlantCount, 4); // CHANGE
+    assert.equal(result.requestedPlantCount, 3); assert.equal(result.fullPlantCount, 4); assert.equal(result.offsetOmittedPlantCount, 2); // CHANGE
+    assert.equal(result.geometry.capacity, 6); assert.equal(result.partialPlanting, false); assert.equal(result.status, 'compatible'); // CHANGE
+    assert.equal(result.projectedKg, 0.2); assert.equal(result.demandServedKg, 0.2); assert.deepEqual(counts, [2]); assert.deepEqual(attempts, [3]); // CHANGE
+    assert.match(result.offsetNotice, /2 plants omitted by offsets/); assert.doesNotMatch(result.warnings.join(' '), /Partial allocation/); // CHANGE
+}); // CHANGE
+
+test('empty offsets keep baseline capacity and recover after resetting without a demand retry', async () => { // CHANGE
+    const { api, state, crop, bed, attempts } = kaleAllocationFixture(); // CHANGE
+    state.spacingOverrides.offsetYCm = -120; // CHANGE
+    const empty = await api.computeBedResult(state, crop, bed); // CHANGE
+    assert.equal(empty.ok, false); assert.equal(empty.plantCount, 0); assert.equal(empty.capacity, 6); // CHANGE
+    assert.match(empty.reason, /No plants remain.*Reduce the offsets/); assert.deepEqual(attempts, [3]); // CHANGE
+    state.spacingOverrides.offsetYCm = 0; // CHANGE
+    const restored = await api.computeBedResult(state, crop, bed); // CHANGE
+    assert.equal(restored.ok, true); assert.equal(restored.plantCount, 4); assert.equal(restored.offsetOmittedPlantCount, 0); assert.deepEqual(attempts, [3, 3]); // CHANGE
+}); // CHANGE
+
+test('baseline capacity retries once and distinguishes subsequent offset losses and empty results', async () => { // CHANGE
+    const { api, state, crop, bed, counts, attempts } = kaleAllocationFixture(8); // CHANGE
+    const partial = await api.computeBedResult(state, crop, bed); // CHANGE
+    assert.equal(partial.ok, true); assert.equal(partial.partialPlanting, true); assert.equal(partial.plantCount, 2); // CHANGE
+    assert.equal(partial.fittedPlantCount, 6); assert.equal(partial.fullPlantCount, 8); assert.equal(partial.offsetOmittedPlantCount, 4); // CHANGE
+    assert.match(partial.offsetNotice, /4 plants omitted/); assert.deepEqual(attempts, [8, 6]); assert.deepEqual(counts, [2]); // CHANGE
+    attempts.length = 0; state.spacingOverrides.offsetYCm = -500; // CHANGE
+    const empty = await api.computeBedResult(state, crop, bed); // CHANGE
+    assert.equal(empty.ok, false); assert.match(empty.reason, /Reduce the offsets/); assert.deepEqual(attempts, [8, 6]); // CHANGE
+}); // CHANGE
+
 test('fitted allocation updates count and supply without cumulative rounding during rotation', async () => { // CHANGE
     const { api, state, crop, bed, counts } = fittedAllocationFixture(); // CHANGE
     const initial = await api.computeBedResult(state, crop, bed); // CHANGE
@@ -1676,10 +1801,8 @@ test('rotated warned drafts update the HUD, ghost, timeline and reviewed creatio
     let created = null, transactions = 0; // CHANGE
     api.__window.USL.tiler.createPlantingFromProposal = input => { created = input; return { id: 'created' }; }; // CHANGE
     api.__window.Trellis.history = { run(metadata, operation) { transactions++; return operation(); } }; // CHANGE
-    state.hudRefs.create.click(); await waitUntil(() => !!api.__document.lastDialog); // CHANGE
-    const reviewed = state.draft; // CHANGE
-    const create = api.__document.lastDialog.children.at(-1).children.find(node => node.textContent === 'Create anyway'); // CHANGE
-    assert.ok(create); assert.equal(created, null); create.click(); await waitUntil(() => !state.reviewing); // CHANGE
+    const reviewed = state.draft; state.hudRefs.create.click(); await waitUntil(() => !state.reviewing); // CHANGE
+    assert.equal(api.__document.lastDialog, undefined); // CHANGE
     assert.equal(created.proposal.plantCount, reviewed.plantCount); assert.equal(created.insideUpdate, true); // CHANGE
     assert.match(created.attributes.allocation_override_json, /Companion overlap with Carrot/); assert.equal(transactions, 1); // CHANGE
     api.__window.USL.allocate.close(); // CHANGE

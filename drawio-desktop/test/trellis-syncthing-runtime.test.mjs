@@ -1,4 +1,4 @@
-import { cleanupRuntimeServices } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 // NEW: Opt-in smoke test using the actual pinned binary, isolated from the user's profile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import { XMLSerializer } from '@xmldom/xmldom'; // CHANGE
 import { spawn } from 'node:child_process'; // CHANGE
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js';
 import { inspectDiagram, parseXml } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { referenceCore as C } from '../src/main/trellis-reference-database.js'; // CHANGE
 
 async function eventually(check, timeout = 60000) {
     const deadline = Date.now() + timeout;
@@ -39,6 +40,73 @@ test('bundled Syncthing generates a private identity, starts its API, registers 
     await service.stop();
     assert.equal(service.listStatus()[0].state, 'unavailable');
 });
+
+test('a gardener recipe save reaches the coordinator and is verified by both Syncthing peers', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 180000 }, async t => { // CHANGE
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-recipe-runtime-')); // CHANGE
+    const binaryRoot = fileURLToPath(new URL('../vendor/syncthing', import.meta.url)); // CHANGE
+    const addresses = new Map(); // CHANGE
+    const services = ['owner', 'editor'].map(name => createSyncthingService({ // CHANGE
+        capabilities: { peerProposals: true }, // CHANGE: exercise submission in a test project regardless of the release qualification state.
+        userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot, // CHANGE
+        setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), // CHANGE
+        deviceAddresses: deviceId => addresses.get(deviceId), // CHANGE
+        fetch(url, options) { // CHANGE: keep this temporary transport on loopback.
+            if (url.endsWith('/rest/config') && options.method === 'PUT') {
+                const config = JSON.parse(options.body);
+                const listen = config.options.listenAddresses.find(address => address.startsWith('tcp://'));
+                Object.assign(config.options, { globalAnnounceEnabled: false, localAnnounceEnabled: false, relaysEnabled: false, natEnabled: false, listenAddresses: [listen.replace('0.0.0.0', '127.0.0.1')] });
+                options = { ...options, body: JSON.stringify(config) };
+            }
+            return globalThis.fetch(url, options);
+        } // CHANGE
+    })); // CHANGE
+    t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
+    const [owner, editor] = services, diagramId = 'runtime-recipe-default', kind = 'task_recipe_library_json'; // CHANGE
+    const plantId = 1, column = { name: 'plant_id', type: 'INTEGER', pk: 1, notnull: 0, dflt_value: null }; // CHANGE
+    const base = C.putCatalog(C.capture({ schema: { Plants: { columns: [column], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: plantId }] } }), kind, { version: 1, items: [] }); // CHANGE
+    const users = { usersEnabled: true, users: [{ id: 'owner', admin: true }, { id: 'editor', email: 'editor@example.org', admin: false }] }; // CHANGE
+    const attrs = values => Object.entries(values).map(([key, value]) => `${key}="${String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')}"`).join(' '); // CHANGE
+    const xml = `<mxGraphModel><root><mxCell id="0"/><object ${attrs({ id: '1', trellis_history_id: diagramId, trellis_users_json: JSON.stringify(users) })}><mxCell parent="0"/></object>` + // CHANGE
+        `<object ${attrs({ id: 'garden', garden_module: '1', trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify([{ userId: 'editor', preset: 'gardener', capabilities: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details'] }]), [C.ATTR]: JSON.stringify(base) })}><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>`; // CHANGE
+    const source = path.join(root, 'Recipe.drawio'); // CHANGE
+    await fs.writeFile(source, xml); // CHANGE
+    await runtimeOperation('Start isolated Syncthing profiles', () => Promise.all(services.map(service => service.start()))); // CHANGE
+    owner.setContext(1, { diagramId, diagramPath: source, userId: 'owner' }); // CHANGE
+    const canvas = await runtimeOperation('Create recipe test project', () => owner.setupCanvas(1, { diagramId, diagramPath: source, xml })); // CHANGE
+    const invite = await owner.createDeviceInvite(1, { shareId: canvas.shareId, userId: 'editor' }); // CHANGE
+    const joined = await editor.joinCanvas({ block: invite.block }); // CHANGE
+    await owner.requestMembership(1, { shareId: canvas.shareId, operation: 'approve', reply: joined.reply }); // CHANGE
+    await waitForRuntime('Editor downloads the garden', async () => { // CHANGE
+        await owner.poll(); await editor.poll(); // CHANGE
+        return (await editor.listCanvases()).some(item => item.shareId === canvas.shareId && item.available && !item.pending); // CHANGE
+    }); // CHANGE
+    editor.setContext(2, { diagramId, diagramPath: joined.diagramPath, userId: 'editor' }); // CHANGE
+    const baseXml = await fs.readFile(joined.diagramPath, 'utf8'), state = inspectDiagram(baseXml); // CHANGE
+    const garden = state.cells.find(cell => cell.id === 'garden').node; // CHANGE
+    const recipe = { id: 'runtime-sow', name: 'Runtime sow', plantId, template: { version: 2, rules: [] } }; // CHANGE
+    const scope = { gardenId: 'garden', pageId: '', diagramId }; // CHANGE
+    const draft = C.putCatalog(base, kind, { version: 1, items: [recipe] }); // CHANGE
+    const proposal = C.proposal(base, draft, 'editor', scope, scope); // CHANGE
+    proposal.changes = proposal.changes.filter(change => !change.dependency); // CHANGE
+    const items = proposal.changes.map(change => change.entityId), { store } = C.review(base, proposal, items); // CHANGE
+    const pointer = C.registerSnapshot(store), decision = { id: C.uuid(), kind: 'save-defaults', proposalId: proposal.id, actor: 'editor', items, status: 'accepted', before: base.current, after: store.current }; // CHANGE
+    garden.setAttribute(C.ATTR, JSON.stringify(pointer)); // CHANGE
+    garden.setAttribute(C.PROPOSALS, JSON.stringify({ version: 1, requests: [proposal], decisions: [decision] })); // CHANGE
+    garden.setAttribute(kind, JSON.stringify(C.operationalOverlay(kind, C.catalog(store, kind)))); // CHANGE
+    let poll = null; // CHANGE
+    const timer = setInterval(() => { if (!poll) poll = owner.poll().catch(() => {}).finally(() => { poll = null; }); }, 500); // CHANGE
+    try { // CHANGE
+        const saved = await runtimeOperation('Editor submits the recipe and receives acceptance', () => editor.collaborationAction(2, { shareId: canvas.shareId, kind: 'save', baseXml, xml: state.document.serialize(), references: { [pointer.digest]: store } })); // CHANGE
+        assert.equal(saved.ok, true, saved.reason); // CHANGE
+    } finally { clearInterval(timer); await poll; } // CHANGE
+    for (const [service, caller] of [[owner, 1], [editor, 2]]) { // CHANGE
+        const view = await service.collaborationAction(caller, { shareId: canvas.shareId, kind: 'open-view' }); // CHANGE
+        const accepted = inspectDiagram(view.xml).cells.find(cell => cell.id === 'garden').node; // CHANGE
+        assert.deepEqual(JSON.parse(accepted.getAttribute(C.ATTR)), pointer); // CHANGE
+        assert.equal(JSON.parse(accepted.getAttribute(C.PROPOSALS)).decisions.filter(item => item.kind === 'save-defaults').length, 1); // CHANGE
+        assert.deepEqual(C.catalog(view.collaboration.references.snapshots[pointer.digest], kind).items, [recipe]); // CHANGE
+    } // CHANGE
+}); // CHANGE
 
 test('mixed profiles disable preconfigured legacy folders and retain local files across native restart and resume', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 90000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-local-only-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // CHANGE

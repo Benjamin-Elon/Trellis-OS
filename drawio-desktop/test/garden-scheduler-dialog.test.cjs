@@ -2182,7 +2182,7 @@ test('generated task timeline renders blue today marker only inside display rang
     const todayLabel = container.querySelector('[data-usl-task-timeline-today-label="1"]');
     const todayMarkers = Array.from(container.querySelectorAll('[data-usl-task-timeline-today-marker="1"]'));
     assert.equal(todayLabel.textContent, 'Today');
-    assert.equal(todayLabel.style.color, 'rgb(29, 78, 216)');
+    assert.equal(todayLabel.style.color, 'var(--trellis-blue,#1d4ed8)'); // CHANGE: retain the blue indicator with theme-aware text contrast.
     assert.ok(todayMarkers.length >= 2);
     assert.ok(todayMarkers.every(marker => marker.style.borderLeft.includes('rgb(37, 99, 235)') || marker.style.borderLeft.includes('#2563eb')));
 

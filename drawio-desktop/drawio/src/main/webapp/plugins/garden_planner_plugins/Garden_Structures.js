@@ -94,7 +94,7 @@ Draw.loadPlugin(function (ui) { // NEW
             if (!nodes || nodes.length !== points.length) { // NEW
                 nodes?.forEach(node => node.remove()); nodes = points.map((_p, index) => { // NEW
                     const node = document.createElement('div'); node.dataset.trellisStructureLength = cell.id; node.dataset.edge = String(index); // NEW
-                    node.style.cssText = 'position:absolute;pointer-events:none;white-space:nowrap;font:12px/16px Arial,sans-serif;padding:2px 4px;border-radius:3px;background:#fff;color:#263238;z-index:' + GRAPH_OVERLAY_Z.ANNOTATION; // NEW
+                    node.style.cssText = 'position:absolute;pointer-events:none;white-space:nowrap;font:12px/16px Arial,sans-serif;padding:2px 4px;border-radius:3px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#263238);z-index:' + GRAPH_OVERLAY_Z.ANNOTATION; // NEW
                     const host = graph.shiftPreview2 || graph.container; if (!host.parentNode && host !== graph.container) graph.container.appendChild(host); host.appendChild(node); return node; // NEW: native pan preview wrappers already supply the screen translation.
                 }); lengthLabels.set(cell, nodes); // NEW
             } // NEW
@@ -209,12 +209,12 @@ Draw.loadPlugin(function (ui) { // NEW
     function buildPanel(cell) { // NEW
         if (panel) panel.remove(); // NEW
         panelCell = cell; panel = document.createElement('div'); panel.className = 'trellis-structure-overlay'; // NEW
-        panel.style.cssText = 'position:absolute;z-index:10020;display:flex;flex-direction:column;gap:4px;padding:4px;background:rgba(255,255,255,.96);border:1px solid #c7c7cc;border-radius:6px;box-shadow:0 2px 8px #0003;font:12px Arial;max-width:280px;pointer-events:auto'; // NEW
+        panel.style.cssText = 'position:absolute;z-index:10020;display:flex;flex-direction:column;gap:4px;padding:4px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent);border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:6px;box-shadow:0 2px 8px #0003;font:12px Arial;max-width:280px;pointer-events:auto'; // NEW
         panel.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL); // NEW
         panel.addEventListener('mousedown', event => event.stopPropagation()); panel.addEventListener('click', event => event.stopPropagation()); // NEW
         panel.addEventListener('keydown', event => event.stopPropagation()); // NEW
         const input = document.createElement('input'); input.type = 'text'; input.setAttribute('aria-label', 'Structure name'); input.value = cell.getAttribute('label') || 'Structure'; // CHANGE: callbacks own this field even after another panel is created.
-        input.style.cssText = 'padding:3px 5px;border:1px solid #b8b8b8;border-radius:4px;font:600 12px Arial'; // CHANGE
+        input.style.cssText = 'padding:3px 5px;border:1px solid var(--trellis-control-border,#b8b8b8);border-radius:4px;font:600 12px Arial'; // CHANGE
         const stopInputEvent = event => event.stopPropagation(); // NEW: match the garden module input's event isolation without blocking native input defaults.
         for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'keypress', 'keyup']) input.addEventListener(type, stopInputEvent); // NEW
         let initial = input.value; // CHANGE
@@ -334,7 +334,7 @@ Draw.loadPlugin(function (ui) { // NEW
         const draft = session; // NEW
         draft.confirmation = new Promise(resolve => { // NEW
             const dialog = document.createElement('div'); dialog.className = 'trellis-structure-discard'; dialog.setAttribute('role', 'alertdialog'); dialog.setAttribute('aria-modal', 'true'); // NEW
-            dialog.style.cssText = 'position:fixed;z-index:2000000001;left:50%;top:35%;transform:translate(-50%,-50%);padding:16px;background:white;border:1px solid #999;border-radius:6px;box-shadow:0 4px 24px #0005;font:13px Arial'; // NEW
+            dialog.style.cssText = 'position:fixed;z-index:2000000001;left:50%;top:35%;transform:translate(-50%,-50%);padding:16px;background:var(--trellis-surface-base,white);border:1px solid var(--trellis-control-border,#999);border-radius:6px;box-shadow:0 4px 24px #0005;font:13px Arial'; // NEW
             const text = document.createElement('p'); text.textContent = 'Discard your footprint changes?'; dialog.appendChild(text); // NEW
             const finish = result => { dialog.remove(); draft.confirmation = null; draft.dismissConfirmation = null; resolve(result); }; // NEW
             dialog.appendChild(button('Keep Editing', 'open', () => finish(false))); dialog.appendChild(button('Discard Changes', 'danger', () => finish(true))); // CHANGE

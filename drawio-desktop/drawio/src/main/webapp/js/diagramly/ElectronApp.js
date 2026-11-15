@@ -391,12 +391,12 @@ mxStencilRegistry.allowEval = false;
 		const blockInput = event => { if (window.__trellisClosing) { event.preventDefault(); event.stopImmediatePropagation(); } }; // NEW
 		function capture() { // NEW
 			const file = ui.getCurrentFile(); // NEW
-			return { file, modified: !!file?.isModified(), xml: file ? mxUtils.getXml(ui.getXmlFileData(true, false, true)) : '' }; // NEW
+			return { file, modified: !!file?.isModified() || !!(file?.__trellisDisableDrafts && window.Trellis?.sharing?.hasUncommittedEditors?.()), revision: window.Trellis?.sharing?.editorRevision?.(), xml: file ? mxUtils.getXml(ui.getXmlFileData(true, false, true)) : '' }; // NEW
 		} // NEW
 		function matches(id) { // NEW
 			if (!snapshot || snapshot.id !== id) return false; // NEW
 			const current = capture(); // NEW
-			return current.file === snapshot.file && current.xml === snapshot.xml && current.modified === snapshot.modified && !current.file?.savingFile; // NEW
+			return current.file === snapshot.file && current.xml === snapshot.xml && current.modified === snapshot.modified && current.revision === snapshot.revision && !current.file?.savingFile; // NEW
 		} // NEW
 		function seal() { // NEW
 			if (window.__trellisClosing) return; // NEW
@@ -404,7 +404,7 @@ mxStencilRegistry.allowEval = false;
 			for (const type of inputEvents) window.addEventListener(type, blockInput, true); // NEW
 			shield = document.createElement('div'); shield.textContent = 'Closing Trellis…'; // NEW
 			shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(255,255,255,.65);display:flex;align-items:center;justify-content:center;font:16px sans-serif;'; document.body.appendChild(shield); // NEW
-			if (snapshot.file) { draftWriter = snapshot.file.saveDraft; snapshot.file.saveDraft = function() {}; } // NEW: approved discards cannot be recreated by the delayed draft timer.
+			if (snapshot.file && !snapshot.file.__trellisDisableDrafts) { draftWriter = snapshot.file.saveDraft; snapshot.file.saveDraft = function() {}; } // NEW: approved discards cannot be recreated by the delayed draft timer.
 		} // NEW
 		function release() { // NEW
 			if (draftWriter && snapshot?.file) snapshot.file.saveDraft = draftWriter; // NEW
@@ -417,7 +417,7 @@ mxStencilRegistry.allowEval = false;
 		/** Await the existing filesystem/IndexedDB mechanics instead of their fire-and-forget wrappers. */ // NEW
 		async function discard() { // NEW
 			const file = snapshot.file; if (!snapshot.modified || !file) return; // NEW
-			await file.__trellisDiscardCheckpoint?.(); // NEW: explicit discard removes the current private session checkpoint too.
+			if (file.__trellisDisableDrafts || file.__trellisDraftPolicyPending) return; // CHANGE: obsolete garden drafts remain untouched.
 			if (file.fileObject?.draftFileName) { // CHANGE
 				await requestSync({ action: 'deleteFile', file: file.fileObject.draftFileName }); // NEW
 				if ((await requestSync({ action: 'checkFileExists', pathParts: [file.fileObject.draftFileName] })).exists) throw new Error('Draft removal was declined by the filesystem safety check.'); // CHANGE: the IPC response is an object, including when the draft no longer exists.
@@ -431,7 +431,15 @@ mxStencilRegistry.allowEval = false;
 			if (payload.phase === 'cancel') { release(); return; } // NEW
 			const reply = { uniqueId: payload.uniqueId, isModified: false, draftPath: null }; // NEW
 			try { // NEW
-				if (payload.phase === 'seal' || payload.phase === 'discard') { // NEW
+				if (payload.phase === 'save') { // CHANGE
+                    if (!matches(payload.snapshotId)) throw new Error('The garden changed. Review its changes before closing.'); // CHANGE
+                    const saving = snapshot.file; // CHANGE
+                    await window.Trellis?.sharing?.commitOpenEditors?.(); // CHANGE
+                    if (ui.getCurrentFile() !== saving) throw new Error('The open garden changed during Save.'); // CHANGE
+                    if (saving.isModified()) await new Promise((resolve, reject) => saving.save(false, resolve, error => reject(new Error(error?.message || 'Save failed.')))); // CHANGE
+                    snapshot = { ...capture(), id: String(++sequence) }; // CHANGE
+                    reply.isModified = snapshot.modified; reply.snapshotId = snapshot.id; reply.garden = true; // CHANGE
+                } else if (payload.phase === 'seal' || payload.phase === 'discard') { // NEW
 					reply.snapshotValid = matches(payload.snapshotId); // NEW
 					if (reply.snapshotValid) { // CHANGE
 						seal(); await ui.editor.graph.__trellisReferences?.flushDrafts(); // CHANGE: reference persistence failures still block closing.
@@ -442,9 +450,10 @@ mxStencilRegistry.allowEval = false;
 					} // NEW
 				} else { // NEW
 					const file = ui.getCurrentFile(); if (file && ui.editor.graph.isEditing()) ui.editor.graph.stopEditing(); // NEW
+					await file?.__trellisDraftPolicyCheck; // CHANGE: close and logout use the same classification as draft I/O.
+					if (file !== ui.getCurrentFile()) throw new Error('The open file changed while checking unsaved changes.'); // CHANGE
 					await ui.editor.graph.__trellisReferences?.flushDrafts(); // NEW
-					if (payload.phase === 'prepare' || payload.phase == null) await file?.__trellisCheckpoint?.(); // CHANGE: both closing and the legacy logout handshake preserve private work before changing identity.
-					reply.isModified = !!file?.isModified(); reply.draftPath = EditorUi.enableDrafts && file?.fileObject ? file.fileObject.draftFileName : null; // NEW
+					reply.garden = !!file?.__trellisDisableDrafts; reply.isModified = capture().modified; reply.draftPath = EditorUi.enableDrafts && !file?.__trellisDisableDrafts && !file?.__trellisDraftPolicyPending && file?.fileObject ? file.fileObject.draftFileName : null; // CHANGE
 					if (payload.phase === 'prepare') { release(); snapshot = { ...capture(), id: String(++sequence) }; reply.snapshotId = snapshot.id; } // NEW
 				} // NEW
 			} catch (error) { reply.error = error.message || String(error); } // NEW
@@ -1075,6 +1084,16 @@ mxStencilRegistry.allowEval = false;
 			}
 		}
 
+        if (file && file.__trellisDisableDrafts == null) { // CHANGE
+            // Native callers expect fileLoaded to install the canvas synchronously. Fence drafts while IPC classifies it. // CHANGE
+            file.__trellisDraftPolicyPending = true; // CHANGE
+            file.__trellisDraftPolicyCheck = requestSync({ action: 'getDraftPolicy', fileObject: file.fileObject, data: file.getData?.() }).then(policy => { // CHANGE
+                file.__trellisDraftPolicyPending = false; // CHANGE
+                file.__trellisDisableDrafts ||= policy?.disabled === true; // CHANGE: an independently classified garden remains protected.
+                if (this.getCurrentFile() === file && !file.__trellisDisableDrafts && file.isModified?.() && EditorUi.enableDrafts) file.addUnsavedStatus?.(); // CHANGE
+            }).catch(error => console.warn('Could not classify document drafts:', error.message)); // CHANGE: uncertainty blocks draft I/O, and the document remains usable.
+        } // CHANGE
+
 		this.watchFile(file);
 		origFileLoaded.apply(this, arguments);
 	};
@@ -1310,13 +1329,13 @@ mxStencilRegistry.allowEval = false;
 		fileEntry.name = path.replace(/^.*[\\\/]/, '');
 		fileEntry.type = encoding;
 
-		var checkDrafts = mxUtils.bind(this, function()
+		var checkDrafts = mxUtils.bind(this, function(data) // CHANGE
 		{
 			if (noDraftCheck) return;
 
 			electron.request({
 				action: 'getFileDrafts',
-				fileObject: fileEntry
+				fileObject: fileEntry, data // CHANGE: inspect the decoded document even when the file embeds XML.
 			}, mxUtils.bind(this, function(drafts)
 			{
 				if (drafts.length > 0)
@@ -1456,7 +1475,7 @@ mxStencilRegistry.allowEval = false;
 					}
 				}));
 
-				checkDrafts();
+				checkDrafts(data); // CHANGE
 			}), function(errMsg, err)
 			{
 				fnErr(err);
@@ -1487,24 +1506,47 @@ mxStencilRegistry.allowEval = false;
 			return readVerifiedGraphFile.call(this, fn, fnErr, prepared?.path || path, noDraftCheck); // NEW
 		}).catch(error => { if (this.editor.status === 'Checking garden…') this.editor.setStatus(previousStatus); fnErr(error); }); // NEW
 	}; // NEW
-	/** Select recovery data before replacement; successful opening alone consumes a recovered draft. */ // NEW
-	App.prototype.chooseGardenDraft = async function(input, operation) { // NEW
-		if (!input.entry) return input; // NEW
-		var drafts = await requestSync({ action: 'getFileDrafts', fileObject: input.entry }); // NEW
-		operation.assertActive(); if (!drafts?.length) return input; // NEW
-		return new Promise((resolve, reject) => { // NEW
-			var settled = false, discarded = new Set(); // CHANGE
-			var finish = value => { if (settled || !operation.active()) return; settled = true; this.hideDialog(); resolve(value); }; // CHANGE
-			try { // NEW
-				var dialog = new DraftDialog(this, mxResources.get('unsavedChanges'), drafts.length > 1 ? null : drafts[0].data, // NEW
-					index => { index = index || 0; finish({ ...input, data: drafts[index].data, modified: true, draftPath: drafts[index].path }); }, // NEW
-					async (index, done) => { try { operation.assertActive(); index = Number(index || 0); await requestSync({ action: 'deleteFile', file: drafts[index].path }); discarded.add(index); if (done && discarded.size < drafts.length) done(); else finish(input); } catch (error) { reject(error); } }, // CHANGE
-					null, null, () => finish(input), drafts.length > 1 ? drafts : null); // NEW
-				operation.cleanupDraft = () => { settled = true; if (this.dialog?.container?.contains(dialog.container)) this.hideDialog(true); }; // NEW
-				this.showDialog(dialog.container, 640, 480, true, false, () => { if (!settled) { settled = true; operation.cancel(); resolve(input); } }); dialog.init(); // NEW
-			} catch (error) { reject(error); } // NEW
-		}); // NEW
-	}; // NEW
+    /** Give ordinary files opened from the library the same draft choice as native Browse. */ // CHANGE
+    App.prototype.chooseOrdinaryDraft = async function(input, operation) { // CHANGE
+        if (!input.entry) return input; // CHANGE
+        const drafts = await requestSync({ action: 'getFileDrafts', fileObject: input.entry, data: input.data }); // CHANGE: main-process policy also covers legacy registrations and document metadata.
+        operation.assertActive(); // CHANGE
+        if (!drafts?.length) return input; // CHANGE
+        return operation.prompt(() => new Promise((resolve, reject) => { // CHANGE
+            let settled = false; // CHANGE
+            const finish = value => { if (settled) return; settled = true; this.hideDialog(); resolve(value); }; // CHANGE
+            const ignored = new Set(); // CHANGE
+            const chooser = new DraftDialog(this, mxResources.get('unsavedChanges'), drafts.length > 1 ? null : drafts[0].data, // CHANGE
+                index => { const draft = drafts[index || 0]; finish({ data: draft.data, modified: true, draftPath: draft.path }); }, // CHANGE
+                async (index, done) => { // CHANGE
+                    try { operation.assertActive(); index = Number(index || 0); await requestSync({ action: 'deleteFile', file: drafts[index].path }); ignored.add(index); if (done && ignored.size < drafts.length) done(); else finish(input); } // CHANGE
+                    catch (error) { reject(error); } // CHANGE
+                }, null, null, () => finish(input), drafts.length > 1 ? drafts : null); // CHANGE
+            operation.cleanupOrdinaryDraft = () => { settled = true; if (this.dialog?.container?.contains(chooser.container)) this.hideDialog(true); }; // CHANGE
+            this.showDialog(chooser.container, 640, 480, true, false, () => { if (!settled) { settled = true; operation.cancel(); resolve(input); } }); chooser.init(); // CHANGE
+        })); // CHANGE
+    }; // CHANGE
+
+    /** Preserve ordinary file drafts while suppressing inherited garden timers and IndexedDB paths. */ // CHANGE
+    const nativeUnsavedStatus = DrawioFile.prototype.addUnsavedStatus; // CHANGE
+    DrawioFile.prototype.addUnsavedStatus = function() { // CHANGE
+        const result = nativeUnsavedStatus.apply(this, arguments); // CHANGE
+        if ((this.__trellisDisableDrafts || this.__trellisDraftPolicyPending) && this.saveDraftThread != null) { window.clearTimeout(this.saveDraftThread); this.saveDraftThread = null; } // CHANGE
+        return result; // CHANGE
+    }; // CHANGE
+    for (const method of ['saveDraft', 'removeDraft']) { // CHANGE
+        const native = DrawioFile.prototype[method]; // CHANGE
+        DrawioFile.prototype[method] = function() { if (!this.__trellisDisableDrafts && !this.__trellisDraftPolicyPending) return native.apply(this, arguments); }; // CHANGE
+    } // CHANGE
+    const nativeFilterDrafts = App.prototype.filterDrafts; // CHANGE
+    App.prototype.filterDrafts = function(filePath, guid, callback) { // CHANGE
+        return nativeFilterDrafts.call(this, filePath, guid, drafts => { // CHANGE
+            Promise.all(drafts.map(async draft => { // CHANGE
+                try { const policy = await requestSync({ action: 'getDraftPolicy', fileObject: draft.fileObject, data: draft.data }); return policy?.disabled ? null : draft; } // CHANGE
+                catch (_) { return null; } // CHANGE: an unclassified record cannot be restored or deleted.
+            })).then(filtered => callback(filtered.filter(Boolean))); // CHANGE
+        }); // CHANGE
+    }; // CHANGE
 	// Disables temp files in Electron
 	var LocalFileCtor = LocalFile;
 	
@@ -1890,6 +1932,7 @@ mxStencilRegistry.allowEval = false;
 	
 	LocalFile.prototype.saveDraft = function(data)
 	{
+		if (this.__trellisDisableDrafts || this.__trellisDraftPolicyPending) return; // CHANGE
 		if (this.__trellisNamingMove) { this.__trellisNamingMove.then(() => this.saveDraft(data)); return; } // NEW
 		// Save draft only if file is not saved (prevents creating draft file after actual file is saved)
 		if (!this.isModified()) return;
@@ -1920,6 +1963,7 @@ mxStencilRegistry.allowEval = false;
 
 	LocalFile.prototype.removeDraft = async function(ignoreFileObject)
 	{
+		if (this.__trellisDisableDrafts || this.__trellisDraftPolicyPending) return; // CHANGE: never consume obsolete garden drafts.
 		try
 		{
 			if (ignoreFileObject || this.fileObject == null)

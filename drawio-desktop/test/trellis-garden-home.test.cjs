@@ -6,6 +6,26 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const openHomes = new Set(); test.afterEach(() => { for (const dom of openHomes) dom.window.close(); openHomes.clear(); }); // NEW: window-local snapshots and DOM must not outlive test fixtures.
 
+test('library roots and reusable launch options stay Parchment while Night mode is enabled', async () => { // NEW
+    const f = fixture(); let menuOptions, exchangeOptions; // NEW
+    f.window.Trellis.ui.dialogTheme.setNightMode(true); // NEW
+    f.window.TrellisInventories = { showMenu(_anchor, options) { menuOptions = options; }, bindExchangeButton(_anchor, getOptions) { exchangeOptions = getOptions(); return { dispose() {} }; } }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
+    const state = f.ui.__trellisGardenHome; // NEW
+    assert.equal(state.projectsRoot.dataset.trellisSurfaceTheme, 'parchment'); assert.equal(f.ui.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
+    [...state.projectsRoot.querySelectorAll('button')].find(control => control.textContent === 'Inventories ▾').click(); // NEW
+    assert.equal(menuOptions.surfaceTheme, 'parchment'); assert.equal(exchangeOptions.surfaceTheme, 'parchment'); // NEW
+    for (const panel of state.projectsRoot.querySelectorAll('.trellis-home-panel')) assert.equal(panel.dataset.trellisSurfaceTheme, 'parchment'); // NEW
+    f.window.Trellis.ui.dialogTheme.setNightMode(false); f.window.Trellis.ui.dialogTheme.setNightMode(true); f.ui.hideDialog(true); // NEW
+    assert.equal(f.window.Trellis.ui.dialogTheme.getNightMode(), true); // NEW
+}); // NEW
+test('closing the library dismisses its detached inventory menu and resets its launcher', async () => { // NEW
+    const f = fixture(); f.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const anchor = [...f.ui.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(control => control.textContent === 'Inventories ▾'); // NEW
+    anchor.click(); assert.ok(f.window.document.querySelector('[role=menu]')); assert.equal(anchor.getAttribute('aria-expanded'), 'true'); // NEW
+    f.ui.hideDialog(true); assert.equal(f.window.document.querySelector('[role=menu]'), null); assert.equal(anchor.getAttribute('aria-expanded'), 'false'); // NEW
+}); // NEW
+
 /** Controlled time proves that idle snapshot browsing performs no scheduled work. */ // NEW
 function homeClock(f) { // NEW
     let now = 1000, next = 0; const timers = new Map(); f.window.Date.now = () => now; // NEW
@@ -353,7 +373,7 @@ test('two open editors update handles without replacing their unsaved documents 
         file.savingFile = true; await assert.rejects(receive({ ...message, phase: 'prepare' }), /finish saving/); file.savingFile = false; // NEW
         await receive({ ...message, phase: 'prepare' }); assert.ok(file.__trellisNamingMove); // NEW
         await receive({ ...message, phase: 'commit', drafts: [['/garden/old.draft', '/garden/new.draft']] }); // NEW
-        assert.equal(file.fileObject.path, message.path); assert.equal(file.fileObject.draftFileName, '/garden/new.draft'); assert.equal(watched, message.path); assert.equal(file.stat.mtimeMs, 42); // NEW
+        assert.equal(file.fileObject.path, message.path); assert.equal(file.fileObject.draftFileName, '/garden/old.draft'); assert.equal(watched, message.path); assert.equal(file.stat.mtimeMs, 42); // NEW
         assert.equal(file.data, 'unsaved data'); assert.equal(file.isModified(), true); assert.equal(file.__trellisNamingMove, null); assert.equal(f.ui.getCurrentFile(), file); // NEW
         await receive({ ...message, oldPath: message.path, phase: 'prepare' }); const waiting = file.__trellisNamingMove; await receive({ ...message, phase: 'cancel' }); await waiting; // NEW
         file.fileObject.path = message.oldPath; const retry = { ...message, oldPath: message.path, previousPaths: [message.oldPath] }; // NEW
@@ -973,7 +993,7 @@ test('a timed-out Settings preparation cannot mount late or overlap its retry', 
     await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.equal(clock.timers.size, 0); // NEW
 }); // NEW
 
-test('leaving failed starter preparation closes only its document and preserves a recovered draft', async () => { // NEW
+test('leaving failed starter preparation closes only its document and leaves obsolete drafts untouched', async () => { // NEW
     const f = fixture(), mechanics = creationMechanics(f), deleted = []; f.window.electron = { request: (input, done) => { deleted.push(input.file); done(); } }; // NEW
     f.ui.chooseGardenDraft = async input => ({ ...input, modified: true, draftPath: '/recovered.dtmp' }); // NEW
     mechanics.beforeSettings = async () => { throw new Error('City loading failed'); }; // NEW
@@ -994,23 +1014,13 @@ test('retrying a downloaded starter reuses its loaded file without downloading o
     await mechanics.forms[0].confirm(); assert.equal(await opening, true); // NEW
 }); // NEW
 
-test('starter prompts keep an opaque background and pause preparation deadlines', async () => { // NEW
-    const f = fixture(), mechanics = creationMechanics(f), clock = homeClock(f); let answer; // NEW
-    f.ui.chooseGardenDraft = (input, operation) => operation.prompt(() => { const prompt = f.window.document.createElement('section'); prompt.textContent = 'Choose recovered draft'; f.ui.showDialog(prompt, 400, 200, true, false); return new Promise(resolve => { answer = () => { f.ui.hideDialog(); resolve(input); }; }); }); // NEW
-    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); // NEW
-    const cover = f.window.document.querySelector('.trellis-garden-loading-starter'); assert.ok(cover); assert.equal(cover.hidden, false); assert.equal(cover.querySelector('section').hidden, true); // NEW
-    assert.equal(!!f.ui.dialog.container.inert, false); assert.equal(f.ui.dialog.container.style.zIndex, '2000000002'); // NEW
-    await clock.advance(60000); assert.doesNotMatch(cover.textContent, /stopped responding|longer than usual/); // NEW
-    answer(); await tick(); assert.equal(mechanics.forms.length, 1); assert.equal(f.window.document.querySelector('.trellis-garden-loading'), null); // NEW
-    await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.equal(clock.timers.size, 0); // NEW
-}); // NEW
 
-test('recovered starter data is consumed only after settings and starter bookkeeping succeed', async () => { // NEW
+test('starter opening ignores obsolete draft selection and leaves old files untouched', async () => { // NEW
     const f = fixture(), mechanics = creationMechanics(f), deleted = []; f.window.electron = { request: (input, done) => { deleted.push(input.file); done(); } }; // NEW
     f.ui.chooseGardenDraft = async input => ({ ...input, modified: true, draftPath: '/recovered.dtmp' }); // NEW
     const opening = f.window.TrellisGardenHome.openPath(f.ui, '/pending', { starterPending: true }); await tick(); assert.deepEqual(deleted, []); // NEW
     mechanics.completeError = 'Library unavailable'; await assert.rejects(mechanics.forms[0].confirm(), /Library unavailable/); assert.deepEqual(deleted, []); // NEW
-    mechanics.completeError = null; await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.deepEqual(deleted, ['/recovered.dtmp']); // NEW
+    mechanics.completeError = null; await mechanics.forms[0].confirm(); assert.equal(await opening, true); assert.deepEqual(deleted, []); // NEW
 }); // NEW
 
 test('starter confirmation retries diagram and library failures independently', async () => { // CHANGE
@@ -1156,12 +1166,13 @@ test('cancelling deletion keeps the unsaved file and Save and move to Trash save
     root.querySelector('[data-project-focus="dirty:remove"]').click(); await tick(); [...f.ui.__trellisGardenHome.confirmation.panel.querySelectorAll('button')].find(b => b.textContent === 'Save and move to Trash').click(); await tick(); await tick(); assert.deepEqual(order, ['save', 'trash']); // NEW
 }); // NEW
 
-test('remote retirement serializes a draft, detects intervening edits, and unfreezes on cancellation', async () => { // NEW
+test('remote retirement omits unfinished content, detects intervening edits, and unfreezes on cancellation', async () => { // NEW
     const f = fixture(); let retiring, changed, enabled = true; f.window.trellisGardenLibrary.onRetiring = listener => { retiring = listener; }; // NEW
     const model = { addListener(_event, listener) { changed = listener; }, removeListener() {} }; f.ui.editor = { graph: { getModel: () => model, isEnabled: () => enabled, setEnabled: value => { enabled = value; } }, addListener() {} }; // NEW
     const file = { fileObject: { path: '/remote.drawio' }, isModified: () => true }; f.setCurrent(file); f.ui.getFileData = () => '<draft/>'; // NEW
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const prepared = await retiring({ phase: 'prepare', path: '/remote.drawio' }); // NEW
-    assert.equal(prepared.xml, '<draft/>'); assert.equal(enabled, false); changed(); await assert.rejects(retiring({ phase: 'commit', path: '/remote.drawio' }), /changed/); // NEW
+    assert.equal(prepared.xml, undefined); // CHANGE
+     assert.equal(enabled, false); changed(); await assert.rejects(retiring({ phase: 'commit', path: '/remote.drawio' }), /changed/); // NEW
     assert.equal(f.ui.getCurrentFile(), file); await retiring({ phase: 'cancel' }); assert.equal(enabled, true); // NEW
 }); // NEW
 
@@ -1444,16 +1455,6 @@ test('canceling a slow verification immediately restores the editor and ignores 
     assert.equal(await opening, false); assert.equal(f.ui.getCurrentFile(), previous); assert.equal(f.detached(), 1); // NEW
     f.prepare(); await tick(); assert.equal(card.isConnected, false); assert.deepEqual(f.calls, []); // NEW
 }); // NEW
-test('loading yields to discard and recovery prompts and restores underlying inert state', async () => { // NEW
-    const f = loadingFixture(), previous = { isModified: () => true }; f.setCurrent(previous); let approve, recover; // NEW
-    f.ui.confirm = (_text, _no, yes) => { approve = yes; }; // NEW
-    f.ui.chooseGardenDraft = () => new Promise(resolve => { recover = resolve; f.ui.showDialog(f.window.document.createElement('section'), 100, 100, true, true); }); // NEW
-    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/garden.drawio'); await tick(); // NEW
-    const card = f.window.document.querySelector('.trellis-garden-loading'); assert.equal(card.hidden, true); // NEW
-    approve(); await tick(); assert.equal(card.hidden, false); f.prepare(); await tick(); f.read(); await tick(); // NEW
-    assert.equal(card.hidden, true); assert.equal(f.ui.dialog.container.inert, undefined); // NEW
-    f.ui.hideDialog(); recover({}); await tick(); assert.equal(await opening, true); assert.equal(f.window.document.getElementById('splash')?.inert, undefined); // NEW
-}); // NEW
 test('identity invalidation and unload cancel pending opening without waiting for verification', async () => { // NEW
     for (const reason of ['identity', 'unload']) { // NEW
         const f = loadingFixture(); f.window.TrellisGardenHome.install(f.ui); // NEW
@@ -1486,7 +1487,7 @@ test('download and opening use one card and canceling leaves the library mounted
     assert.equal(f.ui.getCurrentFile(), null); // NEW
 }); // NEW
 
-test('download continues into the same card and validates before consuming a recovery draft', async () => { // NEW
+test('download continues into the same card and validates saved data without touching drafts', async () => { // NEW
     const f = loadingFixture(); let deliver, reads = 0; // NEW
     f.window.trellisGardenLibrary.download = async () => ({}); f.window.trellisGardenLibrary.list = () => new Promise(resolve => { deliver = resolve; }); // NEW
     f.ui.chooseGardenDraft = async input => ({ ...input, draftPath: '/retained.draft' }); // NEW
@@ -1494,9 +1495,24 @@ test('download continues into the same card and validates before consuming a rec
     const opening = f.window.TrellisGardenHome.openPath(f.ui, null, { download: 'garden' }); await tick(); // NEW
     const card = f.window.document.querySelector('.trellis-garden-loading'); deliver({ gardens: [{ diagramId: 'garden', available: true, path: '/garden.drawio' }] }); await tick(); // NEW
     assert.equal(f.window.document.querySelector('.trellis-garden-loading'), card); f.prepare(); await tick(); assert.equal(reads, 0); f.read(); // NEW
-    assert.equal(await opening, true); assert.equal(reads, 1); // NEW
-    const bad = loadingFixture(); bad.ui.chooseGardenDraft = async input => ({ ...input, data: '<invalid/>', draftPath: '/retained.draft' }); // NEW
+    assert.equal(await opening, true); assert.equal(reads, 0); // CHANGE
+    const bad = loadingFixture(); bad.ui.readGraphFile = callback => callback({ path: '/garden.drawio' }, '<invalid/>'); // CHANGE // NEW
     bad.window.electron = { request() { assert.fail('Invalid recovery XML must not consume its draft'); } }; // NEW
-    const failed = bad.window.TrellisGardenHome.openPath(bad.ui, '/garden.drawio'); await tick(); bad.prepare(); await tick(); bad.read(); await assert.rejects(failed, /valid diagram/); // NEW
+    const failed = bad.window.TrellisGardenHome.openPath(bad.ui, '/garden.drawio'); await tick(); const rejected = assert.rejects(failed, /valid diagram/); bad.prepare(); await rejected; // CHANGE // NEW
     assert.equal(bad.ui.getCurrentFile(), null); // NEW
 }); // NEW
+
+test('garden opening suppresses native drafts and never consults the obsolete draft chooser', async () => { // CHANGE
+    const f = loadingFixture(); f.ui.chooseGardenDraft = () => assert.fail('Garden draft chooser removed'); // CHANGE
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/garden.drawio'); await tick(); f.prepare(); await tick(); f.read(); // CHANGE
+    assert.equal(await opening, true); assert.equal(f.ui.getCurrentFile().__trellisDisableDrafts, true); assert.equal(f.ui.getCurrentFile().modified, false); // CHANGE
+}); // CHANGE
+
+test('ordinary files opened from the library retain native draft recovery', async () => { // CHANGE
+    const f = loadingFixture(), obsolete = '/ordinary.dtmp', removed = []; // CHANGE
+    f.ui.chooseOrdinaryDraft = async input => ({ ...input, modified: true, draftPath: obsolete }); // CHANGE
+    f.window.electron = { request(input, done) { if (input.action === 'deleteFile') removed.push(input.file); done(true); } }; // CHANGE
+    const opening = f.window.TrellisGardenHome.openPath(f.ui, '/ordinary.drawio', { garden: false }); await tick(); f.prepare(); await tick(); f.read(); // CHANGE
+    assert.equal(await opening, true); assert.equal(f.ui.getCurrentFile().__trellisDisableDrafts, undefined); // CHANGE
+    assert.equal(f.ui.getCurrentFile().modified, true); assert.deepEqual(removed, [obsolete]); // CHANGE
+}); // CHANGE

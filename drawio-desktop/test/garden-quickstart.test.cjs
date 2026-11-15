@@ -448,6 +448,43 @@ test('Show fields requests the current group and line; nested picker cancellatio
     picker.node.remove(); await f.flush(); assert.match(f.text(), /Step 5 of 7/); // NEW
 }); // NEW
 
+test('live guidance updates retain focused controls and replace their actions exactly once', async () => { // NEW
+    const f = fixture(), p = await planner(f); // NEW
+    const doc = f.w.document; // NEW
+    const route = doc.querySelector('[aria-label="Planning for"]'); // NEW
+    const next = doc.querySelector('[data-quickstart-focus="button:Next"]'); // NEW
+    const showFields = doc.querySelector('[data-quickstart-focus="button:Show fields"]'); // NEW
+    const prompt = doc.querySelector('.trellis-quickstart-card [aria-live="polite"]'); // NEW
+    const initialPrompt = prompt.textContent, option = route.options[1]; // NEW
+    route.focus(); // NEW
+    p.node.after(doc.createElement('span')); // NEW: unrelated siblings must not detach the dialog companion.
+    await p.group('demand-values'); // NEW
+    assert.equal(doc.activeElement, route); // NEW
+    assert.equal(route.options[1], option); // NEW
+    assert.equal(doc.querySelector('[data-quickstart-focus="button:Next"]'), next); // NEW
+    assert.equal(doc.querySelector('[data-quickstart-focus="button:Show fields"]'), showFields); // NEW
+    assert.equal(doc.querySelector('.trellis-quickstart-card [aria-live="polite"]'), prompt); // NEW
+    assert.notEqual(prompt.textContent, initialPrompt); // NEW
+    f.api.refresh(); await f.flush(); // CHANGE
+    showFields.click(); await f.flush(); // NEW
+    assert.deepEqual(p.shown, [['demand-values', 'self', 'self-one']]); // NEW
+    next.click(); await f.flush(); // NEW
+    assert.equal(f.state().progress.positions.planGroup, 'review'); // NEW
+}); // NEW
+
+test('changing the garden list keeps the mounted select and its valid binding', async () => { // NEW
+    const f = fixture(); await start(f); // NEW
+    const select = f.w.document.querySelector('[aria-label="Garden"]'); // NEW
+    select.focus(); // NEW
+    const secondGarden = f.cell('garden-b', { garden_module: '1', garden_name: 'Pear garden' }, f.parent); // NEW
+    f.model.emit('change'); await f.flush(); // NEW
+    assert.equal(f.w.document.activeElement, select); // NEW
+    assert.equal(select.value, f.garden.id); // NEW
+    assert.deepEqual([...select.options].map(option => option.value), ['', f.garden.id, secondGarden.id]); // NEW
+    f.choose('Garden', secondGarden.id); await f.flush(); // NEW
+    assert.equal(f.state().progress.gardenId, secondGarden.id); // NEW
+}); // NEW
+
 test('automatic advancement requires matching native success, live session and unchanged guidance context', async () => { // NEW
     const f = fixture(), p = await planner(f); const token = f.api.capture(); // NEW
     f.api.refresh(); await f.flush(); assert.match(f.text(), /Step 1 of 7/); // NEW

@@ -20,7 +20,6 @@ Draw.loadPlugin(function (ui) {
     let saveOperationSequence = 0; // NEW: diagnostic IDs carry no document or invitation contents.
     const publishedIds = new Set(); // CHANGE: only recent UI receipts; signed transport heads own durable deduplication.
     const queuedHistory = new Map();
-    let localRecovery = null;
     let remoteBaselinePending = false; // NEW: imported history may arrive after its diagram replacement.
     let modelRevision = 0, tracksModelChanges = false, remoteReadTask = null; // CHANGE: invalidate captures without serializing the live graph.
     let background = null, backgroundFile = null, dirtyObjects = new Set(), savedObjects = new Map(), conflictDialog = null; // NEW
@@ -29,8 +28,7 @@ Draw.loadPlugin(function (ui) {
     const explicitMode = !window.__trellisLiveUpdatesForBenchmark; // CHANGE: missing review code must never silently enable automatic content updates.
     let incoming = null, viewIdentity = null, pendingHash = null, refreshingTargets = new Set(), formTargets = []; // NEW
     const releasingClaims = new Set(); // NEW: intentional handoffs must not produce hold-loss discard notices.
-    let activityRevision = -1; const lossChecks = new Map(), frozenForms = new Map(), retainedLosses = new Map(); // CHANGE: observations and retained drafts belong to one renderer context.
-    const editingResolutions = new Map(), resumingTargets = new Set(); // CHANGE: UI actions retain their originating author, document and loss generation.
+    let activityRevision = -1; const lossChecks = new Map(), discardFailures = new Map(); // CHANGE // CHANGE: observations and retained drafts belong to one renderer context.
     const composingFields = new Set(); // CHANGE: an active IME composition is not an editing pause.
     const gardenCreations = new Map(), creationMembers = new Map(), creationDrafts = new Map(), creationEditors = new Set(); // NEW: presentation state is private to the current author/document, never save authority.
     let creationEdits = new WeakMap(), creationDraftObserver = null; // NEW: native edits retain their creation identity through Undo/Redo without serializing it.
@@ -224,18 +222,14 @@ Draw.loadPlugin(function (ui) {
         return editor; // NEW
     } // NEW
     function startBackground() { // NEW
-        const current = file(); if (!isCollaborative() || backgroundFile === current || !window.TrellisBackgroundSaving || !bridge.activityAction || !bridge.recoveryAction) return; // NEW
+        const current = file(); if (!isCollaborative() || backgroundFile === current || !window.TrellisBackgroundSaving || !bridge.activityAction) return; // NEW
         clearSaveStatus(); background?.dispose(); backgroundFile = current; resetObjectBaselines(); current.autosaveDelay = window.TrellisBackgroundSaving.QUIET_PERIOD_MS; current.maxAutosaveDelay = Infinity; // CHANGE
         const generation = contextGeneration, shareId = info.shareId, expectedUserId = context().userId; // CHANGE
         background = window.TrellisBackgroundSaving.create({ // NEW
             pending: pendingObjects, viewing: selectedObjectKeys, revision: () => modelRevision, // NEW
             busy: () => [...composingFields].some(field => field.isConnected && !field.closest('[data-trellis-frozen]')), // CHANGE
-            dirty: () => !window.__trellisClosing && (current.isModified() || !!holdEditors?.pinnedTargets().length), // CHANGE
             publish: async input => { if (file() !== current || generation !== contextGeneration) return; const result = await bridge.activityAction({ shareId, expectedUserId, ...input, pending: creationPendingKeys(input.pending, input.saveState) }); if (file() === current && generation === contextGeneration) adoptActivity(result.collaboration); }, // CHANGE: peers receive the same garden summary while private save tracking stays per object.
-            whenCapturable: () => graph.__trellisEditContext?.whenSettled(), // CHANGE: graph recovery shares the local commit barrier with content saves.
-            capture: () => { graph.__trellisEditContext?.assertCapturable(); if (file() !== current || generation !== contextGeneration || expectedUserId !== context().userId) throw new Error('The recovery context changed before capture.'); return { kind: 'checkpoint', shareId, expectedUserId, revision: modelRevision, baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), editorDrafts: holdEditors?.capture(['*']) || [] }; }, // CHANGE
-            checkpoint: input => bridge.recoveryAction({ ...input, ...(graph.__trellisProjectFormat === 2 ? { references: referenceDependencies() } : {}) }), report: status, // CHANGE: unsaved immutable definitions accompany private checkpoints without entering the content queue.
-            onStatusChange: () => { if (file() === current && generation === contextGeneration && expectedUserId === context().userId) { renderSaveStatus(current); renderBadges(); } }, // CHANGE: failure/conflict transitions immediately restore affected-object badge anchors.
+            onStatusChange: () => { if (file() === current && generation === contextGeneration && expectedUserId === context().userId) { renderSaveStatus(current); renderBadges(); updateDialog?.(); } }, // CHANGE: local save transitions also update an open sync dialog before the next peer observation.
         }); // NEW
         current.isAutosaveNow = function () { const marker = {}; this.__trellisAutomaticRequest = marker; Promise.resolve().then(() => { if (this.__trellisAutomaticRequest === marker) delete this.__trellisAutomaticRequest; }); return true; }; // CHANGE: a native no-op autosave must not misclassify a later manual Save.
         const previousChanged = current.fileChanged; // CHANGE
@@ -243,15 +237,7 @@ Draw.loadPlugin(function (ui) {
             const key = this.savingStatusKey; if (file() === current && isCollaborative()) this.savingStatusKey = null; // CHANGE
             try { return previousChanged.apply(this, arguments); } finally { this.savingStatusKey = key; if (file() === current && isCollaborative()) renderSaveStatus(current); } // CHANGE
         }; } // CHANGE
-        current.__trellisCheckpoint = () => backgroundFile === current ? background.checkpoint(true) : Promise.resolve(); // NEW
-        current.__trellisDiscardCheckpoint = () => bridge.recoveryAction({ shareId, kind: 'discard', revision: modelRevision }); // NEW
-        const previousDraft = current.saveDraft; // NEW
-        current.saveDraft = function () { if (file() === current && backgroundFile === current) return background.checkpoint().catch(error => status('Recovery checkpoint failed: ' + error.message)); return previousDraft?.apply(this, arguments); }; // NEW
-        const previousUnsaved = current.addUnsavedStatus; // NEW
-        current.addUnsavedStatus = function () { const result = previousUnsaved?.apply(this, arguments); if (backgroundFile === current && this.saveDraftThread != null) { window.clearTimeout(this.saveDraftThread); this.saveDraftThread = null; } return result; }; // NEW: the independent ten-second timer owns recovery scheduling for this file.
-        bridge.recoveryAction({ shareId, kind: 'restore' }).then(result => { if (file() === current && generation === contextGeneration) { current.__trellisRecoveredDrafts = (result.drafts || []).filter(draft => draft.xml !== draft.baseXml || draft.editorDrafts?.length); if (current.__trellisRecoveredDrafts.length) status('Continue unfinished work — a private draft is available.', () => showPrivateDrafts().catch(error => status(error.message))); } }).catch(error => status(error.message)); // CHANGE
         void background.publish(); // NEW
-        void retryPrivatePreservation(); // CHANGE: a failed loss draft stays author-scoped in memory across context switches until its author can retry.
     } // NEW
     function adoptActivity(next, intentional = false) { // CHANGE
         if (!next || !isCollaborative()) return; // CHANGE
@@ -265,13 +251,12 @@ Draw.loadPlugin(function (ui) {
         const { policy, policyHash, policyRevision, ...activity } = next; // CHANGE: permission snapshots have a separate adoption boundary and clock.
         collaboration = { ...collaboration, ...activity, holds: (next.holds || []).map(named), presence: (next.presence || []).map(named), pendingChanges: (next.pendingChanges || []).map(named) }; localSessionId = next.sessionId || localSessionId; // CHANGE
         if (lastStatus) lastStatus.collaboration = collaboration; holdEditors?.update(collaboration.holds, localSessionId); // CHANGE
-        const revoked = previous.filter(hold => collaboration.losses?.some(loss => loss.key === hold.key && loss.code === 'ACCESS_CHANGED')); // CHANGE
-        if (revoked.length) { const staged = stageLostDraft(revoked.map(hold => hold.key), 'Your access to this object changed.'); staged.preservation.catch(() => {}); } // CHANGE: capture the old author's private fields before policy revalidation can sign them out.
+        const revoked = previous.filter(hold => collaboration.losses?.some(loss => loss.key === hold.key && loss.claimId === hold.claimId && loss.code === 'ACCESS_CHANGED')); // CHANGE
+        if (revoked.length) void discardLostHolds(revoked.map(hold => hold.key), 'Your access to this object changed.').catch(() => {}); // CHANGE: invalidate the current editor before policy revalidation changes the author.
         announce(); // CHANGE
-        window.setTimeout(continueInterruptedEditors, 0); // NEW: activity readiness retries preserved interruptions without renewing old claims.
         timings({ phase: 'activity render', durationMs: window.performance.now() - started }); // NEW
         if (window.TrellisSyncTiming && window.requestAnimationFrame) window.requestAnimationFrame(() => timings({ phase: 'activity paint', durationMs: window.performance.now() - started })); // NEW
-        if (explicitMode && !intentional) { const lost = previous.filter(hold => !releasingClaims.has(hold.claimId) && !collaboration.holds.some(item => item.claimId === hold.claimId && item.sessionId === localSessionId)); if (lost.length) void confirmLostHolds(lost); } return true; // CHANGE
+        if (explicitMode && !intentional) { const lost = previous.filter(hold => !revoked.includes(hold) && !releasingClaims.has(hold.claimId) && !collaboration.holds.some(item => item.claimId === hold.claimId && item.sessionId === localSessionId)); if (lost.length) void confirmLostHolds(lost); } return true; // CHANGE
     } // NEW
     /** Refresh only activity authority, without renewing a lease or changing graph content. */ // CHANGE
     async function refreshActivity() { // CHANGE
@@ -288,7 +273,7 @@ Draw.loadPlugin(function (ui) {
             if (claims?.size && targets.every(key => state.holds.some(hold => hold.key === key && hold.claimId === claims.get(key) && hold.sessionId === localSessionId && (!Number.isFinite(hold.expiresAt) || hold.expiresAt > Date.now())))) return; // CHANGE
             reason = state.losses?.find(loss => targets.includes(loss.key))?.reason || reason; // CHANGE
         } // CHANGE
-        return recoverLostHolds(targets, reason); // CHANGE
+        return discardLostHolds(targets, reason); // CHANGE
     } // CHANGE
     /** Confirm absence independently of content saves; a failed status read cannot authorize rollback. */ // CHANGE
     function confirmLostHolds(holds) { // CHANGE
@@ -302,7 +287,7 @@ Draw.loadPlugin(function (ui) {
                 if (!valid() || releasingClaims.has(hold.claimId) || collaboration?.holds?.some(item => item.claimId === hold.claimId && item.sessionId === localSessionId)) return; // CHANGE
                 const reported = collaboration?.losses?.find(item => item.key === hold.key), competing = collaboration?.holds?.some(item => item.sessionId !== localSessionId && (item.key === hold.key || item.key === '*' || hold.key === '*')); // CHANGE
                 const reason = reported?.reason || (competing ? 'Another concurrent editor has priority for this object.' : hold.requested && hold.expiresAt <= Date.now() ? 'The requested editing handoff deadline ended.' : 'Your editing ownership ended or access to this object changed.'); // CHANGE
-                confirmed = true; await recoverLostHolds([hold.key], reason); // CHANGE
+                confirmed = true; await discardLostHolds([hold.key], reason); // CHANGE
             }).catch(error => { if (valid() && !confirmed) status('Editing status unconfirmed. Your draft has not been reverted. ' + error.message); }).finally(() => { if (lossChecks.get(hold.claimId) === task) lossChecks.delete(hold.claimId); }); // CHANGE
             lossChecks.set(hold.claimId, task); return task; // CHANGE
         })); // CHANGE
@@ -319,7 +304,7 @@ Draw.loadPlugin(function (ui) {
         const result = await coordinate({ kind: 'draft-review', baseXml, xml }); // NEW
         if (!result || file() !== current || generation !== contextGeneration) return; // NEW
         const root = showDialog('Review local changes', showSharingDialog); // CHANGE: reuse the existing focus trap, keyboard handling and semantic controls.
-        const selected = new Map(), message = document.createElement('p'), overlay = root.closest('.trellis-collaboration-dialog'); let submitting = false; root.appendChild(message); // CHANGE
+        const selected = new Map(), message = document.createElement('p'), overlay = root.closest('.trellis-collaboration-dialog'); let submitting = false; root.appendChild(message); if (!result.review.groups.length) message.textContent = 'No local changes to review.'; // CHANGE
         for (const group of result.review.groups) { // NEW
             const section = document.createElement('details'); section.open = true; const heading = document.createElement('summary'), check = document.createElement('input'); check.type = 'checkbox'; check.checked = true; check.setAttribute('aria-label', 'Select ' + group.labels.join(', ')); selected.set(group.id, check); heading.appendChild(check); heading.appendChild(document.createTextNode(' ' + group.labels.join(', ') + (group.conflict ? ' · conflict' : ' · non-conflicting'))); section.appendChild(heading); // NEW
             for (const detail of group.details || []) for (const field of detail.fields) { const comparison = document.createElement('pre'); comparison.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;'; comparison.textContent = field.name + '\nBefore: ' + field.before + '\nAccepted: ' + field.accepted + '\nMine: ' + field.mine; section.appendChild(comparison); } // NEW
@@ -332,82 +317,19 @@ Draw.loadPlugin(function (ui) {
             if (!groups.length) { message.textContent = 'Select at least one complete change group.'; return; } // NEW
             submitting = true; overlay.__submitting = true; for (const control of root.querySelectorAll('button,input')) control.disabled = true; // CHANGE
             try { // NEW
-                await background?.checkpoint(true); // NEW
-                const applied = await coordinate({ kind: 'draft-resolve', baseXml, xml, token: result.review.token, groups, mode, editorDrafts: holdEditors?.capture(['*']) || [] }); // NEW
-                if (!applied?.ok) { message.textContent = applied?.reason || 'Resolution failed. Your draft is retained.'; return; } // NEW
-                if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { message.textContent = 'The document changed. Reopen the review; the original draft remains preserved.'; return; } // NEW
-                applyDraftResolution(applied.resolution, current); notifyManagedSave(current, generation, context().userId); await background?.checkpoint(true); overlay.__submitting = false; closeDialog(); conflictDialog = null; // CHANGE
+                // NEW
+                const applied = await coordinate({ kind: 'draft-resolve', baseXml, xml, token: result.review.token, groups, mode }); // NEW
+                if (!applied?.ok) { message.textContent = applied?.reason || 'Resolution failed. Your changes remain open.'; return; } // NEW
+                if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { message.textContent = 'The document changed. Reopen the review before applying changes.'; return; } // NEW
+                applyDraftResolution(applied.resolution, current); notifyManagedSave(current, generation, context().userId); overlay.__submitting = false; closeDialog(); conflictDialog = null; // CHANGE
             } catch (error) { message.textContent = error.message; } // NEW
             finally { submitting = false; overlay.__submitting = false; for (const control of root.querySelectorAll('button,input')) control.disabled = false; updatePartial(); } // CHANGE
         }; // NEW
-        button('Keep accepted version', () => resolve('accepted'), actions, 'neutral'); button('Apply my version', () => resolve('mine'), actions, 'add'); // NEW
+        for (const [label, mode, variant] of [['Keep accepted version', 'accepted', 'neutral'], ['Apply my version', 'mine', 'add']]) { const control = button(label, () => resolve(mode), actions, variant); control.disabled = !result.review.groups.length; control.dataset.keepDisabled = String(control.disabled); } // CHANGE // NEW
         const partial = button('Apply non-conflicting edits', () => resolve('non-conflicting'), actions, 'add'); // CHANGE
         function updatePartial() { partial.disabled = submitting || !result.review.groups.some(group => selected.get(group.id)?.checked && !group.conflict && !group.alreadyApplied); partial.dataset.keepDisabled = String(partial.disabled); } updatePartial(); // NEW
-        button('Resolve later', async () => { await background?.checkpoint(true); closeDialog(); conflictDialog = null; }, actions, 'close'); // CHANGE
+        button('Resolve later', async () => { closeDialog(); conflictDialog = null; }, actions, 'close'); // CHANGE
         conflictDialog = root; // CHANGE
-    } // NEW
-    async function showPrivateDrafts() { // NEW
-        const current = file(), generation = contextGeneration, expectedUserId = context().userId; let result, storageError; // CHANGE
-        try { result = await bridge.recoveryAction({ shareId: info.shareId, kind: 'restore' }); if (!result?.ok) throw new Error(result?.reason || 'Recovery drafts could not be read.'); } catch (error) { result = { drafts: [] }; storageError = error; } // CHANGE
-        if (file() !== current || generation !== contextGeneration || expectedUserId !== context().userId) return; // CHANGE
-        const pending = [...retainedLosses.values()].filter(record => !record.saved && !record.discarded && record.input.shareId === info.shareId && record.input.expectedUserId === context().userId).map(record => ({ ...record.input, retained: true, unsavedPrivateCopy: true, at: record.at })); // CHANGE
-        const panel = showDialog('Private recovery drafts', showSharingDialog), drafts = [...(result.drafts || []), ...pending].filter(draft => draft.xml !== draft.baseXml || draft.editorDrafts?.length); // CHANGE
-        if (storageError) note(panel, 'Stored drafts could not be read: ' + storageError.message + '. Entries still in memory are shown below.'); // CHANGE
-        if (!drafts.length) note(panel, 'No pending private drafts.'); // NEW
-        for (const draft of drafts) { // NEW
-            const section = details(panel, 'Draft saved ' + new Date(draft.at).toLocaleString()); // NEW
-            for (const editor of draft.editorDrafts || []) if (!draft.resolved && !editor.resolved && window.TrellisEditingHolds?.canRecover(editor)) button('Continue unfinished work', () => recoverPrivateEditor(draft, editor), section, 'open'); // NEW
-            if (!draft.retained) button('Recover this draft', async () => { // CHANGE: a loss draft is review-only and must never resume its old editing generation. // NEW
-                if (file() !== current || generation !== contextGeneration) throw new Error('The project changed.'); // NEW
-                await background?.checkpoint(true); for (const [hash, store] of Object.entries(draft.references || {})) await window.TrellisReferenceCore.registerSnapshotAsync(store, hash); // CHANGE
-                if (file() !== current || generation !== contextGeneration) throw new Error('The project changed during recovery verification.'); // NEW
-                applyRemote(draft.baseXml, current); resetObjectBaselines(); applyRemote(draft.xml, current); // CHANGE
-                collaborationBaseline = draft.baseXml; current.data = draft.baseXml; observedXml = draft.xml; modelRevision = Math.max(modelRevision, draft.revision) + 1; // NEW
-                for (const key of savedObjects.keys()) dirtyObjects.add(key); // NEW
-                const page = ui.currentPage?.getId?.() || ''; for (const id of Object.keys(graph.getModel().cells || {})) dirtyObjects.add(JSON.stringify([page, id])); // NEW
-                current.setModified(true); current.__trellisConflict = true; background?.state('conflict'); closeDialog(); await showDraftConflicts(); // NEW
-            }, section, 'open'); // NEW
-            if (draft.retained) { // CHANGE
-                note(section, draft.reason + ' Original entries remain available for review, copying, and export.'); // CHANGE
-                if (draft.unsavedPrivateCopy) { note(section, 'This copy is still only in memory because private preservation failed. Copy or export it before closing Trellis.'); button('Retry preservation', async () => { await retryPrivatePreservation(); await showPrivateDrafts(); }, section); } // CHANGE
-                button('Export draft', () => { const link = document.createElement('a'), url = URL.createObjectURL(new window.Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' })); link.href = url; link.download = 'Trellis-retained-draft.json'; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0); }, section, 'open'); // CHANGE
-            } // CHANGE
-            if (draft.editorDrafts?.length) { const data = document.createElement('textarea'); data.readOnly = true; data.setAttribute('aria-label', 'Recovered editor entries'); data.value = JSON.stringify(draft.editorDrafts, null, 2); data.style.cssText = 'width:100%;height:160px;'; section.appendChild(data); note(section, 'Unapplied editor entries are preserved here for inspection and copying.'); } // NEW
-        } // NEW
-    } // NEW
-    /** Reopening creates fresh editing claims; retained records never revive their old session. */ // NEW
-    async function recoverPrivateEditor(draft, editor, canvasOnly = false) { // NEW
-        const current = file(), generation = contextGeneration, actor = context().userId; // NEW
-        editor = { ...editor, recoverySource: { draftId: draft.draftId, draftHash: draft.draftHash, editorId: editor.recoveryId, targets: editor.targets } }; // NEW
-        if (await holdEditors.transition() === false) throw new Error('Recovery was canceled. Your entries are kept.'); // CHANGE
-        if (file() !== current || generation !== contextGeneration || context().userId !== actor) throw new Error('The recovery context changed.'); // NEW
-        const releaseBarrier = await beginEditorRecovery(), baseline = editor.recovery.baseline; let result; // CHANGE
-        try { // NEW
-            if (file() !== current || generation !== contextGeneration || actor !== context().userId) throw new Error('The recovery context changed.'); // NEW
-            const revision = modelRevision; result = await coordinate({ kind: 'recover-editor', ...baseline, targets: editor.targets, draftXml: baseline.draftXml || draft.xml, viewXml: collaborationBaseline || current.data, references: draft.references }); // NEW
-            if (!result?.ok) throw new Error(result?.reason || 'Editing access could not be confirmed.'); // NEW
-            if (file() !== current || generation !== contextGeneration || actor !== context().userId || revision !== modelRevision) throw new Error('The project changed during recovery. Retry with its current values.'); // NEW
-            editor.targets.forEach(key => resumingTargets.add(key)); await installEditorRecovery(result, current); // NEW
-            const key = editor.targets[0], cell = resolveEditorCell(key, true); if (!cell) throw new Error('The recovered object is unavailable.'); // NEW
-            if (!canvasOnly) { closeDialog(); await holdEditors.openRecovered(editor, cell, result); } // NEW
-            return { draft: editor, result }; // NEW
-        } catch (error) { const claimIds = result?.ok ? result.collaboration.holds.filter(hold => hold.sessionId === localSessionId && editor.targets.includes(hold.key)).map(hold => hold.claimId) : []; if (claimIds.length && file() === current && generation === contextGeneration) await coordinate({ kind: 'release', targets: editor.targets, claimIds }); throw error; } // CHANGE
-        finally { releaseBarrier(); editor.targets.forEach(key => resumingTargets.delete(key)); } // CHANGE
-    } // NEW
-    /** Required setup offers retained work before its factory can allocate a different starter identity. */ // NEW
-    async function offerStarterRecovery(onOffer) { // NEW
-        if (!bridge.recoveryAction || !isCollaborative()) return null; // NEW
-        const current = file(), generation = contextGeneration, result = await bridge.recoveryAction({ shareId: info.shareId, kind: 'restore' }); // NEW
-        if (file() !== current || generation !== contextGeneration) throw new Error('The project changed while reading unfinished work.'); // NEW
-        const draft = (result.drafts || []).find(item => !item.resolved && item.editorDrafts?.some(editor => !editor.resolved && editor.recovery?.version === 1 && editor.recovery.adapter === 'garden-settings')); // NEW
-        if (!draft) return null; // NEW
-        onOffer?.(); // NEW
-        return new Promise(resolve => { // NEW
-            const panel = showDialog('Continue unfinished work'); dialog.style.zIndex = '2000000002'; note(panel, 'An unfinished garden setup is saved privately. Continue with your entries or start a fresh setup.'); // CHANGE
-            dialog.__onClose = () => resolve(null); // NEW
-            button('Continue unfinished work', async () => { const editor = draft.editorDrafts.find(item => !item.resolved && item.recovery?.adapter === 'garden-settings'), restored = await recoverPrivateEditor(draft, editor, true); dialog.__onClose = null; closeDialog(); resolve(restored); }, panel); // NEW
-            button('Start fresh', () => closeDialog(), panel, 'neutral'); // NEW
-        }); // NEW
     } // NEW
     function announce() {
         window.dispatchEvent(new window.CustomEvent('trellisSharingStatusChanged', { detail: { info, status: lastStatus } }));
@@ -422,7 +344,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     async function saveCurrent(options = {}) { // CHANGE
         const current = file(); // CHANGE
-        if (!current) throw new Error('Open a canvas before sharing.'); // CHANGE
+        if (!current) throw new Error('Open a garden project before sharing.'); // CHANGE: project terminology.
         const listeners = current.__trellisSaveObservers ||= new Set(), observer = options.onProgress; // NEW
         if (observer) listeners.add(observer); // NEW
         try { // NEW
@@ -497,7 +419,8 @@ Draw.loadPlugin(function (ui) {
             if (!entry) { info = null; lastStatus = null; classifiedFile = openedFile; settleDocumentReady(); announce(); return; } // CHANGE
             const nextInfo = await bridge.getSyncthingShareInfo({ diagramPath: current.diagramPath }); // CHANGE
             if (file() !== openedFile || generation !== contextGeneration) return; // CHANGE
-            const assetContextChanged = info?.assetBaseUrl !== nextInfo.assetBaseUrl; info = nextInfo; graph.__trellisProjectFormat = info.managed ? 2 : 1; window.TrellisContentPolicy?.setAssetBase(info?.assetBaseUrl); // CHANGE
+            const assetContextChanged = info?.assetBaseUrl !== nextInfo.assetBaseUrl; info = nextInfo; if (file() && (info.managed || info.localOnly)) file().__trellisDisableDrafts = true; // CHANGE
+             graph.__trellisProjectFormat = info.managed ? 2 : 1; window.TrellisContentPolicy?.setAssetBase(info?.assetBaseUrl); // CHANGE
             if (assetContextChanged) refreshManagedImages(); // CHANGE: unchanged context must not refresh the complete graph.
             lastStatus = entry; classifiedFile = openedFile; // CHANGE
             assetAvailability = entry.state; // CHANGE
@@ -591,12 +514,12 @@ Draw.loadPlugin(function (ui) {
         if (result.managed) { info = result; return result; }
         // Use the editor dialog rather than a blocking browser prompt that can strand Electron input focus. // CHANGE
         const approved = await new Promise(resolve => { // NEW
-            ui.confirm('Sharing moves this canvas into Documents/Trellis/Shared Canvases. Every approved device receives the entire canvas, Users metadata, referenced assets, and new saved history. Selected scopes limit editing, not visibility. Continue?', // CHANGE
+            ui.confirm('Sharing moves this garden project into Documents/Trellis/Shared Canvases. Every approved device receives the entire garden project, Users metadata, referenced assets, and new saved history. Selected scopes limit editing, not visibility. Continue?', // CHANGE: project terminology.
                 () => resolve(true), () => resolve(false), 'Continue', 'Cancel', false); // NEW: explicit buttons always settle the setup decision.
         }); // NEW
         if (!approved) throw new Error('Sharing setup cancelled.'); // CHANGE
         const current = file();
-        if (!current) throw new Error('Open a canvas before sharing.');
+        if (!current) throw new Error('Open a garden project before sharing.'); // CHANGE: project terminology.
         // Setup saves existing files; unsaved canvases receive their first save directly in the managed folder.
         if (current.fileObject && current.fileObject.path) await saveCurrent();
         else current.data = ui.getFileData();
@@ -756,10 +679,10 @@ Draw.loadPlugin(function (ui) {
     let updateDialog = null; // NEW
     let collaborationBaseline = null, observedXml = null, localSessionId = null, acquiring = false, editingForm = null; // NEW
     let collaboration = null, collaborationSave = Promise.resolve(), contextGeneration = 0; // NEW
-    let recoveryQueue = Promise.resolve(), recoveryFailure = null, retryRecovery = null, saveFence = Promise.resolve(); const unsavedActions = [], recoveringTargets = new Map(); // CHANGE
+    let discardQueue = Promise.resolve(), discardFailure = null, retryDiscard = null, saveFence = Promise.resolve(); const unsavedActions = [], discardingTargets = new Map(); // CHANGE
     const coordinationAvailable = () => info?.editingAvailability?.available !== false && lastStatus?.editingAvailability?.available !== false; // NEW: connection loss alone does not disable the local coordinator.
     const isCollaborative = () => !!(info && protocol.supportedGardens.includes(info.protocolVersion) && bridge.collaborationAction); // NEW
-    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, captureBaseline: captureEditingBaseline, captureRecovery: captureEditorRecovery, recoveryCommitted: recoveryCommitted, prepareReopen: prepareEditorReopen, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: targets => { if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: normalize all registered form targets before their claim/recovery lifecycle begins.
+    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: targets => { if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: normalize all registered form targets before their claim/recovery lifecycle begins.
     function describeStatus(state = lastStatus) { // NEW
         if (info?.localOnly || state?.localOnly) return 'Local only · Sharing off'; // CHANGE
         if (!state) return 'Not shared'; // NEW
@@ -767,18 +690,30 @@ Draw.loadPlugin(function (ui) {
         if (info && protocol.supportedGardens.includes(info.protocolVersion) && ['upToDate', 'syncing', 'unavailable'].includes(state.state) && ((state.connectedPeers ?? state.connectedCollaborators) === 0 || state.state === 'unavailable')) return 'Working locally'; // NEW: local work must not conceal pause, revocation, or approval states.
         return ({ upToDate: 'Up to date', syncing: 'Syncing', paused: 'Paused', awaitingApproval: 'Awaiting approval', revoked: 'Access removed', unavailable: 'Unavailable' })[state.state] || 'Checking connection'; // CHANGE
     } // NEW
-    function collaborationSummary() { // NEW
-        if (lastStatus?.pending || lastStatus?.state === 'awaitingApproval') return 'This computer is waiting for approval before it can publish shared edits.'; // NEW
-        if (lastStatus?.state === 'revoked') return 'This computer’s access was removed. Recovery copies remain available.'; // NEW
-        const local = file()?.isModified() ? 'Changes are waiting to be saved locally.' : 'Local changes are saved.'; // NEW
-        const peers = ['upToDate', 'syncing'].includes(lastStatus?.state) && (lastStatus?.connectedPeers ?? lastStatus?.connectedCollaborators) > 0; // NEW
-        return 'Autosave is always on. ' + local + ' ' + (lastStatus?.state === 'paused' ? 'Peer synchronization is paused; editing holds are unconfirmed.' : peers ? 'Sharing changes with connected peers.' : 'Working locally—locks unconfirmed until peers connect.'); // NEW
-    } // NEW
-    function note(panel, text) { const p = document.createElement('p'); p.textContent = text; p.style.cssText = 'line-height:1.5;color:#4b5563;margin:10px 0;'; panel.appendChild(p); return p; } // NEW
+    /** Count confirmed canvas sessions, not connected computers or activity on selected objects. */ // CHANGE
+    function canvasPeople() { // CHANGE
+        const actor = users()?.getCurrentUser?.(), directory = new Map((users()?.listUsers?.() || []).map(person => [person.id, person])); // CHANGE
+        if (!actor?.id) return { summary: 'Sign in to see who has this garden project open.', people: [] }; // CHANGE: project terminology.
+        const people = new Map([[actor.id, { id: actor.id, name: directory.get(actor.id)?.name || actor.name || 'Unknown user', local: true }]]); // CHANGE
+        const available = Array.isArray(collaboration?.sessions); // CHANGE
+        for (const session of available ? collaboration.sessions : []) { // CHANGE
+            if (session.online === true && session.userId && !people.has(session.userId)) people.set(session.userId, { id: session.userId, name: directory.get(session.userId)?.name || 'Unknown user' }); // CHANGE
+        } // CHANGE
+        return { summary: available ? people.size + (people.size === 1 ? ' person' : ' people') + ' in this garden project' : 'People status unavailable', people: [...people.values()].sort((a, b) => Number(!!b.local) - Number(!!a.local) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) }; // CHANGE: project terminology.
+    } // CHANGE
+    /** Save errors belong to this window; another session's pending notice is not local save authority. */ // CHANGE
+    function canvasSaveStatus() { // CHANGE
+        const current = file(), state = backgroundFile === current ? background?.getSaveStatus?.().state : null; // CHANGE
+        if (current?.__trellisConflict || state === 'conflict') return { text: 'Local changes need conflict review.', action: 'review', label: 'Review changes' }; // CHANGE
+        if (state === 'saving' || current?.__trellisCollaborativeSaving) return { text: 'Saving local changes…' }; // CHANGE
+        if (state === 'failed') return { text: 'Local save failed. Your changes are still pending.', action: 'save', label: 'Retry save' }; // CHANGE
+        return { text: current?.isModified() ? 'Changes are waiting to be saved locally.' : 'Local changes are saved.' }; // CHANGE
+    } // CHANGE
+    function note(panel, text) { const p = document.createElement('p'); p.textContent = text; p.style.cssText = 'line-height:1.5;color:var(--trellis-surface-muted,#4b5563);margin:10px 0;'; panel.appendChild(p); return p; } // NEW
     function button(label, handler, parent, variant = 'open') { // CHANGE: every action uses the existing semantic style contract.
         const element = document.createElement('button'); element.type = 'button'; element.textContent = label; // CHANGE
         if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) window.Trellis.ui.applyButtonStyle(element, variant); // NEW
-        else { const color = { open: '#2563eb', add: '#188038', close: '#b91c1c', danger: '#b91c1c', neutral: '#6b7280' }[variant]; element.style.cssText = 'padding:6px 10px;border:1px solid ' + color + ';border-radius:6px;background:#fff;color:' + color + ';cursor:pointer;'; } // NEW
+        else { const color = { open: '#2563eb', add: '#188038', close: '#b91c1c', danger: '#b91c1c', neutral: '#6b7280' }[variant]; element.style.cssText = 'padding:6px 10px;border:1px solid ' + color + ';border-radius:6px;background:var(--trellis-surface-base,#fff);color:' + color + ';cursor:pointer;'; } // NEW
         element.style.margin = '4px 6px 4px 0'; // NEW
         element.addEventListener('click', async () => { // CHANGE
             if (element.disabled) return; const panel = element.closest('[role="dialog"]'), restoreActivityFocus = element.hasAttribute('data-activity-action') && document.activeElement === element; element.disabled = true; // CHANGE: native Chromium drops focus when an activity control becomes disabled.
@@ -797,7 +732,7 @@ Draw.loadPlugin(function (ui) {
         dialog.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         dialog.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:2147483100;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;'; // CHANGE
         const panel = document.createElement('section'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', title); panel.tabIndex = -1; // NEW
-        panel.style.cssText = 'width:640px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#111827;border:1px solid #d1d5db;border-radius:8px;padding:20px;font:13px Arial;box-sizing:border-box;box-shadow:0 12px 40px #0003;'; // CHANGE
+        panel.style.cssText = 'width:640px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:8px;padding:20px;font:13px Arial;box-sizing:border-box;box-shadow:0 12px 40px #0003;'; // CHANGE
         const header = document.createElement('div'); header.style.cssText = 'display:flex;justify-content:space-between;gap:12px;align-items:center;'; // CHANGE
         const heading = document.createElement('h2'); heading.textContent = title; heading.style.cssText = 'font-size:19px;margin:0;flex:1;'; // CHANGE
         if (back) button('Back', back, header, 'neutral'); header.appendChild(heading); button('Close', closeDialog, header, 'close').dataset.activityClose = ''; panel.appendChild(header); // CHANGE: a disappearing activity action can return keyboard focus to Close.
@@ -812,7 +747,7 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
     function field(panel, label, multiline) { // CHANGE
         const wrapper = document.createElement('label'); wrapper.textContent = label; wrapper.style.cssText = 'display:block;margin:14px 0;line-height:1.4;'; // CHANGE
-        const input = document.createElement(multiline ? 'textarea' : 'input'); input.style.cssText = 'display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:8px;border:1px solid #9ca3af;border-radius:6px;font:13px Arial;'; // CHANGE
+        const input = document.createElement(multiline ? 'textarea' : 'input'); input.style.cssText = 'display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:8px;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;font:13px Arial;'; // CHANGE
         if (multiline) { input.rows = 4; input.style.resize = 'vertical'; } wrapper.appendChild(input); panel.appendChild(wrapper); return input; // CHANGE
     } // CHANGE
     function details(panel, title) { const d = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = title; d.appendChild(summary); d.dataset.trellisSurface = 'inset'; summary.dataset.trellisSurface = 'header'; d.style.cssText = 'margin:16px 0;padding-top:12px;'; panel.appendChild(d); return d; } // CHANGE: shared inset surfaces keep native disclosure behavior.
@@ -822,17 +757,17 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     function showJoinDialog(back) { // CHANGE
         if (window.trellisGardenJoin && window.TrellisGardenHome) return window.TrellisGardenHome.showProjects(ui, { focus: 'join' }); // NEW: all desktop join entry points share the identity guide.
-        const panel = showDialog('Join another canvas', typeof back === 'function' ? back : null); // CHANGE
-        note(panel, '1. Paste the complete invitation you received. 2. Send the generated approval reply to the sender. 3. Open the canvas after approval and download. New collaborators then use Accept Invite with the sender’s code to set their name and PIN; existing users sign in normally.'); // NEW
+        const panel = showDialog('Join a garden project', typeof back === 'function' ? back : null); // CHANGE: project terminology.
+        note(panel, '1. Paste the complete invitation you received. 2. Send the generated approval reply to the sender. 3. Open the garden project after approval and download. New collaborators then use Accept Invite with the sender’s code to set their name and PIN; existing users sign in normally.'); // CHANGE: project terminology.
         const invite = field(panel, 'Invitation text', true), sender = field(panel, 'Sender email (optional)'); sender.type = 'email'; // CHANGE
-        const join = button('Join Canvas', async () => { // CHANGE
+        const join = button('Join a garden project', async () => { // CHANGE: project terminology.
             const result = await bridge.joinCanvas({ block: invite.value.trim(), senderEmail: sender.value.trim() }); // CHANGE
             if (!panel.isConnected) return; invite.readOnly = true; join.dataset.keepDisabled = 'true'; // NEW
             copyBlock(panel, 'Approval reply — send this back to the sender', result.reply); // NEW
             panel.querySelector('[data-status]').textContent = 'Waiting for approval. Send the reply below; joining alone does not approve this computer.' + (result.startup && !result.startup.ok ? ' ' + result.startup.reason : ''); // CHANGE
             const email = button('Open reply email', async () => { const draft = await bridge.openEmailDraft({ ...result.emailDraft, to: sender.value.trim() }); if (!draft.ok) throw new Error(draft.reason); }, panel); // CHANGE
             const updateEmail = () => { email.disabled = !sender.value.trim() || !sender.checkValidity(); }; sender.addEventListener('input', updateEmail); updateEmail(); // NEW
-            const open = button('Open Canvas', async () => { try { await window.fsBridge.readText(result.diagramPath); } catch (_) { throw new Error('The canvas has not arrived yet. Wait for approval and download, then try again.'); } if (ui.loadArgs) ui.loadArgs({ args: [result.diagramPath] }); }, panel); open.disabled = true; // CHANGE
+            const open = button('Open garden project', async () => { try { await window.fsBridge.readText(result.diagramPath); } catch (_) { throw new Error('The garden project has not arrived yet. Wait for approval and download, then try again.'); } if (ui.loadArgs) ui.loadArgs({ args: [result.diagramPath] }); }, panel); open.disabled = true; // CHANGE: project terminology.
             let checkingDownload = false; // NEW
             const checkDownload = async () => { // NEW
                 if (checkingDownload || !panel.isConnected) return; checkingDownload = true; // NEW
@@ -842,8 +777,8 @@ Draw.loadPlugin(function (ui) {
                     const message = panel.querySelector('[data-status]'); // NEW
                     if (!state || state.pending || state.state === 'awaitingApproval') { message.textContent = 'Waiting for approval. Copy the approval reply and return it to the sender.'; return; } // NEW
                     if (state.state === 'revoked') { message.textContent = 'This computer was not approved or its access was removed. Ask the sender for a new invitation.'; return; } // NEW
-                    try { await window.fsBridge.readText(result.diagramPath); } catch (_) { message.textContent = 'Computer approved, but the canvas has not arrived yet. Wait for the download to finish.'; return; } // NEW
-                    if (panel.isConnected) { open.disabled = false; message.textContent = 'Computer approved and canvas downloaded. You can open it now.'; } // NEW
+                    try { await window.fsBridge.readText(result.diagramPath); } catch (_) { message.textContent = 'Computer approved, but the garden project has not arrived yet. Wait for the download to finish.'; return; } // CHANGE: project terminology.
+                    if (panel.isConnected) { open.disabled = false; message.textContent = 'Computer approved and garden project downloaded. You can open it now.'; } // CHANGE: project terminology.
                 } finally { checkingDownload = false; } // NEW
             }; // NEW
             updateDialog = () => checkDownload().catch(err => { if (panel.isConnected) panel.querySelector('[data-status]').textContent = err.message; }); // NEW
@@ -854,19 +789,19 @@ Draw.loadPlugin(function (ui) {
     async function showAddComputer() { // NEW
         const quickstartToken = graph.__trellisQuickstart?.capture(); // NEW
         const panel = showDialog('Add another computer', showSharingDialog); // NEW
-        note(panel, 'For someone who already has canvas access. Create an invitation here, use Join another canvas on their other computer, then return its approval reply to an admin. To invite a new person, use Share on the garden toolbar.'); // NEW
+        note(panel, 'For someone who already has garden project access. Create an invitation here, use Join a garden project on their other computer, then return its approval reply to an admin. To invite a new person, use Share on the garden toolbar.'); // CHANGE: project terminology.
         const select = document.createElement('select'), wrapper = document.createElement('label'); wrapper.textContent = 'Person using the other computer'; select.style.cssText = 'display:block;width:100%;margin:8px 0;padding:8px;'; wrapper.appendChild(select); panel.appendChild(wrapper); // NEW
         const membership = await bridge.listRequests({ shareId: info.shareId }); if (!panel.isConnected) return; // NEW
         const eligible = membership.eligibleUsers || (users() ? users().listUsers().filter(u => !u.disabled && u.email) : []); // NEW: use the main process's existing canvas access policy.
         for (const user of eligible) { const option = document.createElement('option'); option.value = user.id; option.textContent = user.name + ' (' + user.email + ')'; select.appendChild(option); } // NEW
-        if (!eligible.length) note(panel, 'No active users have an email address. Add an email and canvas access in People & Access before creating a computer invitation.'); // NEW
+        if (!eligible.length) note(panel, 'No active users have an email address. Add an email and garden project access in People & Access before creating a computer invitation.'); // CHANGE: project terminology.
         const create = button('Create invitation', async () => { // NEW
             await saveCurrent(); await synchronizeContext(); const result = await bridge.createDeviceInvite({ shareId: info.shareId, userId: select.value }); // NEW
             if (!panel.isConnected) return;
             graph.__trellisQuickstart?.record('people', quickstartToken); // NEW
             create.dataset.keepDisabled = 'true'; select.disabled = true; copyBlock(panel, 'Invitation — send to the person above', result.block); // NEW
             note(panel, 'This invitation is valid for 14 days. After they join, use Approve a computer to paste their returned reply.'); // NEW
-            button('Open invitation email', async () => { const draft = await bridge.openEmailDraft({ to: result.email, subject: 'Trellis additional computer', body: 'On your other computer, choose Join another canvas and paste the invitation below. Send the generated approval reply back to an admin.\n\n' + result.block }); if (!draft.ok) throw new Error(draft.reason); }, panel); // NEW
+            button('Open invitation email', async () => { const draft = await bridge.openEmailDraft({ to: result.email, subject: 'Trellis additional computer', body: 'On your other computer, choose Join a garden project and paste the invitation below. Send the generated approval reply back to an admin.\n\n' + result.block }); if (!draft.ok) throw new Error(draft.reason); }, panel); // CHANGE: project terminology.
         }, panel, 'add'); create.disabled = !eligible.length; // NEW
     } // NEW
     function showApproveComputer() { // NEW
@@ -878,44 +813,57 @@ Draw.loadPlugin(function (ui) {
         }, panel, 'add'); approve.disabled = true; reply.addEventListener('input', () => { approve.disabled = !reply.value.trim(); }); // NEW
         async function check() { // NEW
             if (!requestId || checking || !panel.isConnected) return; checking = true; // NEW
-            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') message.textContent = 'Computer approved. It can now download and open this canvas.'; else if (item?.status === 'rejected' || item?.status === 'conflict') { message.textContent = (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason; requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else message.textContent = 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page.
+            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') message.textContent = 'Computer approved. It can now download and open this garden project.'; else if (item?.status === 'rejected' || item?.status === 'conflict') { message.textContent = (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason; requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else message.textContent = 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page. // CHANGE: project terminology.
         } // NEW
         updateDialog = () => check().catch(err => { if (panel.isConnected) panel.querySelector('[data-status]').textContent = err.message; }); // NEW
         button('Check approval', check, panel, 'neutral'); // NEW
     } // NEW
     async function showSharingDialog() { // CHANGE
-        await refresh(); const panel = showDialog('Canvas collaboration'); // CHANGE
-        const canvasTitle = document.createElement('h3'); canvasTitle.textContent = info?.folderLabel || file()?.getTitle?.() || 'Current canvas'; panel.appendChild(canvasTitle); // NEW
-        let copies = null, recoveryList = null; // NEW: refresh recovery entries without replacing their controls.
-        const health = document.createElement('div'); health.style.cssText = 'padding:14px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;line-height:1.6;'; health.setAttribute('aria-live', 'polite'); panel.appendChild(health); // NEW
+        await refresh(); const panel = showDialog('Garden project collaboration'); // CHANGE: project terminology.
+        panel.__activityContext = { file: file(), generation: contextGeneration, actor: context().userId, shareId: info?.shareId }; // CHANGE: reuse the existing guarded save/review action lifecycle.
+        const canvasTitle = document.createElement('h3'); canvasTitle.textContent = info?.folderLabel || file()?.getTitle?.() || 'Current garden project'; panel.appendChild(canvasTitle); // CHANGE: project terminology.
+        const health = document.createElement('div'); health.style.cssText = 'padding:14px;background:var(--trellis-surface-inset,#f9fafb);border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;line-height:1.6;'; health.setAttribute('aria-live', 'polite'); panel.appendChild(health); // NEW
         health.dataset.trellisSurface = 'inset'; health.style.background = ''; health.style.borderColor = ''; // NEW: shared surface hierarchy.
-        const people = document.createElement('div'); panel.appendChild(people); // NEW
-        const activityRows = document.createElement('div'); panel.appendChild(activityRows); // CHANGE: activity controls survive overview updates and share object-dialog descriptions.
-        const update = () => { // NEW
-            health.textContent = describeStatus() + '. ' + (info?.localOnly ? info.reason : info?.managed ? collaborationSummary() : 'This canvas is not shared. Use Share on the garden toolbar to invite someone.') + (lastStatus?.reason ? ' ' + lastStatus.reason : '') + (collaboration?.recoveries?.length ? ' Rejected or recovered edits are available below.' : '') + (collaboration?.pending ? ' Waiting for missing change records.' : ''); // CHANGE
-            if (recoveryList) { recoveryList.replaceChildren(); for (const copy of collaboration?.recoveries || []) { note(recoveryList, copy.reason || 'Recovery copy'); if (copy.editorDataPath) button('Open editor data', () => showRecoveredEditorData(copy), recoveryList); // CHANGE
-                 button('Open copy', () => { closeDialog(); if (ui.loadArgs) ui.loadArgs({ args: [copy.recoveryPath] }); }, recoveryList); note(recoveryList, copy.recoveryPath); } if (!collaboration?.recoveries?.length) note(recoveryList, localRecovery ? localRecovery.recoveryPath : 'No recovered edits.'); } // NEW
-            people.replaceChildren(); note(people, lastStatus?.connectedCollaborators == null ? 'Collaborator connection status is unavailable.' : lastStatus.connectedCollaborators ? lastStatus.connectedCollaborators + ' connected collaborator' + (lastStatus.connectedCollaborators === 1 ? '' : 's') : 'No other collaborators are connected.'); // NEW
-            for (const person of lastStatus?.collaborators || []) if (!collaboration?.holds.some(h => h.userId === person.id)) note(people, person.name || 'Unknown user'); // NEW
-            renderActivityRows(activityRows, [...objectActivity().values()].flat(), true); // CHANGE: pending-only and uncertain sessions have the same explanations/actions as object badges.
-        }; updateDialog = update; update(); // NEW
-        button('Join another canvas', () => showJoinDialog(showSharingDialog), panel); // NEW
+        const syncStatus = note(health, ''), saveStatus = note(health, ''); syncStatus.dataset.canvasSyncStatus = ''; saveStatus.dataset.canvasSaveStatus = ''; // CHANGE
+        const saveAction = button('', () => runActivityAction(panel, async () => { // CHANGE
+            const current = canvasSaveStatus(); if (saveAction.hidden || current.action !== saveAction.dataset.action || !context().userId) return; // CHANGE
+            if (current.action === 'review') await showDraftConflicts(); else if (current.action === 'save') await saveCurrent(); // CHANGE
+        }), health); saveAction.dataset.activityAction = ''; // CHANGE
+        const peopleCount = note(panel, ''); peopleCount.setAttribute('aria-live', 'polite'); peopleCount.dataset.canvasPeopleCount = ''; // CHANGE
+        const peopleList = document.createElement('ul'); peopleList.setAttribute('aria-label', 'People in this garden project'); peopleList.dataset.canvasPeople = ''; panel.appendChild(peopleList); // CHANGE: project terminology.
+        let peopleFingerprint = '', pause = null; // CHANGE
+        const update = () => { // CHANGE
+            const unavailable = lastStatus?.state === 'unavailable' && !lastStatus.pending && !lastStatus.localOnly && !info?.localOnly; // CHANGE: keep transport failure distinct from healthy local work in this view.
+            const explanation = info?.localOnly ? info.reason : !info?.managed ? 'This garden project is not shared. Use Share on the garden toolbar to invite someone.' : lastStatus?.pending || lastStatus?.state === 'awaitingApproval' ? 'This computer is waiting for approval.' : lastStatus?.state === 'revoked' ? 'This computer’s access was removed.' : ''; // CHANGE: project terminology.
+            syncStatus.textContent = [unavailable ? 'Unavailable' : describeStatus(), explanation, lastStatus?.reason, collaboration?.pending ? 'Waiting for missing change records.' : ''].filter(Boolean).join(' '); // CHANGE
+            const local = canvasSaveStatus(); saveStatus.textContent = local.text; // CHANGE
+            const focused = document.activeElement === saveAction; saveAction.hidden = !local.action || !context().userId || !info?.managed; saveAction.dataset.action = local.action || ''; saveAction.textContent = local.label || ''; // CHANGE
+            saveAction.disabled = !!panel.__activityBusy; saveAction.dataset.keepDisabled = String(!!panel.__activityBusy); // CHANGE
+            if (focused && saveAction.hidden) panel.querySelector('[data-activity-close]')?.focus(); // CHANGE
+            const people = canvasPeople(), fingerprint = JSON.stringify(people); // CHANGE
+            if (fingerprint !== peopleFingerprint) { // CHANGE: heartbeat-only updates leave the names and all controls mounted.
+                peopleFingerprint = fingerprint; peopleCount.textContent = people.summary; peopleList.replaceChildren(); // CHANGE
+                for (const person of people.people) { const row = document.createElement('li'); row.textContent = person.name + (person.local ? ' (you)' : ''); row.dataset.userId = person.id; peopleList.appendChild(row); } // CHANGE
+            } // CHANGE
+            if (pause) pause.textContent = lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing'; // CHANGE
+        }; updateDialog = update; update(); // CHANGE
         if (!info?.managed) return; // NEW
-        const pause = button(lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing', async () => { await bridge.setPaused({ shareId: info.shareId, paused: lastStatus?.state !== 'paused' }); await refresh(); if (panel.isConnected) { pause.textContent = lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing'; update(); } }, panel, 'neutral'); // NEW
+        const management = details(panel, 'Manage syncing'); management.dataset.syncManagement = ''; // CHANGE
+        pause = button(lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing', async () => { await bridge.setPaused({ shareId: info.shareId, paused: lastStatus?.state !== 'paused' }); await refresh(); if (panel.isConnected) update(); }, management, 'neutral'); // CHANGE
         if (users()?.isAdmin()) { // NEW
-            button('Add another computer', showAddComputer, panel); button('Approve a computer', showApproveComputer, panel); // NEW
+            button('Add another computer', showAddComputer, management); button('Approve a computer', showApproveComputer, management); // CHANGE
         } // NEW
-        const technical = details(panel, 'Details'); note(technical, 'Sharing ID: ' + info.shareId + '\nLocal file: ' + info.diagramPath); // NEW
-        copies = details(panel, 'Recovery copies'); recoveryList = document.createElement('div'); copies.appendChild(recoveryList); update(); // NEW
-        if (bridge.recoveryAction) button('Private recovery drafts', showPrivateDrafts, copies, 'open'); // NEW
-        button('Review local changes', showDraftConflicts, panel, 'open'); // NEW
-        button('Browse collaboration archive', showCollaborationArchive, panel, 'open'); // NEW
-        button('Save recovery copy', async () => { localRecovery = await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); note(copies, 'Saved: ' + localRecovery.recoveryPath); copies.open = true; }, copies, 'add'); // NEW
+        button('Review local changes', showDraftConflicts, management, 'open'); // CHANGE
+        if (users()?.isAdmin()) { // CHANGE
+            const computers = details(management, 'Approved computers'); // CHANGE
+            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!computers.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); panel.querySelector('[data-status]').textContent = 'Removal pending: ' + result.requestId; } }, row, 'danger'); computers.appendChild(row); } }).catch(err => note(computers, err.message)); // CHANGE: preserve membership actions under management, independently of presence.
+        } // CHANGE
+        const advanced = details(management, 'Advanced'); advanced.dataset.syncAdvanced = ''; // CHANGE
+        note(advanced, 'Sharing ID: ' + info.shareId + '\nLocal file: ' + info.diagramPath); // CHANGE
+        button('Browse collaboration archive', showCollaborationArchive, advanced, 'open'); // CHANGE
         if (users()?.isAdmin()) { // NEW
-            const advanced = details(panel, 'Advanced — approved computers and replacement share'); // NEW
-            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!advanced.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); panel.querySelector('[data-status]').textContent = 'Removal pending: ' + result.requestId; } }, row, 'danger'); advanced.appendChild(row); } }).catch(err => note(advanced, err.message)); // NEW
             note(advanced, 'Creating a replacement share requires everyone to join again. Use this only when the approval-managing computer cannot be recovered.'); // NEW
-            button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again. A local recovery copy will be retained.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger'); // CHANGE
+            button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger'); // CHANGE
         } // NEW
     } // CHANGE
     /** Archive reads occur only after an explicit browse/page action; entries remain inert metadata. */ // NEW
@@ -943,14 +891,6 @@ Draw.loadPlugin(function (ui) {
         period.addEventListener('change', () => { epoch = period.value; void load(); }); await load(); // NEW
     } // NEW
     /** Recovery data is inert text for inspection/export, never an automatic restore or journal edit. */ // NEW
-    async function showRecoveredEditorData(copy) { // NEW
-        const result = await coordinate({ kind: 'recovery-data', filename: copy.filename }); // NEW
-        if (!result?.ok) throw new Error(result?.reason || 'Editor recovery data is unavailable.'); // NEW
-        const text = JSON.stringify(result.data, null, 2), panel = showDialog('Recovered editor data', showSharingDialog); // NEW
-        note(panel, 'Saved editor entries. Review these before manually reapplying changes.'); // NEW
-        const field = document.createElement('textarea'); field.readOnly = true; field.value = text; field.setAttribute('aria-label', 'Recovered editor data'); field.style.cssText = 'width:100%;height:300px;box-sizing:border-box;font:12px monospace'; panel.appendChild(field); // NEW
-        button('Export JSON', () => { const link = document.createElement('a'), url = URL.createObjectURL(new window.Blob([text], { type: 'application/json' })); link.href = url; link.download = copy.filename + '.editors.json'; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 0); }, panel); // NEW
-    } // NEW
     function objectLabel(key) { // NEW
         if (key === '*') return 'project structure'; // NEW
         const reported = collaboration?.holds.find(h => h.key === key)?.objectLabel || collaboration?.presence.flatMap(p => p.objects || []).find(o => o.key === key)?.label; // NEW
@@ -1001,7 +941,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         await synchronizeContext(); // CHANGE
         if (file() !== current || info?.shareId !== shareId || generation !== contextGeneration) throw new Error('The project changed before the collaboration action.'); // NEW
-        const references = graph.__trellisProjectFormat === 2 && ['save', 'claim', 'portable-export', 'recover-editor'].includes(input.kind) ? { ...referenceDependencies(), ...(input.references || {}) } : undefined; // CHANGE: private creation recovery verifies definitions through the existing staging boundary.
+        const references = graph.__trellisProjectFormat === 2 && ['save', 'claim', 'portable-export'].includes(input.kind) ? { ...referenceDependencies(), ...(input.references || {}) } : undefined; // CHANGE: private creation recovery verifies definitions through the existing staging boundary.
         let contentInput = input; // CHANGE
         if (graph.__trellisProjectFormat === 2 && input.kind === 'save') { if (!window.TrellisObjectTransactions) await new Promise(resolve => mxscript('js/trellis-object-transactions.js', resolve)); const transport = graph.__trellisObjectTransactions || (graph.__trellisObjectTransactions = window.TrellisObjectTransactions.create()), transaction = transport.transaction(input.baseXml, input.xml); if (transaction) { const { baseXml, xml, ...rest } = input; contentInput = { ...rest, transaction }; } } // CHANGE: routine save IPC carries changed objects, not the full document twice.
         const result = await bridge.collaborationAction({ shareId, explicitRefresh: explicitMode, ...contentInput, ...(references ? { references } : {}) }); // CHANGE
@@ -1009,9 +949,9 @@ Draw.loadPlugin(function (ui) {
         for (const [hash, store] of Object.entries(result.collaboration?.references?.snapshots || {})) { if (!window.TrellisReferenceCore) await new Promise(resolve => mxscript('js/trellis-reference-core.js', resolve)); await window.TrellisReferenceCore.registerSnapshotAsync(store, hash); } // CHANGE: immutable cache publication cannot alter document authority.
         if (file() !== current || info?.shareId !== shareId || generation !== contextGeneration || expectedUserId !== context().userId) return null; // NEW: asynchronous verification cannot install another document's policy or dependency availability.
         for (const hash of Object.keys(result.collaboration?.references?.snapshots || {})) stagedReferenceDigests.add(hash); if (result.ok && references) for (const hash of Object.keys(references)) stagedReferenceDigests.add(hash); graph.__trellisReferenceUnavailable = result.collaboration?.references?.unavailable || {}; // CHANGE: install definitions before policy or decoded objects can be queried.
-        adoptActivity(result.collaboration, ['release', 'recover-holds'].includes(input.kind) || input.kind === 'save' && result.code === 'HOLD_LOST'); // CHANGE: activity adoption alone determines loss; durable claims are separate.
+        adoptActivity(result.collaboration, ['release', 'discard-holds'].includes(input.kind) || input.kind === 'save' && result.code === 'HOLD_LOST'); // CHANGE: activity adoption alone determines loss; durable claims are separate.
         adoptPolicy(result.collaboration); // CHANGE: a newer heartbeat must not discard the accepted save's permission policy.
-        if (explicitMode && result.ok === false && input.kind === 'claim') await recoverLostHolds(input.targets || formTargets, result.reason); // CHANGE
+        if (explicitMode && result.ok === false && input.kind === 'claim') await discardLostHolds(input.targets || formTargets, result.reason); // CHANGE
         announce(); return result; // CHANGE
     } // NEW
     /** Stage only immutable definitions referenced by this document; the native owner verifies every digest. */ // NEW
@@ -1021,224 +961,89 @@ Draw.loadPlugin(function (ui) {
         const visit = cell => { if (!cell) return; const raw = cell.getAttribute?.(C.ATTR); if (raw) { const pointer = JSON.parse(raw); if (C.externalReference(pointer) && !stagedReferenceDigests.has(pointer.digest)) { const store = C.cachedSnapshot(pointer.digest); if (store) result[pointer.digest] = store; } } for (const child of cell.children || []) visit(child); }; // CHANGE: ordinary save payloads never retransmit definitions already staged in this project.
         if (ui.pages?.length) for (const page of ui.pages) visit(page.root); else visit(graph.getModel?.().getRoot?.()); return result; // NEW
     } // NEW
-    /** Capture the saved view used by the editor, never a later frozen or locally modified graph. */ // CHANGE
-    function captureEditingBaseline(entry, targets) { // CHANGE
-        if (!targets || targets.includes('*')) return null; // CHANGE
-        const dependencies = entry.resumeDependencies?.() || []; // CHANGE
-        return { baseXml: collaborationBaseline || file()?.data, targets: [...targets], dependencies: [...new Set(dependencies)], scope: entry.kind === 'year-planner' ? 'year-planner' : 'object' }; // CHANGE
-    } // CHANGE
-    /** Preserve creation membership independently of form entries and of the saved document. */ // NEW
-    function captureEditorRecovery(entry, targets) { // NEW
-        const baseline = entry.resumeBaseline || captureEditingBaseline(entry, targets); // NEW
-        return baseline && { ...baseline, targets: [...targets], draftXml: ui.getFileData(), actions: [...(baseline.actions || []), ...unsavedActions.map(action => action.keys)] }; // NEW
-    } // NEW
-    const completedRecoverySources = new Map(); // NEW
-    function recoveryCommitted(source) { // NEW
-        if (!source?.draftId || !source.draftHash) return; // NEW
-        completedRecoverySources.set(source.draftId + ':' + (source.editorId || ''), { ...source, file: file(), generation: contextGeneration, userId: context().userId }); void completeRecoveredDrafts(); // NEW
-    } // NEW
-    async function completeRecoveredDrafts() { // NEW
-        for (const [id, source] of completedRecoverySources) { // NEW
-            if (source.file !== file() || source.generation !== contextGeneration || source.userId !== context().userId) { completedRecoverySources.delete(id); continue; } // NEW
-            if (source.busy || file().isModified()) continue; source.busy = true; // NEW
-            try { const result = await bridge.recoveryAction({ shareId: info.shareId, kind: 'complete', draftId: source.draftId, draftHash: source.draftHash, editorId: source.editorId }); if (result?.ok || result?.superseded) completedRecoverySources.delete(id); } catch (error) { status('Changes saved; the original recovery draft remains available. ' + error.message); } finally { source.busy = false; } // NEW
-        } // NEW
-    } // NEW
-    /** Recover only temporary interruptions; ownership transfers and access changes remain explicit. */ // NEW
-    async function continueInterruptedEditors() { // NEW
-        if (!coordinationAvailable() || !isCollaborative() || recoveringTargets.size) return; // CHANGE: finish the complete loss batch before restoring any of its creation groups.
-        for (const resolution of editingResolutions.values()) { // NEW
-            if (!resolutionCurrent(resolution) || !resolution.complete || resolution.error || resolution.busy || resolution.manual || resolution.code !== 'SESSION_OFFLINE' || (resolution.retryAt || 0) > Date.now()) continue; // NEW
-            const editor = resolutionEditors(resolution).find(item => item.connected() && item.recoverable && item.canResume); if (!editor) continue; // CHANGE
-            resolution.retryAt = Date.now() + 5000; // NEW
-            try { await resumeEditor(resolution, editor); } catch (error) { if (resolutionCurrent(resolution)) { resolution.continuationError = error.message; renderResolution(resolution); status('Your entries are kept. ' + error.message, () => focusResolution(resolution)); } } // CHANGE
-        } // NEW
-    } // NEW
-    /** Recovery uses the existing refresh/save barrier; a provisional private creation cannot be captured by autosave. */ // NEW
-    async function beginEditorRecovery() { // NEW
-        const prior = refreshSaveBarrier, claims = acquisitionPromise, saves = collaborationSave; let finish; // NEW
-        refreshSaveBarrier = new Promise(resolve => { finish = resolve; }); // NEW
-        try { await prior; await claims.catch(() => {}); await saves.catch(() => {}); return finish; } catch (error) { finish(); throw error; } // CHANGE: failed earlier work remains private; recovery independently revalidates the current accepted state.
-    } // NEW
-    /** Patch only this recovery's dependency group, retaining unrelated live edits and personal views. */ // NEW
-    async function installEditorRecovery(result, current) { // CHANGE
-        const previous = collaborationBaseline || current.data, live = ui.getFileData(), saved = current.data, generation = contextGeneration, actor = context().userId; // NEW
-        const modified = current.isModified(), previousSaved = new Map(savedObjects), previousDirty = new Set(dirtyObjects); // NEW
-        const restoredEdits = new Set(), model = graph.getModel(), capture = (_sender, event) => { const edit = event.getProperty('edit'); if (edit?.changes?.length) restoredEdits.add(edit); }; let installed; // CHANGE
-        try { // NEW
-            applyRemote(result.baseXml, current, current.stat, previous); // NEW
-            for (const key of result.changed || []) { savedObjects.set(key, objectFingerprint(key)); dirtyObjects.delete(key); } // NEW
-            if (result.creationKeys?.length) model.addListener(mxEvent.CHANGE, capture); // NEW
-            try { applyRemote(result.xml, current, current.stat, result.baseXml); } finally { model.removeListener?.(capture); } // CHANGE
-            for (const edit of restoredEdits) if (!unsavedActions.some(action => action.edit === edit)) unsavedActions.push({ edit, keys: [...result.creationKeys], revision: modelRevision }); // NEW: genuine native insertions prove pending creation through the existing permission snapshots.
-            collaborationBaseline = result.baseXml; current.data = result.baseXml; observedXml = ui.getFileData(); // NEW
-            for (const key of result.creationKeys || []) { savedObjects.delete(key); dirtyObjects.add(key); } // NEW
-            current.setModified(observedXml !== result.baseXml); // NEW
-            installed = observedXml; // NEW
-            if (result.receipt) { const ack = await coordinate({ kind: 'ack-refresh', receipt: result.receipt }); if (!ack?.ok) throw new Error(ack?.reason || 'The recovery view could not be confirmed. Retry recovery.'); incoming?.setGroups(ack.groups || []); } // NEW
-        } catch (error) { // NEW
-            for (let index = unsavedActions.length - 1; index >= 0; index--) if (restoredEdits.has(unsavedActions[index].edit)) unsavedActions.splice(index, 1); // NEW
-            if (file() === current && generation === contextGeneration && actor === context().userId) { // NEW
-                try { const newerDirty = [...dirtyObjects]; applyRemote(live, current, current.stat, installed || ui.getFileData()); collaborationBaseline = previous; current.data = saved; observedXml = ui.getFileData(); savedObjects = previousSaved; dirtyObjects = new Set([...previousDirty, ...newerDirty]); current.setModified(modified || observedXml !== saved); } catch (failure) { retainFailedCommit('Recovery rollback failed: ' + failure.message); } // CHANGE: reverse only the installed patch, preserving unrelated edits made during acknowledgement.
-            } // NEW
-            throw error; // NEW
-        } // NEW
-    } // NEW
-    /** Validate the current page-scoped target before retiring its retained editor. */ // CHANGE
-    function prepareEditorReopen(entry) { // CHANGE
-        const draft = entry.frozenCapture, targets = typeof entry.targets === 'function' ? entry.targets() : entry.targets; // CHANGE
-        const key = draft?.pageId !== undefined && (draft.labelCellId || draft.objectId) ? JSON.stringify([draft.pageId, String(draft.labelCellId || draft.objectId)]) : targets[0]; // CHANGE
-        const cell = resolveEditorCell(key, true); // CHANGE
-        if (!cell) throw new Error('This object was deleted. Your entries remain available for copying.'); // CHANGE
-        if (users()?.canEditCell && !users().canEditCell(cell)) throw new Error('You no longer have editing access to this object.'); // CHANGE
-        return cell; // CHANGE
-    } // CHANGE
-    const resolutionKey = targets => JSON.stringify([contextGeneration, [...targets].sort()]); // CHANGE
-    function resolutionCurrent(resolution) { return !!resolution && !resolution.finished && file() === resolution.file && contextGeneration === resolution.generation && context().userId === resolution.userId && info?.shareId === resolution.shareId; } // CHANGE
-    /** Use registered adapters where possible; legacy surfaces still expose copy, review and discard. */ // CHANGE
-    function resolutionEditors(resolution) { // CHANGE
-        const editors = holdEditors?.recoveryEditors(resolution.targets) || [], elements = new Set(editors.map(editor => editor.element)); // CHANGE
-        for (const [element, item] of frozenForms) if (element.dataset.trellisFrozen && !elements.has(element) && item.draft.targets.some(key => resolution.targets.includes(key) || resolution.targets.includes('*'))) editors.push({ // CHANGE
-            title: 'Retained editor', element, targets: item.draft.targets, draft: item.draft, baseline: item.baseline, claimIds: item.claimIds, resume: item.resume, recoverable: !!item.reconstruct, reconstruct: item.reconstruct, canResume: !!item.resume && !!item.baseline, canReopen: !!item.reopen, // CHANGE
-            connected: () => element.isConnected, setActions: (actions, detail) => item.view?.setActions(actions, detail), focus: () => item.view?.focus(), reopen: item.reopen, retire() { item.view?.dispose(); element.remove(); frozenForms.delete(element); }, // CHANGE
-        }); // CHANGE
-        return editors; // CHANGE
-    } // CHANGE
-    async function copyEditorEntries(editor) { // CHANGE
-        const text = JSON.stringify(editor.draft, null, 2); // CHANGE
-        try { await window.navigator.clipboard.writeText(text); } catch (_) { const panel = showDialog('Copy retained entries'); copyBlock(panel, 'Retained entries', text).select(); } // CHANGE
-    } // CHANGE
-    function focusResolution(resolution) { // CHANGE
-        if (!resolutionCurrent(resolution)) return; const editor = resolutionEditors(resolution).find(item => item.connected()); // CHANGE
-        if (editor) editor.focus(); else showPrivateDrafts().catch(error => status(error.message)); // CHANGE
-    } // CHANGE
-    function renderResolution(resolution) { // CHANGE
-        if (!resolutionCurrent(resolution)) return; // CHANGE
-        const scope = resolution.scope || resolution.targets, labels = scope.map(objectLabel).join(', '); // CHANGE
-        for (const editor of resolutionEditors(resolution)) { // CHANGE
-            const actions = [ // CHANGE
-                { id: 'resume', label: 'Resume editing', enabled: resolution.complete && resolution.code === 'SESSION_OFFLINE' && editor.canResume, run: () => resumeEditor(resolution, editor) }, // CHANGE
-                { id: 'review', label: 'Review & continue', enabled: resolution.complete, run: () => reviewEditor(resolution, editor) }, // CHANGE
-                { id: 'copy', label: 'Copy entries', run: () => copyEditorEntries(editor) }, // CHANGE
-            ]; // CHANGE
-            if (resolution.error) { // CHANGE
-                actions.push({ id: 'retry', label: 'Retry saving draft', run: () => recoverLostHolds(resolution.targets, resolution.reason) }); // CHANGE
-                actions.push({ id: 'discard', label: 'Discard unfinished changes', destructive: true, enabled: !!resolution.scope, run: () => discardResolution(resolution) }); // CHANGE
-            } // CHANGE
-            if (resolution.blocked?.length) { // CHANGE
-                actions.push({ id: 'blocker', label: 'View blocking edit', run: () => { showObjectPopover(resolution.blocked[0].key, editor.element || graph.container); if (popover) popover.style.zIndex = '2147483150'; } }); // CHANGE
-                actions.push({ id: 'request', label: 'Request release', run: async () => { if (!resolutionCurrent(resolution)) return; const result = await coordinate({ kind: 'request', targets: resolution.blocked.map(hold => hold.key) }); if (!result?.ok) throw new Error(result?.reason || 'Release could not be requested.'); } }); // CHANGE
-            } // CHANGE
-            if (resolution.code === 'ACCESS_CHANGED') actions.push({ id: 'access', label: context().userId ? 'Request Access' : 'Log in', run: () => showBlockedEdit({ code: 'PERMISSION_DENIED', targets: editor.targets, message: resolution.reason }, editor.element) }); // CHANGE
-            editor.setActions(actions, resolution.continuationError || (resolution.error ? 'Discard affects these objects and related changes: ' + labels + '.' : editor.recoverable && resolution.code === 'SESSION_OFFLINE' ? 'Reconnecting… Your entries are kept. Changed saved values take priority.' : !editor.canResume ? 'Review current changes to open a fresh editor.' : 'Resume keeps your entries if this object and its required inputs are unchanged.')); // CHANGE
-        } // CHANGE
-    } // CHANGE
-    /** A clicked action checks both main-process authority and the original renderer context. */ // CHANGE
-    async function resumeEditor(resolution, editor) { // CHANGE
-        if (!resolutionCurrent(resolution) || !editor.connected() || resolution.busy) return; // CHANGE
-        if (!resolution.complete || resolution.code !== 'SESSION_OFFLINE' || !editor.canResume) throw new Error('Review this object before continuing.'); // CHANGE
-        resolution.busy = true; let result, releaseBarrier; // CHANGE
-        try { // CHANGE
-            if (editor.recoverable) releaseBarrier = await beginEditorRecovery(); // NEW
-            if (!resolutionCurrent(resolution) || !editor.connected()) throw new Error('The editor changed before recovery could begin.'); const revision = modelRevision; // NEW
-            result = await coordinate({ kind: editor.recoverable ? 'recover-editor' : 'resume-holds', ...editor.baseline, ...(editor.recoverable ? { viewXml: collaborationBaseline || file().data } : {}), claimIds: editor.claimIds }); // CHANGE
-            if (!resolutionCurrent(resolution) || !editor.connected() || revision !== modelRevision) throw new Error('The editor or diagram changed while resuming. Review the current object.'); // CHANGE
-            if (!result?.ok) { resolution.blocked = result?.blocked; renderResolution(resolution); if (result?.code === 'PERMISSION_DENIED') showBlockedEdit({ code: result.code, targets: editor.targets, message: result.reason }); throw new Error(result?.reason || 'Editing access could not be confirmed.'); } // CHANGE
-            if (editor.recoverable && holdEditors.activeTargets().some(key => affectsTarget(result.targets || [], JSON.parse(key)[1], JSON.parse(key)[0]))) throw new Error('Finish the active related editor before continuing this draft.'); // NEW
-            editor.targets.forEach(key => resumingTargets.add(key)); // CHANGE
-            if (editor.recoverable) { await installEditorRecovery(result, resolution.file); if (!resolutionCurrent(resolution)) throw new Error('The recovery context changed.'); await editor.reconstruct(result); } else await editor.resume(result); // CHANGE
-            for (const [element, item] of frozenForms) if (element === editor.element) { item.view?.dispose(); frozenForms.delete(element); } // CHANGE
-            resolution.finished = !resolutionEditors(resolution).some(item => item.connected()); // CHANGE
-            status('Editing resumed.'); // CHANGE
-        } catch (error) { // CHANGE
-            if (editor.recoverable && result && !result.ok && ['PERMISSION_DENIED', 'EDITING_BUSY', 'BLOCKED', 'RECOVERY_REVIEW_REQUIRED', 'HOLD_LOST'].includes(result.code)) resolution.manual = true; // NEW
-            if (result?.ok) { const claimIds = result.collaboration?.holds.filter(hold => hold.sessionId === localSessionId && editor.targets.includes(hold.key)).map(hold => hold.claimId) || []; if (claimIds.length && resolutionCurrent(resolution)) await coordinate({ kind: 'release', targets: editor.targets, claimIds }); } // CHANGE
-            throw error; // CHANGE
-        } finally { releaseBarrier?.(); editor.targets.forEach(key => resumingTargets.delete(key)); resolution.busy = false; } // CHANGE
-    } // CHANGE
-    async function reviewEditor(resolution, editor) { // CHANGE
-        if (!resolutionCurrent(resolution) || !editor.connected()) return; // CHANGE
-        await readRemote('get'); if (!resolutionCurrent(resolution) || !editor.connected()) return; // CHANGE
-        const targets = [...editor.targets, ...(editor.baseline?.dependencies || [])]; // CHANGE
-        await incoming.reviewTargets(targets, { label: editor.canReopen ? 'Open fresh editor' : 'Show current object', isCurrent: () => resolutionCurrent(resolution) && editor.connected(), run: async () => { // CHANGE
-            if (!editor.canReopen) { const cell = resolveEditorCell(editor.targets[0]); if (!cell) throw new Error('This object was deleted. Your entries remain available for copying.'); editor.retire(); graph.setSelectionCell?.(cell); graph.scrollCellToVisible?.(cell); status('Open the selected object’s editor to continue. Retained entries are available in Recovery drafts.'); return; } // CHANGE
-            await editor.reopen(); resolution.finished = !resolutionEditors(resolution).some(item => item.connected()); // CHANGE
-        } }, editor.element || graph.container); // CHANGE
-    } // CHANGE
     /** Page identity is part of an object identity, including when IDs repeat on different pages. */ // CHANGE
     function resolveEditorCell(key, selectPage = false) { // CHANGE
         if (!key || key === '*') return null; const [page, id] = JSON.parse(key), currentPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         if (page !== currentPage) { const target = ui.pages?.find(item => item.getId?.() === page); if (!target) return null; if (selectPage) ui.selectPage(target); else return null; } // CHANGE
         return graph.getModel?.().getCell(id) || null; // CHANGE
     } // CHANGE
-    /** Preview and execution share the existing dependency/action closure; preview never changes the graph. */ // CHANGE
-    async function previewDiscard(resolution) { // CHANGE
-        if (!resolutionCurrent(resolution)) return null; await saveFence; if (!resolutionCurrent(resolution)) return null; // CHANGE
-        const captured = ui.getFileData(), baseline = collaborationBaseline || file().data; // CHANGE
-        const result = await coordinate({ kind: 'discard-holds', targets: resolution.targets, baseXml: baseline, xml: captured, actions: unsavedActions.map(action => action.keys) }); // CHANGE
-        if (!resolutionCurrent(resolution) || !result?.ok || captured !== ui.getFileData()) return null; // CHANGE
-        return { result, captured, baseline, scope: [...new Set([...resolution.targets, ...(result.targets || []), ...(result.discardedKeys || [])])] }; // CHANGE
-    } // CHANGE
-    async function prepareDiscard(resolution) { // CHANGE
-        try { const preview = await previewDiscard(resolution); if (preview) { resolution.scope = preview.scope; resolution.scopeXml = preview.captured; renderResolution(resolution); } } catch (_) { /* Retry and copying remain available if even the accepted state cannot be read. */ } // CHANGE
-    } // CHANGE
-    /** Resolving one loss must not clear a different object's outstanding recovery failure. */ // CHANGE
-    function updateRecoveryFailure() { // CHANGE
-        const pending = [...editingResolutions.values()].find(item => resolutionCurrent(item) && item.error && !item.complete); // CHANGE
-        recoveryFailure = pending ? new Error(pending.error) : null; retryRecovery = pending ? { targets: pending.targets, reason: pending.reason } : null; // CHANGE
-    } // CHANGE
-    async function discardResolution(resolution) { // CHANGE
-        if (!resolutionCurrent(resolution) || resolution.busy) return; resolution.busy = true; // CHANGE
-        try { // CHANGE
-            await recoveryQueue.catch(() => {}); const preview = await previewDiscard(resolution); // CHANGE
-            if (!preview) throw new Error('The diagram changed. Review the affected changes and retry.'); // CHANGE
-            if (preview.captured !== resolution.scopeXml || JSON.stringify(preview.scope) !== JSON.stringify(resolution.scope)) { resolution.scope = preview.scope; resolution.scopeXml = preview.captured; renderResolution(resolution); throw new Error('Affected changes updated. Review the listed objects before discarding.'); } // CHANGE
-            const retained = retainedLosses.get(resolution.key); if (retained) retained.discarded = true; // CHANGE
-            try { reconcileRejected(preview.result, preview.captured, resolution.file, preview.baseline); } catch (error) { if (retained) retained.discarded = false; throw error; } // CHANGE
-            resolution.finished = true; retainedLosses.delete(resolution.key); editingResolutions.delete(resolution.key); // CHANGE
-            holdEditors?.discard(preview.scope); // CHANGE
-            for (const [element, item] of frozenForms) if (item.draft.targets.some(key => preview.scope.includes(key) || preview.scope.includes('*'))) { item.view?.dispose(); element.remove(); frozenForms.delete(element); } // CHANGE
-            updateRecoveryFailure(); status('Unfinished changes discarded.'); // CHANGE
-            void background?.checkpoint(true).catch(error => status('Changes discarded; updating the recovery checkpoint failed: ' + error.message)); // CHANGE
-        } finally { resolution.busy = false; } // CHANGE
-    } // CHANGE
     /** Apply one verified rollback while preserving unrelated typing and accepted saves. */ // CHANGE
     function reconcileRejected(result, captured, current, baseline) { // CHANGE
-        const discarded = new Set(result.discardedKeys || []), removed = unsavedActions.filter(action => action.keys.some(key => discarded.has(key) || discarded.has('*'))); // CHANGE
-        const undo = ui.editor.undoManager, priorUndo = new Set(undo?.history || []); // CHANGE
+        const discarded = new Set(result.discardedKeys || []), affected = new Set(result.targets || []); // CHANGE
+        const removed = unsavedActions.filter(({ edit, keys }) => keys.some(key => discarded.has(key) || discarded.has('*') || edit.undone && (affected.has(key) || affected.has('*')))); // CHANGE: undone affected work cannot reappear through Redo. // CHANGE
+        const undo = ui.editor.undoManager, priorUndo = new Set(undo?.history || []), removedEdits = new Set(removed.map(action => action.edit)); // CHANGE
         if (result.xml !== captured) { // CHANGE
             const saved = current.data, live = ui.getFileData(); // CHANGE
             try { applyRemote(result.xml, current, current.stat, captured); } // CHANGE
             catch (error) { const applying = graph.__trellisSharingApplying; graph.__trellisSharingApplying = true; try { ui.setFileData(live); } finally { graph.__trellisSharingApplying = applying; collaborationBaseline = baseline; current.data = saved; current.setModified(true); } throw error; } // CHANGE
             collaborationBaseline = baseline; current.data = saved; observedXml = ui.getFileData(); current.setModified(observedXml !== baseline); // CHANGE
         } // CHANGE
-        if (undo?.history) { const keep = edit => priorUndo.has(edit) && !removed.some(action => action.edit === edit); const before = undo.history.slice(0, undo.indexOfNextAdd).filter(keep).length; undo.history = undo.history.filter(keep); undo.indexOfNextAdd = before; } // CHANGE
+        if (undo?.history) { const keep = edit => priorUndo.has(edit) && !removedEdits.has(edit); const before = undo.history.slice(0, undo.indexOfNextAdd).filter(keep).length; undo.history = undo.history.filter(keep); undo.indexOfNextAdd = before; } // CHANGE
         for (const action of removed) { action.edit.__trellisUsersRejected = true; unsavedActions.splice(unsavedActions.indexOf(action), 1); } // CHANGE
     } // CHANGE
-    /** Serialize recovery with itself; never wait for a save that may already be awaiting this reply. */ // NEW
-    function recoverLostHolds(targets, reason, insideSave = false) { // CHANGE
-        if (!targets?.length) return Promise.resolve(); const staged = stageLostDraft(targets, reason); // CHANGE: freeze, capture and start private persistence before waiting for any content save.
-        const current = file(), generation = contextGeneration, pendingSave = insideSave ? Promise.resolve() : saveFence; targets.forEach(key => recoveringTargets.set(key, (recoveringTargets.get(key) || 0) + 1)); // CHANGE
-        const expectedUserId = context().userId, lossKey = staged.lossKey; // CHANGE
-        const operation = async () => { // NEW
-            await staged.preservation; // CHANGE: private preservation is independent of content durability and its queue.
-            await pendingSave; // NEW: accepted actions leave the rollback set before an asynchronous status loss is processed.
-            if (file() !== current || generation !== contextGeneration || context().userId !== expectedUserId) return; // CHANGE
-            const editors = holdEditors?.capture(targets) || [], captured = ui.getFileData(), baseline = collaborationBaseline || current.data; // NEW
-            const extraEditors = [...frozenForms.values()].map(item => item.draft).filter(draft => draft.targets.some(key => targets.includes(key) || targets.includes('*') || key === '*')); // CHANGE
-            if (current.isModified() || unsavedActions.length || editors.length || extraEditors.length) { // CHANGE
-                const result = await coordinate({ kind: 'recover-holds', baseXml: baseline, xml: captured, targets, actions: unsavedActions.map(action => action.keys), editorDrafts: editors, reason }); // NEW
-                if (!result || file() !== current || generation !== contextGeneration) return; // NEW
-                if (!result.ok || typeof result.xml !== 'string') throw new Error(result.reason || 'The recovery copy or draft rollback could not be completed.'); // NEW
-                reconcileRejected(result, captured, current, baseline); // CHANGE
-                localRecovery = result; status(reason + ' Affected unsaved actions were reverted.', () => focusResolution(editingResolutions.get(lossKey))); // CHANGE
-            } // NEW
-            const resolution = editingResolutions.get(lossKey); if (resolution) { resolution.complete = true; resolution.error = null; renderResolution(resolution); window.setTimeout(continueInterruptedEditors, 0); } // CHANGE
-            updateRecoveryFailure(); retainedLosses.delete(lossKey); // CHANGE: frozen editor generations stay mounted and cannot reacquire authority.
-        }; // NEW
-        const recovery = (insideSave ? operation() : recoveryQueue.catch(() => {}).then(operation)).catch(error => { if (generation === contextGeneration) { recoveryFailure = error; retryRecovery = { targets, reason }; const retry = () => recoverLostHolds(targets, reason).catch(() => {}); preservationStatus(targets, !!retainedLosses.get(lossKey)?.saved, error.message, retry); const resolution = editingResolutions.get(lossKey); if (resolution) { resolution.error = error.message; resolution.complete = false; renderResolution(resolution); void prepareDiscard(resolution); } status('Recovery failed. Your entries remain available.', () => focusResolution(resolution)); } throw error; }).finally(() => { if (generation === contextGeneration) targets.forEach(key => { const count = recoveringTargets.get(key) || 0; if (count <= 1) recoveringTargets.delete(key); else recoveringTargets.set(key, count - 1); }); if (!recoveringTargets.size) window.setTimeout(continueInterruptedEditors, 0); }); // CHANGE
-        if (!insideSave) recoveryQueue = recovery; return recovery; // CHANGE
-    } // NEW
+    /** Close only affected legacy dialogs; unrelated stacked native dialogs keep their identity. */ // CHANGE
+    function discardObjectDialogs(targets) { // CHANGE
+        for (const binding of document.querySelectorAll('[data-collaboration-object-id],[data-spacing-row-cell]')) { // CHANGE
+            if (!affectsTarget(targets, binding.dataset.collaborationObjectId || binding.dataset.spacingRowCell)) continue; // CHANGE
+            const element = binding.closest('[role="dialog"],.geDialog,.usl-scheduler-dialog') || binding; // CHANGE
+            if (element.matches('[data-trellis-collaborative-editor]') || element.querySelector('[data-trellis-collaborative-editor]')) continue; // CHANGE
+            const native = ui.dialogs?.find(item => item.container === element || item.container?.contains(element)); // CHANGE
+            if (native) { native.close?.(true); ui.dialogs = ui.dialogs.filter(item => item !== native); if (ui.dialog === native) ui.dialog = ui.dialogs.at(-1) || null; } // CHANGE
+            else { const cancel = [...element.querySelectorAll('button')].find(control => /^(cancel|close)$/i.test(control.textContent.trim())); if (cancel) cancel.click(); else element.remove(); } // CHANGE
+        } // CHANGE
+    } // CHANGE
+    /** Discard only the lost dependency group after accepted saves leave the rollback set. */ // CHANGE
+    function discardLostHolds(targets, reason, insideSave = false) { // CHANGE
+        if (!targets?.length) return Promise.resolve(); // CHANGE
+        const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
+        const pendingSave = insideSave ? Promise.resolve() : saveFence, lossKey = JSON.stringify([...targets].sort()); // CHANGE
+        targets.forEach(key => discardingTargets.set(key, (discardingTargets.get(key) || 0) + 1)); // CHANGE
+        let discardedEditors; // CHANGE
+        try { // CHANGE
+            discardedEditors = holdEditors?.discard(targets); // CHANGE: invalidate registrations before closing native controls.
+            if (graph.cellEditor?.editingCell && affectsTarget(targets, graph.cellEditor.editingCell.id)) { // CHANGE
+                stoppingForSave = true; try { graph.stopEditing?.(true); } finally { stoppingForSave = false; } // CHANGE
+            } // CHANGE
+            discardObjectDialogs(targets); // CHANGE
+            graph.__trellisObjectDetails?.discardHolds(targets); // CHANGE: cover details panels opened before editor registration.
+            if (formTargets.some(key => targets.includes('*') || targets.includes(key))) { window.clearTimeout(formActivityTimer); editingForm = null; formTargets = []; } // CHANGE
+        } catch (error) { discardedEditors = Promise.reject(error); } // CHANGE
+        const editorCleanup = Promise.resolve(discardedEditors); editorCleanup.catch(() => {}); // CHANGE: rollback waits for prior work, while cleanup can fail immediately.
+        const valid = () => file() === current && generation === contextGeneration && actor === context().userId; // CHANGE
+        const operation = async () => { // CHANGE
+            await editorCleanup; await pendingSave; if (!valid()) return; // CHANGE
+            if (!current.isModified() && !unsavedActions.length) { discardFailures.delete(lossKey); updateDiscardFailure(); status(reason + ' Unfinished editor entries were discarded.'); return; } // CHANGE
+            const captured = ui.getFileData(), baseline = collaborationBaseline || current.data; // CHANGE
+            const result = await coordinate({ kind: 'discard-holds', baseXml: baseline, xml: captured, targets, actions: unsavedActions.map(action => action.keys) }); // CHANGE
+            if (!valid()) return; // CHANGE
+            if (!result?.ok || typeof result.xml !== 'string') throw new Error(result?.reason || 'Affected changes could not be discarded.'); // CHANGE
+            reconcileRejected(result, captured, current, baseline); // CHANGE
+            discardObjectDialogs(result.discardedKeys || []); // CHANGE
+            graph.__trellisObjectDetails?.discardHolds(result.discardedKeys || []); // CHANGE
+            await holdEditors?.discard(result.discardedKeys || []); // CHANGE: dependent editors cannot retain rolled-back creations.
+            discardFailures.delete(lossKey); updateDiscardFailure(); // CHANGE
+            status(reason + ' Affected unsaved changes were discarded.'); // CHANGE
+        }; // CHANGE
+        const task = (insideSave ? operation() : discardQueue.catch(() => {}).then(operation)).catch(error => { // CHANGE
+            if (valid()) { discardFailures.set(lossKey, { targets, reason, error }); updateDiscardFailure(); status('Discard failed. Editing is blocked. ' + error.message, () => showDiscardFailure(targets, reason)); } // CHANGE
+            throw error; // CHANGE
+        }).finally(() => { // CHANGE
+            if (valid()) for (const key of targets) { const count = discardingTargets.get(key) || 0; if (count <= 1) discardingTargets.delete(key); else discardingTargets.set(key, count - 1); } // CHANGE
+        }); // CHANGE
+        if (!insideSave) discardQueue = task; return task; // CHANGE
+    } // CHANGE
+    function updateDiscardFailure() { // CHANGE
+        const failed = discardFailures.values().next().value; discardFailure = failed?.error || null; retryDiscard = failed ? { targets: failed.targets, reason: failed.reason } : null; // CHANGE
+    } // CHANGE
+    /** Failed rollback offers a retry or a verified replacement, never draft restoration. */ // CHANGE
+    function showDiscardFailure(targets, reason) { // CHANGE
+        const panel = showDialog('Discarding changes is blocked'); note(panel, discardFailure?.message || reason); // CHANGE
+        button('Retry discard', async () => { await discardLostHolds(targets, reason); closeDialog(); }, panel); // CHANGE
+        button('Open latest saved version', openLatestSavedVersion, panel, 'danger'); // CHANGE
+    } // CHANGE
+    function resetFrozenEditors() { // CHANGE
+        resetGardenCreations(); activityRevision = -1; lossChecks.clear(); discardFailures.clear(); composingFields.clear(); // CHANGE
+    } // CHANGE
     /** Serialize incoming reads and coalesce file notifications without delaying claims or saves. */ // CHANGE
     function readRemote(kind, stat) { // CHANGE
         const current = file(), generation = contextGeneration; // CHANGE
@@ -1259,7 +1064,7 @@ Draw.loadPlugin(function (ui) {
                 if (result.projection) { // CHANGE: background refresh may discover the external write before a stat notification arrives.
                     if (observedStat) current.stat = observedStat; // CHANGE
                     if (result.projection.externalRecoveryPath) { // NEW
-                        ui.editor.setStatus('External file changes were preserved. Open Sharing to inspect recovery copies.', () => { if (file() === current && generation === contextGeneration) showSharingDialog().catch(error => status(error.message)); }); // CHANGE: the trusted status renderer supplies its accessible control.
+                        status('The saved garden was rebuilt from verified project records.'); // CHANGE // CHANGE: the trusted status renderer supplies its accessible control.
                     } else if (observedStat && current.inConflictState && !current.__trellisConflict) { // CHANGE
                         current.inConflictState = false; // NEW
                         const message = window.mxResources?.get?.('fileChangedSync'); // NEW
@@ -1332,7 +1137,7 @@ Draw.loadPlugin(function (ui) {
                     barrier = batch.barrier; await barrier; // CHANGE
                     if (batch.generation !== contextGeneration || saveUser !== context().userId) throw new Error('The user or document changed before saving. The previous draft was not submitted under the new user.'); // NEW
                     await current.__trellisNamingSync; // NEW: capture a draft only after a shared-name update has patched its saved baseline.
-                    await acquisitionPromise; await recoveryQueue.catch(() => {}); if (retryRecovery) await recoverLostHolds(retryRecovery.targets, retryRecovery.reason); if (recoveryFailure) throw recoveryFailure; // CHANGE
+                    await acquisitionPromise; await discardQueue.catch(() => {}); if (retryDiscard) await discardLostHolds(retryDiscard.targets, retryDiscard.reason); if (discardFailure) throw discardFailure; // CHANGE
                     if (batch.automatic && background) { saveProgress(current, 'waiting for an editing pause', batch); await background.waitForQuiet(() => batch.automatic); } // NEW: edits during access or refresh waits also restart the five-second quiet period.
                     if (file() !== current || !isCollaborative() || batch.generation !== contextGeneration || saveUser !== context().userId) throw new Error('The project or user changed before saving.'); // CHANGE
                 } while (barrier !== batch.barrier); // NEW
@@ -1356,7 +1161,7 @@ Draw.loadPlugin(function (ui) {
                 try { result = await coordinate({ kind: 'save', proposalId: proposalIdFor(current, baseline, captured, claimIds, !!policyActionPending), baseXml: baseline, xml: captured, claimIds, usersPolicyAction: !!policyActionPending }); } finally { current.__trellisCollaborativeSaving = false; } // CHANGE: preserve one signed save intent while validating the exact invitation transition.
                 const recovered = new Set(); // NEW: every retry must remove at least one rejected target from this capture.
                 while (result?.code === 'HOLD_LOST' && result.targets?.some(key => !recovered.has(key))) { // NEW
-                    result.targets.forEach(key => recovered.add(key)); await recoverLostHolds(result.targets, result.reason, true); // CHANGE
+                    result.targets.forEach(key => recovered.add(key)); await discardLostHolds(result.targets, result.reason, true); // CHANGE
                     if (file() !== current || generation !== contextGeneration) throw new Error('The diagram changed during recovery.'); // NEW
                     captured = ui.getFileData(); capturedRevision = modelRevision; batch.capturedRevision = capturedRevision; // NEW
                     capturedCreations = captureGardenCreations(capturedRevision); // NEW: recovery may remove a rejected creation from the submitted snapshot.
@@ -1366,10 +1171,10 @@ Draw.loadPlugin(function (ui) {
                 if (!result || file() !== current || generation !== contextGeneration) throw new Error('The diagram changed before the save completed.'); // CHANGE
                 const unchanged = () => tracksModelChanges ? modelRevision === capturedRevision : ui.getFileData() === captured; // CHANGE: native revision checks avoid full-document equality captures.
                 if (!result.ok) { // CHANGE
-                    if (result.code === 'CONFLICT') { current.__trellisConflict = result.review; background?.state('conflict'); await background?.checkpoint(true); status('Conflicting changes are preserved. Use Sharing → Review local changes.'); } // NEW
+                    if (result.code === 'CONFLICT') { current.__trellisConflict = result.review; background?.state('conflict'); status('Conflicting changes remain open. Use Sharing → Review local changes.'); } // NEW
                     else { background?.state('failed'); if (result.blocked || result.code === 'PERMISSION_DENIED') showBlockedEdit({ ...result, message: result.reason, targets: result.targets || result.blocked?.map(hold => hold.key) || [...dirtyObjects] }); else status(result.reason || 'Saving failed.'); } // NEW
                     if (!explicitMode && unchanged() && result.xml) applyRemote(result.xml, current); // CHANGE
-                    throw new Error((result.reason || 'Saving failed.') + (result.recoveryPath ? ' Submitted work preserved: ' + result.recoveryPath : '')); // CHANGE
+                    throw new Error(result.reason || 'Saving failed.'); // CHANGE // CHANGE
                 } // CHANGE
                 const nativeStarted = window.performance.now(); // NEW
                 const stat = await request('fileStat', { file: current.fileObject.path }); // CHANGE
@@ -1393,7 +1198,7 @@ Draw.loadPlugin(function (ui) {
                 else if (unchanged()) { collaborationBaseline = result.xml; if (captured !== result.xml) applyRemote(result.xml, current, current.stat); else { current.setModified(false); observedXml = captured; } } // CHANGE
                 else if (current.patch && ui.diffPages && ui.getPagesForXml && ui.pages?.length) applyRemote(result.xml, current, current.stat, captured); // NEW: apply only differences returned by the captured save, leaving subsequent local changes intact.
                 else { collaborationBaseline = captured; current.setModified(true); } // NEW: compatibility fallback keeps the captured object bases so unseen peer changes cannot be mistaken for local reversions.
-                return new Promise((resolve, reject) => current.fileSaved(explicitMode ? captured : result.xml, null, () => { current.contentChanged?.(); if (background && file() === current && generation === contextGeneration) pendingObjects(); finishGardenCreations(capturedCreations, current, generation, saveUser); void releaseSavedHolds(releaseCandidates, current, generation, saveUser).catch(error => status('Changes saved; releasing editing activity failed: ' + error.message)); background?.state(current.isModified() ? 'pending' : 'saved'); void background?.checkpoint(true).catch(error => status('Recovery checkpoint failed: ' + error.message)); timings({ operationId: batch.id, phase: 'save native completion', durationMs: window.performance.now() - nativeStarted }); notifyManagedSave(current, generation, saveUser); resolve(); }, err => { background?.state('failed'); reject(err); })); // CHANGE: reconcile the captured objects before retiring their creation summary, avoiding a completion-time badge flash.
+                return new Promise((resolve, reject) => current.fileSaved(explicitMode ? captured : result.xml, null, () => { current.contentChanged?.(); if (background && file() === current && generation === contextGeneration) pendingObjects(); finishGardenCreations(capturedCreations, current, generation, saveUser); void releaseSavedHolds(releaseCandidates, current, generation, saveUser).catch(error => status('Changes saved; releasing editing activity failed: ' + error.message)); background?.state(current.isModified() ? 'pending' : 'saved'); timings({ operationId: batch.id, phase: 'save native completion', durationMs: window.performance.now() - nativeStarted }); notifyManagedSave(current, generation, saveUser); resolve(); }, err => { background?.state('failed'); reject(err); })); // CHANGE: reconcile the captured objects before retiring their creation summary, avoiding a completion-time badge flash.
             }; // NEW
             const slowTimer = window.setInterval(() => { // NEW
                 if (file() === current && batch.generation === contextGeneration && batch.stage !== 'waiting for an editing pause' && window.performance.now() - started >= 5000) { const stage = batch.stage === 'queued' && batch.blockedBy ? 'queued behind save #' + batch.blockedBy.id + ' (' + batch.blockedBy.stage + ')' : batch.stage; setSaveStatus(current, 'Still working: ' + (stage || 'saving garden') + ' (' + Math.floor((window.performance.now() - started) / 1000) + ' seconds).'); } // CHANGE: report the actual blocking operation while preserving unrelated warnings.
@@ -1452,7 +1257,7 @@ Draw.loadPlugin(function (ui) {
             if (window.TrellisSyncTiming && window.requestAnimationFrame) window.requestAnimationFrame(() => timings({ phase: 'pending badge paint', durationMs: window.performance.now() - badgeStarted })); // NEW
             unsavedActions.push({ edit, keys: keys.length ? [...new Set(keys)] : ['*'], revision: modelRevision }); // NEW
             if (!editObjectIds(edit, true).length) { if (acquiring && editObjectIds(edit).some(id => acquisitionObjects.has(id))) pendingEdits.push(edit); return; } // CHANGE: dependent generation rolls back with a rejected manual source; independent generation retains its own save/recovery tracking.
-            if (acquiring) { const ids = editObjectIds(edit, true); if (!claimDispatched || ids.every(id => acquisitionObjects.has(id)) || graph.__trellisModuleCreation?.actorUserId === context().userId) { pendingEdits.push(edit); policyActionPending ||= !!graph.__trellisUsersInternalChange; for (const id of ids) acquisitionObjects.add(id); return; } bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }).catch(err => status(err.message)); undoRejected(edit, 'Wait for the pending editing hold before changing another object.'); return; } // CHANGE: authorized module creation joins the existing claim drain without waiting for persistence.
+            if (acquiring) { const ids = editObjectIds(edit, true); if (!claimDispatched || ids.every(id => acquisitionObjects.has(id)) || graph.__trellisModuleCreation?.actorUserId === context().userId) { pendingEdits.push(edit); policyActionPending ||= !!graph.__trellisUsersInternalChange; for (const id of ids) acquisitionObjects.add(id); return; } undoRejected(edit, 'Wait for the pending editing hold before changing another object.'); return; } // CHANGE: authorized module creation joins the existing claim drain without waiting for persistence.
             acquiring = true; claimDispatched = false; policyActionPending = !!graph.__trellisUsersInternalChange; pendingEdits = [edit]; acquisitionObjects = new Set(editObjectIds(edit, true)); const current = file(), generation = contextGeneration; // CHANGE
             let capturedXml, capturedRevision; // CHANGE
             acquisitionPromise = Promise.resolve().then(async () => { // CHANGE: serialize an extending creation batch using the existing claim lane.
@@ -1464,14 +1269,13 @@ Draw.loadPlugin(function (ui) {
                 } while ([...acquisitionObjects].some(id => !requested.has(id))); // CHANGE: new roots added while a claim was in flight receive their own confirmed claim before saving.
                 return result; // CHANGE
             }).then(async result => { // CHANGE
-                if (file() !== current) return; // NEW
-                if (!result) return; // CHANGE
-                if (!result.ok) { const copy = await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); if (file() === current) undoRejected(pendingEdits, result.reason + ' Recovery copy: ' + copy.recoveryPath); } // NEW: preserve continued typing durably before rolling back a losing action.
+                if (file() !== current || generation !== contextGeneration || !result) return; // CHANGE
+                if (!result.ok) undoRejected(pendingEdits, result.reason + ' Affected unsaved changes were discarded.'); // CHANGE
                 else { observedXml = modelRevision === capturedRevision ? capturedXml : ui.getFileData(); editingForm = document.activeElement?.closest?.('[role="dialog"],.geDialog,.usl-scheduler-dialog'); } // CHANGE
             }).catch(async err => { // NEW
-                if (file() !== current) return; // NEW
-                try { const copy = await bridge.saveRecoveryCopy({ shareId: info.shareId, xml: ui.getFileData() }); if (file() === current) undoRejected(pendingEdits, err.message + ' Recovery copy: ' + copy.recoveryPath); } // NEW
-                catch (copyError) { status('The draft remains open because its recovery copy could not be saved: ' + copyError.message); } // NEW
+                if (file() !== current || generation !== contextGeneration) return; // CHANGE
+                try { undoRejected(pendingEdits, err.message); } // CHANGE // NEW
+                catch (discardError) { retainFailedCommit('Discard failed: ' + discardError.message); } // CHANGE // NEW
             }).finally(() => { if (generation === contextGeneration) { acquiring = false; pendingEdits = []; acquisitionObjects.clear(); } }); // NEW
         }); // NEW
         graph.getSelectionModel?.().addListener('change', () => { // NEW
@@ -1506,7 +1310,7 @@ Draw.loadPlugin(function (ui) {
         const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
         const id = binding?.dataset.collaborationObjectId || binding?.dataset.spacingRowCell; const targets = id ? [logicalObjectKey(JSON.stringify([page, id]))] : selectedObjectKeys(); if (!targets.length) return; // CHANGE
         editingForm = form || binding; formTargets = targets; window.clearTimeout(formActivityTimer); // CHANGE
-        formActivityTimer = window.setTimeout(() => coordinate({ kind: 'claim', targets }).then(result => { if (!result) return; if (!result.ok && editingForm?.isConnected) { if (explicitMode) { recoverLostHolds(targets, result.reason).catch(() => {}); return; } let message = editingForm.querySelector('[data-collaboration-notice]'); if (!message) { message = note(editingForm, ''); message.dataset.collaborationNotice = ''; message.setAttribute('role', 'status'); } message.textContent = result.reason + ' Your form entries remain here. Request release before applying them.'; } }).catch(err => status(err.message)), 250); // CHANGE
+        formActivityTimer = window.setTimeout(() => coordinate({ kind: 'claim', targets }).then(result => { if (!result) return; if (!result.ok && editingForm?.isConnected) { if (explicitMode) { discardLostHolds(targets, result.reason).catch(() => {}); return; } let message = editingForm.querySelector('[data-collaboration-notice]'); if (!message) { message = note(editingForm, ''); message.dataset.collaborationNotice = ''; message.setAttribute('role', 'status'); } message.textContent = result.reason + ' Your form entries remain here. Request release before applying them.'; } }).catch(err => status(err.message)), 250); // CHANGE
     }, true); // NEW
     let badgeLayer = null, badgeFingerprint = '', popover = null, popoverKey = null; // CHANGE: activity details open only through deliberate activation.
     /** Resolve the current badge after live updates replace its original DOM node. */ // CHANGE
@@ -1551,7 +1355,6 @@ Draw.loadPlugin(function (ui) {
             let detail = subject + (uncertain ? ' last reported ' : ' · ') + meaning + (uncertain ? '; current save status is unknown.' : '.'); // CHANGE
             if (!isLocalActivity(source)) { // CHANGE
                 if (!(collaboration?.holds || []).some(hold => logicalObjectKey(hold.key) === key || hold.key === '*' || key === '*')) detail += ' No editing hold is reported for this object; this notice does not block editing.'; // CHANGE
-                detail += source.userId === context().userId ? ' Check private recovery drafts on this computer; a draft from another computer may only be available there.' : ' Their private recovery draft can only be checked by its author on the computer where it was stored.'; // CHANGE
             } // CHANGE
             return { label: person + ' · ' + meaning + suffix, detail }; // CHANGE
         } // CHANGE
@@ -1564,7 +1367,6 @@ Draw.loadPlugin(function (ui) {
     function activityCommand(entry) { // CHANGE
         if (entry.kind === 'editing') return { action: 'hold', label: isLocalActivity(entry.source) ? 'Release now' : 'Request release' }; // CHANGE
         if (entry.kind === 'pending' && isLocalActivity(entry.source) && entry.source.saveState !== 'saving') return entry.source.saveState === 'conflict' ? { action: 'review', label: 'Review changes' } : { action: 'save', label: entry.source.saveState === 'failed' ? 'Retry save' : 'Save now' }; // CHANGE
-        if (entry.kind === 'pending' && entry.source.userId === context().userId && !isLocalActivity(entry.source) && bridge.recoveryAction) return { action: 'recovery', label: 'Check private recovery drafts' }; // CHANGE
         return { action: '', label: '' }; // CHANGE
     } // CHANGE
     /** Reuse existing persistence/recovery commands; stale views cannot submit actions for a different author. */ // CHANGE
@@ -1592,7 +1394,6 @@ Draw.loadPlugin(function (ui) {
                     if (!latest || !row.dataset.action || activityCommand(latest).action !== row.dataset.action || latest.kind === 'editing' && latest.source.claimId !== current.source.claimId) return; // CHANGE: queued or hidden controls cannot submit after their applicable action changes.
                     if (row.dataset.action === 'save') await saveCurrent(); // CHANGE
                     else if (row.dataset.action === 'review') { closeObjectPopover(); await showDraftConflicts(); } // CHANGE
-                    else if (row.dataset.action === 'recovery') { closeObjectPopover(); await showPrivateDrafts(); } // CHANGE
                     else if (isLocalActivity(latest.source)) await (holdEditors ? holdEditors.handoff([latest.sourceKey]) : releaseHolds([latest.sourceKey])); // CHANGE
                     else await coordinate({ kind: 'request', targets: [latest.sourceKey] }); // CHANGE
                 }), row); control.dataset.activityAction = ''; // CHANGE
@@ -1615,7 +1416,7 @@ Draw.loadPlugin(function (ui) {
     function showObjectPopover(key, anchor) { // CHANGE
         if (popoverKey === key && popover) { closeObjectPopover(); return; } closeObjectPopover(); // CHANGE: activating another badge switches objects; the same badge toggles closed.
         popoverKey = key; anchor.setAttribute('aria-expanded', 'true'); popover = document.createElement('section'); popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', 'Activity for ' + objectLabel(key)); // CHANGE
-        popover.style.cssText = 'position:fixed;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';width:324px;max-width:calc(100vw - 24px);box-sizing:border-box;max-height:min(480px,calc(100vh - 24px));overflow:auto;padding:12px;background:#fff;color:#111827;border:1px solid #9ca3af;border-radius:6px;box-shadow:0 6px 18px #0003;font:13px Arial;'; // CHANGE: expanded activity details sit above ordinary controls and below modal dialogs.
+        popover.style.cssText = 'position:fixed;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';width:324px;max-width:calc(100vw - 24px);box-sizing:border-box;max-height:min(480px,calc(100vh - 24px));overflow:auto;padding:12px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;box-shadow:0 6px 18px #0003;font:13px Arial;'; // CHANGE: expanded activity details sit above ordinary controls and below modal dialogs.
         popover.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         const bounds = anchor.getBoundingClientRect(); popover.style.left = Math.max(12, Math.min(bounds.left, window.innerWidth - 324)) + 'px'; popover.style.top = Math.max(12, Math.min(bounds.bottom + 4, window.innerHeight - 312)) + 'px'; // NEW
         note(popover, objectLabel(key)); // NEW
@@ -1644,7 +1445,7 @@ Draw.loadPlugin(function (ui) {
             for (const [key, labels] of entries) { // NEW
                 if (key === '*') continue; const [page, id] = JSON.parse(key); if (page !== pageId) continue; const cell = graph.getModel?.().getCell(id); if (!cell) continue; // NEW
                 const badge = button(labels.join(' · '), () => showObjectPopover(key, badge), badgeLayer); badge.dataset.objectKey = key; badge.setAttribute('aria-label', objectLabel(key) + ': ' + labels.join(', ')); badge.setAttribute('aria-haspopup', 'dialog'); badge.setAttribute('aria-expanded', String(popoverKey === key && !!popover)); // CHANGE: no native hover tooltip; native buttons retain Enter/Space activation.
-                badge.style.cssText += 'position:absolute;pointer-events:auto;font-size:11px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(255,255,255,0.5);'; // CHANGE: only the fill is translucent; text, border and focus outline remain opaque.
+                badge.style.cssText += 'position:absolute;pointer-events:auto;font-size:11px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 50%,transparent);'; // CHANGE: only the fill is translucent; text, border and focus outline remain opaque.
                 for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'keydown', 'keypress', 'keyup']) badge.addEventListener(type, e => { e.stopPropagation(); }); // CHANGE
             } // NEW
         } // NEW
@@ -1670,8 +1471,7 @@ Draw.loadPlugin(function (ui) {
             for (let cursor = cell; cursor; cursor = graph.getModel().getParent(cursor)) if (/(?:^|;)tiler_group=1(?:;|$)/.test(cursor.style || '') || cursor.getAttribute?.('planting_id') || cursor.getAttribute?.('tiler_group') === '1') planting = cursor; // NEW
             labelEditorRegistration?.dispose(); labelEditorRegistration = null; // NEW
             labelEditorRegistration = holdEditors?.register({ // CHANGE: ordinary labels use the same editing lifecycle as planting labels. // NEW
-                recovery: { id: 'object-label', context: { labelCellId: String(cell.id) }, capture: () => ({ labelHtml: graph.cellEditor?.textarea?.innerHTML || '' }), apply: draft => { if (graph.cellEditor?.textarea) graph.cellEditor.textarea.innerHTML = draft.labelHtml; } }, resume() {}, // NEW
-                kind: 'label', title: 'Object label', reopen: currentCell => graph.startEditingAtCell(currentCell), element: () => graph.cellEditor?.textarea, targets: [JSON.stringify([page, planting?.id || cell.id])], restore: draft => { if (graph.cellEditor?.textarea) graph.cellEditor.textarea.innerHTML = draft.labelHtml; }, capture: () => ({ pageId: page, objectId: planting?.id || cell.id, labelCellId: cell.id, labelHtml: graph.cellEditor?.textarea?.innerHTML || '' }), // NEW
+                kind: 'label', title: 'Object label', element: () => graph.cellEditor?.textarea, targets: [JSON.stringify([page, planting?.id || cell.id])], restore: draft => { if (graph.cellEditor?.textarea) graph.cellEditor.textarea.innerHTML = draft.labelHtml; }, capture: () => ({ pageId: page, objectId: planting?.id || cell.id, labelCellId: cell.id, labelHtml: graph.cellEditor?.textarea?.innerHTML || '' }), // NEW
                 save() { if (graph.cellEditor?.editingCell === cell) { stoppingForSave = true; try { graph.stopEditing(false); } finally { stoppingForSave = false; } } return true; }, // NEW
                 discard() { if (graph.cellEditor?.editingCell === cell) { stoppingForSave = true; try { graph.stopEditing(true); } finally { stoppingForSave = false; } } } // NEW
             }); // NEW
@@ -1681,7 +1481,6 @@ Draw.loadPlugin(function (ui) {
         graph.addListener('editingStopped', () => { const wasEditing = editingLabel; editingLabel = false; if (!wasEditing || stoppingForSave || !isCollaborative()) return; labelEditorRegistration?.complete?.(); labelEditorRegistration?.dispose(); labelEditorRegistration = null; labelClaim.then(() => { const pinned = holdEditors?.pinnedTargets() || [], targets = (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && !pinned.includes(hold.key)).map(hold => hold.key); if (targets.length) return releaseHolds(targets, { automatic: true }); }).catch(err => status(err.message)); }); // CHANGE
     } // NEW
     window.Trellis = window.Trellis || {};
-    window.TrellisEditingHolds?.defineRecoveryAdapter('object-label', (draft, cell) => graph.startEditingAtCell(draft.labelCellId ? resolveEditorCell(JSON.stringify([draft.pageId, String(draft.labelCellId)]), true) || cell : cell)); // NEW
     function commentSaveContext() { // NEW: bind pending comment commands to a single managed file and user generation.
         return isCollaborative() ? JSON.stringify([contextGeneration, info.shareId, context().userId]) : null; // NEW
     } // NEW
@@ -1711,7 +1510,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function notifyManagedSave(current, generation, actor) { // NEW
-        if (file() === current && generation === contextGeneration && actor === context().userId) { holdEditors?.savedBaselines(); void completeRecoveredDrafts(); graph.fireEvent?.(new mxEventObject('trellisManagedSaveCompleted')); } // CHANGE
+        if (file() === current && generation === contextGeneration && actor === context().userId) { graph.fireEvent?.(new mxEventObject('trellisManagedSaveCompleted')); } // CHANGE
     } // NEW
 
     /** Explicit forms keep their private drafts until the existing claim and collaborative save have both settled. */ // CHANGE
@@ -1728,21 +1527,37 @@ Draw.loadPlugin(function (ui) {
         const pinned = holdEditors?.pinnedTargets() || [], targets = (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && !pinned.includes(hold.key)).map(hold => hold.key); // NEW
         if (targets.length) await coordinate({ kind: 'release', targets }); // NEW
     } // NEW
-    /** Retain a failed local commit separately; never replace a usable checkpoint with quarantined graph state. */ // CHANGE
+    let authorChangeTask = null; // CHANGE
+    function prepareAuthorChange() { // CHANGE
+        if (!isCollaborative() && !file()?.__trellisDisableDrafts) return true; // CHANGE: recognized local gardens also resolve the outgoing author's work.
+        if (authorChangeTask) return authorChangeTask; // CHANGE
+        const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
+        const valid = () => file() === current && generation === contextGeneration && actor === context().userId; // CHANGE
+        const run = async () => { // CHANGE
+            if (await holdEditors?.transition() === false || !valid()) return false; // CHANGE
+            await acquisitionPromise; await collaborationSave.catch(() => {}); await current.__trellisLocalSavePending; if (!valid()) return false; // CHANGE
+            if (!current.isModified()) return true; // CHANGE
+            const choice = await new Promise(resolve => { // CHANGE
+                const panel = showDialog('Unsaved garden changes'); note(panel, 'Save or discard changes before changing the active author.'); // CHANGE
+                dialog.__onClose = () => resolve('cancel'); // CHANGE
+                const finish = value => { dialog.__onClose = null; closeDialog(); resolve(value); }; // CHANGE
+                button('Save changes', () => finish('save'), panel, 'add'); button('Discard changes', () => finish('discard'), panel, 'danger'); button('Cancel', () => finish('cancel'), panel, 'close'); // CHANGE
+            }); // CHANGE
+            if (!valid() || choice === 'cancel') return false; // CHANGE
+            if (choice === 'discard') { await openLatestSavedVersion(); return context().userId === actor; } // CHANGE
+            await saveCurrent(); // CHANGE
+            return valid() && !current.isModified(); // CHANGE
+        }; // CHANGE
+        const task = run().catch(error => { status(error.message); return false; }).finally(() => { if (authorChangeTask === task) authorChangeTask = null; }); authorChangeTask = task; return task; // CHANGE
+    } // CHANGE
+    /** Failed compensation blocks persistence until verified saved content replaces the graph. */ // CHANGE
     function retainFailedCommit(reason) { // CHANGE
         if (!isCollaborative()) return; // CHANGE
-        const current = file(), generation = contextGeneration, expectedUserId = context().userId; // CHANGE
         holdEditors?.freeze(['*'], reason); // CHANGE
-        let input; // CHANGE
-        try { input = { shareId: info.shareId, expectedUserId, kind: 'retain', lossId: window.crypto.randomUUID(), reason, revision: modelRevision, baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), editorDrafts: holdEditors?.capture(['*']) || [], ...(graph.__trellisProjectFormat === 2 ? { references: referenceDependencies() } : {}) }; } catch (error) { status(reason + ' Recovery capture failed: ' + error.message, () => showSavingRecovery(reason)); return; } // CHANGE
-        const preserve = async () => { // CHANGE
-            try { await bridge.recoveryAction(input); if (file() === current && generation === contextGeneration && expectedUserId === context().userId) holdEditors?.preservation(['*'], true); } // CHANGE
-            catch (error) { if (file() === current && generation === contextGeneration && expectedUserId === context().userId) { holdEditors?.preservation(['*'], false, error.message, preserve); status(reason + ' Recovery preservation failed: ' + error.message, () => showSavingRecovery(reason)); } } // CHANGE
-        }; // CHANGE
-        for (const editor of holdEditors?.recoveryEditors(['*']) || []) editor.setActions([{ id: 'saved-version', label: 'Open latest saved version', destructive: true, run: openLatestSavedVersion }, { id: 'copy', label: 'Copy entries', run: () => copyEditorEntries(editor) }], 'Discards all unsaved work in this window.'); // CHANGE
-        void preserve(); status(reason, () => showSavingRecovery(reason)); // CHANGE
+        holdEditors?.setBlockedActions(['*'], [{ id: 'saved-version', label: 'Open latest saved version', run: openLatestSavedVersion }], 'Discards all unsaved work in this window.'); // CHANGE
+        status(reason, () => showSavingRecovery(reason)); // CHANGE
     } // CHANGE
-    window.Trellis.sharing = { offerStarterRecovery, finishStarterRecovery: restored => holdEditors.restoreEditor(restored.draft, restored.result), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, refresh, whenDocumentReady, whenOpenReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: operation => holdEditors ? holdEditors.transition(operation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, getPendingChanges: () => incoming?.getGroups() || [] }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
+    window.Trellis.sharing = { prepareAuthorChange, commitOpenEditors: () => holdEditors?.commitOpenEditors(), hasUncommittedEditors: () => holdEditors?.hasUncommittedEditors(), editorRevision: () => holdEditors?.editorRevision(), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, refresh, whenDocumentReady, whenOpenReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: operation => holdEditors ? holdEditors.transition(operation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, getPendingChanges: () => incoming?.getGroups() || [] }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
     /** Blocked operations retain their fields and expose existing activity/access commands in place. */ // CHANGE
     function showBlockedEdit(error, element) { // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
@@ -1764,7 +1579,9 @@ Draw.loadPlugin(function (ui) {
     /** Replace a quarantined diagram only with verified accepted XML; failed loading retains quarantine. */ // CHANGE
     async function openLatestSavedVersion() { // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId, original = ui.getFileData(); // CHANGE
-        const result = await coordinate({ kind: 'reset-view' }); // CHANGE
+        const result = isCollaborative() ? await coordinate({ kind: 'reset-view' }) : await new Promise((resolve, reject) => { // CHANGE
+            current.getLatestVersion(saved => resolve({ ok: true, xml: saved.getData(), stat: saved.stat }), error => reject(new Error(error?.message || String(error)))); // CHANGE: read the saved local file with native draft discovery disabled.
+        }); // CHANGE
         if (!result?.ok || typeof result.xml !== 'string') throw new Error(result?.reason || 'The latest saved version could not be loaded.'); // CHANGE
         if (file() !== current || contextGeneration !== generation || context().userId !== actor) throw new Error('The document or author changed before recovery.'); // CHANGE
         if (!window.LocalFile || !ui.fileLoaded) throw new Error('Saved-version recovery is unavailable. Keep this diagram open and retry.'); // CHANGE
@@ -1776,7 +1593,7 @@ Draw.loadPlugin(function (ui) {
             if (!pages.length) throw new Error('The saved diagram has no pages.'); // CHANGE
             for (const page of pages) { const model = page.nodeName === 'diagram' ? window.Editor.parseDiagramNode(page, true) : page; if (!model?.getElementsByTagName('root').length) throw new Error('A saved diagram page is invalid.'); if (window.mxCodec && window.mxGraphModel) new window.mxCodec(model.ownerDocument).decode(model, new window.mxGraphModel()); } // CHANGE
         } // CHANGE
-        const replacement = new window.LocalFile(ui, result.xml, current.getTitle()); replacement.fileObject = current.fileObject; replacement.stat = current.stat; replacement.setModified(false); // CHANGE
+        const replacement = new window.LocalFile(ui, result.xml, current.getTitle()); replacement.__trellisDisableDrafts = true; replacement.fileObject = current.fileObject; replacement.stat = result.stat || current.stat; replacement.setModified(false); // CHANGE
         const replace = async () => { try { await ui.fileLoaded(replacement); } catch (error) { if (file() !== current) { try { await ui.fileLoaded(current); ui.setFileData(original); } catch (_) { /* The original error and capture quarantine remain authoritative. */ } } throw error; } }; // CHANGE
         if (editContext?.replaceDocument) await editContext.replaceDocument(replace); else await replace(); // CHANGE
         closeDialog(); status('Latest saved version opened.'); // CHANGE
@@ -1812,11 +1629,12 @@ Draw.loadPlugin(function (ui) {
     /** Generated descendants and derived tasks share source freshness; unrelated ancestors do not freeze content editing. */ // CHANGE
     function isPendingCell(cell) {
         const recoveryPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
-        const frozen = [...(holdEditors?.frozenTargets() || []), ...[...frozenForms].filter(([element]) => element.isConnected && element.dataset.trellisFrozen).flatMap(([, item]) => item.draft.targets)]; // CHANGE
-        const active = [...resumingTargets, ...(holdEditors?.activeTargets() || [])]; // CHANGE
+        const frozen = holdEditors?.frozenTargets() || []; // CHANGE // CHANGE
+        const active = holdEditors?.activeTargets() || []; // CHANGE // CHANGE
+        if (discardFailure) return true; // CHANGE: failed rollback cannot release editing authority.
         if (frozen.length && cell && affectsTarget(frozen, cell.id, recoveryPage) && !affectsTarget(active, cell.id, recoveryPage)) return true; // CHANGE: close-time handlers cannot submit into a frozen object's live graph.
-        if (recoveringTargets.has('*')) return true; // CHANGE
-        if (recoveringTargets.size) for (let cursor = cell; cursor; cursor = graph.getModel?.().getParent(cursor)) if (recoveringTargets.has(JSON.stringify([recoveryPage, String(cursor.id)]))) return true; // CHANGE: an empty recovery index cannot match any ancestor.
+        if (discardingTargets.has('*')) return true; // CHANGE
+        if (discardingTargets.size) for (let cursor = cell; cursor; cursor = graph.getModel?.().getParent(cursor)) if (discardingTargets.has(JSON.stringify([recoveryPage, String(cursor.id)]))) return true; // CHANGE: an empty recovery index cannot match any ancestor.
         if (!explicitMode || !isCollaborative() || !cell) return false;
         if (!viewIdentity) return true; // NEW: loading/recovery cannot expose editing against an unknown remembered base.
         const pending = incoming?.getGroups() || [], page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '';
@@ -1855,86 +1673,7 @@ Draw.loadPlugin(function (ui) {
         do { if (targets.includes('*') || targets.includes(JSON.stringify([page, String(cell?.id || id)])) || targets.includes(JSON.stringify(['', String(cell?.id || id)]))) return true; cell = cell && graph.getModel().getParent(cell); } while (cell); // CHANGE
         return false; // CHANGE
     } // CHANGE
-    /** Only fields bound to a collaboration object are captured; credentials and unrelated dialogs are excluded. */ // CHANGE
-    function captureObjectFields(element) { // CHANGE
-        return [element, ...element.querySelectorAll('input,textarea,select,[contenteditable="true"]')].filter(field => field.matches('input,textarea,select,[contenteditable="true"]') && !['password', 'file', 'hidden'].includes(field.type) && !/password|\bpin\b|secret|token|credential/i.test(field.name + ' ' + field.id + ' ' + field.autocomplete)).map((field, index) => ({ index, id: field.id, name: field.name, type: field.type || 'rich-text', value: field.value ?? field.innerHTML, checked: !!field.checked })); // CHANGE
-    } // CHANGE
-    /** Keep the original label node available after mxCellEditor cancels its graph submission. */ // CHANGE
-    function freezeLabel(targets, reason) { // CHANGE
-        const editor = graph.cellEditor, cell = editor?.editingCell, field = editor?.textarea; // CHANGE
-        if (!cell || !field || !affectsTarget(targets, cell.id)) return; // CHANGE
-        const registration = labelEditorRegistration, frozen = holdEditors?.recoveryEditors(targets).find(entry => entry.kind === 'label'), pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '', draft = { ...frozen?.draft, kind: 'label', targets, pageId, objectId: String(cell.id), html: field.innerHTML, text: field.value ?? field.textContent }, bounds = field.getBoundingClientRect(); // CHANGE
-        stoppingForSave = true; try { graph.stopEditing?.(true); } finally { stoppingForSave = false; } // CHANGE
-        labelEditorRegistration = null; // CHANGE: a future label editor must not dispose or revive this frozen generation.
-        const panel = document.createElement('section'), close = document.createElement('button'); // CHANGE
-        panel.style.cssText = 'position:fixed;z-index:12001;background:white;border:1px solid #888;padding:10px;max-height:80vh;overflow:auto;min-width:260px;left:' + Math.max(8, bounds.left) + 'px;top:' + Math.max(8, Math.min(bounds.top, window.innerHeight - 200)) + 'px'; // CHANGE
-        panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Retained label draft'); field.style.cssText = 'position:static;min-height:50px;white-space:pre-wrap;user-select:text;'; // CHANGE
-        close.type = 'button'; close.textContent = 'Close'; close.addEventListener('click', () => { registration?.dispose(); frozenForms.get(panel)?.view?.dispose(); frozenForms.delete(panel); panel.remove(); }); panel.append(field, close); document.body.appendChild(panel); registration?.dispose(); // CHANGE
-        const openLabel = retained => { // CHANGE
-            const currentCell = resolveEditorCell(JSON.stringify([pageId, String(cell.id)]), true); if (!currentCell) throw new Error('This object was deleted. Your entries remain available for copying.'); // CHANGE
-            if (users()?.canEditCell && !users().canEditCell(currentCell)) throw new Error('Your editing access changed.'); // CHANGE
-            registration?.dispose(); frozenForms.get(panel)?.view?.dispose(); panel.remove(); frozenForms.delete(panel); graph.startEditingAtCell(currentCell); // CHANGE
-            if (retained && graph.cellEditor?.editingCell === currentCell) { graph.cellEditor.textarea.innerHTML = draft.html; labelEditorRegistration?.touch(); } // CHANGE
-        }; // CHANGE
-        frozenForms.set(panel, { draft, baseline: frozen?.baseline, claimIds: frozen?.claimIds, resume: frozen?.baseline ? () => openLabel(true) : null, reconstruct: draft.recovery ? async result => { const currentCell = resolveEditorCell(JSON.stringify([pageId, String(cell.id)]), true); if (!currentCell) throw new Error('This label is unavailable. Your entries are kept.'); frozenForms.get(panel)?.view?.dispose(); panel.remove(); frozenForms.delete(panel); await holdEditors.openRecovered(draft, currentCell, result); } : null, reopen: () => openLabel(false), view: window.TrellisEditingHolds?.freezeElement(panel, reason) }); // CHANGE
-    } // CHANGE
-    /** Freeze only affected original surfaces. Their adapters guard programmatic commits as well as UI events. */ // CHANGE
-    function rejectDialogs(targets, reason) { // CHANGE
-        if (!targets?.length) return; // CHANGE
-        holdEditors?.freeze(targets, reason); // CHANGE
-        for (const item of graph.__trellisObjectDetails?.freezeHolds?.(targets, reason) || []) if (!frozenForms.has(item.element)) frozenForms.set(item.element, { draft: item.draft, view: window.TrellisEditingHolds?.freezeElement(item.element, reason) }); // CHANGE
-        freezeLabel(targets, reason); // CHANGE
-        for (const binding of document.querySelectorAll('[data-collaboration-object-id],[data-spacing-row-cell]')) { // CHANGE
-            if (!affectsTarget(targets, binding.dataset.collaborationObjectId || binding.dataset.spacingRowCell)) continue; // CHANGE
-            const form = binding.closest('[role="dialog"],.geDialog,.usl-scheduler-dialog') || binding; // CHANGE
-            if (form.querySelector('[data-trellis-collaborative-editor]') || form.matches('[data-trellis-collaborative-editor]') || frozenForms.has(form) || form.closest('[data-trellis-frozen]')) continue; // CHANGE
-            const draft = { kind: 'object-form', targets: [...targets], objectId: binding.dataset.collaborationObjectId || binding.dataset.spacingRowCell, fields: captureObjectFields(form) }; // CHANGE
-            frozenForms.set(form, { draft, view: window.TrellisEditingHolds?.freezeElement(form, reason) }); // CHANGE
-        } // CHANGE
-        if (formTargets.some(key => targets.includes(key)) || targets.includes('*')) { editingForm = null; formTargets = []; window.clearTimeout(formActivityTimer); } // CHANGE
-        status(reason, () => focusResolution(editingResolutions.get(resolutionKey(targets)))); // CHANGE
-    } // CHANGE
-    function preservationStatus(targets, saved, error, retry) { // CHANGE
-        holdEditors?.preservation(targets, saved, error, retry); // CHANGE
-        for (const item of frozenForms.values()) if (item.draft.targets.some(key => targets.includes(key) || key === '*' || targets.includes('*'))) item.view?.update(saved, error, retry);
-        const resolution = editingResolutions.get(resolutionKey(targets)); if (resolution) { resolution.saved = saved; if (error) resolution.error = error; renderResolution(resolution); } // CHANGE // CHANGE
-    } // CHANGE
-    /** Capture once and start private preservation while the originating author and original controls still exist. */ // CHANGE
-    function stageLostDraft(targets, reason) { // CHANGE
-        const generation = contextGeneration, expectedUserId = context().userId, current = file(), lossKey = resolutionKey(targets); // CHANGE
-        let resolution = editingResolutions.get(lossKey); // CHANGE
-        if (!resolution || resolution.finished) { resolution = { key: lossKey, file: current, generation, userId: expectedUserId, shareId: info.shareId, targets: [...targets], reason, code: collaboration?.losses?.find(loss => targets.includes(loss.key))?.code, complete: false }; editingResolutions.set(lossKey, resolution); } // CHANGE
-        rejectDialogs(targets, reason); renderResolution(resolution); // CHANGE
-        let record = retainedLosses.get(lossKey); // CHANGE
-        if (!record && bridge.recoveryAction) { // CHANGE
-            const editors = [...(holdEditors?.capture(targets) || []), ...[...frozenForms.values()].map(item => item.draft).filter(draft => draft.targets.some(key => targets.includes(key) || targets.includes('*') || key === '*'))]; // CHANGE
-            if (current.isModified() || unsavedActions.length || editors.length) { record = { input: { shareId: info.shareId, expectedUserId, kind: 'retain', lossId: window.crypto.randomUUID(), reason, revision: modelRevision, baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), editorDrafts: editors, ...(graph.__trellisProjectFormat === 2 ? { references: referenceDependencies() } : {}) }, saved: false, at: Date.now() }; retainedLosses.set(lossKey, record); } // CHANGE
-        } // CHANGE
-        if (bridge.activityAction && !record?.released) { if (record) record.released = true; void coordinate({ kind: 'release', targets }).catch(error => { if (generation === contextGeneration) status('The editor is frozen; releasing its activity report failed: ' + error.message); }); } // CHANGE
-        if (!record || record.saved) { if (record?.saved) preservationStatus(targets, true); return { lossKey, preservation: Promise.resolve() }; } // CHANGE
-        if (!record.task) { // CHANGE
-            const task = Promise.resolve(bridge.recoveryAction(record.input)).then(result => { if (!result?.ok) throw new Error(result?.reason || 'Private preservation failed.'); if (record.discarded) return; record.saved = true; if (generation === contextGeneration) { const source = { draftId: result.draftId, draftHash: result.draftHash, editors: result.editors, targets }; holdEditors?.setRecoverySource(targets, source); for (const item of frozenForms.values()) if (item.draft.targets.some(key => targets.includes(key))) item.draft.recoverySource = { ...source, editorId: source.editors?.find(editor => editor.adapter === item.draft.recovery?.adapter && JSON.stringify(editor.context || {}) === JSON.stringify(item.draft.recovery?.context || {}) && editor.targets.some(key => item.draft.targets.includes(key)))?.id }; preservationStatus(targets, true); } }).catch(error => { if (!record.discarded && generation === contextGeneration) preservationStatus(targets, false, error.message, () => recoverLostHolds(targets, reason).catch(() => {})); throw error; }).finally(() => { if (record.task === task) record.task = null; }); // CHANGE
-            record.task = task; // CHANGE
-        } // CHANGE
-        return { lossKey, preservation: record.task }; // CHANGE
-    } // CHANGE
-    /** Context teardown hides the previous author's frozen work, without deleting its durable private copy. */ // CHANGE
-    function resetFrozenEditors() { // CHANGE
-        editingResolutions.clear(); resumingTargets.clear(); // CHANGE
-        resetGardenCreations(); // NEW: groups, native-edit identities and private intent cannot cross author/document boundaries.
-        activityRevision = -1; lossChecks.clear(); composingFields.clear(); for (const [key, record] of retainedLosses) if (record.saved) retainedLosses.delete(key); // CHANGE
-        for (const [element, item] of frozenForms) { item.view?.dispose(); element.remove(); } frozenForms.clear(); // CHANGE
-    } // CHANGE
-    /** Retry only private persistence for the originating author; never replay an old graph draft into a new context. */ // CHANGE
-    async function retryPrivatePreservation() { // CHANGE
-        if (!bridge.recoveryAction || !info?.shareId) return; // CHANGE
-        const shareId = info.shareId, expectedUserId = context().userId, generation = contextGeneration; // CHANGE
-        for (const [key, record] of retainedLosses) if (!record.saved && !record.discarded && record.input.shareId === shareId && record.input.expectedUserId === expectedUserId) { // CHANGE
-            try { const result = await bridge.recoveryAction(record.input); if (!result?.ok) throw new Error(result?.reason || 'Private preservation failed.'); record.saved = true; retainedLosses.delete(key); } // CHANGE
-            catch (error) { if (generation === contextGeneration) status('A previous private draft remains only in memory. Open Sharing → Recovery copies to copy or export it. ' + error.message); } // CHANGE
-        } // CHANGE
-    } // CHANGE
-    if (explicitMode && !window.TrellisIncomingChanges) { status('Incoming change review could not load. Reopen Trellis before editing shared canvases.'); graph.setEnabled?.(false); return; } // NEW
+    if (explicitMode && !window.TrellisIncomingChanges) { status('Incoming change review could not load. Reopen Trellis before editing shared garden projects.'); graph.setEnabled?.(false); return; } // CHANGE: project terminology.
     if (explicitMode) incoming = window.TrellisIncomingChanges.create(ui, { // NEW
         coordinate, status, timing: timings,
         settle: async () => { await acquisitionPromise; await collaborationSave; },
@@ -1990,13 +1729,13 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     Object.assign(window.Trellis.sharing, { commentSaveContext, savedDiscussion }); // NEW: renderer-only comment acknowledgement uses the existing saved view.
     graph.__trellisSharing = window.Trellis.sharing;
-    ui.actions.addAction('trellisJoinSharedCanvas', showJoinDialog).label = 'Join Shared Canvas';
-    ui.actions.addAction('trellisCanvasSync', () => showSharingDialog().catch(err => status(err.message))).label = 'Canvas Sync';
+    ui.actions.addAction('trellisJoinSharedCanvas', showJoinDialog).label = 'Join a garden project'; // CHANGE: project terminology.
+    ui.actions.addAction('trellisCanvasSync', () => showSharingDialog().catch(err => status(err.message))).label = 'Garden project sync'; // CHANGE: project terminology.
     ui.actions.addAction('trellisIncomingChanges', () => incoming?.reviewAll().catch(err => status(err.message))).label = 'Review Incoming Changes'; // NEW
     ui.actions.addAction('trellisRecoverRememberedView', async () => { // NEW: recovery requires an explicit action, never silent adoption of current content.
         if (!explicitMode || !isCollaborative()) return;
-        if (viewIdentity || file()?.isModified()) { status('Finish saving or preserve the current draft in Recovery copies. Use Review Incoming Changes for an available remembered view.'); return; } // NEW: recovery cannot bypass freshness or overwrite unsaved work.
-        const panel = showDialog('Remembered view recovery'); note(panel, 'Opening the latest accepted objects replaces your unavailable remembered view. Existing submitted-edit recovery copies are retained.');
+        if (viewIdentity || file()?.isModified()) { status('Finish saving or discard the current changes. Use Review Incoming Changes for an available remembered view.'); return; } // NEW: recovery cannot bypass freshness or overwrite unsaved work.
+        const panel = showDialog('Remembered view recovery'); note(panel, 'Opening the latest accepted objects replaces your unavailable remembered view.');
         button('Open latest accepted objects', async () => { const result = await coordinate({ kind: 'reset-view' }); if (!result) return; applyRemote(result.xml, file()); viewIdentity = context().userId; incoming?.setGroups(result.groups || []); pendingHash = null; closeDialog(); users()?.revalidateCurrentSession?.(); }, panel);
     }).label = 'Recover Remembered View'; // NEW
     const extras = ui.menus.get('extras');
@@ -2005,21 +1744,19 @@ Draw.loadPlugin(function (ui) {
     window.addEventListener('trellisUsersSessionChanged', () => { // CHANGE
         if (!explicitMode) { refresh().catch(err => status(err.message)); return; }
         const nextIdentity = context().userId; if (nextIdentity === sessionIdentity) return;
-        sessionIdentity = nextIdentity; closeObjectPopover(); // CHANGE: actions and private recovery links belong to the previous author.
+        sessionIdentity = nextIdentity; closeObjectPopover(); // CHANGE: activity actions belong to the previous author.
         invalidateDocumentReady(); // NEW
-        const current = file(), previousIdentity = viewIdentity, shareId = info?.shareId, generation = ++contextGeneration; // CHANGE
-        const privateDraft = previousIdentity && isCollaborative() && bridge.recoveryAction && (current?.isModified() || holdEditors?.pinnedTargets().length) ? { shareId, kind: 'checkpoint', expectedUserId: previousIdentity, revision: modelRevision, baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), editorDrafts: holdEditors?.capture(['*']) || [] } : null; // NEW
-        const privatePreservation = privateDraft ? bridge.recoveryAction(privateDraft) : null; // NEW: capture before disposing the previous author's editor registrations.
+        const current = file(), previousIdentity = viewIdentity; contextGeneration++; // CHANGE
         clearSaveStatus(); background?.dispose(); background = null; backgroundFile = null; savedObjects.clear(); dirtyObjects.clear(); // CHANGE
-        holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; recoveringTargets.clear(); recoveryQueue = Promise.resolve(); recoveryFailure = null; retryRecovery = null; saveFence = Promise.resolve(); // NEW
-        incoming?.reset(); viewIdentity = null; pendingHash = null;
-        const draft = previousIdentity && isCollaborative() && current?.isModified() ? ui.getFileData() : null;
-        const preservation = privatePreservation ? privatePreservation.then(() => ({ private: true })) : draft ? bridge.saveRecoveryCopy({ shareId, xml: draft }) : Promise.resolve(null); // CHANGE
-        preservation.then(copy => {
-            if (file() !== current || generation !== contextGeneration) return;
-            if (copy) { localRecovery = copy.private ? null : copy; current.setModified(false); status(copy.private ? 'The previous user’s draft was preserved privately for that author.' : 'The previous user’s unsaved diagram edits were preserved in Recovery copies: ' + copy.recoveryPath); } // CHANGE
-            return refresh();
-        }).catch(error => status('The previous draft remains open; its recovery copy could not be saved. ' + error.message));
+        if (previousIdentity && current && isCollaborative()) void holdEditors?.discard(['*']).catch(error => status(error.message)); // CHANGE: forced transitions invalidate and close the previous author’s editors.
+        holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; discardingTargets.clear(); discardQueue = Promise.resolve(); discardFailure = null; retryDiscard = null; saveFence = Promise.resolve(); // CHANGE
+        incoming?.reset(); viewIdentity = null; pendingHash = null; // CHANGE
+        if (previousIdentity && current && isCollaborative() && current.isModified()) { // CHANGE
+            try { applyRemote(current.data, current); ui.editor.undoManager?.clear?.(); } // CHANGE
+            catch (error) { status('Could not clear the previous author’s changes. Reopen the garden. ' + error.message); return; } // CHANGE
+        } // CHANGE: deliberate switches resolve first; forced revocation discards the outgoing author's pending view.
+        refresh().catch(error => status(error.message)); // CHANGE
+
     });
     window.addEventListener('trellisProjectNamed', event => { // CHANGE
         if (info && info.diagramId === event.detail.diagramId) info.diagramPath = event.detail.path; // NEW
@@ -2050,10 +1787,10 @@ Draw.loadPlugin(function (ui) {
         announce();
     });
     ui.editor.addListener('pageSelected', () => { renderBadges(); }); // CHANGE: navigation updates presentation; it is not an authored content revision.
-    ui.editor.addListener('fileLoaded', () => { window.TrellisContentPolicy?.resetDocument(); contextGeneration++; modelRevision++; holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; recoveringTargets.clear(); recoveryQueue = Promise.resolve(); recoveryFailure = null; retryRecovery = null; saveFence = Promise.resolve(); // CHANGE
+    ui.editor.addListener('fileLoaded', () => { window.TrellisContentPolicy?.resetDocument(); contextGeneration++; modelRevision++; holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; discardingTargets.clear(); discardQueue = Promise.resolve(); discardFailure = null; retryDiscard = null; saveFence = Promise.resolve(); // CHANGE
          clearSaveStatus(); background?.dispose(); background = null; backgroundFile = null; savedObjects.clear(); dirtyObjects.clear(); conflictDialog?.remove(); conflictDialog = null; // CHANGE
          invalidateDocumentReady(); classifiedFile = null; // CHANGE
-         delete graph.__trellisSharedPolicy; remoteReadTask = null; window.clearTimeout(formActivityTimer); closeDialog(); acquiring = false; pendingEdits = []; acquisitionObjects.clear(); info = null; collaborationBaseline = null; observedXml = null; localSessionId = null; collaboration = null; viewIdentity = null; pendingHash = null; incoming?.reset(); refreshingTargets.clear(); formTargets = []; closeObjectPopover(); localRecovery = null; remoteBaselinePending = false; queuedHistory.clear(); publishedIds.clear(); installFileHooks(); refresh(); }); // CHANGE
+         delete graph.__trellisSharedPolicy; remoteReadTask = null; window.clearTimeout(formActivityTimer); closeDialog(); acquiring = false; pendingEdits = []; acquisitionObjects.clear(); info = null; collaborationBaseline = null; observedXml = null; localSessionId = null; collaboration = null; viewIdentity = null; pendingHash = null; incoming?.reset(); refreshingTargets.clear(); formTargets = []; closeObjectPopover(); remoteBaselinePending = false; queuedHistory.clear(); publishedIds.clear(); installFileHooks(); refresh(); }); // CHANGE
     installFileHooks();
     refresh();
     if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisGardenToolsReady')); // NEW: notify document startup after installing this tool's API.

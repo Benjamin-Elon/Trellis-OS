@@ -6,7 +6,7 @@
         const node = document.createElement(tag);
         if (text != null) node.textContent = text;
         if (className) node.className = className;
-        if (className === 'trellis-home-panel') { node.classList.add('trellis-surfaces'); node.dataset.trellisSurface = 'inset'; node.style.setProperty('--trellis-surface-base', '#fffdf6'); } // NEW: identity forms share the Projects palette.
+        if (className === 'trellis-home-panel') { node.classList.add('trellis-surfaces'); node.dataset.trellisSurface = 'inset'; node.dataset.trellisSurfaceTheme = 'parchment'; } // CHANGE: startup identity and loading forms always use Parchment.
         return node;
     }
     function button(text, action, variant = 'neutral', options) { // CHANGE: every library action declares its semantic intent.
@@ -41,7 +41,7 @@
     /** One non-modal notice remains readable above dialogs without stealing their focus. */ // NEW
     function showEditorBusy() { // NEW
         let notice = document.querySelector('.trellis-editor-open-notice'); // NEW
-        if (!notice) { notice = element('div', null, 'trellis-editor-open-notice'); notice.setAttribute('role', 'status'); notice.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;width:fit-content;max-width:calc(100% - 48px);padding:8px 12px;background:#fff4ce;color:#252525;border:1px solid #8a6d00;border-radius:4px;z-index:2147483647;pointer-events:none;'; document.body.append(notice); } // NEW
+        if (!notice) { notice = element('div', null, 'trellis-editor-open-notice'); notice.setAttribute('role', 'status'); notice.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;width:fit-content;max-width:calc(100% - 48px);padding:8px 12px;background:#fff4ce;color:var(--trellis-surface-ink,#252525);border:1px solid #8a6d00;border-radius:4px;z-index:2147483647;pointer-events:none;'; document.body.append(notice); } // NEW
         notice.textContent = EDITOR_BUSY; // NEW
     } // NEW
     /** Capture the current authored content so asynchronous verification cannot discard newer edits. */ // NEW
@@ -77,7 +77,7 @@
         document.querySelector('.trellis-editor-open-notice')?.remove(); // NEW
         if (options.create) { showProjects(ui, { focus: 'create' }); return true; } // NEW
         if (!options.path) return false; // NEW
-        return openPath(ui, options.path, { resumeStarter: true }); // CHANGE
+        return openPath(ui, options.path, { resumeStarter: true, garden: false }); // CHANGE
     } // NEW
     const OPEN_CANCELED = Symbol('garden opening canceled'); // NEW
     let openSequence = 0; // NEW
@@ -93,7 +93,7 @@
         const cancellation = new Promise(resolve => { cancelWait = resolve; }); // NEW
         const cancel = button('Cancel opening', () => operation.cancel(), 'close'); // NEW
         const requestId = 'garden-open-' + Date.now() + '-' + (++openSequence); // NEW
-        title.id = requestId; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', title.id); card.tabIndex = -1; // NEW
+        title.id = requestId; card.classList.add('trellis-surfaces'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', title.id); card.tabIndex = -1; // NEW
         status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); slow.setAttribute('role', 'status'); bar.max = 1; bar.setAttribute('aria-label', 'Current loading stage'); // NEW
         card.append(title, stages, status, bar, slow, cancel); overlay.append(card); // NEW
         document.body.append(overlay); // CHANGE: creation is visible before storage or editor work begins.
@@ -194,7 +194,7 @@
             commit() { this.assertActive(); switching = true; cancel.hidden = true; card.focus({ preventScroll: true }); }, // NEW
             dispose() { // NEW
                 if (closed) return; closed = true; root.clearTimeout(timer); root.clearTimeout(deadline); root.clearTimeout(yieldTimer); observer.disconnect(); unsubscribe?.(); root.trellisGardenLibrary?.detachOpenProgress?.(requestId); this.cleanupRecovery?.(); // CHANGE
-                root.removeEventListener('unload', unload); document.removeEventListener('keydown', keydown, true); this.cleanupTools?.(); this.cleanupDraft?.(); this.cleanupSettings?.(); for (const id of frames) root.cancelAnimationFrame(id); frames.clear(); releaseControls(); releasePromptLayers(); overlay.remove(); // CHANGE
+                root.removeEventListener('unload', unload); document.removeEventListener('keydown', keydown, true); this.cleanupTools?.(); this.cleanupOrdinaryDraft?.(); this.cleanupSettings?.(); for (const id of frames) root.cancelAnimationFrame(id); frames.clear(); releaseControls(); releasePromptLayers(); overlay.remove(); // CHANGE
                 if (ui.__trellisOpenOperation === this) { ui.__trellisOpenOperation = null; ui.__trellisGardenOpening = false; } // NEW
                 const target = switching ? ui.diagramContainer : previousFocus; // NEW
                 if (!ui.dialog && !document.querySelector('.trellis-users-auth-overlay') && target?.isConnected) target.focus({ preventScroll: true }); // NEW
@@ -240,6 +240,7 @@
             operation.assertActive(); // CHANGE
             const snapshot = options.approval || replacementSnapshot(ui); // CHANGE
             let starterPending = !!options.starterPending; // CHANGE
+            let garden = options.garden ?? true; // CHANGE: Browse also accepts ordinary draw.io diagrams.
             if (options.download) { // CHANGE
                 operation.stage('download', { message: 'Waiting for an approved peer to deliver this garden…' }); // CHANGE
                 await operation.wait(root.trellisGardenLibrary.download({ diagramId: options.download })); // CHANGE
@@ -260,6 +261,7 @@
                 const prepared = await operation.wait(options.joinRequest ? root.trellisGardenJoin.prepareOpen(options.joinRequest) : root.trellisGardenLibrary.prepareOpen({ path: filename, requestId: operation.requestId })); // CHANGE
                 validateReplacement(ui, snapshot); // CHANGE
                 if (prepared?.path) filename = prepared.path; // CHANGE
+                if (prepared?.managed || prepared?.shareId || options.joinRequest) garden = true; // CHANGE
                 if ((options.resumeStarter || options.starterPending !== undefined || options.download) && typeof prepared?.starterPending === 'boolean') starterPending = prepared.starterPending; // CHANGE
             } else operation.skip('check'); // CHANGE
             if (starterPending && !operation.starter) operation.useStarter(false); // NEW
@@ -267,7 +269,7 @@
             const input = await operation.wait(new Promise((resolve, reject) => { // CHANGE
                 ui.readGraphFile((entry, data, stat, name, modified) => resolve({ entry, data, stat, name, modified }), reject, filename, true, { prepared: true }); // CHANGE
             })); // CHANGE
-            if (ui.chooseGardenDraft && !options.creating) Object.assign(input, await operation.wait(ui.chooseGardenDraft(input, operation))); // CHANGE
+            if (!garden && ui.chooseOrdinaryDraft) Object.assign(input, await operation.wait(ui.chooseOrdinaryDraft(input, operation))); // CHANGE
             operation.assertActive(); validateReplacement(ui, snapshot); // CHANGE
             operation.stage('validate'); await operation.paint(); // CHANGE
             if (!input.data) throw new Error('The garden file is empty.'); // CHANGE
@@ -284,8 +286,10 @@
             } // CHANGE
             await operation.paint(); validateReplacement(ui, snapshot); // CHANGE
             const file = new LocalFile(ui, input.data, input.name || filename.replace(/^.*[\\/]/, '')); // CHANGE
-            file.fileObject = input.entry; file.stat = input.stat; file.setModified(!!input.modified); // CHANGE
-            if (starterPending || options.creating) file.__trellisStarterSetup = { restoredDraft: !!input.modified, draftPath: input.draftPath }; // CHANGE: retain recovered data until required setup is saved.
+            file.fileObject = input.entry; file.stat = input.stat; // CHANGE
+            if (garden) file.__trellisDisableDrafts = true; // CHANGE
+            file.setModified(!garden && !!input.modified); // CHANGE
+            if (starterPending || options.creating) file.__trellisStarterSetup = {}; // CHANGE
             operation.stage('open'); await operation.paint(); validateReplacement(ui, snapshot); operation.commit(); // CHANGE
             ui.hideDialog(); // CHANGE
             operation.file = file; // NEW: recovery may close only the file this attempt actually loaded.
@@ -301,7 +305,7 @@
             } // CHANGE
             if (ui.getCurrentFile() !== file) throw new Error('The garden changed during opening.'); // CHANGE
             await operation.paint(); // CHANGE
-            if (input.draftPath && !file.__trellisStarterSetup) await operation.wait(request({ action: 'deleteFile', file: input.draftPath })); // CHANGE
+            if (!garden && input.draftPath) await operation.wait(request({ action: 'deleteFile', file: input.draftPath })); // CHANGE: ordinary draw.io recovery retains its existing consume-on-open behavior.
             if (resumeStarter || options.creating) return await initializeProject(ui, !!options.shared, operation); // NEW: the same cover survives until Settings explicitly hands off focus.
         } catch (error) { // CHANGE
             if (error === OPEN_CANCELED) return false; // CHANGE
@@ -358,7 +362,7 @@
             const changed = JSON.stringify(value.session) !== JSON.stringify(state.session); // NEW
             if (changed) ui.__trellisOpenOperation?.invalidate(); // CHANGE: obsolete identity work must release the card and never navigate.
             if (!value.session) state.persistenceWarning = null; // NEW: a new session must not inherit an old persistence notice.
-            if (state.session && !value.session && root.Trellis?.users?.getCurrentUser()?.portableIdentityId === state.session.identityId) root.Trellis.users.logout(); // NEW: background revocation ends the linked session while preserving the editor's unsaved document.
+            if (state.session && !value.session && root.Trellis?.users?.getCurrentUser()?.portableIdentityId === state.session.identityId) root.Trellis.users.logout({ forced: true }); // CHANGE: revoked access bypasses the voluntary author-change prompt.
             if (changed && !value.session) { state.mode = 'idle'; state.reminder = null; } // CHANGE
             if (projectLoginKey(state.session) !== projectLoginKey(value.session)) { activateProjectSnapshot(state, value.session); // CHANGE
                  state.accountPopover?.dispose(); state.reminder = null; state.persistenceWarning = null; // CHANGE: account callbacks and notices cannot cross login generations.
@@ -378,7 +382,7 @@
             state.confirmation?.invalidate(); // CHANGE: retire the prompt before closing its underlying library.
             const wasProjects = !!state.projectsRoot?.isConnected; // NEW
             activateProjectSnapshot(state, null); state.reminder = null; state.persistenceWarning = null; state.session = null; state.mode = 'idle'; updateSplashStatuses(state); // CHANGE
-            if (root.Trellis?.users) root.Trellis.users.logout();
+            if (root.Trellis?.users) root.Trellis.users.logout({ forced: true });
             if (wasProjects) ui.hideDialog(); // NEW
             Promise.resolve(ui.fileLoaded(null)).then(() => wasProjects ? showProjects(ui) : ui.showSplash(true)).catch(error => ui.handleError(error)); // CHANGE
         });
@@ -401,7 +405,6 @@
             try { // NEW
                 const oldPath = file.fileObject.path, recent = ui.getRecent?.(); // NEW
                 file.fileObject.path = message.path; file.fileObject.name = message.filename; file.title = message.filename; file.__trellisDisplayName = message.displayName; // NEW
-                const draft = new Map(message.drafts || []).get(file.fileObject.draftFileName); if (draft) file.fileObject.draftFileName = draft; // NEW
                 if (Array.isArray(recent)) root.localStorage.setItem('.recent', JSON.stringify(recent.filter(entry => entry.id !== oldPath || entry.mode != null))); // NEW
                 file.stat = await request({ action: 'fileStat', file: message.path }); // NEW
                 await ui.watchFile?.(file); file.addToRecent?.(); file.descriptorChanged?.(); // NEW
@@ -424,7 +427,7 @@
                 const preparation = state.retirement = { file, model, dirty: false, enabled: graph?.isEnabled?.() ?? true, closing: root.__trellisClosing }; // NEW
                 preparation.changed = () => { preparation.dirty = true; }; model?.addListener('change', preparation.changed); // NEW
                 root.__trellisClosing = true; graph?.setEnabled?.(false); // NEW
-                return { modified: file.isModified(), xml: file.isModified() ? ui.getFileData() : null }; // NEW
+                return {}; // CHANGE: retiring a garden never transfers unfinished diagram content for recovery.
             } // NEW
             if (message.phase === 'commit') { // NEW
                 if (!state.retirement || state.retirement.file !== file || state.retirement.dirty || file.savingFile) throw new Error('The project changed during retirement. Its files were preserved; try again.'); // NEW
@@ -750,11 +753,12 @@
         if (splashVisible) ui.hideDialog(); // CHANGE
         state.focus = options.focus || 'open'; state.mode = 'idle'; state.opening = true; // NEW
         const panel = element('section', null, 'trellis-projects-root'); panel.setAttribute('aria-label', 'Garden Projects'); state.view = 'active'; // CHANGE
-        panel.classList.add('trellis-surfaces'); panel.style.setProperty('--trellis-surface-base', '#fffdf6'); // NEW: shared surface hierarchy.
+        panel.classList.add('trellis-surfaces'); panel.dataset.trellisSurfaceTheme = 'parchment'; // CHANGE: the library has a fixed Parchment scope.
         const header = element('header', null, 'trellis-projects-header'), top = element('div', null, 'trellis-projects-top'), heading = element('h2', 'Garden Projects'), account = element('div', null, 'trellis-projects-account'), body = element('div', null, 'trellis-projects-body'); // CHANGE
         body.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         const exchangeButton = button('The Grand Exchange', null, 'neutral'); exchangeButton.disabled = true; exchangeButton.title = 'The Grand Exchange is loading.'; let exchangeControl; // CHANGE: fail closed until the shared controller is mounted.
-        top.append(heading, button('Inventories ▾', event => root.TrellisInventories?.showMenu(event.currentTarget, { ui }), 'open'), exchangeButton, account); // CHANGE: availability owns Exchange activation.
+        const inventoryButton = button('Inventories ▾', event => root.TrellisInventories?.showMenu(event.currentTarget, { ui, surfaceTheme: 'parchment' }), 'open'); // CHANGE: retain the launcher for owner-scoped dismissal.
+        inventoryButton.setAttribute('aria-haspopup', 'menu'); inventoryButton.setAttribute('aria-expanded', 'false'); top.append(heading, inventoryButton, exchangeButton, account); // NEW
          header.append(top); panel.append(header, body); state.projectsBody = body; state.accountHost = account; // CHANGE
         const identity = element('section', null, 'trellis-home-panel'); identity.setAttribute('aria-label', 'Identity'); identity.hidden = true; identity.addEventListener('click', () => { identity.hidden = false; }, true); // CHANGE
         const reference = element('div', null, 'trellis-projects-reference'); // NEW
@@ -799,7 +803,9 @@
         footer.append(button('Change folder…', async () => { try { const result = await root.trellisGardenLibrary.selectLocalFolder(); if (result.ok) await refreshProjects(ui, state, { only: ['local'] }); } catch (error) { status.textContent = error.message; } }, 'neutral'), button('Browse files…', event => browseLocalFiles(ui, state, event.currentTarget), 'open'), button('Close', () => ui.hideDialog(true), 'close')); // CHANGE: retain the Browse control for focus restoration after an opening error.
         panel.dataset.quickstartSurface = 'projects'; // NEW
         body.append(folder, footer); const removePopoverListeners = installProjectPopovers(panel); // CHANGE
+        panel.classList.add('trellis-surfaces'); // NEW: theme Trellis-owned project dialogs.
         ui.showDialog(panel, Math.max(240, Math.min(760, (root.innerWidth || 1000) - 40)), Math.max(180, Math.min(710, (root.innerHeight || 900) - 70)), true, true, cancel => { // NEW
+            root.TrellisInventories?.closeMenu?.(inventoryButton); // NEW: body-mounted navigation must not outlive this library.
             exchangeControl?.dispose(); // CHANGE: release the detached explanation, identity subscriptions, and pending reads.
             state.accountPopover?.dispose(); // CHANGE: pending account results cannot update a closed or reopened library.
             state.confirmation?.invalidate(); // CHANGE: late membership callbacks cannot outlive the library.
@@ -808,9 +814,10 @@
             if (state.panel === identity) state.panel = null; // NEW
             if (cancel && fromSplash) root.setTimeout(() => { if (!ui.getCurrentFile()) ui.showSplash(true); }, 0); // CHANGE: library cancellation must not close a document opened before the deferred return.
         }, true); // NEW
-        exchangeButton.title = 'Open community seed trading and CSA'; exchangeControl = root.TrellisInventories?.bindExchangeButton(exchangeButton, () => ({ ui })); // CHANGE: resolve entry availability after mounting.
+        exchangeButton.title = 'Open community seed trading and CSA'; exchangeControl = root.TrellisInventories?.bindExchangeButton(exchangeButton, () => ({ ui, surfaceTheme: 'parchment' })); // CHANGE: the detached Exchange flow shares the library palette.
         applyProjectHighlight(state, options); // NEW
         ui.dialog?.container?.classList.add('trellis-projects-dialog'); // NEW
+        ui.dialog?.container?.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW
         search.control.addEventListener('input', () => { state.search = search.control.value; drawProjects(ui, state); }); // NEW
         drawProjects(ui, state); updateLoadHeaders(state); // NEW: cached rows appear before any asynchronous read.
         renderIdentity(ui, state).catch(error => { status.textContent = error.message; refreshProjects(ui, state); }); // NEW
@@ -828,7 +835,7 @@
         const library = state.projectsRoot; // NEW: a later library must not inherit this operation's focus callback.
         try { // NEW
             const paths = await request({ action: 'showOpenDialog', properties: ['openFile'], filters: [{ name: 'Garden project', extensions: ['drawio'] }] }); // NEW
-            if (paths?.length) await openPath(ui, paths[0], { resumeStarter: true }); // CHANGE
+            if (paths?.length) await openPath(ui, paths[0], { resumeStarter: true, garden: false }); // CHANGE
         } catch (error) { // CHANGE
             const failure = typeof error?.message === 'string' && error.message.trim() ? error : new Error(typeof error === 'string' && error.trim() ? error : 'The file could not be opened. Try again or choose another file.'); // NEW: IPC failures may contain only a string or no useful message.
             ui.handleError(failure, 'Couldn’t open this file', () => root.setTimeout(() => { // NEW: reuse the existing stacked error dialog for every Browse failure.
@@ -875,11 +882,10 @@
         setup.registerPreparationCleanup = cleanup => { presentation.cleanupSettings = cleanup; }; // NEW: the cover releases reference resources if preparation times out or unloads.
         setup.assertCurrent(); // NEW
         file.clearAutosave?.(); // CHANGE
-        const restoredEditor = sharing?.offerStarterRecovery ? await presentation.prompt(() => sharing.offerStarterRecovery()) : null; setup.assertCurrent(); if (restoredEditor) setup.restoredDraft = true; // NEW: restore the original creation before allocating a new starter identity.
         const parent = graph.getDefaultParent(), children = graph.model.getChildren(parent) || []; // NEW
         const existingGarden = children.find(cell => cell.value?.getAttribute?.('garden_module') === '1'); // NEW
         const settings = graph.__trellisStarterSettings; // CHANGE
-        let saved = !!existingGarden && !setup.restoredDraft && settings.isConfigured(existingGarden); // CHANGE
+        let saved = !!existingGarden && settings.isConfigured(existingGarden); // CHANGE
         const garden = existingGarden || (!children.length ? graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden') : null); // CHANGE
         if (!garden) throw new Error('The project was created, but its starter garden could not be initialized.'); // NEW
         const modules = graph.__trellisModules; // NEW
@@ -898,7 +904,6 @@
             } // CHANGE
             await root.trellisGardenLibrary.completeStarter({ path: file.fileObject.path }); // CHANGE
             setup.assertCurrent(); // CHANGE
-            if (setup.draftPath) { await request({ action: 'deleteFile', file: setup.draftPath }); setup.assertCurrent(); } // NEW: never consume recovered authored work on preparation failure.
             delete file.__trellisStarterSetup; // CHANGE
         }; // CHANGE
         if (saved) { // CHANGE
@@ -914,7 +919,6 @@
             starterPreparations.set(file, preparing); // NEW
             void preparing.finally(() => { if (starterPreparations.get(file) === preparing) starterPreparations.delete(file); }).catch(() => {}); // NEW
             await presentation.wait(preparing); // CHANGE
-            if (restoredEditor) await presentation.wait(sharing.finishStarterRecovery(restoredEditor)); // NEW: populate the mounted editor without confirming or publishing setup.
             if (!await completed) return false; // CHANGE
         } // CHANGE
         if (!setup.isCurrent()) return false; // CHANGE
@@ -1382,7 +1386,10 @@
         const control = dialog.container.querySelector('input'), preview = element('p', '', 'trellis-home-muted'); // NEW
         if (control && root.TrellisProjectNaming) { control.maxLength = 240; const update = () => { preview.textContent = 'Filename: ' + root.TrellisProjectNaming.filename(control.value, project.suffix || ''); }; control.addEventListener('input', update); update(); dialog.container.append(preview); } // CHANGE
         state.editPrompt = () => { if (ui.dialog?.container?.firstChild === dialog.container || ui.dialog?.container === dialog.container) ui.hideDialog(); }; // CHANGE
+        dialog.container.classList.add('trellis-surfaces'); // NEW: theme Trellis-owned project dialogs.
+        dialog.container.dataset.trellisSurfaceTheme = 'parchment'; // NEW
         ui.showDialog(dialog.container, Math.min(420, (root.innerWidth || 1000) - 40), 180, true, true); // CHANGE: show the converted filename before applying a shared-name change.
+        ui.dialog?.container?.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW
         for (const control of dialog.container.querySelectorAll('button')) root.Trellis?.ui?.applyButtonStyle?.(control, control.textContent === 'Rename' ? 'add' : 'close'); // CHANGE: style the host dialog's submit and cancel buttons too.
         dialog.init(); // NEW
     } // NEW
@@ -1469,6 +1476,8 @@
         } // CHANGE
         function containFocus(event) { if (isActive() && ui.dialog?.container?.firstChild === panel && !panel.contains(event.target) && !ui.editor?.graph?.__trellisQuickstart?.getCompanion?.(ui.dialog.container)?.contains(event.target)) (prompt.busy ? panel : cancel).focus({ preventScroll: true }); } // CHANGE
         state.confirmation = prompt; // CHANGE
+        panel.classList.add('trellis-surfaces'); // NEW: theme Trellis-owned project dialogs.
+        panel.dataset.trellisSurfaceTheme = 'parchment'; // NEW
         ui.showDialog(panel, Math.max(180, Math.min(520, (root.innerWidth || 1000) - 100)), Math.max(120, Math.min(360, (root.innerHeight || 900) - 100)), true, true, () => { // CHANGE
             if (prompt.busy && !invalidated) return false; // CHANGE
             closed = true; if (state.confirmation === prompt) state.confirmation = null; // CHANGE
@@ -1477,6 +1486,7 @@
         }, true, false, null, true); // CHANGE: ignore backdrop clicks while retaining the host's close control.
         const wasInert = !!library.inert; library.inert = true; // CHANGE
         ui.dialog?.container?.classList.add('trellis-project-confirmation-dialog'); // CHANGE
+        ui.dialog?.container?.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW
         document.addEventListener('keydown', keydown, true); document.addEventListener('focusin', containFocus, true); cancel.focus({ preventScroll: true }); // CHANGE
         return prompt; // CHANGE
     } // CHANGE
@@ -1572,7 +1582,7 @@
             try { // NEW
                 if (project.available) { // CHANGE
                     if (await openPath(ui, project.path, { starterPending: project.starterPending, isActive: () => browser.isConnected && identityId === state.session?.identityId })) { // NEW
-                        // Starter recovery completes inside the opening operation. // CHANGE
+                        // Starter settings complete inside the opening operation. // CHANGE
                     } // NEW
                 } // NEW
                 else await downloadAndOpen(ui, project.diagramId, state); // NEW

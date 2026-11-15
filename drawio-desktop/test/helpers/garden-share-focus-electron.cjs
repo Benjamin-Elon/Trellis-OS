@@ -29,10 +29,11 @@ app.whenReady().then(async () => {
         const source = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Dashboard.js'), 'utf8');
         const eventStart = source.indexOf('    function stopToolbarNativeControlEvent(evt)');
         const eventEnd = source.indexOf('    function taskManagerApi()', eventStart);
-        const start = source.indexOf('    function closeShareDialog(dialog)');
+        const start = source.indexOf('    function closeShareDialog(dialog,'); // CHANGE
         const end = source.indexOf('    async function openShareGardenCanvasDialog()', start);
         await window.webContents.executeJavaScript(`
             const TRELLIS_DIALOG_Z = 2000000000;
+            const ui = { getCurrentFile() { return { __trellisDisplayName: "Benny’s Backyard", getTitle() { return 'b2.drawio'; } }; } }; // CHANGE
             function trellisUsersApi() { return {}; }
             function createToolbarButton(label) { const button = document.createElement('button'); button.textContent = label; return button; }
             function openShareGardenCanvasDialog() {}
@@ -60,8 +61,31 @@ app.whenReady().then(async () => {
         assert.equal(result.focused, true);
         assert.equal(result.value, 'recipient@example.com');
         assert.equal(result.editorEvents, 0);
-        await click(window, 'input[type=checkbox]');
-        assert.equal(await window.webContents.executeJavaScript("document.querySelector('input[type=checkbox]').checked"), true);
+        await click(window, 'input[value=visitor]'); // CHANGE
+        window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Down' }); // CHANGE
+        await new Promise(resolve => setTimeout(resolve, 50)); // CHANGE
+        assert.equal(await window.webContents.executeJavaScript("document.querySelector('input[value=gardener]').checked"), true); // CHANGE
+        await window.webContents.executeJavaScript("document.querySelector('input[type=email]').focus(); void 0;"); // CHANGE
+        window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['shift'] }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers: ['shift'] }); // CHANGE
+        await new Promise(resolve => setTimeout(resolve, 50)); // CHANGE
+        assert.equal(await window.webContents.executeJavaScript('document.activeElement.textContent'), 'Create invitation'); // CHANGE
+        window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); // CHANGE
+        await new Promise(resolve => setTimeout(resolve, 50)); // CHANGE
+        assert.equal(await window.webContents.executeJavaScript('document.activeElement.type'), 'email'); // CHANGE
+        if (process.env.TRELLIS_INVITATION_SCREENSHOT) fs.writeFileSync(process.env.TRELLIS_INVITATION_SCREENSHOT, (await window.webContents.capturePage()).toPNG()); // CHANGE
+        window.setSize(480, 420); await new Promise(resolve => setTimeout(resolve, 100)); // CHANGE: force overflow even when the short selected-area list fits a 640px window.
+        const invitationLayout = await window.webContents.executeJavaScript(`(() => { // CHANGE
+            const box = document.querySelector('.trellis-garden-share-dialog > div'), rect = box.getBoundingClientRect(); // CHANGE
+            return { left: rect.left, right: rect.right, bottom: rect.bottom, width: innerWidth, height: innerHeight, scrollable: box.scrollHeight > box.clientHeight }; // CHANGE
+        })()`); // CHANGE
+        assert.ok(invitationLayout.left >= 0 && invitationLayout.right <= invitationLayout.width && invitationLayout.bottom <= invitationLayout.height); // CHANGE
+        assert.equal(invitationLayout.scrollable, true, JSON.stringify(invitationLayout)); // CHANGE
+        if (process.env.TRELLIS_INVITATION_SCREENSHOT) fs.writeFileSync(process.env.TRELLIS_INVITATION_SCREENSHOT.replace('.png', '-small.png'), (await window.webContents.capturePage()).toPNG()); // CHANGE
+        await click(window, 'input[type=email]'); // CHANGE: restore native focus after capturing/resizing the hidden fixture.
+        window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // CHANGE
+        await new Promise(resolve => setTimeout(resolve, 50)); // CHANGE
+        assert.equal(await window.webContents.executeJavaScript("document.querySelector('.trellis-garden-share-dialog') === null"), true); // CHANGE
+        window.setSize(1000, 750); // CHANGE
         const usersSource = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8'); // NEW
         const deliveryStart = usersSource.indexOf('    /** Explain browser-profile and mail-handler failures'); // NEW
         const deliveryEnd = usersSource.indexOf('    function showAuthStatus(', deliveryStart); // NEW
@@ -71,13 +95,12 @@ app.whenReady().then(async () => {
         const buttonEnd = usersSource.indexOf('    function makeInput(', buttonStart); // NEW
         assert.ok(deliveryStart >= 0 && deliveryEnd > deliveryStart && shellStart >= 0 && shellEnd > shellStart && buttonStart >= 0 && buttonEnd > buttonStart); // NEW
         await window.webContents.executeJavaScript(` // NEW
-            document.querySelector('.trellis-garden-share-dialog').remove(); // NEW
             const USERS_UI_LAYER_Z = 2000000000; // NEW
             function applyUsersButtonStyle() {} // NEW
             ${usersSource.slice(buttonStart, buttonEnd)}
             ${usersSource.slice(shellStart, shellEnd)}
             ${usersSource.slice(deliveryStart, deliveryEnd)}
-            window.launches = 0; window.preparations = 0; // NEW
+            window.launches = 0; window.preparations = 0; window.editorEvents = 0; // CHANGE: isolate delivery from keyup after the invitation dialog closes.
             window.Trellis = { sharing: { async prepareInvite(result) { window.preparations++; return { ...result.emailDraft, body: 'You have been invited to a shared garden.\\n\\nTRELLIS INVITE\\nComplete setup block: jalapeño 🌱\\nEND INVITE' }; } } }; // NEW
             window.trellisShare = { async openEmailDraft() { window.launches++; return { ok: false, reason: 'Your mail app could not be opened. See Email didn’t open? or use Copy Invitation.' }; } }; // NEW
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) { window.copiedInvitation = value; } } }); // NEW
@@ -117,7 +140,7 @@ app.whenReady().then(async () => {
         await new Promise(resolve => setTimeout(resolve, 50)); // NEW
         assert.equal(await window.webContents.executeJavaScript("document.querySelector('.trellis-invite-delivery-dialog') === null"), true, JSON.stringify(await window.webContents.executeJavaScript("({ key: window.deliveryKey, active: document.activeElement.outerHTML.slice(0, 120) })"))); // NEW
         console.log('INVITE_DELIVERY:passed'); // NEW
-        console.log(JSON.stringify({ ok: true, ...result, checkboxToggled: true }));
+        console.log(JSON.stringify({ ok: true, ...result, radioSelected: true })); // CHANGE
         window.destroy();
         app.exit(0);
     } catch (error) {

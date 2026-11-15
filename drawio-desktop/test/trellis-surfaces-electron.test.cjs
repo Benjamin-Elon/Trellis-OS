@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process'); // NEW
 const test = require('node:test'); // NEW
 const { JSDOM } = require('jsdom'); // NEW
 const { createYearPlannerHarness, makePlanCrop } = require('./helpers/year-planner-harness.cjs'); // NEW
+const { schedulerSnapshot, panelSnapshots } = require('./helpers/dialog-theme-fixtures.cjs'); // NEW
 const project = path.resolve(__dirname, '..'); // NEW
 const sharedSource = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
 const output = path.join(project, '.test-artifacts/layered-surfaces'); // NEW
@@ -36,11 +37,12 @@ function snapshot(harness, name) { // NEW
     fs.writeFileSync(path.join(output, name + '.html'), harness.dom.serialize()); // NEW
 } // NEW
 
-test('production section hierarchy survives collapse and disabled-state rebuilds and renders in Chromium', { timeout: 120000 }, async () => { // NEW
+test('production section hierarchy survives collapse and disabled-state rebuilds and renders in Chromium', { timeout: 180000 }, async t => { // CHANGE: include the production scheduler, task, inventory, and details forms.
     fs.mkdirSync(output, { recursive: true }); // NEW
     const h = createYearPlannerHarness(); // NEW
     try { // NEW
         install(h.window); // NEW
+        await schedulerSnapshot(sharedSource, output); await panelSnapshots(t, sharedSource, output); // NEW
         const plan = h.api.PlanSchema.createEmptyPlan(2026); // NEW
         plan.crops.push(makePlanCrop()); // NEW
         plan.demands.push({ id: 'surface_line', channelId: 'farm_store', cropId: 'crop_1', qty: 12, unit: 'kg', frequency: 'week', everyN: 1, from: '2026-06-01', to: '2026-09-30', notes: '' }); // NEW
@@ -70,7 +72,7 @@ test('production section hierarchy survives collapse and disabled-state rebuilds
             await usl.allocate.open(allocation.moduleCell, 2026); await allocation.settle(100); snapshot(allocation, 'allocate-panel'); // NEW
         } finally { usl.allocate.close('test'); allocation.dom.window.close(); } // NEW
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-        const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/trellis-surfaces-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 100000 }); // NEW
+        const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/trellis-surfaces-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 150000 }); // CHANGE
         assert.equal(result.error, undefined, result.stderr || result.stdout); // NEW
         assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
         assert.match(result.stdout, /SURFACE_RENDER_OK/); // NEW

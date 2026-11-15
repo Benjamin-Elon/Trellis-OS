@@ -104,85 +104,6 @@ test('managed starter saves require confirmation and normal autosave returns aft
 const observation = (revision, holds = [], extra = {}) => ({ observationRevision: revision, actorUserId: 'alice', sessionId: 'local', holds, presence: [], reservations: [], ...extra }); // CHANGE
 const activeHold = () => ({ key: '["","a"]', sessionId: 'local', claimId: 'claim-a', expiresAt: null }); // CHANGE: ordinary ownership has no presence-based deadline.
 /** Drive a real registered editor through confirmed heartbeat expiry and its action controls. */ // CHANGE
-async function releasedEditorHarness(t, options = {}) { // CHANGE
-    let revision = 0, holds = [activeHold()], losses = []; // CHANGE
-    const snapshot = () => observation(++revision, holds, { losses }); // CHANGE
-    const model = { addListener() {}, getRoot: () => null, getCell: () => null, getParent: () => null }; // CHANGE
-    const h = harness(t, { explicitRefresh: true, editingHolds: true, model, activity: async () => ({ ok: true, collaboration: snapshot() }), recovery: async input => { if (options.failPreservation && input.kind === 'retain' || options.failRead && input.kind === 'restore') throw new Error('Disk full'); return { ok: true, drafts: [] }; } }); await settle(); // CHANGE
-    const form = h.window.document.createElement('section'); form.innerHTML = '<input value="unfinished entry"><button>Save</button>'; h.window.document.body.append(form); let resumed = 0, saved = 0, reopened = 0; // CHANGE
-    const editor = h.sharing.registerEditor({ kind: options.kind || 'year-planner', title: 'Year plan', targets: [activeHold().key], element: form, capture: () => ({ pageId: '', objectId: 'a', plan: { text: form.querySelector('input').value } }), resume() { resumed++; }, reopen() { reopened++; }, save() { saved++; return true; }, discard() { form.remove(); } }); // CHANGE
-    await editor.acquire(); // CHANGE
-    h.bridge.collaborationAction = async input => { // CHANGE
-        h.calls.push({ collaboration: input }); // CHANGE
-        if (input.kind === 'resume-holds') { // CHANGE
-            if (options.resume) return options.resume(input, snapshot); // CHANGE
-            holds = [{ ...activeHold(), claimId: 'replacement-claim' }]; losses = []; return { ok: true, collaboration: snapshot() }; // CHANGE
-        } // CHANGE
-        if (input.kind === 'discard-holds') return { ok: true, xml: options.discardXml || h.ui.getFileData(), discardedKeys: options.discardedKeys || [activeHold().key], collaboration: snapshot() }; // CHANGE
-        if (input.kind === 'recover-holds') return { ok: true, xml: h.ui.getFileData(), discardedKeys: [], recoveryPath: 'private.drawio', collaboration: snapshot() }; // CHANGE
-        if (input.kind === 'changes') return { ok: true, groups: [], collaboration: snapshot() }; // CHANGE
-        if (input.kind === 'review') return { ok: true, groups: [], details: [], token: 'reviewed', collaboration: snapshot() }; // CHANGE
-        return { ok: true, xml: h.ui.getFileData(), collaboration: snapshot() }; // CHANGE
-    }; // CHANGE
-    holds = []; losses = [{ key: activeHold().key, claimId: 'claim-a', code: options.lossCode || 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); await settle(); // CHANGE
-    return { ...h, form, editor, model, control: id => form.querySelector('[data-trellis-recovery-action="' + id + '"]'), resumed: () => resumed, saved: () => saved, reopened: () => reopened, snapshot }; // CHANGE
-} // CHANGE
-test('released Year Planner resumes unchanged entries with a new hold and an actionable status link', async t => { // CHANGE
-    const h = await releasedEditorHarness(t); assert.equal(h.editor.frozen(), true); assert.equal(h.control('resume').disabled, false); // CHANGE
-    const status = h.calls.filter(call => call.callback).at(-1); assert.ok(status); status.callback(); assert.equal(h.window.document.activeElement, h.control('resume')); // CHANGE
-    h.control('resume').click(); h.control('resume').click(); await settle(); // CHANGE
-    assert.equal(h.resumed(), 1); assert.equal(h.saved(), 0); assert.equal(h.editor.frozen(), false); assert.equal(h.form.querySelector('input').value, 'unfinished entry'); assert.equal(h.form.querySelector('input').readOnly, false); // CHANGE
-    const request = h.calls.find(call => call.collaboration?.kind === 'resume-holds').collaboration; assert.equal(request.baseXml, '<mxGraphModel><root/></mxGraphModel>'); assert.deepEqual(Array.from(request.claimIds), ['claim-a']); // CHANGE
-    assert.equal(h.calls.filter(call => call.collaboration?.kind === 'resume-holds').length, 1); // CHANGE
-}); // CHANGE
-test('versioned forms resume automatically, keep independent entries, and highlight current-value replacements', async t => { // NEW
-    let revision = 0, holds = [activeHold()], losses = [], savedWidth = '4', panel, submissions = 0, currentCell = null; // CHANGE
-    const snapshot = () => observation(++revision, holds, { losses }), cell = { id: 'a', getAttribute: () => '' }; // NEW
-    const model = { addListener() {}, getRoot: () => null, getCell: id => id === 'a' ? currentCell : null, getParent: () => null }; // CHANGE
-    const h = harness(t, { explicitRefresh: true, editingHolds: true, model, activity: async () => ({ ok: true, collaboration: snapshot() }), recovery: async () => ({ ok: true, drafts: [] }) }); await settle(); // NEW
-    function open() { // NEW
-        const body = h.window.document.createElement('section'); body.innerHTML = '<input name="name" value="Garden"><input name="width">'; body.querySelector('[name=width]').value = savedWidth; h.window.document.body.append(body); panel = body; // NEW
-        return h.sharing.registerObjectForm({ recovery: { id: 'settings-test', fields: { name: body.querySelector('[name=name]'), width: body.querySelector('[name=width]') } }, resume() {}, reopen: open, element: body, targets: [activeHold().key], save() { submissions++; }, discard() { body.remove(); } }); // NEW
-    } // NEW
-    const editor = open(); panel.querySelector('[name=name]').value = 'Kitchen'; panel.querySelector('[name=width]').value = '6'; await editor.acquire(); // NEW
-    h.bridge.collaborationAction = async input => { // NEW
-        h.calls.push({ collaboration: input }); // NEW
-        if (input.kind === 'recover-editor') { currentCell = cell; holds = [{ ...activeHold(), claimId: 'fresh' }]; losses = []; return { ok: true, baseXml: h.ui.getFileData(), xml: h.ui.getFileData(), targets: [activeHold().key], creationKeys: [], collaboration: snapshot() }; } // CHANGE
-        return { ok: true, xml: h.ui.getFileData(), discardedKeys: [], collaboration: snapshot() }; // NEW
-    }; // NEW
-    savedWidth = '8'; holds = []; losses = [{ key: activeHold().key, claimId: 'claim-a', code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); // NEW
-    await new Promise(resolve => setTimeout(resolve, 30)); await settle(); // NEW
-    assert.equal(h.calls.filter(call => call.collaboration?.kind === 'recover-editor').length, 1, JSON.stringify(h.calls.filter(call => call.status || call.collaboration).map(call => call.status || call.collaboration.kind))); assert.equal(submissions, 0); // CHANGE
-    assert.equal(panel.querySelector('[name=name]').value, 'Kitchen'); assert.equal(panel.querySelector('[name=width]').value, '8'); assert.match(panel.textContent, /Updated from saved work/); assert.equal(panel.hasAttribute('data-trellis-frozen'), false); // NEW
-}); // NEW
-test('changed inputs or another hold refuse resume without losing entries and retain review actions', async t => { // CHANGE
-    for (const code of ['EDITING_INPUTS_CHANGED', 'EDITING_BUSY']) await t.test(code, async t => { // CHANGE
-        const h = await releasedEditorHarness(t, { resume: async (_input, snapshot) => ({ ok: false, code, reason: 'Review the current object before continuing.', blocked: code === 'EDITING_BUSY' ? [{ key: activeHold().key, sessionId: 'peer' }] : [], collaboration: snapshot() }) }); // CHANGE
-        h.control('resume').click(); await settle(); assert.equal(h.editor.frozen(), true); assert.equal(h.form.querySelector('input').value, 'unfinished entry'); assert.equal(h.form.querySelector('input').readOnly, true); assert.match(h.form.textContent, /Review the current object/); assert.ok(h.control('review')); // CHANGE
-        if (code === 'EDITING_BUSY') assert.ok(h.control('blocker')); // CHANGE
-    }); // CHANGE
-}); // CHANGE
-test('handoff and access losses do not offer a resume shortcut', async t => { // CHANGE
-    for (const lossCode of ['HANDOFF_EXPIRED', 'ACCESS_CHANGED', 'CONCURRENT_EDITOR']) await t.test(lossCode, async t => { const h = await releasedEditorHarness(t, { lossCode }); assert.equal(h.control('resume').disabled, true); assert.equal(h.control('review').disabled, false); }); // CHANGE
-}); // CHANGE
-test('review without incoming changes offers a fresh editor rather than silently applying the retained draft', async t => { // CHANGE
-    const h = await releasedEditorHarness(t); h.model.getCell = () => ({ id: 'a' }); // CHANGE
-    h.control('review').click(); await settle(); const next = [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Open fresh editor'); assert.ok(next); assert.equal(next.disabled, false); // CHANGE
-    next.click(); await settle(); assert.equal(h.reopened(), 1); assert.equal(h.saved(), 0); assert.equal(h.form.isConnected, false); // CHANGE
-}); // CHANGE
-test('failed preservation can discard only listed work with no new preservation attempt or confirmation', async t => { // CHANGE
-    const h = await releasedEditorHarness(t, { failPreservation: true }); assert.equal(h.control('resume').disabled, true); assert.equal(h.control('discard').disabled, false); assert.match(h.form.textContent, /Discard affects these objects and related changes/); // CHANGE
-    const writes = h.calls.filter(call => call.privateRecovery?.kind === 'retain').length; h.control('discard').click(); await settle(); // CHANGE
-    assert.equal(h.form.isConnected, false); assert.equal(h.calls.filter(call => call.privateRecovery?.kind === 'retain').length, writes); assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); assert.equal(h.calls.some(call => call.confirmation), false); // CHANGE
-}); // CHANGE
-test('stored draft read failures cannot hide in-memory retained entries', async t => { // CHANGE
-    const h = await releasedEditorHarness(t, { failPreservation: true, failRead: true }); await h.sharing.showSharingDialog(); const drafts = [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Private recovery drafts'); drafts.click(); await settle(); // CHANGE
-    const panel = h.window.document.querySelector('[aria-label="Private recovery drafts"]'); assert.ok(panel); assert.match(panel.textContent, /Stored drafts could not be read/); assert.match(panel.querySelector('textarea').value, /unfinished entry/); // CHANGE
-}); // CHANGE
-test('a delayed resume reply cannot enable an editor after its author changes', async t => { // CHANGE
-    let reply; const h = await releasedEditorHarness(t, { resume: (_input, snapshot) => new Promise(resolve => { reply = () => resolve({ ok: true, collaboration: snapshot() }); }) }); // CHANGE
-    h.control('resume').click(); await settle(); h.users.getCurrentUser = () => ({ id: 'bob' }); reply(); await settle(); assert.equal(h.resumed(), 0); assert.equal(h.editor.frozen(), true); // CHANGE
-}); // CHANGE
 test('latest-saved recovery uses normal file loading and preserves the saving block after a failed load', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, model: { addListener() {}, getRoot: () => null, getCell: () => null } }); await settle(); const saved = h.ui.getFileData(), current = h.current; let loaded = null, failed = true; // CHANGE
     h.window.LocalFile = class { constructor(_ui, xml, title) { this.data = xml; this.title = title; } setModified(value) { this.modified = value; } }; // CHANGE
@@ -234,18 +155,18 @@ async function activityStatusHarness(t, options = {}) { // CHANGE
 } // CHANGE
 const pendingActivity = (extra = {}) => ({ userId: 'alice', name: 'Alice', sessionId: 'local', online: true, saveState: 'pending', targets: ['["","a"]'], ...extra }); // CHANGE
 
-test('activity badges keep full opaque labels over a translucent fill and open only on activation', async t => { // CHANGE
+test('activity badges keep full opaque labels and open only on activation', async t => { // CHANGE
     const h = await activityStatusHarness(t); h.report({ pendingChanges: [pendingActivity()] }); // CHANGE
     const badge = h.window.document.querySelector('[data-object-key]'); // CHANGE
     assert.equal(badge.textContent, 'Alice · changed · pending project save'); assert.equal(badge.hasAttribute('title'), false); // CHANGE
     assert.match(badge.getAttribute('aria-label'), /Emitter 30.5 cm: Alice/); assert.equal(badge.getAttribute('aria-haspopup'), 'dialog'); // CHANGE
-    const style = h.window.getComputedStyle(badge); assert.equal(style.backgroundColor, 'rgba(255, 255, 255, 0.5)'); assert.equal(style.opacity, ''); // CHANGE
+    const style = h.window.getComputedStyle(badge); assert.equal(style.opacity, ''); // CHANGE: the native Chromium smoke verifies the color-mix fill, which JSDOM drops as unsupported CSS.
     assert.equal(style.color, 'rgb(37, 99, 235)'); assert.equal(style.borderTopColor, 'rgb(37, 99, 235)'); // CHANGE
     badge.dispatchEvent(new h.window.MouseEvent('mouseenter')); badge.focus(); assert.equal(h.dialog(), null); // CHANGE
     badge.click(); await settle(); const panel = h.dialog(); assert.ok(panel); assert.equal(badge.getAttribute('aria-expanded'), 'true'); // CHANGE
     assert.equal(panel.parentNode, h.window.document.body); assert.equal(h.window.getComputedStyle(panel).position, 'fixed'); // CHANGE
     assert.equal(h.window.getComputedStyle(panel).zIndex, '10030'); // CHANGE: activity details use the nonmodal top-control layer.
-    assert.equal(h.window.getComputedStyle(panel).backgroundColor, 'rgb(255, 255, 255)'); // CHANGE
+    // CHANGE: the native smoke checks the opaque, theme-aware panel background; JSDOM cannot resolve its CSS variable.
     badge.dispatchEvent(new h.window.MouseEvent('mouseleave')); panel.dispatchEvent(new h.window.MouseEvent('mouseleave')); // CHANGE
     await new Promise(resolve => setTimeout(resolve, 120)); assert.equal(h.dialog(), panel); // CHANGE
     badge.click(); await settle(); assert.equal(h.dialog(), null); assert.equal(badge.getAttribute('aria-expanded'), 'false'); // CHANGE
@@ -290,7 +211,7 @@ test('clicking another activity badge switches directly without outside dismissa
 
 test('pending-only object status updates automatically without a refresh control or content changes', async t => { // CHANGE
     const h = await activityStatusHarness(t); h.report({ pendingChanges: [pendingActivity({ userId: 'bob', name: 'Bob', sessionId: 'old', online: false })] }); h.open(); // CHANGE
-    const panel = h.dialog(); assert.match(panel.textContent, /Bob last reported changed.*current save status is unknown/); assert.match(panel.textContent, /this notice does not block editing/); assert.match(panel.textContent, /only be checked by its author/); // CHANGE
+    const panel = h.dialog(); assert.match(panel.textContent, /Bob last reported changed.*current save status is unknown/); assert.match(panel.textContent, /this notice does not block editing/); assert.doesNotMatch(panel.textContent, /private recovery/); // CHANGE // CHANGE
     assert.equal(h.control('Request release'), undefined); assert.equal(h.control('Save now'), undefined); // CHANGE
     h.state.connectedCollaborators = 0; h.fireStatus(); assert.match(panel.textContent, /Working locally\. No other computers are connected/); assert.doesNotMatch(panel.textContent, /holds are unconfirmed/); // CHANGE
     assert.equal(h.control('Refresh status'), undefined); const start = h.calls.length; // CHANGE
@@ -301,7 +222,7 @@ test('live object rows preserve focused actions while independent sessions and o
     const h = await activityStatusHarness(t, { recovery: async () => ({ ok: true, drafts: [] }) }); // CHANGE
     h.report({ pendingChanges: [pendingActivity(), pendingActivity({ sessionId: 'older', deviceId: 'peer', online: false, saveState: 'failed' })], holds: [{ ...activeHold(), userId: 'bob', name: 'Bob', sessionId: 'remote', deviceId: 'peer', online: false }] }); h.open(); // CHANGE
     const save = h.control('Save now'); save.focus(); const panel = h.dialog(); // CHANGE
-    assert.match(panel.textContent, /your other session.*last reported save failed/); assert.match(panel.textContent, /disconnected or presence unconfirmed/); assert.ok(h.control('Request release')); assert.ok(h.control('Check private recovery drafts')); // CHANGE
+    assert.match(panel.textContent, /your other session.*last reported save failed/); assert.match(panel.textContent, /disconnected or presence unconfirmed/); assert.ok(h.control('Request release')); assert.equal(h.control('Check private recovery drafts'), undefined); // CHANGE
     h.report({ pendingChanges: [pendingActivity({ saveState: 'failed' }), pendingActivity({ sessionId: 'older', deviceId: 'peer', online: false, saveState: 'failed' })] }); // CHANGE
     assert.equal(h.control('Retry save'), save); assert.equal(h.window.document.activeElement, save); // CHANGE
     h.report({ pendingChanges: [pendingActivity({ saveState: 'conflict' })] }); assert.equal(h.control('Review changes'), save); assert.equal(h.window.document.activeElement, save); // CHANGE
@@ -310,8 +231,7 @@ test('live object rows preserve focused actions while independent sessions and o
 test('same-user different-device activity cannot save this window even if its session ID matches', async t => { // CHANGE
     const h = await activityStatusHarness(t, { recovery: async () => ({ ok: true, drafts: [] }) }); h.sharing.getInfo().deviceId = 'this-device'; // CHANGE
     h.report({ pendingChanges: [pendingActivity({ deviceId: 'another-device' })] }); h.open(); // CHANGE
-    assert.equal(h.control('Save now'), undefined); assert.ok(h.control('Check private recovery drafts')); assert.match(h.dialog().textContent, /your other session/); // CHANGE
-    h.control('Check private recovery drafts').click(); await settle(); assert.ok(h.calls.some(call => call.privateRecovery?.kind === 'restore')); assert.match(h.window.document.body.textContent, /No pending private drafts/); // CHANGE
+    assert.equal(h.control('Save now'), undefined); assert.equal(h.control('Check private recovery drafts'), undefined); assert.match(h.dialog().textContent, /your other session/); // CHANGE
 }); // CHANGE
 test('status save actions retain failures, coalesce clicks and reuse project-wide persistence for retry', async t => { // CHANGE
     const h = await activityStatusHarness(t); h.current.modified = true; h.report({ pendingChanges: [pendingActivity()] }); h.open(); // CHANGE
@@ -332,10 +252,12 @@ test('status actions use existing conflict review and uncertain-ownership handof
     h.control('Request release').click(); await settle(); assert.ok(h.calls.some(call => call.activity?.kind === 'request')); // CHANGE
     h.report({ holds: [{ ...activeHold(), userId: 'alice', name: 'Alice' }] }); h.control('Release now').click(); await settle(); assert.ok(h.calls.some(call => call.activity?.kind === 'release')); // CHANGE
 }); // CHANGE
-test('overview and object dialog share pending descriptions and retain focused controls on updates', async t => { // CHANGE
+test('sync overview omits historical object notices while object details retain them', async t => { // CHANGE
     const h = await activityStatusHarness(t); h.report({ pendingChanges: [pendingActivity({ userId: 'bob', name: 'Bob', sessionId: 'old', online: false })] }); h.open(); // CHANGE
-    const description = h.dialog().querySelector('[data-activity-description]').textContent; await h.sharing.showSharingDialog(); assert.ok(h.window.document.body.textContent.includes(description)); // CHANGE
-    h.report({ pendingChanges: [pendingActivity()] }); const save = h.control('Save now'); save.focus(); h.report({ pendingChanges: [pendingActivity({ saveState: 'failed' })] }); assert.equal(h.control('Retry save'), save); assert.equal(h.window.document.activeElement, save); // CHANGE
+    const description = h.dialog().querySelector('[data-activity-description]').textContent; await h.sharing.showSharingDialog(); // CHANGE
+    const overview = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); assert.ok(overview); assert.equal(overview.textContent.includes(description), false); // CHANGE
+    assert.doesNotMatch(overview.textContent, /last reported|No editing hold|pending project save|Emitter 30.5 cm/); assert.equal(h.control('Save now'), undefined); // CHANGE
+    h.control('Close').click(); h.open(); assert.equal(h.dialog().querySelector('[data-activity-description]').textContent, description); // CHANGE
 }); // CHANGE
 test('failed hold requests and stale observations retain notices; author changes invalidate pending actions', async t => { // CHANGE
     const h = await activityStatusHarness(t, { explicitRefresh: true }); h.report({ pendingChanges: [pendingActivity()], holds: [{ ...activeHold(), sessionId: 'peer', userId: 'bob', name: 'Bob' }] }); h.open(); const panel = h.dialog(); // CHANGE
@@ -373,16 +295,79 @@ test('automatic viewing expiry removes the badge and leaves open details and foc
     close.click(); assert.equal(h.dialog(), null); assert.equal(h.window.document.activeElement, badge); // CHANGE
 }); // CHANGE
 
-test('automatic viewing expiry updates the Sharing overview while preserving pending-work rows and focused actions', async t => { // CHANGE
+test('canvas people update from live sessions without replacing the dialog or focused management controls', async t => { // CHANGE
     const h = await activityStatusHarness(t, { recovery: async () => ({ ok: true, drafts: [] }) }), viewer = { userId: 'bob', name: 'Bob', sessionId: 'viewer', online: true, targets: ['["","a"]'] }; // CHANGE
-    h.report({ presence: [viewer], pendingChanges: [pendingActivity(), pendingActivity({ sessionId: 'old', deviceId: 'peer', online: false, saveState: 'failed' })] }); // CHANGE
-    await h.sharing.showSharingDialog(); const overview = h.window.document.querySelector('[aria-label="Canvas collaboration"]'); // CHANGE
-    const save = [...overview.querySelectorAll('button')].find(button => button.textContent === 'Save now'); save.focus(); // CHANGE
-    assert.match(overview.textContent, /Bob is viewing/); h.report({ presence: [] }); // CHANGE
-    assert.doesNotMatch(overview.textContent, /Bob is viewing|last reported viewing/); assert.equal(h.window.document.activeElement, save); // CHANGE
-    assert.ok([...overview.querySelectorAll('button')].some(button => button.textContent === 'Check private recovery drafts')); assert.match(overview.textContent, /last reported save failed/); // CHANGE
+    h.users.listUsers = () => [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }]; // CHANGE
+    h.report({ sessions: [viewer], presence: [viewer], pendingChanges: [pendingActivity(), pendingActivity({ sessionId: 'old', deviceId: 'peer', online: false, saveState: 'failed' })] }); // CHANGE
+    await h.sharing.showSharingDialog(); const overview = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), management = overview.querySelector('[data-sync-management]'), summary = management.querySelector('summary'); // CHANGE
+    await new Promise(resolve => setTimeout(resolve, 10)); management.open = true; summary.focus(); assert.match(overview.textContent, /2 people in this garden project/); // CHANGE: wait for initial dialog focus before simulating user focus.
+    const firstRow = overview.querySelector('[data-canvas-people] li'); h.report({ presence: [] }); // CHANGE
+    assert.equal(overview.querySelector('[data-canvas-people] li'), firstRow, 'object selection does not change the canvas roster'); // CHANGE
+    h.report({ sessions: [{ ...viewer, online: false }] }); await settle(); // CHANGE
+    assert.equal(h.window.document.querySelector('[aria-label="Garden project collaboration"]'), overview); assert.match(overview.textContent, /1 person in this garden project/); assert.doesNotMatch(overview.querySelector('[data-canvas-people]').textContent, /Bob/); // CHANGE
+    assert.equal(h.window.document.activeElement, summary); assert.equal(management.open, true); assert.doesNotMatch(overview.textContent, /last reported|Bob is viewing/); // CHANGE
+    h.fireActivity(observation(0, [], { sessions: [viewer] })); assert.match(overview.textContent, /1 person in this garden project/, 'stale observations cannot restore expired people'); // CHANGE
+    h.report({ sessions: [viewer] }); assert.match(overview.textContent, /2 people in this garden project/); assert.equal(h.window.document.activeElement, summary); // CHANGE
     const badge = h.window.document.querySelector('[data-object-key]'); assert.ok(badge); assert.doesNotMatch(badge.textContent, /viewing/); assert.match(badge.textContent, /pending project save|save failed/); // CHANGE
 }); // CHANGE
+
+test('canvas roster counts signed-in people once and ignores background computers and object activity', async t => { // NEW
+    const h = await activityStatusHarness(t); // NEW
+    h.users.listUsers = () => [{ id: 'alice', name: 'Zoe' }, { id: 'bob', name: 'Bob' }, { id: 'ada', name: 'Ada' }, { id: 'background', name: 'Background computer' }]; // NEW
+    const session = (userId, sessionId, online = true) => ({ userId, sessionId, online, deviceId: sessionId }); // NEW
+    h.state.collaborators = [{ id: 'background', name: 'Background computer' }]; h.state.connectedCollaborators = 1; // NEW
+    h.report({ sessions: [], holds: [], presence: [], pendingChanges: [] }); await h.sharing.showSharingDialog(); // NEW
+    const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), names = () => [...panel.querySelectorAll('[data-canvas-people] li')].map(row => row.textContent); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); assert.deepEqual(names(), ['Zoe (you)']); // NEW
+    h.report({ sessions: [session('bob', 'b1'), session('bob', 'b2'), session('alice', 'other'), session('ada', 'a1'), session('stale', 'old', false), session('unknown-a', 'u1'), session('unknown-b', 'u2')], holds: [{ ...activeHold(), userId: 'bob', sessionId: 'b1' }], presence: [{ ...session('background', 'viewer'), targets: ['["","a"]'] }], pendingChanges: [pendingActivity({ userId: 'background', sessionId: 'old', online: false })] }); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '5 people in this garden project'); // NEW
+    assert.deepEqual(names(), ['Zoe (you)', 'Ada', 'Bob', 'Unknown user', 'Unknown user']); // NEW
+    assert.doesNotMatch(panel.querySelector('[data-canvas-people]').textContent, /Background|stale|viewing|editing|unknown-a/); // NEW
+    const before = panel.querySelector('[data-canvas-people] li'); h.report({ sessions: [session('bob', 'b1'), session('bob', 'b2'), session('alice', 'other'), session('ada', 'a1'), session('stale', 'old', false), session('unknown-a', 'u1'), session('unknown-b', 'u2')] }); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people] li'), before, 'unchanged heartbeats retain the names DOM'); // NEW
+}); // NEW
+
+test('missing people data shows no exact total and unauthenticated views request sign-in', async t => { // NEW
+    const h = await activityStatusHarness(t); h.users.getCurrentUser = () => ({ id: 'alice', name: '<b>Alice</b>' }); // NEW
+    await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'People status unavailable'); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people]').textContent, '<b>Alice</b> (you)'); assert.equal(panel.querySelector('[data-canvas-people] b'), null); // NEW
+    h.report({ sessions: [] }); assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); // NEW
+    h.report({ sessions: null }); assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'People status unavailable'); // NEW
+    h.users.getCurrentUser = () => null; h.fireStatus(); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'Sign in to see who has this garden project open.'); assert.equal(panel.querySelector('[data-canvas-people]').children.length, 0); // NEW
+}); // NEW
+
+test('sync status keeps transport and access states distinct from the canvas people count', async t => { // NEW
+    const h = await activityStatusHarness(t); h.state.connectedPeers = 0; h.report({ sessions: [] }); await h.sharing.showSharingDialog(); // NEW
+    const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), sync = panel.querySelector('[data-canvas-sync-status]'); // NEW
+    for (const [state, label] of [['upToDate', 'Working locally'], ['paused', 'Paused'], ['awaitingApproval', 'Awaiting approval'], ['revoked', 'Access removed'], ['unavailable', 'Unavailable']]) { h.state.state = state; h.fireStatus(); assert.ok(sync.textContent.startsWith(label), state); } // NEW
+    h.state.connectedPeers = 2; for (const [state, label] of [['upToDate', 'Up to date'], ['syncing', 'Syncing']]) { h.state.state = state; h.fireStatus(); assert.equal(sync.textContent, label); } // NEW
+    h.state.state = 'unavailable'; h.state.pending = true; h.fireStatus(); assert.match(sync.textContent, /^Awaiting approval/); // NEW
+    h.state.pending = false; h.state.localOnly = true; h.fireStatus(); assert.match(sync.textContent, /^Local only/); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); // NEW
+}); // NEW
+
+test('management is collapsed, preserves pause and admin workflows, and keeps joining elsewhere', async t => { // NEW
+    const h = await activityStatusHarness(t); await h.sharing.showSharingDialog(); // NEW
+    let panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), management = panel.querySelector('[data-sync-management]'); // NEW
+    assert.equal(management.open, false); assert.equal(panel.querySelector('[data-sync-advanced]').open, false); // NEW
+    for (const label of ['Add another computer', 'Approve a computer', 'Remove computer', 'Create replacement share', 'Join a garden project']) assert.equal(h.control(label), undefined, label); // CHANGE
+    assert.equal(h.control('Review local changes').closest('details'), management); assert.equal(h.control('Pause syncing').closest('details'), management); // NEW
+    h.bridge.setPaused = async input => { h.calls.push({ pause: input }); h.state.state = input.paused ? 'paused' : 'upToDate'; }; // NEW
+    management.open = true; h.control('Pause syncing').click(); await settle(); assert.deepEqual({ ...h.calls.find(call => call.pause).pause }, { shareId: 'share', paused: true }); assert.ok(h.control('Resume syncing')); // NEW
+    h.control('Resume syncing').click(); await settle(); assert.ok(h.control('Pause syncing')); assert.equal(management.open, true); // NEW
+    h.users.isAdmin = () => true; h.sharing.getInfo().coordinatorDeviceId = 'coordinator'; // NEW
+    h.bridge.listRequests = async () => ({ members: [{ deviceId: 'coordinator', userId: 'alice' }, { deviceId: 'other', userId: 'bob' }], requests: [] }); // NEW
+    h.bridge.requestMembership = async input => { h.calls.push({ membership: input }); return { requestId: 'remove-1' }; }; // NEW
+    await h.sharing.showSharingDialog(); await settle(); panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); management = panel.querySelector('[data-sync-management]'); // NEW
+    assert.equal(management.open, false); assert.equal(h.control('Add another computer').closest('details'), management); assert.equal(h.control('Approve a computer').closest('details'), management); // NEW
+    const advanced = panel.querySelector('[data-sync-advanced]'); assert.equal(advanced.open, false); assert.equal(h.control('Browse collaboration archive').closest('details'), advanced); assert.equal(h.control('Create replacement share').closest('details'), advanced); // NEW
+    management.open = true; h.control('Remove computer').closest('details').open = true; // NEW
+    h.control('Remove computer').click(); await settle(); assert.ok(h.calls.some(call => call.confirmation?.startsWith('Remove this computer?'))); assert.equal(h.calls.find(call => call.membership).membership.operation, 'remove'); // NEW
+    h.control('Approve a computer').click(); await settle(); assert.ok(h.window.document.querySelector('[aria-label="Approve a computer"]')); h.control('Back').click(); await settle(); // NEW
+    assert.ok(h.window.document.querySelector('[aria-label="Garden project collaboration"]')); assert.equal(h.window.document.querySelector('[data-sync-management]').open, false); // NEW
+}); // NEW
 
 /** Drive the real countdown and quiet waits without waiting twenty wall-clock seconds. */ // NEW
 async function countdownHarness(t) { // NEW
@@ -394,9 +379,35 @@ async function countdownHarness(t) { // NEW
     return { ...h, background, controller, timers, heartbeat, status: () => h.ui.statusContainer.textContent, edit() { h.current.fileChanged(); controller.changed(); }, compose(value) { composing = value; controller.activity(); }, async advance(duration) { time += duration; for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.fn(); } heartbeat(); await settle(); } }; // NEW
 } // NEW
 
+test('sync dialog surfaces local save failure, coalesces retries and retains focus through updates', async t => { // NEW
+    const h = await countdownHarness(t); h.edit(); await h.sharing.showSharingDialog(); await new Promise(resolve => setTimeout(resolve, 10)); // NEW: let the dialog's scheduled initial focus settle before testing live focus retention.
+    const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), controller = h.background.controllers.at(-1); // NEW
+    assert.match(panel.querySelector('[data-canvas-save-status]').textContent, /waiting to be saved locally/); controller.state('failed'); // NEW
+    const retry = panel.querySelector('[data-activity-action]'); assert.equal(retry.hidden, false); assert.equal(retry.textContent, 'Retry save'); assert.equal(retry.closest('details'), null); // NEW
+    retry.focus(); h.heartbeat(); await settle(); assert.equal(h.window.document.activeElement, retry); // NEW
+    const original = h.bridge.collaborationAction; let fail; h.bridge.collaborationAction = input => input.kind === 'save' ? new Promise((_resolve, reject) => { h.calls.push({ retry: input }); fail = reject; }) : original(input); // NEW
+    retry.click(); retry.click(); await settle(); assert.equal(h.calls.filter(call => call.retry).length, 1); assert.equal(retry.disabled, true); // NEW
+    fail(new Error('Disk unavailable')); await settle(); assert.equal(retry.disabled, false); assert.equal(retry.hidden, false); assert.equal(h.current.modified, true); // NEW
+    assert.match(panel.querySelector('[data-status]').textContent, /Disk unavailable/); h.heartbeat(); await settle(); assert.match(panel.querySelector('[data-status]').textContent, /Disk unavailable/); // NEW
+    h.bridge.collaborationAction = original; retry.focus(); retry.click(); await settle(); assert.equal(h.current.modified, false); assert.equal(retry.hidden, true); // NEW
+    assert.equal(h.window.document.activeElement, panel.querySelector('[data-activity-close]')); assert.equal(panel.querySelector('[data-canvas-save-status]').textContent, 'Local changes are saved.'); // NEW
+    const count = h.calls.length; retry.click(); await settle(); assert.equal(h.calls.slice(count).some(call => call.collaboration?.kind === 'save'), false); // NEW
+}); // NEW
+
+test('sync dialog exposes conflict review above collapsed management and uses the existing review workflow', async t => { // NEW
+    const h = await countdownHarness(t); h.edit(); await h.sharing.showSharingDialog(); // NEW
+    const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); h.current.__trellisConflict = { groups: [] }; h.background.controllers.at(-1).state('conflict'); // NEW
+    const review = panel.querySelector('[data-activity-action]'); assert.equal(review.textContent, 'Review changes'); assert.equal(review.hidden, false); assert.equal(review.closest('details'), null); // NEW
+    assert.equal(panel.querySelector('[data-sync-management]').open, false); assert.match(panel.querySelector('[data-canvas-save-status]').textContent, /conflict review/); // NEW
+    h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input }); return { ok: true, review: { groups: [], token: 'review' } }; }; // NEW
+    review.click(); await settle(); assert.ok(h.calls.some(call => call.collaboration?.kind === 'draft-review')); // NEW
+    assert.ok(h.window.document.querySelector('[aria-label="Review local changes"]')); // NEW
+    [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Back').click(); await settle(); assert.ok(h.window.document.querySelector('[aria-label="Garden project collaboration"]')); // NEW
+}); // NEW
+
 test('save countdown refreshes at five seconds, rounds up, and restarts on edits and typing', async t => { // NEW
     const h = await countdownHarness(t); h.edit(); assert.equal(h.status(), 'Changes waiting to save · 20 seconds remaining'); // NEW
-    assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [5000, 10000]); await h.advance(5000); assert.equal(h.status(), 'Changes waiting to save · 15 seconds remaining'); // NEW
+    assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [5000]); await h.advance(5000); assert.equal(h.status(), 'Changes waiting to save · 15 seconds remaining'); // NEW
     await h.advance(5321); assert.equal(h.status(), 'Changes waiting to save · 10 seconds remaining'); h.controller.activity(); assert.match(h.status(), /20 seconds remaining$/); // NEW
     await h.advance(19001); assert.equal(h.status(), 'Changes waiting to save · 1 second remaining'); await h.advance(999); assert.equal(h.status(), 'Preparing to save…'); // NEW
     h.edit(); assert.match(h.status(), /20 seconds remaining$/); h.compose(true); await h.advance(30000); assert.equal(h.status(), 'Waiting for editing to finish…'); h.compose(false); assert.match(h.status(), /20 seconds remaining$/); // NEW
@@ -421,7 +432,7 @@ test('retained conflict state cannot freeze owned save progress for subsequent e
     h.bridge.collaborationAction = async input => { await gate; return { ok: true, xml: input.xml, collaboration: observation(100) }; }; // NEW
     const saving = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); h.setXml('new changes'); h.edit(); release(); await saving; // NEW
     h.current.__trellisConflict = true; h.controller.state('conflict'); h.edit(); await h.advance(5000); assert.match(h.status(), /15 seconds remaining$/); // NEW
-    h.ui.editor.setStatus('Conflicting changes are preserved. Use Sharing → Review local changes.'); h.edit(); await h.advance(5000); assert.match(h.status(), /^Conflicting changes are preserved/); // NEW
+    h.ui.editor.setStatus('Conflicting changes remain open. Use Sharing → Review local changes.'); h.edit(); await h.advance(5000); assert.match(h.status(), /^Conflicting changes remain open/); // NEW
 }); // NEW
 
 test('manual save skips the countdown and an active save retains progress while newer edits wait', async t => { // NEW
@@ -456,17 +467,17 @@ test('a save adopts its newer permission policy even when its activity observati
 test('unversioned durable claims cannot become native activity holds during startup', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30) }) }); await settle(); // CHANGE
     h.state.collaboration = { sessionId: 'local', holds: [activeHold()], presence: [], reservations: [] }; h.fireStatus(); h.fireActivity(observation(20)); await settle(); // CHANGE
-    assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'recover-holds'), false); // CHANGE
+    assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'discard-holds'), false); // CHANGE
 }); // CHANGE
 test('older empty transport status cannot lose a freshly observed activity hold', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30, [activeHold()]) }) }); await settle(); // CHANGE
     h.fireActivity(observation(20, [activeHold()])); h.state.collaboration = observation(19); h.fireStatus(); await settle(); // CHANGE
-    assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'recover-holds'), false); assert.equal(h.window.document.querySelector('[data-trellis-frozen]'), null); // CHANGE
+    assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'discard-holds'), false); assert.equal(h.window.document.querySelector('[data-trellis-frozen]'), null); // CHANGE
 }); // CHANGE
 test('fresh confirmation cancels suspected loss when a heartbeat already restored ownership', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30, [activeHold()]) }) }); await settle(); // CHANGE
     h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); // CHANGE
-    assert.equal(h.calls.filter(call => call.activity?.kind === 'snapshot').length, 1); assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); // CHANGE
+    assert.equal(h.calls.filter(call => call.activity?.kind === 'snapshot').length, 1); assert.equal(h.calls.some(call => call.collaboration?.kind === 'discard-holds'), false); // CHANGE
 }); // CHANGE
 test('disconnected presence keeps an unrequested editor writable without recovery or a countdown', async t => { // CHANGE
     let revision = 30; const timers = [], hold = { ...activeHold(), online: false }; // CHANGE
@@ -478,75 +489,33 @@ test('disconnected presence keeps an unrequested editor writable without recover
     await editor.acquire(); await settle(); // CHANGE
     assert.equal(editor.frozen(), false); assert.equal(form.firstChild.readOnly, false); assert.equal(form.firstChild.value, 'unfinished schedule'); // CHANGE
     assert.equal(h.window.document.querySelector('[data-trellis-hold-countdown]'), null); // CHANGE
-    assert.equal(h.calls.some(call => call.privateRecovery?.kind === 'retain' || call.collaboration?.kind === 'recover-holds'), false); // CHANGE
+    assert.equal(h.calls.some(call => call.privateRecovery?.kind === 'retain' || call.collaboration?.kind === 'discard-holds'), false); // CHANGE
 }); // CHANGE
-test('sharing shows disconnected ownership separately from the requested release deadline', async t => { // CHANGE
+test('sync overview leaves disconnected editing ownership and release deadlines on the object', async t => { // CHANGE
     const hold = { ...activeHold(), sessionId: 'peer', name: 'Bob', online: false, requested: true, requestDeadline: Date.now() + 300000, expiresAt: Date.now() + 300000 }; // CHANGE
     const h = harness(t, { activity: async () => ({ ok: true, collaboration: observation(30, [hold]) }) }); await settle(); // CHANGE
     h.fireActivity(observation(40, [hold])); await h.sharing.showSharingDialog(); // CHANGE
-    const text = h.window.document.body.textContent; assert.match(text, /disconnected or presence unconfirmed/); assert.match(text, /Release requested\. Editing ends in/); assert.match(text, /automatically releases after thirty seconds without a fresh session heartbeat/); // CHANGE
+    const text = h.window.document.querySelector('[aria-label="Garden project collaboration"]').textContent; assert.doesNotMatch(text, /disconnected or presence unconfirmed|Release requested|heartbeat|editing hold/i); // CHANGE
 }); // CHANGE
 test('failed confirmation leaves the graph and editors unchanged and reports unconfirmed status', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, activity: async () => { throw new Error('Status offline'); } }); await settle(); // CHANGE
     h.setXml('unchanged local draft'); h.current.modified = true; h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); // CHANGE
-    assert.equal(h.ui.getFileData(), 'unchanged local draft'); assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); assert.ok(h.calls.some(call => call.status?.includes('Editing status unconfirmed'))); // CHANGE
-}); // CHANGE
-test('confirmed offline loss retains and freezes original fields before graph rollback; repeated reports do not discard them', async t => { // CHANGE
-    const loss = { key: activeHold().key, claimId: activeHold().claimId, code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }; // CHANGE
-    const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30, [], { losses: [loss] }) }), recovery: async () => ({ ok: true }) }); await settle(); // CHANGE
-    const form = h.window.document.createElement('section'); form.dataset.collaborationObjectId = 'a'; form.innerHTML = '<input name="notes" value="unfinished entry"><input type="password" value="never retain">'; h.window.document.body.append(form); // CHANGE
-    h.setXml('rejected graph draft'); h.current.modified = true; h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input }); return { ok: true, xml: 'accepted graph', discardedKeys: ['["","a"]'], recoveryPath: 'private.drawio', collaboration: observation(31) }; }; // CHANGE
-    h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); // CHANGE
-    const retained = h.calls.find(call => call.privateRecovery?.kind === 'retain').privateRecovery; assert.equal(retained.editorDrafts[0].fields.length, 1); assert.equal(retained.editorDrafts[0].fields[0].value, 'unfinished entry'); // CHANGE
-    assert.equal(retained.reason, 'Editing hold released after 30 seconds offline.'); assert.match(form.textContent, /30 seconds offline/); // CHANGE
-    assert.equal(h.ui.getFileData(), 'accepted graph'); assert.equal(form.querySelector('input').value, 'unfinished entry'); assert.equal(form.querySelector('input').readOnly, true); assert.match(form.textContent, /Private recovery draft saved/); // CHANGE
-    h.fireActivity(observation(32)); await settle(); assert.equal(h.calls.filter(call => call.privateRecovery?.kind === 'retain').length, 1); assert.ok(form.isConnected); // CHANGE
-}); // CHANGE
-test('offline loss retention failure defers rollback and retry uses the same immutable loss identity', async t => { // CHANGE
-    const losses = [{ key: activeHold().key, claimId: activeHold().claimId, code: 'SESSION_OFFLINE', reason: 'The session heartbeat expired. Reopen the editor after reviewing the preserved draft.' }]; // CHANGE
-    let failing = true; const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30, [], { losses }) }), recovery: async () => { if (failing) throw new Error('Disk full'); return { ok: true }; } }); await settle(); // CHANGE
-    const form = h.window.document.createElement('section'); form.dataset.collaborationObjectId = 'a'; form.innerHTML = '<textarea>keep this</textarea>'; h.window.document.body.append(form); h.setXml('local graph'); h.current.modified = true; // CHANGE
-    h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); assert.equal(h.ui.getFileData(), 'local graph'); assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); assert.match(form.textContent, /Disk full/); // CHANGE
-    failing = false; form.querySelector('[data-trellis-recovery-action=retry]').click(); await settle(); const attempts = h.calls.filter(call => call.privateRecovery?.kind === 'retain'); assert.equal(attempts.length, 2); assert.equal(attempts[0].privateRecovery.lossId, attempts[1].privateRecovery.lossId); // CHANGE
+    assert.equal(h.ui.getFileData(), 'unchanged local draft'); assert.equal(h.calls.some(call => call.collaboration?.kind === 'discard-holds'), false); assert.ok(h.calls.some(call => call.status?.includes('Editing status unconfirmed'))); // CHANGE
 }); // CHANGE
 test('activity for a previous author and out-of-order action replies cannot replace current ownership', async t => { // CHANGE
     const h = harness(t, { explicitRefresh: true, activity: async () => ({ ok: true, collaboration: observation(30) }) }); await settle(); h.fireActivity(observation(20, [activeHold()])); // CHANGE
     h.fireActivity(observation(25, [], { actorUserId: 'bob', sessionId: 'other-session' })); h.state.collaboration = observation(19); h.fireStatus(); await settle(); assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot'), false); // CHANGE
 }); // CHANGE
-test('native label loss keeps the original text node available for review and closing it unblocks the object', async t => { // CHANGE
-    const cell = { id: 'a' }, model = { addListener() {}, getCell: () => cell, getParent: () => null }; // CHANGE
-    const h = harness(t, { explicitRefresh: true, editingHolds: true, model, activity: async () => ({ ok: true, collaboration: observation(30) }), recovery: async () => ({ ok: true }) }); await settle(); // CHANGE
-    const field = h.window.document.createElement('div'); field.setAttribute('contenteditable', 'true'); field.innerHTML = '<p>Unsubmitted label</p>'; h.window.document.body.append(field); h.graph.cellEditor = { editingCell: cell, textarea: field }; h.graph.stopEditing = cancel => { assert.equal(cancel, true); field.remove(); h.graph.cellEditor.editingCell = null; }; // CHANGE
-    h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); // CHANGE
-    const panel = h.window.document.querySelector('[aria-label="Retained label draft"]'); assert.ok(panel); assert.equal(panel.querySelector('[contenteditable]'), field); assert.equal(field.textContent, 'Unsubmitted label'); assert.equal(field.contentEditable, 'false'); // CHANGE
-    const retained = h.calls.find(call => call.privateRecovery?.kind === 'retain').privateRecovery; assert.equal(retained.editorDrafts[0].kind, 'label'); assert.equal(retained.editorDrafts[0].text, 'Unsubmitted label'); // CHANGE
-    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); assert.equal(panel.isConnected, false); assert.equal(h.sharing.isPendingCell(cell), false); // CHANGE
-}); // CHANGE
 test('an older claim refusal cannot replace a newer confirmed activity hold', async t => { // CHANGE
     let finish; const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: input => input.kind === 'claim' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ok: true, collaboration: observation(50, [activeHold()]) }) }); await settle(); // CHANGE
     const editor = h.sharing.registerEditor({ kind: 'inventory', targets: ['["","a"]'], capture: () => ({ notes: 'draft' }), save: async () => true, discard: () => assert.fail('A delayed claim cannot discard the draft') }); // CHANGE
     const acquired = editor.acquire(); await settle(); h.fireActivity(observation(40, [activeHold()])); finish({ ok: false, reason: 'Stale competing hold', collaboration: observation(30) }); await acquired; await settle(); // CHANGE
-    assert.equal(editor.active(), true); assert.equal(editor.frozen(), false); assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'recover-holds'), false); // CHANGE
+    assert.equal(editor.active(), true); assert.equal(editor.frozen(), false); assert.equal(h.calls.some(call => call.activity?.kind === 'snapshot' || call.collaboration?.kind === 'discard-holds'), false); // CHANGE
 }); // CHANGE
 test('a confirmation older than an intervening heartbeat cannot freeze the restored editor', async t => { // CHANGE
     let finish; const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: () => new Promise(resolve => { finish = resolve; }) }); await settle(); // CHANGE
     h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21)); await settle(); h.fireActivity(observation(30, [activeHold()])); finish({ ok: true, collaboration: observation(25) }); await settle(); // CHANGE
-    assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); assert.equal(h.window.document.querySelector('[data-trellis-frozen]'), null); // CHANGE
-}); // CHANGE
-test('verified access loss captures private fields before author teardown and ignores the old confirmation', async t => { // CHANGE
-    const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30) }), recovery: async () => ({ ok: true }) }); await settle(); // CHANGE
-    const panel = h.window.document.createElement('section'); panel.dataset.collaborationObjectId = 'a'; panel.innerHTML = '<textarea>private to Alice</textarea>'; h.window.document.body.append(panel); // CHANGE
-    h.fireActivity(observation(20, [activeHold()])); h.fireActivity(observation(21, [], { losses: [{ key: '["","a"]', code: 'ACCESS_CHANGED', reason: 'Your access changed.' }] })); // CHANGE
-    const retained = h.calls.find(call => call.privateRecovery?.kind === 'retain').privateRecovery; assert.equal(retained.expectedUserId, 'alice'); assert.equal(retained.editorDrafts[0].fields[0].value, 'private to Alice'); // CHANGE
-    h.users.getCurrentUser = () => ({ id: 'bob' }); h.window.dispatchEvent(new h.window.CustomEvent('trellisUsersSessionChanged')); await settle(); // CHANGE
-    assert.equal(panel.isConnected, false); assert.equal(h.calls.some(call => call.collaboration?.kind === 'recover-holds'), false); // CHANGE
-}); // CHANGE
-test('private loss preservation starts while an in-flight save is still settling and never rolls back its acceptance', async t => { // CHANGE
-    let finish; const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: observation(30) }), recovery: async () => ({ ok: true }) }); await settle(); // CHANGE
-    h.fireActivity(observation(20, [activeHold()])); h.setXml('accepted pending save'); h.current.modified = true; h.bridge.collaborationAction = input => input.kind === 'save' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ ok: true, xml: h.ui.getFileData(), collaboration: observation(31) }); // CHANGE
-    const saved = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); h.fireActivity(observation(21)); await settle(); // CHANGE
-    assert.ok(h.calls.some(call => call.privateRecovery?.kind === 'retain')); assert.ok(h.calls.some(call => call.activity?.kind === 'release')); assert.equal(h.current.modified, true); // CHANGE
-    finish({ ok: true, xml: 'accepted pending save', collaboration: observation(32) }); await saved; await settle(); assert.equal(h.current.modified, false); assert.equal(h.ui.getFileData(), 'accepted pending save'); // CHANGE
+    assert.equal(h.calls.some(call => call.collaboration?.kind === 'discard-holds'), false); assert.equal(h.window.document.querySelector('[data-trellis-frozen]'), null); // CHANGE
 }); // CHANGE
 test('generated and presentation edits save without activity holds; mixed edits claim only manual targets', async t => { // NEW
     const listeners = new Map(), cells = new Map(['manual', 'generated', 'layout'].map(id => [id, { id, style: '' }]));
@@ -573,14 +542,14 @@ test('guided completion initializes the account view and claims its protected tr
     await assert.rejects(h.sharing.finishIdentityJoin({ identityId: 'portable' }), /Account is busy/); assert.equal(h.current.modified, true); // NEW
 }); // NEW
 
-test('a rejected hold generation is recovered and removed before saving the surviving local draft', async t => { // NEW
+test('a rejected hold generation is discarded and removed before saving the surviving local draft', async t => { // NEW
     const h = harness(t, { explicitRefresh: true, editingHolds: true }); await settle(); // NEW
     const base = h.current.data; h.setXml('expired A|valid B'); h.current.modified = true; let saves = 0; // NEW
     h.bridge.collaborationAction = async input => { // NEW
         h.calls.push({ collaboration: input }); // NEW
         const collaboration = { sessionId: 'local', holds: [], presence: [], reservations: [], recoveries: [] }; // NEW
         if (input.kind === 'save' && ++saves === 1) return { ok: false, code: 'HOLD_LOST', targets: ['["","a"]'], reason: 'Hold expired', collaboration }; // NEW
-        if (input.kind === 'recover-holds') { assert.equal(input.baseXml, base); assert.equal(input.xml, 'expired A|valid B'); return { ok: true, xml: 'saved A|valid B', discardedKeys: ['["","a"]'], recoveryPath: 'C:/recovery/draft.drawio', collaboration }; } // NEW
+        if (input.kind === 'discard-holds') { assert.equal(input.baseXml, base); assert.equal(input.xml, 'expired A|valid B'); return { ok: true, xml: 'saved A|valid B', discardedKeys: ['["","a"]'], recoveryPath: 'C:/recovery/draft.drawio', collaboration }; } // NEW
         return { ok: true, xml: input.xml || h.ui.getFileData(), collaboration }; // NEW
     }; // NEW
     await new Promise((resolve, reject) => h.current.save(false, resolve, reject)); // NEW
@@ -588,15 +557,15 @@ test('a rejected hold generation is recovered and removed before saving the surv
     assert.equal(h.ui.getFileData(), 'saved A|valid B'); // NEW
 }); // NEW
 
-test('recovery write failure leaves the modified draft open and does not report save success', async t => { // NEW
+test('rollback failure leaves the modified draft open and does not report save success', async t => { // NEW
     const h = harness(t, { explicitRefresh: true, editingHolds: true }); await settle(); h.setXml('retained draft'); h.current.modified = true; // NEW
     let storageRestored = false; // NEW
     h.bridge.collaborationAction = async input => { // NEW
-        if (input.kind === 'recover-holds') { if (!storageRestored) throw new Error('Recovery disk full'); return { ok: true, xml: 'surviving draft', discardedKeys: ['["","a"]'], recoveryPath: 'C:/recovery/draft.drawio', collaboration: { sessionId: 'local', holds: [] } }; } // CHANGE
+        if (input.kind === 'discard-holds') { if (!storageRestored) throw new Error('Rollback failed'); return { ok: true, xml: 'surviving draft', discardedKeys: ['["","a"]'], recoveryPath: 'C:/recovery/draft.drawio', collaboration: { sessionId: 'local', holds: [] } }; } // CHANGE
         if (storageRestored) return { ok: true, xml: input.xml, collaboration: { sessionId: 'local', holds: [] } }; // NEW
         return { ok: false, code: 'HOLD_LOST', targets: ['["","a"]'], reason: 'Hold expired', collaboration: { sessionId: 'local', holds: [] } }; // NEW
     }; // NEW
-    await assert.rejects(new Promise((resolve, reject) => h.current.save(false, resolve, error => reject(new Error(error.message)))), /Recovery disk full/); // NEW
+    await assert.rejects(new Promise((resolve, reject) => h.current.save(false, resolve, error => reject(new Error(error.message)))), /Rollback failed/); // NEW
     assert.equal(h.ui.getFileData(), 'retained draft'); assert.equal(h.current.modified, true); // NEW
     storageRestored = true; await new Promise((resolve, reject) => h.current.save(false, resolve, reject)); assert.equal(h.ui.getFileData(), 'surviving draft'); assert.equal(h.current.modified, false); // NEW
 }); // NEW
@@ -606,7 +575,7 @@ test('a successful in-flight save settles before a late status loss can recover 
     h.setXml('accepted draft'); h.current.modified = true; let finish, recoveries = 0; // NEW
     h.bridge.collaborationAction = async input => { // NEW
         if (input.kind === 'save') return new Promise(resolve => { finish = resolve; }); // NEW
-        if (input.kind === 'recover-holds') { recoveries++; throw new Error('Accepted actions must not be rolled back'); } // NEW
+        if (input.kind === 'discard-holds') { recoveries++; throw new Error('Accepted actions must not be rolled back'); } // NEW
         return { ok: true, xml: h.ui.getFileData(), collaboration: { sessionId: 'local', holds: [], presence: [], reservations: [] } }; // NEW
     }; // NEW
     const saved = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); // NEW
@@ -629,7 +598,7 @@ test('explicit refresh receives notifications without decoding or applying incom
     assert.match(h.window.document.querySelector('[data-incoming-toolbar]').textContent, /1 changed object/); // CHANGE
 });
 
-test('lost parent holds freeze their nested native dialog without changing an unrelated top dialog', async t => { // CHANGE
+test('lost parent holds discard their nested native dialog without changing an unrelated top dialog', async t => { // CHANGE
     const a = { id: 'a' }, child = { id: 'child-a', parent: a }, b = { id: 'b' }, cells = new Map([a, child, b].map(cell => [cell.id, cell]));
     const model = { addListener() {}, getCell: id => cells.get(id), getParent: cell => cell.parent || null }, h = harness(t, { explicitRefresh: true, model, editingHolds: true }); await settle(); // CHANGE
     const make = id => { const container = h.window.document.createElement('div'); container.className = 'geDialog'; const input = h.window.document.createElement('input'); input.dataset.collaborationObjectId = id; container.appendChild(input); h.window.document.body.appendChild(container); return { container, close(cancel) { assert.equal(cancel, true); container.remove(); return true; } }; };
@@ -637,8 +606,8 @@ test('lost parent holds freeze their nested native dialog without changing an un
     h.ui.editor.fireEvent = event => h.calls.push({ event: event.name }); h.ui.hideDialog = () => assert.fail('The unrelated top dialog must stay open');
     h.state.collaboration = { holds: [{ key: '["","a"]', claimId: 'held-a', sessionId: 'local' }], presence: [], reservations: [] }; h.fireStatus();
     h.state.collaboration = { holds: [], presence: [], reservations: [] }; h.fireStatus();
-    await settle(); assert.equal(affected.container.isConnected, true); assert.equal(unrelated.container.isConnected, true); assert.equal(h.ui.dialog, unrelated); // CHANGE
-    assert.equal(h.ui.dialogs.length, 2); assert.equal(affected.container.querySelector('input').readOnly, true); assert.equal(unrelated.container.querySelector('input').readOnly, false); assert.match(affected.container.textContent, /Read-only; you can copy your entries/); // CHANGE
+    await settle(); assert.equal(affected.container.isConnected, false); assert.equal(unrelated.container.isConnected, true); assert.equal(h.ui.dialog, unrelated); // CHANGE
+    assert.equal(h.ui.dialogs.length, 1); assert.equal(unrelated.container.querySelector('input').readOnly, false); // CHANGE // CHANGE
 });
 
 test('same-user permission revalidation leaves unsaved content and its view untouched', async t => { // NEW
@@ -657,7 +626,7 @@ test('native Synchronize and force Reload enter review without merging incoming 
     assert.equal(h.calls.some(call => call.nativeSynchronize || call.apply), false); assert.ok(h.window.document.querySelector('.trellis-incoming-review'));
 });
 
-test('switching users preserves the previous draft and rejects a queued save under the next user', async t => { // NEW
+test('forced author change discards the previous draft and rejects a queued save under the next user', async t => { // NEW
     const h = harness(t, { explicitRefresh: true }); await settle(); h.calls.length = 0;
     h.setXml('Alice unsaved draft / B0'); h.current.modified = true; let releaseNaming, releaseRecovery, saveError;
     h.current.__trellisNamingSync = new Promise(resolve => { releaseNaming = resolve; });
@@ -665,8 +634,9 @@ test('switching users preserves the previous draft and rejects a queued save und
     h.bridge.saveRecoveryCopy = input => { h.calls.push({ preservedDraft: input.xml }); return new Promise(resolve => { releaseRecovery = resolve; }); };
     h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input }); return { ok: true, xml: 'Bob remembered objects', groups: [], collaboration: { sessionId: 'bob-window', holds: [], presence: [], reservations: [] } }; };
     h.users.getCurrentUser = () => ({ id: 'bob' }); h.window.dispatchEvent(new h.window.CustomEvent('trellisUsersSessionChanged')); await settle();
-    assert.equal(h.calls.some(call => call.apply), false); assert.equal(h.calls.find(call => call.preservedDraft).preservedDraft, 'Alice unsaved draft / B0');
-    releaseRecovery({ recoveryPath: 'C:/private/alice-draft.drawio' }); await settle(); releaseNaming(); await settle(); await oldSave;
+    assert.equal(h.calls.some(call => call.preservedDraft), false); // CHANGE
+    releaseNaming(); // CHANGE
+     await settle(); await oldSave;
     assert.equal(h.ui.getFileData(), 'Bob remembered objects'); assert.equal(h.calls.some(call => call.collaboration?.kind === 'save'), false); assert.match(saveError.message, /user changed/);
 });
 
@@ -815,19 +785,19 @@ test('Join is available outside the gate and never opens a missing canvas as a b
     h.sharing.showJoinDialog();
     const findButton = label => [...h.window.document.querySelectorAll('button')].find(button => button.textContent === label);
     const invitation = h.window.document.querySelector('textarea'); invitation.value = 'complete invitation'; invitation.dispatchEvent(new h.window.Event('input', { bubbles: true })); // CHANGE: empty invitations cannot be submitted.
-    findButton('Join Canvas').click();
+    findButton('Join a garden project').click(); // CHANGE
     await settle();
-    assert.equal(findButton('Open Canvas').disabled, true); // NEW: pending approval cannot open a downloaded or blank canvas.
+    assert.equal(findButton('Open garden project').disabled, true); // NEW: pending approval cannot open a downloaded or blank canvas.
     h.bridge.getStatus = async () => ({ canvases: [{ diagramPath: 'C:/shared/Pending.drawio', pending: false, state: 'syncing' }] }); // NEW
     h.setRead(async () => { throw new Error('ENOENT'); });
     h.fireStatus(); await settle(); // NEW
-    findButton('Open Canvas').click();
+    findButton('Open garden project').click(); // CHANGE
     await settle();
     assert.match(h.window.document.body.textContent, /has not arrived/);
     assert.equal(h.calls.some(call => call.open), false);
-    assert.equal(findButton('Open Canvas').disabled, true); // NEW
+    assert.equal(findButton('Open garden project').disabled, true); // NEW
     h.setRead(async () => ({ data: 'downloaded XML' })); h.fireStatus(); await settle(); // NEW
-    assert.equal(findButton('Open Canvas').disabled, false); findButton('Open Canvas').click(); await settle(); // NEW
+    assert.equal(findButton('Open garden project').disabled, false); findButton('Open garden project').click(); await settle(); // NEW
     assert.ok(h.calls.some(call => call.open?.args[0] === 'C:/shared/Pending.drawio')); // NEW
 });
 
@@ -999,7 +969,7 @@ test('peer updates returned during a save preserve newer typing and do not becom
 test('unavailable clipboard selects the handoff text and explains how to copy it', async t => { // NEW
     const h = harness(t); await settle(); h.sharing.showJoinDialog(); // NEW
     const invitation = h.window.document.querySelector('textarea'); invitation.value = 'complete invitation'; invitation.dispatchEvent(new h.window.Event('input', { bubbles: true })); // NEW
-    [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Join Canvas').click(); await settle(); // NEW
+    [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Join a garden project').click(); await settle(); // NEW
     [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Copy').click(); await settle(); // NEW
     const reply = [...h.window.document.querySelectorAll('textarea')].find(input => input.readOnly && input.value === 'approval reply'); // NEW
     assert.equal(h.window.document.activeElement, reply); assert.equal(reply.selectionStart, 0); assert.equal(reply.selectionEnd, reply.value.length); // NEW
@@ -1193,14 +1163,6 @@ test('early watcher events await coalesced readiness and Windows paths match the
 }); // NEW
 
 /** External file recovery remains visible and actionable instead of being silently classified as an own write. */ // NEW
-test('external projection recovery offers a keyboard-accessible status action bound to the current file', async t => { // NEW
-    const h = harness(t); await settle(); const action = h.bridge.collaborationAction; // NEW
-    h.bridge.collaborationAction = async input => ({ ...await action(input), projection: { hash: 'verified', externalRecoveryPath: 'private/recovery.drawio' } }); // NEW
-    await h.ui.handleFileChange({ mtimeMs: 2 }, { mtimeMs: 1 }, h.current); // NEW
-    const notice = h.calls.findLast(call => call.status?.includes('External file changes')); assert.ok(notice); // NEW
-    const control = h.ui.statusContainer.querySelector('button'); assert.ok(control); assert.equal(control.type, 'button'); // CHANGE
-    control.click(); await settle(); assert.match(h.window.document.body.textContent, /Canvas collaboration/); // NEW
-}); // NEW
 
 /** Context invalidation must cancel old waiters even before the initial status request answers. */ // NEW
 test('a document switch cancels readiness and drops its delayed watcher event', async t => { // NEW
@@ -1260,3 +1222,50 @@ test('opening readiness reports classification errors and cancels obsolete docum
     const opening = h.sharing.whenOpenReady(); const rejected = assert.rejects(opening, /changed during opening/); // NEW
     await settle(); h.editorListeners.get('fileLoaded')(); await rejected; classify({ canvases: [] }); await settle(); // NEW
 }); // NEW
+
+test('confirmed access loss discards entries, blocks old callbacks and never calls recovery storage', async t => { // CHANGE
+    let revision = 10, holds = [activeHold()], losses = []; const snapshot = () => observation(++revision, holds, { losses }); // CHANGE
+    const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async () => ({ ok: true, collaboration: snapshot() }), recovery: () => assert.fail('Draft storage must remain unused') }); await settle(); // CHANGE
+    const panel = h.window.document.createElement('section'); panel.innerHTML = '<input value="unfinished">'; h.window.document.body.append(panel); // CHANGE
+    const editor = h.sharing.registerEditor({ kind: 'planting', element: panel, targets: [activeHold().key], capture: () => ({ text: panel.firstChild.value }), save: () => assert.fail('Discarded editor cannot save'), discard: () => panel.remove() }); // CHANGE
+    await editor.acquire(); holds = []; losses = [{ key: activeHold().key, claimId: 'claim-a', code: 'ACCESS_CHANGED', reason: 'Access changed.' }]; h.fireActivity(snapshot()); await settle(); // CHANGE
+    assert.equal(panel.isConnected, false); assert.equal(editor.active(), false); await assert.rejects(editor.acquire(), /closed|blocked/); // CHANGE
+    assert.equal(h.calls.some(call => call.privateRecovery || call.recovery), false); assert.ok(h.calls.some(call => /discarded/.test(call.status))); // CHANGE
+}); // CHANGE
+test('empty conflict review disables resolution actions and exposes no recovery controls', async t => { // CHANGE
+    const h = harness(t, { explicitRefresh: true, recovery: () => assert.fail('No draft discovery') }); await settle(); // CHANGE
+    h.bridge.collaborationAction = async input => ({ ok: true, xml: input.xml || h.ui.getFileData(), review: { groups: [], token: 'empty' }, collaboration: observation(50) }); // CHANGE
+    await h.sharing.showSharingDialog(); const find = text => [...h.window.document.querySelectorAll('button')].find(button => button.textContent === text); // CHANGE
+    assert.equal(find('Private recovery drafts'), undefined); assert.equal(find('Save recovery copy'), undefined); find('Review local changes').click(); await settle(); // CHANGE
+    assert.match(h.window.document.body.textContent, /No local changes to review/); for (const text of ['Keep accepted version', 'Apply my version', 'Apply non-conflicting edits']) assert.equal(find(text).disabled, true); // CHANGE
+}); // CHANGE
+
+test('deliberate author change requires save/discard/cancel under the outgoing author', async t => { // CHANGE
+    const h = harness(t, { explicitRefresh: true }); await settle(); h.setXml('Alice unsaved'); h.current.modified = true; // CHANGE
+    const choose = async label => { await settle(); const button = [...h.window.document.querySelectorAll('button')].find(node => node.textContent === label); assert.ok(button, label); button.click(); }; // CHANGE
+    let change = h.sharing.prepareAuthorChange(); await choose('Cancel'); assert.equal(await change, false); assert.equal(h.current.modified, true); // CHANGE
+    h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input, saveActor: h.users.getCurrentUser().id }); throw new Error('Save failed'); }; // CHANGE
+    change = h.sharing.prepareAuthorChange(); await choose('Save changes'); assert.equal(await change, false); assert.equal(h.current.modified, true); assert.equal(h.users.getCurrentUser().id, 'alice'); // CHANGE
+    h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input, saveActor: h.users.getCurrentUser().id }); return { ok: true, xml: input.xml, collaboration: observation(100) }; }; // CHANGE
+    change = h.sharing.prepareAuthorChange(); await choose('Save changes'); assert.equal(await change, true); assert.equal(h.current.modified, false); // CHANGE
+    assert.deepEqual(h.calls.filter(call => call.collaboration?.kind === 'save').map(call => call.saveActor), ['alice', 'alice']); // CHANGE
+}); // CHANGE
+test('discard before author change loads verified content without a draft write', async t => { // CHANGE
+    const h = harness(t, { explicitRefresh: true }); await settle(); h.setXml('Alice unfinished'); h.current.modified = true; // CHANGE
+    h.window.LocalFile = class { constructor(_ui, data) { this.data = data; } setModified(value) { this.modified = value; } }; // CHANGE
+    h.ui.fileLoaded = async replacement => { h.current.modified = replacement.modified; h.setXml(replacement.data); }; // CHANGE
+    h.bridge.collaborationAction = async () => ({ ok: true, xml: 'saved objects', collaboration: observation(100) }); // CHANGE
+    const changing = h.sharing.prepareAuthorChange(); await settle(); [...h.window.document.querySelectorAll('button')].find(node => node.textContent === 'Discard changes').click(); // CHANGE
+    assert.equal(await changing, true); assert.equal(h.ui.getFileData(), 'saved objects'); assert.equal(h.calls.some(call => call.recovery || call.privateRecovery), false); // CHANGE
+}); // CHANGE
+
+test('local-only garden author change can discard to the saved native file', async t => { // CHANGE
+    const h = harness(t, { localOnly: true }); await settle(); h.setXml('unfinished local garden'); h.current.modified = true; // CHANGE
+    let reads = 0; h.current.getLatestVersion = complete => { reads++; complete({ getData: () => 'saved local garden', stat: { mtimeMs: 12 } }); }; // CHANGE
+    h.window.LocalFile = class { constructor(_ui, data) { this.data = data; } setModified(value) { this.modified = value; } }; // CHANGE
+    h.ui.fileLoaded = async replacement => { assert.equal(replacement.__trellisDisableDrafts, true); assert.equal(replacement.stat.mtimeMs, 12); h.current.modified = replacement.modified; h.setXml(replacement.data); }; // CHANGE
+    const choose = async label => { await settle(); [...h.window.document.querySelectorAll('button')].find(node => node.textContent === label).click(); }; // CHANGE
+    let changing = h.sharing.prepareAuthorChange(); await choose('Cancel'); assert.equal(await changing, false); assert.equal(reads, 0); // CHANGE
+    changing = h.sharing.prepareAuthorChange(); await choose('Discard changes'); assert.equal(await changing, true); assert.equal(reads, 1); // CHANGE
+    assert.equal(h.ui.getFileData(), 'saved local garden'); // CHANGE
+}); // CHANGE

@@ -427,6 +427,14 @@
 	function decorateRenderedState(splashDialog) {
 		var container = splashDialog.container;
 		var center = container.querySelector('.trellis-splash-center');
+		if (center != null) { // NEW: normalize both source and bundled constructors after each license-state render.
+			center.style.removeProperty('--trellis-surface-base'); // NEW
+			center.style.removeProperty('--trellis-surface-ink'); // NEW
+			var fields = center.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea'); // NEW
+			for (var i = 0; i < fields.length; i++) { // NEW: legacy inline borders must use the startup token before shared styles load.
+				fields[i].style.border = '1px solid var(--trellis-control-border,#8c7a65)'; // CHANGE: retain the constructor's one-pixel solid border when serializing or reopening a form.
+			} // NEW
+		} // NEW
 
 		if (center != null && center.firstElementChild != null) {
 			center.firstElementChild.setAttribute('role', 'heading');
@@ -438,7 +446,7 @@
 				if (stateIntro != null && ((' ' + stateIntro.className + ' ').indexOf(' trellis-splash-section ') >= 0 || (' ' + stateIntro.className + ' ').indexOf(' trellis-license-contact-panel ') >= 0 || (' ' + stateIntro.className + ' ').indexOf(' trellis-saved-license-card ') >= 0)) stateIntro = null;
 				var tagline = container.ownerDocument.createElement('div');
 				tagline.className = 'trellis-splash-tagline';
-				tagline.textContent = 'Build Systems That Grow'; // CHANGE: Trellis OS branding.
+				tagline.textContent = 'Plan Gardens. Grow Communities.'; // CHANGE: shared loading and splash tagline.
 				if (stateIntro != null) addClass(stateIntro, 'trellis-splash-state-intro');
 				center.insertBefore(tagline, insertBeforeNode);
 			}
@@ -474,6 +482,7 @@
 
 	function enhanceSplashDialog(baseSplashDialog, editorUi) {
 		addClass(baseSplashDialog.container, 'trellis-splash-root');
+		baseSplashDialog.container.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW: startup always uses the fixed Parchment palette.
 		baseSplashDialog.container.trellisSplashDialog = baseSplashDialog;
 		removeLanguageControl(baseSplashDialog.container);
 		decorateRenderedState(baseSplashDialog);
@@ -660,6 +669,7 @@
 
 	function decorateOuterDialog(editorUi, splashDialog, outerDialog) {
 		addClass(outerDialog.container, 'trellis-splash-dialog');
+		outerDialog.container.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW: the native shell shares the startup scope.
 		addClass(outerDialog.bg, 'trellis-splash-backdrop');
 		setSplashChromeActive(editorUi, true);
 		applyWorkspaceLayout(editorUi, outerDialog);

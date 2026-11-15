@@ -593,7 +593,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendSection(container, title) {
         const section = document.createElement("div");
-        section.style.borderTop = "1px solid #e5e7eb";
+        section.style.borderTop = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         section.style.paddingTop = "8px";
         section.style.marginTop = "8px";
         section.dataset.trellisSurface = 'section'; section.style.borderTop = ''; // NEW: shared surface hierarchy.
@@ -683,7 +683,7 @@ Draw.loadPlugin(function (ui) {
         const defaults = document.createElement("div");
         defaults.style.flex = "1 1 auto";
         defaults.style.fontSize = "12px";
-        defaults.style.color = "#374151";
+        defaults.style.color = "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         defaultsRow.appendChild(defaults);
         const airInput = makeNumberInput(current.seasonExtensionAirOffsetC == null ? "" : cToDisplayTemp(current.seasonExtensionAirOffsetC, units));
         const soilInput = makeNumberInput(current.seasonExtensionSoilOffsetC == null ? "" : cToDisplayTemp(current.seasonExtensionSoilOffsetC, units));
@@ -762,7 +762,7 @@ Draw.loadPlugin(function (ui) {
         div.style.maxHeight = dialogHeight + "px";
         const body = document.createElement("div");
         body.setAttribute("data-bed-conditions-dialog-body", "1");
-        body.classList.add('trellis-surfaces'); body.dataset.trellisSurface = 'canvas'; body.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+        body.classList.add('trellis-surfaces'); body.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         body.style.flex = "1 1 auto";
         body.style.minHeight = "0px";
         body.style.overflowY = "auto";
@@ -865,7 +865,7 @@ Draw.loadPlugin(function (ui) {
         actionRow.style.gap = "8px";
         actionRow.style.marginTop = "12px";
         actionRow.style.paddingTop = "10px";
-        actionRow.style.borderTop = "1px solid #e5e7eb";
+        actionRow.style.borderTop = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const secondaryButtons = document.createElement("div");
         secondaryButtons.style.display = "flex";
         secondaryButtons.style.gap = "8px";
@@ -916,12 +916,13 @@ Draw.loadPlugin(function (ui) {
         footer.appendChild(buttonRow);
         div.appendChild(footer);
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
-        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({ recovery: { id: 'bed-conditions', fields: controls, groups: [Object.keys(controls).filter(key => key !== 'userBedName')] }, resume() {}, reopen: cell => showConditionEditorDialog(cell, true), title: 'Bed conditions', element: div, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: () => ui.hideDialog() }); // CHANGE
+        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({  title: 'Bed conditions', element: div, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: () => ui.hideDialog() }); // CHANGE
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
         ui.showDialog(div, 520, dialogHeight, true, true, () => conditionsHold?.dispose(true)); // CHANGE
         elevateBedConditionsDialog();
     }
 
-    window.TrellisEditingHolds?.defineRecoveryAdapter('bed-conditions', (_draft, cell) => showConditionEditorDialog(cell, true)); // NEW
     function isOverlayDisplayValue(key, value) {
         if (!value || value === "unknown") return false;
         if (key === "trellis" && value === "none") return false;
@@ -1020,8 +1021,8 @@ Draw.loadPlugin(function (ui) {
         div.style.borderRadius = "6px";
         div.style.fontSize = "12px";
         div.style.lineHeight = "16px";
-        div.style.color = "#111827";
-        div.style.background = "rgba(255, 255, 255, 0.96)";
+        div.style.color = "var(--trellis-surface-ink,#111827)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        div.style.background = "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         div.style.border = "1px solid rgba(75, 85, 99, 0.45)";
         div.style.boxShadow = "0 2px 7px rgba(0,0,0,0.18)";
         return div;
@@ -1090,7 +1091,7 @@ Draw.loadPlugin(function (ui) {
         if (!rows.length) {
             const empty = document.createElement("div");
             empty.textContent = "No set conditions";
-            empty.style.color = "#6b7280";
+            empty.style.color = "var(--trellis-surface-muted,#6b7280)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             entry.div.appendChild(empty);
             return;
         }
@@ -1101,7 +1102,7 @@ Draw.loadPlugin(function (ui) {
                 heading.style.marginTop = "6px";
                 heading.style.paddingTop = "5px";
                 heading.style.borderTop = "1px solid rgba(209, 213, 219, 0.8)";
-                heading.style.color = "#374151";
+                heading.style.color = "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 heading.style.fontWeight = "700";
                 entry.div.appendChild(heading);
                 return;
@@ -1113,7 +1114,7 @@ Draw.loadPlugin(function (ui) {
                 notes.style.borderTop = "1px solid rgba(209, 213, 219, 0.8)";
                 const notesLabel = document.createElement("div");
                 notesLabel.textContent = row.label;
-                notesLabel.style.color = "#374151";
+                notesLabel.style.color = "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 notesLabel.style.fontWeight = "700";
                 const notesValue = document.createElement("div");
                 notesValue.textContent = row.value;
@@ -1132,7 +1133,7 @@ Draw.loadPlugin(function (ui) {
             line.style.marginTop = "3px";
             const label = document.createElement("span");
             label.textContent = row.label;
-            label.style.color = "#4b5563";
+            label.style.color = "var(--trellis-surface-muted,#4b5563)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.style.whiteSpace = "nowrap";
             const value = document.createElement("span");
             value.textContent = row.value;

@@ -41,7 +41,7 @@
 	<script src="js/trellis-editing-holds.js"></script> <!-- NEW: editor draft recovery and draggable handoff countdown. -->
 	<script src="js/trellis-edit-context.js"></script> <!-- NEW: per-change provenance and deferred automation. -->
 	<script src="js/trellis-object-attribution.js"></script> <!-- NEW: read-only Change Map attribution overlays. -->
-	<script src="js/trellis-background-saving.js"></script> <!-- NEW: independent activity heartbeats and ten-second private checkpoints. -->
+	<script src="js/trellis-background-saving.js"></script> <!-- CHANGE: activity heartbeats and background save status. -->
 	<script src="js/bootstrap.js"></script>
 	<style type="text/css">
 		.geBlock {
@@ -62,15 +62,12 @@
 <body class="geEditor geClassic">
 <div id="geInfo">
 	<div class="geBlock">
-		<h1>Trellis OS: Build Systems That Grow</h1> <!-- CHANGE: Trellis OS branding. -->
+		<h1>Trellis OS — Plan Gardens. Grow Communities.</h1> <!-- CHANGE: shared loading and splash tagline. -->
 		<p>
-			Trellis is free garden planning softare built on top of Draw.io. In addition to garden planning, you can use it for designing business systems, making network diagram software, 
-			 and designing database schema, and more.
+			A garden occupies space, unfolds through time, and depends on work. Trellis brings those dimensions onto one canvas. <!-- CHANGE: introduce the garden as a system. -->
 		</p>
-		<h2 id="geStatus">Loading... <img src="images/spin.gif"/></h2>
-		<p>
-			Please ensure JavaScript is enabled.
-		</p>
+		<h2 id="geStatus">Starting Trellis… <img src="images/spin.gif"/></h2> <!-- CHANGE: retain the spinner and startup error target. -->
+		<noscript><p>Please enable JavaScript to start Trellis.</p></noscript> <!-- CHANGE: show guidance only when JavaScript is disabled. -->
 	</div>
 </div>
 <script src="js/main.js"></script>

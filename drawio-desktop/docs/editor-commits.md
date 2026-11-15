@@ -39,20 +39,15 @@ silently return a deferred result: a blocker rejects the complete operation and
 leaves its draft available for a fresh manual submission. Native canvas gestures
 retain their existing transaction hooks. <!-- CHANGE -->
 
-## Capture and recovery boundaries
+## Save capture and rollback boundaries <!-- CHANGE -->
 
-Managed saves and graph recovery checkpoints call `whenSettled()` and
+Managed saves call `whenSettled()` and
 `assertCapturable()` before serializing. They cannot capture provisional graph
 state while application or compensation is underway. Already-captured saves
 continue with their original snapshots; existing revision and claim-generation
-checks protect subsequent typing and resumed editors. <!-- CHANGE -->
+checks protect subsequent typing and editor changes. <!-- CHANGE -->
 
-If compensation fails, further graph commits, project-save captures and regular
-graph checkpoints are blocked until a new document is opened/recovered. Affected
-editors freeze for review/copying. Managed sharing retains a separate private
-recovery copy of the quarantined graph and editor fields; it does not replace the
-last normal checkpoint or publish that graph as accepted content. Preservation
-failure stays visible and has its existing retry control. <!-- CHANGE -->
+If compensation fails, further graph commits and project-save captures remain blocked until verified saved content replaces the graph. Affected editors become read-only and the window offers to open the latest saved version. <!-- CHANGE -->
 
 ## Defaults and editor adapters
 
@@ -86,17 +81,11 @@ services and private reference drafting retain their storage-specific validation
 and persistence. Late detached seed/equipment replies update the submitted base
 without marking newer editor entries clean. <!-- CHANGE -->
 
-## Editor recovery <!-- NEW -->
+## Editor access loss <!-- CHANGE -->
 
-Temporary `SESSION_OFFLINE` losses preserve private canvas and editor snapshots before rollback. Once the complete loss batch settles, the shared lifecycle attempts continuation automatically under fresh claims. Access changes, handoffs, competing editors, deleted saved objects, page changes and identifier collisions remain review boundaries. Recovery never confirms a form or publishes an unfinished creation. <!-- NEW -->
+Confirmed editing ownership or permission loss discards affected unfinished entries and rolls back their unsaved diagram actions. The rollback waits for accepted saves and preserves unrelated work. Expired generations cannot resume; editors reopen from saved content. Dirty tracking, navigation baselines, and domain commit/discard validation remain session-local. <!-- CHANGE -->
 
-`registerEditor` and `registerObjectForm` accept a versioned `recovery` adapter: `id`, optional serialized `context`, named `capture`/`apply`, coupled field `groups`, optional dependency `validate`, and `fields`/`fieldGroups` for accessible update annotations. Forms can supply named DOM `fields` instead of capture/apply. `defineRecoveryAdapter(id, open)` registers a reconstruction factory when its plugin loads. Lazy editors checkpoint after their initial controls mount; navigation checkpoints cannot replace an active draft's opening values. <!-- NEW -->
-
-Three-way comparison uses opening, retained and current editor values. Draft changes survive only where current saved values are unchanged; current changes win overlaps and deletions. Coupled groups use current values together, rich text is atomic, and collections merge only by stable identity. Updated values are annotated and displaced entries remain available for reference. Domain confirmation still performs normal validation and generated-effect calculation. <!-- NEW -->
-
-Private records retain opening values, adapter identity/context, saved baseline, creation XML and native action groups. `recover-editor` verifies active authors, creation permissions, references, identities and complete dependencies against accepted content. Model defaults materialized by native loading do not imply new pages: recovery adopts current model settings while retaining page identity checks. Restored native insertion edits remain pending permission evidence. Private-view acknowledgement rechecks accepted content, and failed installation restores the previous local view. <!-- NEW -->
-
-On reopen, unfinished setup is offered before allocating a replacement garden. Other editors are available through the **Continue unfinished work** status action and Recovery copies. Reconstruction never revives old claims. After confirmation and project-save completion, a content-bound private marker stops offering that exact record; original records remain accessible. Legacy records without adapter metadata retain their existing review/copy/export behavior. No shared project format or signed protocol changes. <!-- NEW -->
+Garden projects have no persisted editor-recovery adapters, checkpoints, or startup restoration. Existing draft files remain untouched. Incomplete starter setup restarts from saved project state. Deliberate author changes resolve editors and unsaved diagram changes before changing identity; cancellation or save failure retains the current author. <!-- CHANGE -->
 
 ## Verification
 

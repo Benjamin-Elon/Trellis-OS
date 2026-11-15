@@ -799,6 +799,21 @@ test("admin roster PIN reset uses an inline form without native prompt", () => {
     assert.equal(users.login("Bob", "9999").ok, true);
 });
 
+for (const [preset, capabilities] of [ // CHANGE: verify invitation roles against persisted production grants.
+    ['visitor', []], // CHANGE
+    ['gardener', ['create_plantings', 'edit_task_details', 'manage_own_plantings', 'move_tasks']], // CHANGE
+    ['coordinator', ['create_plantings', 'edit_task_details', 'manage_access', 'manage_own_plantings', 'manage_scope_content', 'move_tasks']] // CHANGE
+]) test('canonical ' + preset + ' invitation persists exactly its scoped role grant', t => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // CHANGE
+    users.enableUsers('Alice', '1234'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // CHANGE
+    const result = users.createPendingInvite({ email: 'recipient@example.com', scopeCellIds: [h.module.id], preset }); // CHANGE
+    assert.equal(result.ok, true); assert.equal(result.invite.preset, preset); // CHANGE
+    const grants = JSON.parse(h.module.getAttribute(users.attrs.accessGrants)); // CHANGE
+    assert.deepEqual(grants, [{ userId: result.invite.pendingUserId, preset, capabilities }]); // CHANGE
+    assert.equal(users.getScopeGrants(h.outside).length, 0); // CHANGE
+    assert.match(result.emailDraft.subject, /garden project/); assert.doesNotMatch(result.emailDraft.body, /garden canvas/); // CHANGE
+}); // CHANGE
+
 test("admin panel groups networked local and pending users", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
@@ -823,10 +838,9 @@ test("admin panel groups networked local and pending users", () => {
     assert.doesNotMatch(local.textContent, /Bob/);
     assert.match(harness.document.body.textContent, /Pending invites/);
     assert.match(harness.document.body.textContent, /carol@example\.com/);
-    local.querySelector("input[placeholder='Local user']").value = "Dana";
-    local.querySelector("input[placeholder='PIN']").value = "2468";
-    buttonByText(harness.document, "Add local user").click();
-    assert.ok(users.listUsers().find(user => user.name === "Dana" && !user.email));
+    assert.equal(inputByPlaceholder(harness.document, "Local user"), undefined); // CHANGE: local-account creation is absent from People & Access.
+    assert.equal(local.querySelector("input[placeholder='PIN']"), null); // CHANGE: existing local accounts have no creation PIN field.
+    assert.equal(buttonByText(harness.document, "Add local user"), undefined); // CHANGE: new collaborators use invitations.
 });
 
 test("people access panel title and filters search roster invites and access rows by name or email", () => {

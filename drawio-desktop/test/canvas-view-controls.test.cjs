@@ -11,6 +11,7 @@ function fixture(saved = {}, order = ['Vertex_Linking_Standalone.js', 'Garden_Da
     let user = 'alice', diagram = 'document-a', page = 'page-a'; // NEW
     Object.entries(saved).forEach(([key, value]) => window.localStorage.setItem(key, value)); // NEW
     window.Trellis = { users: { getCurrentUser: () => user ? { id: user } : null, getDiagramKey: () => diagram, isEnabled: () => false } }; // NEW
+    const sharedUi = fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'); window.eval(sharedUi.slice(0, sharedUi.indexOf('\nDraw.loadPlugin'))); // NEW: match production's early shared appearance controller.
     ui.currentPage = { root: graph.model.getRoot(), getId: () => page }; ui.pages = [ui.currentPage]; // NEW
     ui.getCurrentFile = () => ({ getId: () => diagram }); // NEW
     ui.toolbar = { container: document.createElement('div') }; ui.toolbar.container.className = 'geToolbar'; // NEW
@@ -68,7 +69,7 @@ test('authorship reuses the existing action, updates both badge lines and never 
         const input = h.authorship(), action = ui.actions.get('trellisShowObjectAttribution'); // NEW
         assert.equal(input.disabled, false); assert.equal(input.checked, true); assert.equal(action.label, 'Show authorship'); // NEW
         assert.equal(input.parentElement.textContent, 'Show authorship'); assert.equal(input.parentElement.title, 'Show who created and last edited selected or hovered objects. This is your personal view preference.'); // NEW
-        assert.deepEqual(Array.from(input.closest('[role="dialog"]').querySelectorAll('label'), label => label.textContent), ['Show harvest size', 'Show links', 'Show structure side lengths', 'Show authorship']); // NEW
+        assert.deepEqual(Array.from(input.closest('[role="dialog"]').querySelectorAll('label'), label => label.textContent), ['Show harvest size', 'Show links', 'Show structure side lengths', 'Show authorship', 'Night mode']); // CHANGE
         graph.insertVertex(null, 'another-garden', h.value({ garden_module: '1', label: 'Another garden' }), 2500, 0, 100, 100, 'module=1;'); // NEW: clearing selection has no active garden when more than one is available.
         graph.setSelectionCell(h.left); await h.settle(); graph.setEnabled(false); h.undoManager.clear(); // NEW
         ui.editor.modified = false; graph.model.addListener(window.mxEvent.CHANGE, () => { ui.editor.modified = true; }); // NEW: detect changes reaching the editor's document lifecycle.

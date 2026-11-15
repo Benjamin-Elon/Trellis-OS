@@ -9,12 +9,13 @@
     } // NEW
     function showError(error) { root.alert(error.message || String(error)); } // NEW
     /** Independent overlays leave the active Year Planner and its draft mounted underneath. */ // NEW
-    function modal(title) { // NEW
+    function modal(title, options = {}) { // CHANGE: reusable dialogs may carry an explicit fixed startup palette.
         const previous = document.activeElement, overlay = element('div'), dialog = element('section'), heading = element('h2', title), body = element('div'), footer = element('div'), status = element('p'); // NEW
         overlay.style.cssText = 'position:fixed;inset:0;z-index:12000;background:#0006;display:flex;align-items:center;justify-content:center;padding:24px;'; // NEW
-        dialog.style.cssText = 'background:var(--ge-dialog-background,#fff);color:var(--ge-text-color,#222);border:1px solid #888;border-radius:8px;width:1000px;max-width:100%;max-height:90vh;overflow:auto;padding:20px;box-sizing:border-box;font:13px/1.5 system-ui,sans-serif;'; // NEW
+        dialog.style.cssText = 'background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#222);border:1px solid var(--trellis-control-border,#888);border-radius:8px;width:1000px;max-width:100%;max-height:90vh;overflow:auto;padding:20px;box-sizing:border-box;font:13px/1.5 system-ui,sans-serif;'; // NEW
         dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', title); // NEW
-        dialog.classList.add('trellis-surfaces'); body.dataset.trellisSurface = 'entry'; heading.dataset.trellisSurface = 'header'; dialog.style.setProperty('--trellis-surface-base', 'var(--ge-dialog-background,#fff)'); dialog.style.setProperty('--trellis-surface-ink', 'var(--ge-text-color,#222)'); // NEW: shared surface hierarchy.
+        dialog.classList.add('trellis-surfaces'); body.dataset.trellisSurface = 'entry'; heading.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
+        if (options.surfaceTheme === 'parchment') dialog.dataset.trellisSurfaceTheme = 'parchment'; // NEW
         status.setAttribute('role', 'status'); footer.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:18px;'; // NEW
         let dirty = () => false, busy = false; const disposers = []; // NEW // NEW
         const destroy = () => { overlay.remove(); disposers.forEach(dispose => dispose()); previous?.focus?.(); return true; }; // NEW
@@ -37,7 +38,7 @@
         const node = element('select'); for (const entry of values) { const option = element('option', entry.label); option.value = entry.id; node.append(option); } // NEW
         node.value = value; node.addEventListener('change', () => change(node.value)); return node; // NEW
     } // NEW
-    function graphAdapter(ui, garden) { // NEW
+    function graphAdapter(ui, garden, options) { // CHANGE
         const graph = ui.editor.graph, model = graph.getModel(), raw = name => garden.getAttribute(name) || ''; // NEW
         const users = graph.__trellisUsers; // NEW
         const canEdit = () => !users?.isEnabled?.() || users.getCurrentUser()?.admin || raw('trellis_owner_user_id') === users.getCurrentUser()?.id || users.effectiveCapabilitiesForCell(garden).includes('manage_scope_content'); // NEW
@@ -57,24 +58,24 @@
                 if (context?.apply) context.apply({ cells: [garden], manualSources: [garden], includeAncestors: false }, apply); else apply(); // CHANGE
                 snapshot.seeds = S.normalize(raw(S.ATTR)); snapshot.revision = raw(S.ATTR); return { persistence: 'diagram-draft' }; // NEW
             }, // NEW
-            equipment: () => graph.__trellisEquipment.openDialog(garden) // NEW
+            equipment: () => graph.__trellisEquipment.openDialog(garden, { surfaceTheme: options.surfaceTheme }) // CHANGE
         }; // NEW
     } // NEW
-    async function chooseGarden() { // NEW
+    async function chooseGarden(options) { // CHANGE
         if (!root.trellisInventories) throw new Error('Inventories requires the Trellis desktop bridge.'); // NEW
         const result = await root.trellisInventories.list(); // NEW
         if (!result.gardens.length) throw new Error(result.errors?.[0]?.message || 'Add a garden with accepted crop references to Garden Projects first.'); // NEW
         if (result.gardens.length === 1) return result.gardens[0]; // NEW
         return new Promise(resolve => { // NEW
-            const view = modal('Choose a garden'); let selected = result.gardens[0]; // NEW
+            const view = modal('Choose a garden', options); let selected = result.gardens[0]; // CHANGE
             view.body.append(select(result.gardens.map((garden, index) => ({ id: String(index), label: garden.name })), '0', index => { selected = result.gardens[Number(index)]; })); // NEW
             view.footer.prepend(button('Open inventory', () => { resolve(selected); view.close(); })); // NEW
             view.onClose(() => resolve(null)); // NEW
         }); // NEW
     } // NEW
     async function provider(options) { // NEW
-        if (options.garden && options.ui) return graphAdapter(options.ui, options.garden); // NEW
-        const garden = options.gardenRef || await chooseGarden(); if (!garden) return null; // NEW
+        if (options.garden && options.ui) return graphAdapter(options.ui, options.garden, options); // CHANGE
+        const garden = options.gardenRef || await chooseGarden(options); if (!garden) return null; // CHANGE
         return { // NEW
             read: () => root.trellisInventories.read({ garden }), // NEW
             async save(snapshot, items) { await root.trellisInventories.saveSeeds({ garden, items, base: snapshot.seeds }); Object.assign(snapshot, await root.trellisInventories.read({ garden })); return { persistence: 'accepted' }; }, // NEW // NEW
@@ -84,7 +85,7 @@
                 root.TrellisEquipmentEditor.open(JSON.parse(JSON.stringify(snapshot)), async catalogs => { // CHANGE: the editor receives a draft, never the comparison base.
                     const result = await root.trellisInventories.saveEquipment({ garden, catalogs, base: { equipment: snapshot.equipment, taskTypes: snapshot.taskTypes, capabilities: snapshot.capabilities, manifest: snapshot.references?.current || '' } }); // CHANGE
                     snapshot = await root.trellisInventories.read({ garden }); root.alert('Equipment saved. Review definition changes in Garden references.'); return result; // CHANGE
-                }); // CHANGE
+                }, { surfaceTheme: options.surfaceTheme }); // CHANGE: detached equipment inherits this opening's appearance.
             } // NEW
         }; // NEW
     } // NEW
@@ -101,12 +102,12 @@
     async function openSeeds(options = {}) {
         if (!options.editTransitionResolved && root.Trellis?.sharing?.transitionEditor) return root.Trellis.sharing.transitionEditor(() => openSeeds({ ...options, editTransitionResolved: true })); // CHANGE // NEW
         const source = await provider(options); if (!source) return; // NEW
-        const snapshot = await source.read(), view = modal('Seeds inventory'), items = JSON.parse(JSON.stringify(snapshot.seeds.items)), choices = cropChoices(snapshot.references); // NEW
+        const snapshot = await source.read(), view = modal('Seeds inventory', options), items = JSON.parse(JSON.stringify(snapshot.seeds.items)), choices = cropChoices(snapshot.references); // CHANGE
         let baseline = JSON.stringify(items); view.dirty(() => baseline !== JSON.stringify(items) || [...view.body.querySelectorAll('input')].some(node => node.value !== node.defaultValue)); // NEW
         const warnings = element('div'); warnings.setAttribute('aria-live', 'polite'); view.body.append(warnings); // CHANGE: recompute warnings alongside the editable stock view.
         view.body.append(element('p', 'Balances are current stock. Gram and packet conversions are estimates. Published sowing needs and accepted trades reduce available surplus.')); // NEW
         const table = element('table'); table.style.cssText = 'width:100%;min-width:630px;border-collapse:collapse;text-align:left;'; const body = element('tbody'); // NEW
-        const header = element('tr'); for (const name of ['Crop / variety', 'Unit', 'Seeds per unit', 'Stock', 'Seeds', 'Protected', 'Reserved', 'Available']) { const th = element('th', name); th.scope = 'col'; th.style.cssText = 'padding:8px 8px 8px 0;border-bottom:1px solid #ddd;white-space:nowrap;'; header.append(th); } // NEW
+        const header = element('tr'); for (const name of ['Crop / variety', 'Unit', 'Seeds per unit', 'Stock', 'Seeds', 'Protected', 'Reserved', 'Available']) { const th = element('th', name); th.scope = 'col'; th.style.cssText = 'padding:8px 8px 8px 0;border-bottom:1px solid var(--trellis-surface-border,#ddd);white-space:nowrap;'; header.append(th); } // NEW
         table.append(header, body); const tableScroll = element('div'); tableScroll.style.cssText = 'max-width:100%;overflow-x:auto;margin:12px 0;'; tableScroll.append(table); view.body.append(tableScroll); // NEW
         tableScroll.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
         function render() { // NEW
@@ -123,18 +124,13 @@
                 for (const control of [unit, conversion, quantity]) { if (!snapshot.canEdit) control.disabled = true; const cell = element('td'); cell.append(control); row.append(cell); } // NEW
                 for (const value of [item.seeds, entry.planned, entry.reserved, entry.available]) row.append(element('td', value == null ? 'Unknown' : String(value))); // CHANGE
                 if (entry.shortage) { row.style.color = '#a82020'; row.lastChild.textContent += ' — short ' + entry.shortage; } // NEW
-                [...row.children].forEach(cell => { cell.style.cssText = 'padding:8px 8px 8px 0;border-bottom:1px solid #eee;'; }); body.append(row); // NEW
+                [...row.children].forEach(cell => { cell.style.cssText = 'padding:8px 8px 8px 0;border-bottom:1px solid var(--trellis-surface-border,#eee);'; }); body.append(row); // NEW
             } // NEW
         } // NEW
         const pageId = options.ui?.currentPage?.getId?.() || options.ui?.currentPage?.node?.getAttribute('id') || ''; // NEW
         const hold = options.garden && options.ui ? root.Trellis?.sharing?.registerEditor?.({ // NEW
-            recovery: { id: 'seed-inventory', groups: items.map(item => ['items[' + S.key(item) + ']']), capture: () => ({ items: items.map(item => ({ ...item, key: S.key(item), inputs: Object.fromEntries([...view.body.querySelectorAll('[data-seed-recovery-key]')].filter(field => field.dataset.seedRecoveryKey === S.key(item)).map(field => [field.dataset.seedRecoveryField, field.value])) })) }), apply: draft => { // CHANGE
-                items.splice(0, items.length, ...draft.items.map(({ key, inputs, ...item }) => item)); render(); // NEW
-                for (const field of view.body.querySelectorAll('[data-seed-recovery-key]')) { const item = draft.items.find(item => item.key === field.dataset.seedRecoveryKey); if (item?.inputs && Object.hasOwn(item.inputs, field.dataset.seedRecoveryField)) field.value = item.inputs[field.dataset.seedRecoveryField]; } // NEW
-                view.dirty(() => baseline !== JSON.stringify(items) || [...view.body.querySelectorAll('input')].some(field => field.value !== field.defaultValue)); // NEW
-            } }, // NEW
+             // NEW
             kind: 'inventory', inventoryType: 'seeds', targets: [JSON.stringify([pageId, options.garden.id])], // NEW
-            resume() { view.dirty(() => baseline !== JSON.stringify(items)); }, reopen: cell => openSeeds({ ...options, garden: cell, editTransitionResolved: true }), // CHANGE
             element: view.body.closest('[role="dialog"]'), freeze() { view.dirty(() => false); }, // CHANGE
             capture: () => ({ pageId, objectId: options.garden.id, inventoryType: 'seeds', items: JSON.parse(JSON.stringify(items)), fields: [...view.body.querySelectorAll('input,select')].map(node => ({ type: node.type, value: node.value })) }), // NEW
             restore: draft => { if (draft) { items.splice(0, items.length, ...JSON.parse(JSON.stringify(draft.items))); baseline = JSON.stringify(items); render(); } }, // CHANGE
@@ -161,13 +157,32 @@
         } // NEW
         render(); hold?.checkpoint?.(); // CHANGE: capture named inventory controls after their first render.
     } // NEW
-    function showMenu(anchor, options = {}) { // NEW
+    let activeMenu = null, menuId = 0; // NEW: detached navigation has one owner per window.
+    /** Dismiss only the inventory menu belonging to this launcher; never move focus during owner cleanup. */ // NEW
+    function closeMenu(anchor) { // NEW
+        if (activeMenu && activeMenu.anchor === anchor) activeMenu.close(); // NEW
+    } // NEW
+    function showMenu(anchor, options = {}) { // CHANGE: repeat activation toggles instead of stacking detached menus.
+        const toggling = activeMenu?.anchor === anchor; activeMenu?.close(); if (toggling) return; // NEW
         const menu = element('div'), bounds = anchor.getBoundingClientRect(); menu.setAttribute('role', 'menu'); // NEW
-        menu.style.cssText = 'position:fixed;z-index:13000;background:var(--ge-dialog-background,#fff);border:1px solid #888;padding:8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 4px 14px #0004;'; menu.style.left = Math.min(bounds.left, root.innerWidth - 180) + 'px'; menu.style.top = bounds.bottom + 'px'; // NEW
-        const close = () => { menu.remove(); document.removeEventListener('pointerdown', outside, true); }; // NEW
-        const outside = event => { if (!menu.contains(event.target) && event.target !== anchor) close(); }; // NEW
-        for (const [name, action] of [['Equipment', async () => { const source = await provider(options); await source?.equipment(); }], ['Seeds', () => openSeeds(options)]]) menu.append(button(name, () => { close(); anchor.focus(); Promise.resolve().then(action).catch(showError); })); // NEW
-        menu.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); anchor.focus(); } }); document.body.append(menu); document.addEventListener('pointerdown', outside, true); menu.firstChild.focus(); // NEW
+        menu.id = 'trellis-inventories-menu-' + ++menuId; menu.setAttribute('aria-label', 'Inventories'); // NEW
+        menu.classList.add('trellis-surfaces'); // NEW: detached inventory navigation follows the dialog theme.
+        if (options.surfaceTheme === 'parchment') menu.dataset.trellisSurfaceTheme = 'parchment'; // NEW
+        menu.style.cssText = 'position:fixed;z-index:13000;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 20px rgba(0,0,0,.18);'; menu.style.left = Math.max(0, Math.min(bounds.left, root.innerWidth - 180)) + 'px'; menu.style.top = bounds.bottom + 4 + 'px'; // CHANGE: match the garden picker shell and trigger gap.
+        const ownerDialog = anchor.closest('.geDialog,.geTransDialog'), ownerZ = ownerDialog ? parseInt(root.getComputedStyle(ownerDialog).zIndex, 10) || 0 : 0; // NEW
+        menu.style.zIndex = String(Math.max(13000, ownerZ + 1)); // NEW: the library launcher lives inside a native dialog above the editor's overlay layer.
+        const close = () => { // CHANGE: every dismissal releases document listeners and launcher state.
+            menu.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('focusin', outside, true); document.removeEventListener('keydown', escape, true); // NEW
+            anchor.setAttribute('aria-expanded', 'false'); anchor.removeAttribute('aria-controls'); if (activeMenu?.menu === menu) activeMenu = null; // NEW
+        }; // NEW
+        const outside = event => { if (!menu.contains(event.target) && !anchor.contains(event.target)) close(); }; // CHANGE: trigger descendants belong to the toggle, including its pointerdown.
+        const escape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); if (anchor.isConnected) anchor.focus(); } }; // NEW
+        for (const [name, action] of [['Equipment', async () => { const source = await provider(options); await source?.equipment(); }], ['Seeds', () => openSeeds(options)]]) { // CHANGE
+            const item = button(name, () => { close(); if (anchor.isConnected) anchor.focus(); Promise.resolve().then(action).catch(showError); }); // NEW
+            item.setAttribute('role', 'menuitem'); root.Trellis?.ui?.applyButtonStyle?.(item, 'open'); menu.append(item); // NEW: inventory entries open editors under the shared blue action contract.
+        } // NEW
+        activeMenu = { anchor, menu, close }; anchor.setAttribute('aria-haspopup', 'menu'); anchor.setAttribute('aria-expanded', 'true'); anchor.setAttribute('aria-controls', menu.id); // NEW
+        document.body.append(menu); document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside, true); document.addEventListener('keydown', escape, true); menu.firstChild.focus(); // CHANGE
     } // NEW
     let exchangeTooltipId = 0; // NEW
     /** Scope Exchange colors separately from the shared blue navigation buttons and inline host styles. */ // NEW
@@ -177,9 +192,9 @@
         style.textContent = [ // NEW
             '.trellis-exchange-button{background:#f5dc89!important;border:1px solid #d3ad45!important;color:#435322!important;font-weight:500!important;opacity:1!important}', // NEW
             '.trellis-exchange-button:not([aria-disabled="true"]):hover{background:#efd072!important}', // NEW
-            '.trellis-exchange-button[aria-disabled="true"],.trellis-exchange-button[aria-disabled="true"]:hover{background:#e5e7eb!important;border-color:#9ca3af!important;color:#4b5563!important;cursor:not-allowed!important}', // NEW
-            '.trellis-exchange-button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}', // NEW
-            '.trellis-exchange-explanation{position:fixed;z-index:2147483647;box-sizing:border-box;width:max-content;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;background:var(--ge-dialog-background,#fff);color:var(--ge-text-color,#222);box-shadow:0 4px 14px #0003;font:13px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}' // NEW
+            '.trellis-exchange-button[aria-disabled="true"],.trellis-exchange-button[aria-disabled="true"]:hover{background:var(--trellis-surface-header,#e5e7eb)!important;border-color:var(--trellis-control-border,#9ca3af)!important;color:var(--trellis-surface-muted,#4b5563)!important;cursor:not-allowed!important}', // NEW
+            '.trellis-exchange-button:focus-visible{outline:2px solid var(--trellis-blue-border,#2563eb);outline-offset:2px}', // NEW
+            '.trellis-exchange-explanation{position:fixed;z-index:2147483647;box-sizing:border-box;width:max-content;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:10px 12px;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#222);box-shadow:0 4px 14px #0003;font:13px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}' // NEW
         ].join('\n'); document.head.append(style); // NEW
     } // NEW
     /** Bind one entry button; callers dismiss on hiding and dispose when their owning surface is destroyed. */ // NEW
@@ -187,6 +202,7 @@
         ensureExchangeButtonStyles(); // NEW
         const tooltip = element('div'), disposers = [], originalTitle = anchor.title; // NEW
         tooltip.id = 'trellis-exchange-explanation-' + ++exchangeTooltipId; tooltip.className = 'trellis-exchange-explanation'; tooltip.setAttribute('role', 'tooltip'); // NEW
+        tooltip.classList.add('trellis-surfaces'); // NEW
         let available = false, reason = 'Checking Exchange availability…', disposed = false, generation = 0, pending = null, activating = false, exchangeStatus = null; // NEW
         let hovering = false, tooltipHovering = false, pinned = false, explanationRequested = false, leaveTimer = null; // NEW
         anchor.classList.add('trellis-exchange-button'); anchor.disabled = false; // NEW: aria-disabled preserves focus and explanation activation.
@@ -210,6 +226,7 @@
         } // NEW
         function show() { // NEW
             if (available || !visible()) return; // NEW
+            if (getOptions()?.surfaceTheme === 'parchment') tooltip.dataset.trellisSurfaceTheme = 'parchment'; else tooltip.removeAttribute('data-trellis-surface-theme'); // NEW: refresh the detached scope for each explanation.
             root.clearTimeout(leaveTimer); tooltip.textContent = reason; document.body.append(tooltip); // NEW
             const ids = new Set((anchor.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)); ids.add(tooltip.id); anchor.setAttribute('aria-describedby', [...ids].join(' ')); position(); // NEW
         } // NEW
@@ -278,7 +295,7 @@
         return { refresh, dismiss() { generation++; pending = null; dismiss(); }, dispose() { if (disposed) return; disposed = true; generation++; dismiss(); disposers.forEach(dispose => dispose()); } }; // NEW: hiding a surface also cancels its pending activation even if it immediately reopens.
     } // NEW
     async function openExchange(options = {}, checkedStatus = null) { // CHANGE: entry controllers may reuse the status checked immediately before opening.
-        const view = modal('The Grand Exchange'), tabs = element('div'), content = element('div'); view.body.append(tabs, content); // NEW
+        const view = modal('The Grand Exchange', options), tabs = element('div'), content = element('div'); view.body.append(tabs, content); // CHANGE
         if (!root.trellisExchange) { content.append(element('p', 'The Exchange service is unavailable in this build.')); return; } // NEW
         const status = checkedStatus || await root.trellisExchange.status(); // CHANGE: direct callers retain the existing status check.
         view.status.textContent = status.qualified ? '' : status.reason; // NEW
@@ -291,6 +308,5 @@
         }))); // NEW
         if (options.publishCsa) { content.append(element('p', 'CSA publication uses the saved yearly plan. Save your plan before publishing.')); } // NEW
     } // NEW
-    root.TrellisInventories = Object.freeze({ showMenu, bindExchangeButton, openSeeds: options => openSeeds(options).catch(showError), openExchange: options => openExchange(options).catch(showError) }); // CHANGE: both entry surfaces share availability, styling, and explanation behavior.
-    if (root.Draw?.loadPlugin) root.Draw.loadPlugin(function (ui) { root.TrellisEditingHolds?.defineRecoveryAdapter('seed-inventory', (_draft, cell) => openSeeds({ ui, garden: cell, editTransitionResolved: true })); }); // CHANGE
+    root.TrellisInventories = Object.freeze({ showMenu, closeMenu, bindExchangeButton, openSeeds: options => openSeeds(options).catch(showError), openExchange: options => openExchange(options).catch(showError) }); // CHANGE: owners can dismiss detached inventory navigation on hide or disposal.
 })(window); // NEW

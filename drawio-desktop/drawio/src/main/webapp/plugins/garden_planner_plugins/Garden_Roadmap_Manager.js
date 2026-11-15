@@ -1033,9 +1033,9 @@ Draw.loadPlugin(function (ui) {
         const shared = graph.__trellisTaskUi; // NEW
         if (shared) shared.applyButtonStyle(node, variant, { compact: true, active: opts.active === true }); // CHANGE
         else if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) window.Trellis.ui.applyButtonStyle(node, variant, { compact: true, active: opts.active === true }); // CHANGE
-        else { node.style.border = '1px solid ' + (variant === 'close' ? '#b91c1c' : '#6b7280'); node.style.color = variant === 'close' ? '#b91c1c' : '#111827'; node.style.background = '#fff'; } // CHANGE: fallback dismissal retains the red outline.
+        else { node.style.border = '1px solid ' + (variant === 'close' ? 'var(--trellis-red-border,#b91c1c)' : 'var(--trellis-control-border,#6b7280)'); node.style.color = variant === 'close' ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-ink,#111827)'; node.style.background = 'var(--trellis-surface-base,#fff)'; } // CHANGE: fallback dismissal retains the red outline.
         if (!node.getAttribute('data-trellis-button-variant')) node.setAttribute('data-trellis-button-variant', variant); // CHANGE
-        if (opts.active) { node.setAttribute('aria-pressed', 'true'); node.style.fontWeight = '700'; node.style.borderColor = '#2563eb'; node.style.background = '#eff6ff'; node.style.color = '#1e3a8a'; } // NEW
+        if (opts.active) { node.setAttribute('aria-pressed', 'true'); node.style.fontWeight = '700'; node.style.borderColor = 'var(--trellis-blue-border,#2563eb)'; node.style.background = 'var(--trellis-blue-soft,#eff6ff)'; node.style.color = 'var(--trellis-blue,#1e3a8a)'; } // NEW
         else if (opts.pressed === false) node.setAttribute('aria-pressed', 'false'); // NEW
         if (opts.title) node.title = opts.title; // NEW
         if (opts.ariaLabel) node.setAttribute('aria-label', opts.ariaLabel); // CHANGE: symbolic progress controls have concise accessible names.
@@ -1060,9 +1060,9 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     function dialog(title, build, height) {
         const body = element('div', null, 'trellis-roadmap-dialog');
-        body.classList.add('trellis-surfaces'); body.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+        body.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         body.style.cssText = 'padding:16px;font:12px Arial;overflow:auto;box-sizing:border-box;height:100%;'; // CHANGE
-        body.appendChild(element('h3', title)); dialogError = element('div', '', 'trellis-roadmap-validation'); dialogError.setAttribute('role', 'alert'); dialogError.style.color = '#b91c1c'; body.appendChild(dialogError); build(body); // NEW
+        body.appendChild(element('h3', title)); dialogError = element('div', '', 'trellis-roadmap-validation'); dialogError.setAttribute('role', 'alert'); dialogError.style.color = 'var(--trellis-red,#b91c1c)'; body.appendChild(dialogError); build(body); // NEW
         if (graph.__trellisTaskUi) graph.__trellisTaskUi.showDialog(body, 440, height || 440, true, true); // NEW
         else if (ui.showDialog) ui.showDialog(body, 440, height || 440, true, true); // NEW
         return body;
@@ -1145,13 +1145,13 @@ Draw.loadPlugin(function (ui) {
         closeAssignmentPicker(); closeCostPicker(); const board = ancestor(cell, 'board'), shared = graph.__trellisTaskUi; // NEW
         const host = shared ? shared.ensureControlHost() : graph.container, picker = element('div', null, 'trellis-roadmap-cost-picker trellis-roadmap-control'); // NEW
         graph.__trellisOverlayVisibility?.mark(picker); // NEW: cover the graph-container fallback as well as the shared control layer.
-        picker.style.cssText = 'position:absolute;z-index:10030;background:#fff;border:1px solid #111;padding:10px;font:12px Arial;pointer-events:auto;min-width:300px;max-width:360px;width:max-content;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;overflow:visible;'; // CHANGE
+        picker.style.cssText = 'position:absolute;z-index:10030;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:10px;font:12px Arial;pointer-events:auto;min-width:300px;max-width:360px;width:max-content;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;overflow:visible;'; // CHANGE
         ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup', 'keydown', 'keypress', 'keyup'].forEach(type => picker.addEventListener(type, stopDomPropagation)); host.appendChild(picker); costPicker = picker; // CHANGE
         const mode = element('select'); mode.setAttribute('aria-label', 'Cost mode'); mode.style.cssText = 'width:100%;padding:5px;box-sizing:border-box;'; // NEW
         [['fixed', 'Fixed cost'], ['per_day', 'Per day']].forEach(([value, text]) => { const option = element('option', text); option.value = value; mode.appendChild(option); }); // NEW
         mode.value = attr(cell, 'roadmap_cost_mode') === 'per_day' ? 'per_day' : 'fixed'; picker.appendChild(element('label', 'Cost mode')); picker.appendChild(mode); // NEW
         const amount = inputField(picker, mode.value === 'per_day' ? 'Daily rate' : 'Fixed cost', attr(cell, 'roadmap_cost_amount'), 'number'); amount.min = '0'; amount.step = '1'; // NEW
-        const preview = element('div'); preview.style.cssText = 'margin:6px 0;color:#374151;'; picker.appendChild(preview); // NEW
+        const preview = element('div'); preview.style.cssText = 'margin:6px 0;color:var(--trellis-surface-ink,#374151);'; picker.appendChild(preview); // NEW
         function updatePreview() { const total = core.costTotal(Object.assign(costRecord(cell), { costMode: mode.value, costAmount: Number(amount.value) })); preview.textContent = 'Total: ' + formatCost(board, total); } // NEW
         mode.addEventListener('change', () => { const title = mode.value === 'per_day' ? 'Daily rate' : 'Fixed cost'; amount.parentNode.firstChild.textContent = title; amount.setAttribute('aria-label', title); updatePreview(); }); // CHANGE
         amount.addEventListener('input', updatePreview); updatePreview(); // NEW
@@ -1168,7 +1168,7 @@ Draw.loadPlugin(function (ui) {
         closeCostPicker(); closeAssignmentPicker(); const cells = Array.isArray(cellOrCells) ? cellOrCells : [cellOrCells], board = ancestor(cells[0], 'board'), shared = graph.__trellisTaskUi; // NEW
         const host = shared ? shared.ensureControlHost() : graph.container, picker = element('div', null, 'trellis-task-assignment-picker trellis-roadmap-control'); // NEW
         graph.__trellisOverlayVisibility?.mark(picker); // NEW: cover standalone Roadmap controls.
-        picker.style.cssText = 'position:absolute;z-index:10030;background:#fff;border:1px solid #111;padding:8px;font:12px Arial;pointer-events:auto;min-width:260px;max-height:400px;overflow:auto;'; // NEW
+        picker.style.cssText = 'position:absolute;z-index:10030;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:8px;font:12px Arial;pointer-events:auto;min-width:260px;max-height:400px;overflow:auto;'; // NEW
         picker.addEventListener('mousedown', event => mxEvent.consume(event)); host.appendChild(picker); assignmentPicker = picker; // NEW
         const signature = selectionSignature(cells), roster = roleRoster(board).slice(), rosterSignature = roster.map(role => role.id).sort().join(','), initial = cells.map(cell => new Set(parseIds(attr(cell, 'roadmap_assignee_role_ids_json')))); // NEW
         const ids = new Set(roster.map(role => String(role.id))); initial.forEach(selected => selected.forEach(roleId => { if (!ids.has(roleId)) { ids.add(roleId); roster.push({ id: roleId, name: model.getCell(roleId) ? label(model.getCell(roleId)) : 'Deleted role', eligible: false }); } })); // NEW
@@ -1184,7 +1184,7 @@ Draw.loadPlugin(function (ui) {
             row.appendChild(check); picker.appendChild(row); checks.push(item); // NEW
         }); // NEW
         search.addEventListener('input', () => checks.forEach(item => { item.row.style.display = item.row.textContent.toLowerCase().includes(search.value.toLowerCase()) ? 'grid' : 'none'; })); // NEW
-        const error = element('div'); error.style.color = '#b91c1c'; error.setAttribute('role', 'alert'); picker.appendChild(error); // NEW
+        const error = element('div'); error.style.color = 'var(--trellis-red,#b91c1c)'; error.setAttribute('role', 'alert'); picker.appendChild(error); // NEW
         const actions = element('div'); actions.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:8px;'; picker.appendChild(actions); // NEW
         button('Cancel', closeAssignmentPicker, actions, null, { variant: 'close' }); button('Apply', () => { // CHANGE: assignment cancellation uses the red outline.
             if (signature !== selectionSignature(cells) || rosterSignature !== roleRoster(board).map(role => role.id).sort().join(',')) { error.textContent = 'Assignments or membership changed. Close and reopen the picker.'; return; } // NEW
@@ -1214,7 +1214,7 @@ Draw.loadPlugin(function (ui) {
             if (!boards.some(board => board.role === 'main')) { const option = element('option', 'Main Board (create when submitted)'); option.value = ''; chooser.appendChild(option); }
             boards.forEach(board => { const option = element('option', board.name); option.value = board.id; chooser.appendChild(option); });
             body.appendChild(element('label', 'Destination Task Board')); body.appendChild(chooser);
-            const warning = element('div'); warning.style.cssText = 'margin-top:12px;padding:8px;background:#fffbeb;'; body.appendChild(warning);
+            const warning = element('div'); warning.style.cssText = 'margin-top:12px;padding:8px;background:var(--trellis-warning-soft,#fffbeb);'; body.appendChild(warning); // CHANGE: shared dialog colors retain original fallbacks outside panels.
             function missingRoles() {
                 const taskBoard = model.getCell(chooser.value), taskApi = graph.__trellisTaskManager;
                 const eligible = new Set(taskBoard && taskApi && taskApi.getBoardRoleRoster ? taskApi.getBoardRoleRoster(taskBoard).map(role => String(role.id)) : []);
@@ -1241,7 +1241,7 @@ Draw.loadPlugin(function (ui) {
 
     function showTaskSuccess(task) {
         if (!graph.container) return;
-        const toast = element('div', 'Task created. ', 'trellis-roadmap-control'); toast.style.cssText = 'position:absolute;left:16px;top:16px;z-index:10030;background:#ecfdf5;padding:10px;border:1px solid #15803d;pointer-events:auto;';
+        const toast = element('div', 'Task created. ', 'trellis-roadmap-control'); toast.style.cssText = 'position:absolute;left:16px;top:16px;z-index:10030;background:var(--trellis-green-soft,#ecfdf5);padding:10px;border:1px solid var(--trellis-green-border,#15803d);pointer-events:auto;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button('Open Task', () => { toast.remove(); openTask(task); }, toast, null, { title: "Open the task linked to this roadmap object." }); button('Dismiss', () => toast.remove(), toast); graph.container.appendChild(toast); // CHANGE: explicit action tooltip.
         window.setTimeout(() => toast.remove(), 10000);
     }
@@ -1358,7 +1358,7 @@ Draw.loadPlugin(function (ui) {
         button('Add Process', () => addProcess(board), row, !allowed(board, 'canAddCell'), { title: !allowed(board, 'canAddCell') ? 'You do not have permission to change this roadmap.' : "Add a process to this roadmap board." }); button('Add Project', () => openBoard(createSecondaryRoadmapInRoadmapModule(parent(board))), row, !allowed(parent(board), 'canAddCell'), { title: !allowed(parent(board), 'canAddCell') ? 'You do not have permission to change this roadmap.' : "Create and open a secondary roadmap in this module." }); // NEW // CHANGE: explicit action tooltip.
         if (state.pricingEnabled) { const symbol = inputField(host, 'Currency', costSymbol(board)); symbol.maxLength = 6; symbol.style.width = '76px'; symbol.disabled = !allowed(board); ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup'].forEach(type => symbol.addEventListener(type, stopDomPropagation)); symbol.addEventListener('change', () => setCostSymbol(board, symbol.value)); } // NEW
         if (!columnsOpen) return; // CHANGE
-        const columns = element('div', null, 'trellis-roadmap-columns-panel'); columns.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:flex-end;padding-top:5px;margin-top:2px;border-top:1px solid #d1d5db;white-space:nowrap;'; host.appendChild(columns); // CHANGE
+        const columns = element('div', null, 'trellis-roadmap-columns-panel'); columns.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:flex-end;padding-top:5px;margin-top:2px;border-top:1px solid var(--trellis-surface-border,#d1d5db);white-space:nowrap;'; host.appendChild(columns); // CHANGE
         function changeView(changes) { setViewState(board, { [mode]: Object.assign({}, settings, changes) }); } // NEW
         button('Hide past', () => changeView({ leftHidden: settings.leftHidden + 1 }), columns, settings.leftHidden >= 3, { title: settings.leftHidden >= 3 ? 'All past columns are already hidden.' : 'Hide one more past column.' }); button('Show past', () => changeView({ leftHidden: settings.leftHidden - 1 }), columns, !settings.leftHidden, { title: !settings.leftHidden ? 'All past columns are already visible.' : 'Show one more past column.' }); // NEW // CHANGE: explicit action tooltip.
         button('Hide future', () => changeView({ rightHidden: settings.rightHidden + 1 }), columns, settings.rightHidden >= 4, { title: settings.rightHidden >= 4 ? 'All future columns are already hidden.' : 'Hide one more future column.' }); button('Show future', () => changeView({ rightHidden: settings.rightHidden - 1 }), columns, !settings.rightHidden, { title: !settings.rightHidden ? 'All future columns are already visible.' : 'Show one more future column.' }); // NEW // CHANGE: explicit action tooltip.
@@ -1370,7 +1370,7 @@ Draw.loadPlugin(function (ui) {
     function ensureDateHud() { // NEW
         if (!dateHud) {
             dateHud = element('div', null, 'trellis-roadmap-date-hud');
-            dateHud.style.cssText = 'position:absolute;left:0;top:0;z-index:10025;pointer-events:none;font:11px Arial,sans-serif;color:#111827;';
+            dateHud.style.cssText = 'position:absolute;left:0;top:0;z-index:10025;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             graph.container.appendChild(dateHud);
         }
         return dateHud;
@@ -1395,7 +1395,7 @@ Draw.loadPlugin(function (ui) {
         function badge(className, text, left, top, transform, size) { // CHANGE
             const node = element('div', text, 'trellis-roadmap-date-badge ' + className); // NEW
             if (!gesture) graph.__trellisOverlayVisibility?.mark(node); // NEW: active date feedback stays visible.
-            node.style.cssText = 'position:absolute;background:#fff;border:1px solid #111;border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
+            node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
             if (size) { node.style.boxSizing = 'border-box'; node.style.width = Math.round(size.width) + 'px'; node.style.height = Math.round(size.height) + 'px'; node.style.padding = '1px 5px'; node.style.whiteSpace = 'nowrap'; } // NEW
             node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform; // NEW
             host.appendChild(node); return node; // NEW
@@ -1411,13 +1411,13 @@ Draw.loadPlugin(function (ui) {
         badge('trellis-roadmap-date-badge-duration trellis-roadmap-inline-duration-badge', duration, durationBox.x, durationBox.y, 'none', durationBox); // CHANGE
     } // NEW
     function ensureObjectDateBadgeOverlay() { // NEW
-        if (!objectDateBadgeOverlay) { objectDateBadgeOverlay = element('div', null, 'trellis-roadmap-object-date-badge-layer'); objectDateBadgeOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10024;pointer-events:none;font:11px Arial,sans-serif;color:#111827;'; graph.container.appendChild(objectDateBadgeOverlay); } // NEW
+        if (!objectDateBadgeOverlay) { objectDateBadgeOverlay = element('div', null, 'trellis-roadmap-object-date-badge-layer'); objectDateBadgeOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10024;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; graph.container.appendChild(objectDateBadgeOverlay); } // NEW
         return objectDateBadgeOverlay; // NEW
     } // NEW
     function objectDateBadge(host, className, text, left, top, transform, size) { // CHANGE
         const node = element('div', text, 'trellis-roadmap-date-badge trellis-roadmap-object-date-badge ' + className); // NEW
         graph.__trellisOverlayVisibility?.mark(node); // NEW: non-active date annotations follow global visibility.
-        node.style.cssText = 'position:absolute;background:#fff;border:1px solid #111;border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
+        node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
         if (size) { node.style.boxSizing = 'border-box'; node.style.width = Math.round(size.width) + 'px'; node.style.height = Math.round(size.height) + 'px'; node.style.padding = '1px 5px'; node.style.whiteSpace = 'nowrap'; } // NEW
         node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform; host.appendChild(node); return node; // NEW
     } // NEW
@@ -1434,22 +1434,22 @@ Draw.loadPlugin(function (ui) {
         host.style.display = host.children.length ? 'block' : 'none'; // NEW
     } // NEW
     function ensurePricingOverlay() { // NEW
-        if (!pricingOverlay) { pricingOverlay = element('div', null, 'trellis-roadmap-pricing-layer'); pricingOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10026;pointer-events:none;font:11px Arial,sans-serif;color:#111827;'; graph.container.appendChild(pricingOverlay); } // CHANGE
+        if (!pricingOverlay) { pricingOverlay = element('div', null, 'trellis-roadmap-pricing-layer'); pricingOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10026;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; graph.container.appendChild(pricingOverlay); } // CHANGE
         graph.__trellisOverlayVisibility?.mark(pricingOverlay); // NEW: informational overlays must not obstruct manipulation.
         return pricingOverlay; // NEW
     } // NEW
     function pricingBadge(host, className, text, left, top, transform) { // NEW
         const node = element('div', text, 'trellis-roadmap-cost-badge ' + className); // NEW
-        node.style.cssText = 'position:absolute;background:#fff;border:1px solid #111;border-radius:4px;padding:2px 5px;line-height:13px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
+        node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
         node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform || ''; host.appendChild(node); return node; // NEW
     } // NEW
     function renderTodayLine(host, boardState, layout) { // NEW
         const localX = core.dayToX(layout.timeline, lastToday), x = boardState.x + (PAD + localX) * graph.view.scale; // NEW
         if (x < boardState.x || x > boardState.x + boardState.width) return; // NEW
-        const line = element('div', null, 'trellis-roadmap-today-line'); line.style.cssText = 'position:absolute;border-left:2px solid #2563eb;height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
+        const line = element('div', null, 'trellis-roadmap-today-line'); line.style.cssText = 'position:absolute;border-left:2px solid var(--trellis-blue-border,#2563eb);height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
     } // NEW
     function ensureDependencyOverlay() { // NEW
-        if (!dependencyOverlay) { dependencyOverlay = element('div', null, 'trellis-roadmap-dependency-layer'); dependencyOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10027;pointer-events:none;font:11px Arial,sans-serif;color:#111827;'; graph.container.appendChild(dependencyOverlay); } // NEW
+        if (!dependencyOverlay) { dependencyOverlay = element('div', null, 'trellis-roadmap-dependency-layer'); dependencyOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10027;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; graph.container.appendChild(dependencyOverlay); } // NEW
         graph.__trellisOverlayVisibility?.mark(dependencyOverlay); // NEW: informational overlays must not obstruct manipulation.
         return dependencyOverlay; // NEW
     } // NEW
@@ -1491,7 +1491,7 @@ Draw.loadPlugin(function (ui) {
             outline.style.cssText = 'position:absolute;border:2px solid ' + DEPENDENCY_COLOR + ';border-radius:6px;box-sizing:border-box;left:' + Math.round(state.x - 2) + 'px;top:' + Math.round(state.y - 2) + 'px;width:' + Math.round(state.width + 4) + 'px;height:' + Math.round(state.height + 4) + 'px;'; // NEW
             host.appendChild(outline); // NEW
             const pill = element('div', String(number), 'trellis-roadmap-dependency-pill'); // NEW
-            pill.style.cssText = 'position:absolute;left:' + Math.round(state.x - 7) + 'px;top:' + Math.round(state.y - 7) + 'px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:' + DEPENDENCY_COLOR + ';border:1px solid #1d4ed8;color:#fff;font-weight:700;font-size:9px;line-height:14px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.18);'; // NEW
+            pill.style.cssText = 'position:absolute;left:' + Math.round(state.x - 7) + 'px;top:' + Math.round(state.y - 7) + 'px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:' + DEPENDENCY_COLOR + ';border:1px solid var(--trellis-blue-border,#1d4ed8);color:#fff;font-weight:700;font-size:9px;line-height:14px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.18);'; // NEW
             host.appendChild(pill); // NEW
         }); // NEW
         host.style.display = host.children.length ? 'block' : 'none'; // NEW
@@ -1524,9 +1524,9 @@ Draw.loadPlugin(function (ui) {
             }); // NEW
             if (view.pricingCheckpointDay != null) { // NEW
                 const checkpoint = Math.max(lastToday, view.pricingCheckpointDay), localX = core.dayToX(layout.timeline, checkpoint), x = boardState.x + (PAD + localX) * graph.view.scale; // NEW
-                const line = element('div', null, 'trellis-roadmap-funding-line'); line.style.cssText = 'position:absolute;border-left:2px solid #dc2626;height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
+                const line = element('div', null, 'trellis-roadmap-funding-line'); line.style.cssText = 'position:absolute;border-left:2px solid var(--trellis-red-border,#dc2626);height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
                 const summary = core.costSummary(costObjects(board).map(costRecord), { today: lastToday, checkpoint }); // NEW
-                pricingBadge(host, 'trellis-roadmap-funding-badge', 'By ' + core.formatDay(summary.checkpointDay) + ': ' + formatCost(board, summary.checkpointTotal), x, boardState.y - 8, 'translate(-50%,-100%)').style.borderColor = '#dc2626'; // NEW
+                pricingBadge(host, 'trellis-roadmap-funding-badge', 'By ' + core.formatDay(summary.checkpointDay) + ': ' + formatCost(board, summary.checkpointTotal), x, boardState.y - 8, 'translate(-50%,-100%)').style.borderColor = 'var(--trellis-red-border,#dc2626)'; // NEW
             } // NEW
         }); // NEW
         host.style.display = host.children.length ? 'block' : 'none'; // NEW
@@ -1552,7 +1552,7 @@ Draw.loadPlugin(function (ui) {
         function panel(anchor, topOffset) {
             if (!shouldRenderRoadmapControlsFor(anchor) || !graph.isCellVisible(anchor)) return null; // NEW
             const state = graph.view.getState(anchor); if (!state) return null;
-            const host = element('div', null, 'trellis-roadmap-control'); host.style.cssText = 'position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#fff;border:1px solid #111;padding:4px;pointer-events:auto;font:12px Arial;white-space:nowrap;'; // CHANGE
+            const host = element('div', null, 'trellis-roadmap-control'); host.style.cssText = 'position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;pointer-events:auto;font:12px Arial;white-space:nowrap;'; // CHANGE
             host.__roadmapAnchor = anchor; host.__roadmapAbove = topOffset < 0; // CHANGE
             host.style.left = Math.max(0, state.x + (topOffset < 0 ? 0 : 20)) + 'px'; host.style.top = Math.max(0, state.y + topOffset) + 'px'; // NEW
             host.addEventListener('mousedown', event => event.stopPropagation()); overlay.appendChild(host); return host;
@@ -1646,7 +1646,7 @@ Draw.loadPlugin(function (ui) {
         closeAssignmentPicker(); // NEW
         if (graph.tooltipHandler && graph.tooltipHandler.hide) graph.tooltipHandler.hide(); else if (graph.tooltipHandler && graph.tooltipHandler.hideTooltip) graph.tooltipHandler.hideTooltip(); // NEW
         if (kind(cell) === 'timeframe') { // NEW
-            if (!dateHint) { dateHint = element('div', '', 'trellis-roadmap-date-hint'); dateHint.style.cssText = 'position:absolute;z-index:10030;pointer-events:none;background:#fff;border:1px solid #111;padding:4px;font:12px Arial;white-space:pre-line;'; graph.container.appendChild(dateHint); } // CHANGE
+            if (!dateHint) { dateHint = element('div', '', 'trellis-roadmap-date-hint'); dateHint.style.cssText = 'position:absolute;z-index:10030;pointer-events:none;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial;white-space:pre-line;'; graph.container.appendChild(dateHint); } // CHANGE
             dateHint.style.display = ''; // NEW
         } else if (dateHint) dateHint.style.display = 'none'; // NEW
         if (overlay) overlay.style.display = 'none'; closeCostPicker(); renderDateHud(); // CHANGE

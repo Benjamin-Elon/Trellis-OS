@@ -157,7 +157,6 @@ contextBridge.exposeInMainWorld('trellisShare', {
 	requestMembership: payload => sharingRequest('requestMembership', payload), // NEW
 	collaborationAction: payload => sharingRequest('collaborationAction', payload), // NEW: file-bound object coordination.
 	activityAction: payload => sharingRequest('activityAction', payload), // NEW: independent signed status messages.
-	recoveryAction: payload => sharingRequest('recoveryAction', payload), // NEW: private checkpoints never wait for content replay.
 	onActivity(listener) { // NEW
 		if (typeof listener !== 'function') throw new Error('An activity listener is required.'); // NEW
 		const receive = (_event, snapshot) => listener(snapshot); // NEW
@@ -167,7 +166,6 @@ contextBridge.exposeInMainWorld('trellisShare', {
 	listRequests: payload => sharingRequest('listRequests', payload), // NEW
 	getStatus: () => sharingRequest('getStatus', {}), // NEW
 	setPaused: payload => sharingRequest('setPaused', payload), // NEW
-	saveRecoveryCopy: payload => sharingRequest('saveRecoveryCopy', payload), // NEW
 	saveAsset: payload => sharingRequest('saveAsset', payload), // NEW
 	exportHistory: payload => sharingRequest('exportHistory', payload), // NEW
 	importHistory: payload => sharingRequest('importHistory', payload), // NEW

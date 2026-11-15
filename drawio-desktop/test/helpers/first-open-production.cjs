@@ -43,7 +43,7 @@ module.exports = async function firstOpen({ window, until }) { // NEW
             await wait(`!!smokeUi.statusContainer.querySelector('[data-action="statusFunction"] button')`, 'external modification recovery notice'); // NEW
             window.webContents.focus(); await run(`smokeUi.statusContainer.querySelector('[data-action="statusFunction"] button').focus();void 0;`); // NEW
             window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); // NEW
-            await wait(`!!document.querySelector('.trellis-collaboration-dialog [aria-label="Canvas collaboration"]')`, 'keyboard activation opens current project sharing'); // NEW
+            await wait(`!!document.querySelector('.trellis-collaboration-dialog [aria-label="Garden project collaboration"]')`, 'keyboard activation opens current project sharing'); // CHANGE
             assert.equal(fs.readFileSync(state.path, 'utf8'), accepted); // NEW: unexpected bytes were preserved, never imported as accepted project content.
             await run(`[...document.querySelector('.trellis-collaboration-dialog').querySelectorAll('button')].find(button=>button.textContent==='Close').click();void 0;`); // NEW
         } // NEW

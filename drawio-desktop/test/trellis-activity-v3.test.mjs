@@ -1,4 +1,4 @@
-/** Signed activity and private recovery remain independent of a blocked content replay. */ // NEW
+/** Signed activity remains independent of a blocked content replay. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -6,40 +6,11 @@ import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { createActivityService, LEASE_MS, REQUEST_MS } from '../src/main/trellis-activity-service.js'; // CHANGE
-import { createDraftStore } from '../src/main/trellis-draft-store.js'; // NEW
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
-import { changedEditingInputs, objects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
+import { objects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { signRecord, digest, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
 
 const target = '["page","a"]'; // NEW
-test('editing resume compares relevant saved objects, dependencies, structure and generated children', () => { // CHANGE
-    const base = initial.replace('id="a" label=', 'id="a" tiler_group="1" label=').replace('</root>', '<object id="b" label="B"><mxCell vertex="1" parent="1"/></object><mxCell id="circle" vertex="1" parent="a"/></root>'); // CHANGE
-    assert.deepEqual(changedEditingInputs(base, base.replace('label="B"', 'label="Unrelated"'), [target]), []); // CHANGE
-    assert.deepEqual(changedEditingInputs(base, base.replace('label="A"', 'label="Peer edit"'), [target]), [target]); // CHANGE
-    assert.ok(changedEditingInputs(base, base.replace('label="B"', 'label="Required"'), [target], ['["page","b"]']).includes('["page","b"]')); // CHANGE
-    assert.ok(changedEditingInputs(base, base.replace('<mxCell id="circle" vertex="1" parent="a"/>', ''), [target]).includes('["page","circle"]')); // CHANGE
-    assert.ok(changedEditingInputs(base, base.replace('</root>', '<mxCell id="new-circle" vertex="1" parent="a"/></root>'), [target]).includes('["page","new-circle"]')); // CHANGE
-    assert.deepEqual(changedEditingInputs(base, base.replace('<diagram id="page">', '<diagram id="page" name="Changed">'), [target]), ['*']); // CHANGE
-    assert.throws(() => changedEditingInputs(base, base, ['["page","missing"]']), /baseline is unavailable/); // CHANGE
-}); // CHANGE
-test('year-plan resume notices changed planting totals but ignores unrelated annotations', () => { // CHANGE
-    const garden = initial.replace('id="a" label=', 'id="a" garden_module="1" label=').replace('</root>', '<object id="crop" planting_id="1" label="Crop"><mxCell vertex="1" parent="a"/></object><object id="barn" label="Barn"><mxCell vertex="1" parent="a"/></object></root>'); // CHANGE
-    assert.deepEqual(changedEditingInputs(garden, garden.replace('label="Barn"', 'label="Other barn"'), [target], [], 'year-planner'), []); // CHANGE
-    assert.ok(changedEditingInputs(garden, garden.replace('label="Crop"', 'label="More crop"'), [target], [], 'year-planner').includes('["page","crop"]')); // CHANGE
-    assert.ok(changedEditingInputs(garden, garden.replace('</root>', '<object id="crop2" planting_id="2"><mxCell vertex="1" parent="a"/></object></root>'), [target], [], 'year-planner').includes('["page","crop2"]')); // CHANGE
-}); // CHANGE
-test('guarded resume re-reads accepted data before acquiring and returns a new terminal-safe activity claim', async t => { // CHANGE
-    const f = await fixture(t); let journal, acquisitions = 0; // CHANGE
-    const activity = f.activity('device', { sessionFor: (caller, user) => journal.sessionFor(caller, user) }); // CHANGE
-    journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable: async (file, record) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); }, writeAtomic: f.writeAtomic, now: f.now, acquireEditing: async (actor, input) => { acquisitions++; await activity.action(actor.callerId, actor.userId, { kind: 'release', targets: input.targets, claimIds: input.claimIds }); return activity.action(actor.callerId, actor.userId, { kind: 'claim', targets: input.targets }); } }); // CHANGE
-    await journal.initialize(initial); const original = await activity.action(1, 'alice', { kind: 'claim', targets: [target] }), old = original.collaboration.holds[0].claimId; // CHANGE
-    f.time(LEASE_MS); const expired = await activity.action(1, 'alice', { kind: 'publish' }); assert.equal(expired.collaboration.losses[0].code, 'SESSION_OFFLINE'); assert.equal(expired.collaboration.losses[0].reason, 'Editing hold released after 30 seconds offline.'); // CHANGE
-    const resumed = await journal.action(1, 'alice', { kind: 'resume-holds', baseXml: initial, targets: [target], dependencies: [], claimIds: [old] }); // CHANGE
-    assert.equal(resumed.ok, true); assert.equal(acquisitions, 1); assert.notEqual(resumed.collaboration.holds[0].claimId, old); // CHANGE
-    await activity.action(1, 'alice', { kind: 'release', targets: [target], claimIds: [old] }); assert.equal(activity.snapshot().holds[0].claimId, resumed.collaboration.holds[0].claimId); // CHANGE
-    await journal.action(2, 'alice', { kind: 'save', baseXml: initial, xml: initial.replace('label="A"', 'label="Peer changed"') }); // CHANGE
-    const refused = await journal.action(1, 'alice', { kind: 'resume-holds', baseXml: initial, targets: [target] }); assert.equal(refused.code, 'EDITING_INPUTS_CHANGED'); assert.equal(acquisitions, 1); // CHANGE
-}); // CHANGE
 test('explicit discard preserves unrelated actions without attempting private recovery writes', async t => { // CHANGE
     const f = await fixture(t); let failRecovery = false, recoveryWrites = 0; // CHANGE
     const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable: async (file, record) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); }, writeAtomic: async (file, value) => { if (file.includes(path.sep + 'recovery' + path.sep)) { recoveryWrites++; if (failRecovery) throw new Error('Disk full'); } await f.writeAtomic(file, value); } }); // CHANGE
@@ -49,18 +20,9 @@ test('explicit discard preserves unrelated actions without attempting private re
     assert.equal(discarded.ok, true); assert.equal(objects(discarded.xml).get(target).label, 'A'); assert.equal(objects(discarded.xml).get('["page","b"]').label, 'Keep'); assert.equal(recoveryWrites, before); // CHANGE
     const grouped = await journal.action(1, 'alice', { kind: 'discard-holds', baseXml: base, xml: draft, targets: [target], actions: [[target, '["page","b"]']] }); assert.equal(objects(grouped.xml).get('["page","b"]').label, 'B'); // CHANGE
 }); // CHANGE
-test('recovery copies accept all recoverable editor kinds', async t => { // CHANGE
-    const f = await fixture(t), journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable: async (file, record) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); }, writeAtomic: f.writeAtomic }); await journal.initialize(initial); // CHANGE
-    const kinds = ['planting', 'year-planner', 'inventory', 'details', 'label', 'object-form']; // CHANGE
-    const recovered = await journal.action(1, 'alice', { kind: 'recover-holds', baseXml: initial, xml: initial, targets: [target], editorDrafts: kinds.map(kind => ({ kind, targets: [target], entries: 'retained' })) }); // CHANGE
-    assert.equal(recovered.ok, true); assert.deepEqual(JSON.parse(await fs.readFile(recovered.editorDataPath, 'utf8')).editors.map(editor => editor.kind), kinds); // CHANGE
-}); // CHANGE
-test('closing or forgetting a pending session retires notices across restart without deleting private drafts', async t => { // CHANGE
+test('closing or forgetting a pending session retires notices across restart', async t => { // CHANGE
     for (const operation of ['close', 'forget']) await t.test(operation, async t => { // CHANGE
-        const f = await fixture(t), activity = f.activity(), drafts = createDraftStore({ profile: f.root, canvas: f.canvas, writeAtomic: f.writeAtomic }); // CHANGE
-        const checkpoint = { revision: 1, baseXml: initial, xml: initial.replace('label="A"', 'label="Private work"'), editorDrafts: [] }; // CHANGE
-        await drafts.checkpoint('alice', 'session-1', checkpoint); // CHANGE
-        await drafts.retain('alice', 'session-1', { ...checkpoint, lossId: 'retained-loss', reason: 'Preserved private work.' }); // CHANGE
+        const f = await fixture(t), activity = f.activity(); // CHANGE
         await activity.action(1, 'alice', { kind: 'claim', targets: [target] }); // CHANGE
         await activity.action(1, 'alice', { kind: 'publish', pending: [target], revision: 1, saveState: 'failed' }); // CHANGE
         if (operation === 'close') await activity.action(1, 'alice', { kind: 'close' }); else activity.forget(1); // CHANGE
@@ -68,8 +30,6 @@ test('closing or forgetting a pending session retires notices across restart wit
         assert.equal(activity.snapshot().sessions[0].saveState, 'failed', 'retiring activity must not claim unfinished work was saved'); // CHANGE
         const restarted = f.activity(); await restarted.start(); await restarted.action(2, 'alice', { kind: 'publish', pending: [], saveState: 'saved' }); // CHANGE
         assert.deepEqual(restarted.snapshot().pendingChanges, []); // CHANGE
-        const recovered = await drafts.restore('alice'); assert.equal(recovered.drafts.length, 2); assert.equal(recovered.drafts[0].xml, checkpoint.xml); assert.equal(recovered.drafts.find(draft => draft.retained).lossId, 'retained-loss'); // CHANGE
-        assert.deepEqual((await drafts.restore('bob')).drafts, []); // CHANGE
     }); // CHANGE
 }); // CHANGE
 test('legacy signed closed-session pending records are ignored without rewriting their files', async t => { // CHANGE
@@ -84,12 +44,6 @@ test('unconfirmed pending-only sessions remain visible alongside a saved new ses
     f.time(LEASE_MS); await activity.action(2, 'alice', { kind: 'publish', pending: [], saveState: 'saved' }); // CHANGE
     const snapshot = activity.snapshot(); assert.equal(snapshot.holds.length, 0); assert.equal(snapshot.pendingChanges.length, 1); assert.equal(snapshot.pendingChanges[0].online, false); assert.equal(snapshot.pendingChanges[0].saveState, 'conflict'); // CHANGE
 }); // CHANGE
-test('independent checkpoints preserve unsaved reference snapshots across restart and reject corrupt addresses', async t => { // NEW
-    const f = await fixture(t), options = { profile: f.root, canvas: f.canvas, writeAtomic: f.writeAtomic }, drafts = createDraftStore(options), value = { version: 1, note: 'private definitions awaiting publication' }, hash = digest(canonical(value)); // NEW
-    const input = { revision: 1, xml: initial, baseXml: initial, editorDrafts: [], references: { [hash]: value } }; // NEW
-    await drafts.checkpoint('alice', 'window', input); assert.deepEqual((await createDraftStore(options).restore('alice')).drafts[0].references[hash], value); // NEW
-    assert.throws(() => drafts.checkpoint('alice', 'window', { ...input, references: { ['0'.repeat(64)]: value } }), /verification/); // NEW
-}); // NEW
 test('activity observations increase across services and do not enter signed peer snapshots', async t => { // CHANGE
     const f = await fixture(t), first = f.activity(), second = f.activity('peer'); // CHANGE
     const a = await first.action(1, 'alice', { kind: 'claim', targets: [target] }), b = await second.action(2, 'alice', { kind: 'view', objects: [target] }); // CHANGE
@@ -197,30 +151,6 @@ test('reordered signed snapshots and attempts to rewrite requests cannot resurre
     await f.writeAtomic(file, JSON.stringify(envelope)); await owner.close(); const restarted = f.activity(); await restarted.start(); // CHANGE
     const resumed = await restarted.action(1, 'alice', { kind: 'publish' }); assert.deepEqual(resumed.collaboration.holds, []); assert.equal(resumed.collaboration.losses[0].code, 'HANDOFF_EXPIRED'); // CHANGE
 }); // CHANGE
-test('retained losses survive checkpoints, checkpoint discard and restart with author isolation and immutable retries', async t => { // CHANGE
-    const f = await fixture(t), options = { profile: f.root, canvas: f.canvas, writeAtomic: f.writeAtomic }, store = createDraftStore(options); // CHANGE
-    const input = { lossId: 'loss-a', reason: 'Access changed', revision: 1, baseXml: initial, xml: initial.replace('label="A"', 'label="Private"'), editorDrafts: [{ kind: 'label', targets: [target], text: 'unsubmitted' }] }; // CHANGE
-    await Promise.all([store.retain('alice', 'window', input), store.retain('alice', 'window', input)]); // CHANGE
-    await store.checkpoint('alice', 'window', { ...input, revision: 2, xml: initial, editorDrafts: [] }); await store.discard('alice', 'window', 2); // CHANGE
-    const restart = createDraftStore(options), records = (await restart.restore('alice')).drafts; assert.equal(records.length, 1); assert.equal(records[0].retained, true); assert.equal(records[0].editorDrafts[0].text, 'unsubmitted'); assert.equal((await restart.restore('bob')).drafts.length, 0); // CHANGE
-    await restart.retain('alice', 'window', input); await assert.rejects(restart.retain('alice', 'window', { ...input, xml: initial }), /different work/); assert.equal((await restart.restore('alice')).drafts.length, 1); // CHANGE
-}); // CHANGE
-test('a failed retention write remains retryable without losing a previous retained loss', async t => { // CHANGE
-    const f = await fixture(t); let failing = false; const store = createDraftStore({ profile: f.root, canvas: f.canvas, writeAtomic: (file, value) => { if (failing) throw new Error('Disk full'); return f.writeAtomic(file, value); } }); // CHANGE
-    const input = { lossId: 'first', reason: 'Heartbeat ended', revision: 1, baseXml: initial, xml: initial, editorDrafts: [{ kind: 'details', targets: [target], html: 'retained' }] }; // CHANGE
-    await store.retain('alice', 'window', input); failing = true; await assert.rejects(store.retain('alice', 'window', { ...input, lossId: 'second' }), /Disk full/); assert.equal((await store.restore('alice')).drafts.length, 1); // CHANGE
-    failing = false; await store.retain('alice', 'window', { ...input, lossId: 'second' }); assert.equal((await store.restore('alice')).drafts.length, 2); // CHANGE
-}); // CHANGE
-test('a close checkpoint waits for newer editor entries at the same model revision', async t => { // NEW
-    const f = await fixture(t), releases = [], captures = []; // NEW
-    const drafts = createDraftStore({ profile: f.root, canvas: f.canvas, writeAtomic: (file, value) => new Promise(resolve => { captures.push(JSON.parse(value)); releases.push(async () => { await f.writeAtomic(file, value); resolve(); }); }) }); // NEW
-    const input = { revision: 1, xml: initial, baseXml: initial, editorDrafts: [] }; // NEW
-    const first = drafts.checkpoint('alice', 'window', input); let closed = false; // NEW
-    const close = drafts.checkpoint('alice', 'window', { ...input, editorDrafts: [{ kind: 'planting', targets: [target], data: 'new entry' }] }).then(() => { closed = true; }); // NEW
-    await releases.shift()(); await first; await new Promise(resolve => setImmediate(resolve)); // NEW
-    assert.equal(closed, false); assert.equal(captures.length, 2); await releases.shift()(); await close; // NEW
-    assert.equal((await drafts.restore('alice')).drafts[0].editorDrafts[0].data, 'new entry'); // NEW
-}); // NEW
 const initial = '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="{&quot;users&quot;:[{&quot;id&quot;:&quot;alice&quot;,&quot;admin&quot;:true}]}"><mxCell parent="0"/></object><object id="a" label="A"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel></diagram></mxfile>'; // NEW
 async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-activity-v3-')); // CHANGE: one teardown below owns shutdown before directory removal.
@@ -393,22 +323,16 @@ test('a higher sequence with an older model revision cannot refresh presence or 
     f.time(34000); await f.writeAtomic(file, JSON.stringify(signRecord({ ...envelope.payload, sequence: envelope.payload.sequence + 1, revision: 1 }, f.keys.privateKey))); await local.scan(); // NEW
     assert.equal(local.snapshot().sessions[0].revision, 2); f.time(35000); assert.equal(local.snapshot().holds.length, 0); assert.equal(local.snapshot().sessions[0].online, false); // CHANGE
 }); // NEW
-test('a current-state acceptance may remain blocked while independent status and recovery persist', async t => { // CHANGE
+test('a current-state acceptance may remain blocked while independent status remains available', async t => { // CHANGE
     const f = await fixture(t); let release, entered, block = false, completed = false; // CHANGE
     const gate = new Promise(resolve => { release = resolve; }); // NEW
     const waiting = new Promise(resolve => { entered = resolve; }); t.after(release); // NEW
     const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeAtomic: f.writeAtomic, writeImmutable: async (file, record) => { if (block && record.payload.kind === 'commit') { entered(); await gate; } await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); } }); // CHANGE
     await journal.initialize(initial); block = true; // CHANGE
     const stalled = journal.action(1,'alice',{kind:'save',baseXml:initial,xml:initial.replace('label="A"','label="Accepted"')}).finally(() => { completed = true; }); await waiting; // NEW
-    const activity = f.activity(), drafts = createDraftStore({ profile: f.root, canvas: f.canvas, writeAtomic: f.writeAtomic }); // NEW
-    for (let time = 0; time <= 60000; time += 5000) { f.time(time); await activity.action(1, 'alice', { kind: 'publish', pending: [target], revision: time / 5000 }); if (time && time % 10000 === 0) await drafts.checkpoint('alice', 'session-1', { revision: time / 5000, xml: initial.replace('label="A"', 'label="Offline"'), baseXml: initial, editorDrafts: [] }); } // NEW
-    assert.equal(activity.snapshot().pendingChanges.length, 1); assert.equal((await drafts.restore('alice')).drafts[0].revision, 12); assert.equal(completed,false); release(); assert.equal((await stalled).ok,true); // CHANGE
-}); // NEW
-test('checkpoint restart, author isolation and a failed replacement preserve the previous valid draft', async t => { // NEW
-    const f = await fixture(t); let fail = false; const options = { profile: f.root, canvas: f.canvas, writeAtomic: async (...args) => { if (fail) throw new Error('Disk full'); return f.writeAtomic(...args); } }; // NEW
-    const drafts = createDraftStore(options), input = { revision: 1, xml: initial.replace('label="A"', 'label="Private"'), baseXml: initial, editorDrafts: [{ kind: 'year-planner', targets: [target], plan: { unfinished: true } }] }; // NEW
-    await drafts.checkpoint('alice', 'session-1', input); fail = true; await assert.rejects(drafts.checkpoint('alice', 'session-1', { ...input, revision: 2 }), /Disk full/); // NEW
-    const restarted = createDraftStore(options); assert.equal((await restarted.restore('alice')).drafts[0].revision, 1); assert.equal((await restarted.restore('bob')).drafts.length, 0); // NEW
+    const activity = f.activity(); // NEW
+    for (let time = 0; time <= 60000; time += 5000) { f.time(time); await activity.action(1, 'alice', { kind: 'publish', pending: [target], revision: time / 5000 }); } // NEW
+    assert.equal(activity.snapshot().pendingChanges.length, 1); assert.equal(completed,false); release(); assert.equal((await stalled).ok,true); // CHANGE
 }); // NEW
 
 test('protocol 4 cannot create an activity service', () => { // CHANGE

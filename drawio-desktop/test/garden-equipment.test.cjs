@@ -117,16 +117,15 @@ function clickButton(document, label) {
     button.click();
 }
 
-/** Open the new editor disclosures and the shared planning-settings picker. */ // NEW
+/** Open disclosures and the visible planning destinations. */ // CHANGE
 function openSection(document, key) { // NEW
     const section = document.querySelector('.trellis-eq-section[data-section="' + key + '"]'); // NEW
     assert.ok(section, 'missing section ' + key); section.open = true; // NEW
 } // NEW
 
 function openPlanningSettings(document, key) { // NEW
-    if (!document.querySelector('select[aria-label="Planning settings"]')) clickButton(document, 'Planning settings'); // NEW
-    const select = document.querySelector('select[aria-label="Planning settings"]'); // NEW
-    select.value = key; select.dispatchEvent(new document.defaultView.Event('change', { bubbles: true })); // NEW
+    if (!document.querySelector('.trellis-eq-planning-tabs')) clickButton(document, 'Planning settings'); // CHANGE
+    const tab = document.querySelector('[data-planning-tab="' + key + '"]'); assert.ok(tab, 'missing planning tab ' + key); tab.click(); // CHANGE
 } // NEW
 
 function clickText(document, selector, text) {
@@ -295,7 +294,7 @@ test("typing names does not replace the focused input", () => {
     assert.equal(document.activeElement, taskName);
     assert.equal(document.body.contains(taskName), true);
 
-    assert.equal(Array.from(document.querySelector('select[aria-label="Planning settings"]').options).some(option => option.value === 'capabilities'), false); // CHANGE
+    assert.equal(document.querySelectorAll('[data-planning-tab]').length, 4); // CHANGE
 
 });
 
@@ -338,9 +337,9 @@ test("task registry groups category first with canonical before other tasks", ()
     const rows = Array.from(document.querySelectorAll(".trellis-eq-table tbody tr")).map(row => row.textContent);
     const plantingIndex = rows.findIndex(text => text === "Planting");
     assert.ok(plantingIndex >= 0, "missing planting category");
-    assert.equal(rows[plantingIndex + 1], "Canonical Tasks");
+    assert.equal(rows[plantingIndex + 1], 'Built-in'); // CHANGE
     assert.ok(rows.findIndex(text => text.includes("Direct Sowing")) > plantingIndex + 1, "canonical task should follow canonical subheading");
-    const otherIndex = rows.findIndex((text, index) => index > plantingIndex && text === "Other Tasks");
+    const otherIndex = rows.findIndex((text, index) => index > plantingIndex && text === 'Custom'); // CHANGE
     assert.ok(otherIndex > plantingIndex, "other tasks should be inside planting category");
     assert.ok(rows.findIndex(text => text.includes("Custom Planting")) > otherIndex, "custom task should be under other tasks");
 });
@@ -367,7 +366,7 @@ test("equipment setup removes preference and capability controls without fetchin
     for (const removed of ['Relevant Crops', 'Relevant Bed Conditions', 'Capabilities', 'People required (minimum)', 'Supported operators (maximum)']) assert.equal(labels.includes(removed), false); // CHANGE
     assert.equal(h.document.querySelector('[data-section="capabilities"]'), null); assert.equal(requests, 0); // CHANGE
     assert.doesNotMatch(h.document.querySelector('.trellis-eq-top').textContent, /Missing Required|Capabilities|Recommended/); // CHANGE
-    openPlanningSettings(h.document, 'taskTypes'); clickText(h.document, '.trellis-eq-editor-tab', 'Time & quantity'); // CHANGE
+    openPlanningSettings(h.document, 'taskTypes'); openSection(h.document, 'taskAdvanced'); // CHANGE
     assert.doesNotMatch(h.document.querySelector('.trellis-eq-editor-panel').textContent, /Required Capabilities|Optional Capabilities|Recommended Capabilities/); // CHANGE
 });
 
@@ -670,4 +669,169 @@ test('equipment section changes resolve drafts and Commit releases a clean open 
     clickButton(h.document, 'Equipment'); await new Promise(resolve => setImmediate(resolve)); const next = fieldElement(h.document, 'Name').querySelector('input'); assert.equal(next.value, 'Original tool'); // CHANGE
     next.value = 'Committed tool'; next.dispatchEvent(new window.Event('input', { bubbles: true })); choice = 'commit'; clickButton(h.document, 'Planning settings'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     assert.equal(h.api.readEquipmentInventory(h.moduleCell)[0].name, 'Committed tool'); assert.deepEqual(Array.from(registry.pinnedTargets()), []); assert.ok(h.document.querySelector('.trellis-eq-dialog')); // CHANGE
+}); // CHANGE
+
+/** Seed one predictable task type, including intentionally incomplete rates. */ // CHANGE
+function seedPlanningType(h, overrides = {}) { // CHANGE
+    h.api.writeTaskTypeRegistry(h.moduleCell, [{ id: 'pruning', name: 'A pruning', category: 'crop_care', allowedQuantityBases: ['plants'], defaultQuantityBasis: 'plants', baseHoursPerUnit: { plants: 0.015 }, defaultSetupTimeHours: 0, defaultCleanupTimeHours: 0, complexityModifiers: {}, ...overrides }]); // CHANGE
+} // CHANGE
+
+test('planning navigation, disclosures and time preferences do not mutate a clean draft or acquire holds', t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h, { allowedQuantityBases: ['plants', 'beds'], baseHoursPerUnit: { plants: 0.015, old_unit: 0.123456789 } }); // CHANGE
+    let registration, touches = 0; // CHANGE
+    h.graph.__trellisSharing = { registerEditor(config) { registration = config; return { transition: operation => operation(), checkpoint() {}, touch() { touches++; } }; } }; // CHANGE
+    h.api.openDialog(h.moduleCell); const baseline = JSON.stringify(registration.capture()); const writes = h.model.valuesWritten; // CHANGE
+    openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    assert.equal(h.document.querySelectorAll('[data-planning-tab]').length, 4); assert.equal(h.document.querySelector('.trellis-eq-overview').open, false); // CHANGE
+    clickButton(h.document, 'Planning settings'); assert.ok(h.document.querySelector('[data-work-unit="plants"]')); // CHANGE
+    openSection(h.document, 'taskOverhead'); openSection(h.document, 'taskAdvanced'); // CHANGE
+    const display = h.document.querySelector('[aria-label="Display time in"]'); display.value = 'hours'; display.dispatchEvent(new h.document.defaultView.Event('change', { bubbles: true })); // CHANGE
+    const search = h.document.querySelector('[aria-label="Search task types or categories"]'); typeValue(h.document, search, 'crop'); assert.equal(h.document.activeElement, search); // CHANGE
+    openPlanningSettings(h.document, 'maintenance'); assert.equal(JSON.stringify(registration.capture()), baseline); // CHANGE
+    assert.equal(registration.isDirty(), false); assert.equal(touches, 0); assert.equal(h.model.valuesWritten, writes); // CHANGE
+    clickButton(h.document, 'Equipment'); clickButton(h.document, 'Planning settings'); assert.equal(h.document.querySelector('[data-planning-tab="maintenance"]').getAttribute('aria-current'), 'page'); // CHANGE
+}); // CHANGE
+
+test('blank unit rates persist as unknown while explicit zero calculates zero work', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h); h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    let add = h.document.querySelector('[aria-label="Unit to add"]'); add.value = 'beds'; clickButton(h.document, 'Add unit'); // CHANGE
+    let rate = h.document.querySelector('[data-work-unit="beds"] input[type="number"]'); // CHANGE
+    assert.equal(rate.value, ''); assert.match(rate.parentElement.textContent, /Not estimated yet/); // CHANGE
+    clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    let saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; assert.equal(Object.hasOwn(saved.baseHoursPerUnit, 'beds'), false); // CHANGE
+    assert.equal(h.api.estimateTaskHours({ taskTypeId: 'pruning', quantityBasis: 'beds', quantityValue: 2 }, { moduleCell: h.moduleCell }).estimatedHours, null); // CHANGE
+    typeValue(h.document, rate, '0'); assert.doesNotMatch(rate.parentElement.textContent, /Not estimated yet/); clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; assert.equal(saved.baseHoursPerUnit.beds, 0); // CHANGE
+    assert.equal(h.api.estimateTaskHours({ taskTypeId: 'pruning', quantityBasis: 'beds', quantityValue: 2 }, { moduleCell: h.moduleCell }).estimatedHours, 0); // CHANGE
+    typeValue(h.document, rate, ''); clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    assert.equal(Object.hasOwn(h.api.readTaskTypeRegistry(h.moduleCell)[0].baseHoursPerUnit, 'beds'), false); // CHANGE
+}); // CHANGE
+
+test('removing a unit retains its rate and requires another default before removal', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h, { allowedQuantityBases: ['plants', 'beds'], baseHoursPerUnit: { plants: 0.015, beds: 0.75, legacy_rows: 0.123456789 } }); // CHANGE
+    h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    assert.equal(h.document.querySelector('[data-work-unit="plants"] button').disabled, true); // CHANGE
+    h.document.querySelector('[data-work-unit="beds"] input[type="radio"]').click(); // CHANGE
+    h.document.querySelector('[data-work-unit="plants"] button').click(); assert.equal(h.document.querySelector('[data-work-unit="plants"]'), null); // CHANGE
+    assert.equal(h.document.querySelector('[data-work-unit="beds"] button').disabled, true); // CHANGE
+    openSection(h.document, 'taskAdvanced'); assert.match(h.document.querySelector('[data-section="taskAdvanced"]').textContent, /Retained rates/); // CHANGE
+    clickButton(h.document, 'Save'); await flushPromises(); let saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; // CHANGE
+    assert.deepEqual(Array.from(saved.allowedQuantityBases), ['beds']); assert.equal(saved.baseHoursPerUnit.plants, 0.015); assert.equal(saved.baseHoursPerUnit.legacy_rows, 0.123456789); // CHANGE
+    assert.equal(h.api.estimateTaskHours({ taskTypeId: 'pruning', quantityBasis: 'plants', quantityValue: 2 }, { moduleCell: h.moduleCell }).estimatedHours, 0.03); // CHANGE
+    let add = h.document.querySelector('[aria-label="Unit to add"]'); add.value = 'plants'; clickButton(h.document, 'Add unit'); // CHANGE
+    assert.equal(Number(h.document.querySelector('[data-work-unit="plants"] input[type="number"]').value), 0.9); // CHANGE
+    add = h.document.querySelector('[aria-label="Unit to add"]'); add.value = 'legacy_rows'; clickButton(h.document, 'Add unit'); // CHANGE
+    assert.match(h.document.querySelector('[data-work-unit="legacy_rows"]').textContent, /Legacy Rows/); // CHANGE
+    clickButton(h.document, 'Save'); await flushPromises(); saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; assert.equal(saved.baseHoursPerUnit.legacy_rows, 0.123456789); // CHANGE
+}); // CHANGE
+
+test('switching displayed time preserves precision, focus, rates, overhead and retained values', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); const precise = 0.123456789123; // CHANGE
+    seedPlanningType(h, { baseHoursPerUnit: { plants: precise, legacy: 0.25 }, defaultSetupTimeHours: 0.05, defaultCleanupTimeHours: 0.1 }); // CHANGE
+    h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'taskTypes'); openSection(h.document, 'taskOverhead'); openSection(h.document, 'taskAdvanced'); // CHANGE
+    const rate = h.document.querySelector('[data-work-unit="plants"] input[type="number"]'); const display = h.document.querySelector('[aria-label="Display time in"]'); display.focus(); // CHANGE
+    for (let i = 0; i < 12; i++) { display.value = i % 2 ? 'minutes' : 'hours'; display.dispatchEvent(new h.document.defaultView.Event('change', { bubbles: true })); } // CHANGE
+    assert.equal(h.document.activeElement, display); assert.equal(h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), rate); // CHANGE
+    assert.ok(Math.abs(Number(rate.value) - precise * 60) < 1e-12); assert.equal(fieldInput(h.document, 'Setup time').value, '3'); // CHANGE
+    assert.equal(h.document.querySelector('[data-retained-rate="legacy"]').textContent, '15'); // CHANGE
+    display.value = 'hours'; display.dispatchEvent(new h.document.defaultView.Event('change', { bubbles: true })); // CHANGE
+    assert.equal(h.document.querySelector('[data-retained-rate="legacy"]').textContent, '0.25'); // CHANGE
+    typeValue(h.document, rate, '0.4'); typeValue(h.document, fieldInput(h.document, 'Setup time'), '0.2'); clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    let saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; assert.equal(saved.baseHoursPerUnit.plants, 0.4); assert.equal(saved.defaultSetupTimeHours, 0.2); assert.equal(saved.defaultCleanupTimeHours, 0.1); // CHANGE
+    typeValue(h.document, rate, String(precise)); clickButton(h.document, 'Save'); await flushPromises(); saved = h.api.readTaskTypeRegistry(h.moduleCell)[0]; assert.equal(saved.baseHoursPerUnit.plants, precise); // CHANGE
+}); // CHANGE
+
+test('negative task times block save and keep the invalid draft available for correction', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h); h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    typeValue(h.document, h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), '-3'); const writes = h.model.valuesWritten; // CHANGE
+    clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    assert.equal(h.model.valuesWritten, writes); assert.match(h.document.querySelector('.trellis-eq-validation').textContent, /zero or more/); // CHANGE
+    assert.equal(h.document.querySelector('[data-work-unit="plants"] input[type="number"]').value, '-3'); // CHANGE
+    typeValue(h.document, h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), '3'); // CHANGE
+    openSection(h.document, 'taskOverhead'); typeValue(h.document, fieldInput(h.document, 'Setup time'), '-2'); clickButton(h.document, 'Save'); await flushPromises(); assert.equal(h.model.valuesWritten, writes); // CHANGE
+}); // CHANGE
+
+test('report actions open the matching tool section and maintenance viewing does not reorder inventory', t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); // CHANGE
+    h.api.writeEquipmentInventory(h.moduleCell, [planningTool('z_tool', { name: 'Z tool', relevantTaskTypes: ['pruning'], efficiencyEffects: [{ taskTypeId: 'pruning', multiplier: 0.5, maximumScale: { value: 20, unit: 'plants' }, stackable: true }] }), planningTool('a_tool', { name: 'A tool', relevantTaskTypes: [], efficiencyEffects: [{ taskTypeId: 'pruning', multiplier: 1.2 }] })]); // CHANGE
+    let config; h.graph.__trellisSharing = { registerEditor(value) { config = value; return { transition: operation => operation(), checkpoint() {} }; } }; // CHANGE
+    h.api.openDialog(h.moduleCell); const original = JSON.stringify(config.capture()); openPlanningSettings(h.document, 'maintenance'); // CHANGE
+    assert.equal(JSON.stringify(config.capture()), original); // CHANGE
+    clickButton(h.document, 'Edit maintenance'); assert.equal(fieldInput(h.document, 'Name').value, 'A tool'); assert.equal(h.document.querySelector('[data-section="maintenance"]').open, true); // CHANGE
+    openPlanningSettings(h.document, 'efficiency'); const report = h.document.querySelector('.trellis-eq-warning-list').textContent; // CHANGE
+    assert.match(report, /50% less work time/); assert.match(report, /20% more work time/); assert.match(report, /Up to 20 Plants/); assert.match(report, /Inactive/); // CHANGE
+    [...h.document.querySelectorAll('.trellis-eq-table tbody tr')].find(row => row.textContent.includes('Z tool')).querySelector('button').click(); assert.equal(fieldInput(h.document, 'Name').value, 'Z tool'); assert.equal(h.document.querySelector('[data-section="effects"]').open, true); // CHANGE
+    clickButton(h.document, 'Planning settings'); assert.equal(h.document.querySelector('[data-planning-tab="efficiency"]').getAttribute('aria-current'), 'page'); // CHANGE
+}); // CHANGE
+
+test('warnings name the affected saved task and open it through the existing task manager', t => { // CHANGE
+    const h = equipmentPlanningFixture(); t.after(() => h.context.window.close()); // CHANGE
+    h.api.writeEquipmentInventory(h.moduleCell, [planningTool('broken', { status: 'needs_repair' })]); h.taskCell.value.setAttribute('task_equipment_ids', '["broken"]'); h.taskCell.value.setAttribute('title', 'Prune tomatoes'); // CHANGE
+    let opened; h.graph.__trellisTaskManager = { openTaskCard: task => { opened = task; } }; // CHANGE
+    h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'warnings'); assert.match(h.document.querySelector('.trellis-eq-warning-list').textContent, /Prune tomatoes/); // CHANGE
+    clickButton(h.document, 'Open task'); assert.equal(opened, h.taskCell); assert.equal(h.document.querySelector('.trellis-eq-dialog'), null); // CHANGE
+}); // CHANGE
+
+test('read-only snapshots allow browsing and search while disabling catalog modifications', t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); // CHANGE
+    const snapshot = { garden: { gardenId: 'garden' }, canEdit: false, equipment: { items: h.api.readEquipmentInventory(h.moduleCell) }, taskTypes: { items: h.api.readTaskTypeRegistry(h.moduleCell) }, capabilities: { items: h.api.readCapabilityRegistry(h.moduleCell) } }; // CHANGE
+    const baseline = JSON.stringify(snapshot); h.context.window.TrellisEquipmentEditor.open(snapshot, async () => assert.fail('read-only save must not run')); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    assert.equal(fieldInput(h.document, 'Name').disabled, true); // CHANGE
+    const search = h.document.querySelector('[aria-label="Search task types or categories"]'); assert.equal(search.disabled, false); typeValue(h.document, search, 'prun'); // CHANGE
+    assert.equal(h.document.querySelector('.trellis-eq-task-choice').disabled, false); // CHANGE
+    for (const label of ['Save', 'Import…', 'Add missing built-in tools and task types', 'Add task type']) assert.equal([...h.document.querySelectorAll('button')].find(button => button.textContent === label).disabled, true); // CHANGE
+    openPlanningSettings(h.document, 'efficiency'); const edit = [...h.document.querySelectorAll('button')].find(button => button.textContent === 'Edit tool time rules'); assert.equal(edit.disabled, false); edit.click(); assert.equal(fieldInput(h.document, 'Name').disabled, true); // CHANGE
+    assert.equal(JSON.stringify(snapshot), baseline); clickButton(h.document, 'Cancel'); assert.equal(h.document.querySelector('.trellis-eq-dialog'), null); // CHANGE
+}); // CHANGE
+
+test('failed detached saves retain task form values, including blank rates', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h, { allowedQuantityBases: ['plants', 'beds'] }); // CHANGE
+    const snapshot = { garden: { gardenId: 'garden' }, canEdit: true, equipment: { items: h.api.readEquipmentInventory(h.moduleCell) }, taskTypes: { items: h.api.readTaskTypeRegistry(h.moduleCell) }, capabilities: { items: h.api.readCapabilityRegistry(h.moduleCell) } }; // CHANGE
+    h.context.window.TrellisEquipmentEditor.open(snapshot, async () => { throw new Error('Save unavailable'); }); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    typeValue(h.document, fieldInput(h.document, 'Name'), 'My pruning'); typeValue(h.document, h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), '4.5'); clickButton(h.document, 'Save & Close'); await flushPromises(); // CHANGE
+    assert.ok(h.document.querySelector('.trellis-eq-dialog')); assert.equal(fieldInput(h.document, 'Name').value, 'My pruning'); assert.equal(h.document.querySelector('[data-work-unit="plants"] input[type="number"]').value, '4.5'); assert.equal(h.document.querySelector('[data-work-unit="beds"] input[type="number"]').value, ''); assert.equal(h.context.lastAlert, 'Save unavailable'); // CHANGE
+}); // CHANGE
+
+test('task type selection keeps shared Stay, validation failure, Discard and Commit behavior', async t => { // CHANGE
+    const h = loadPlugin(), window = h.context.window; t.after(() => window.close()); // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window }); // CHANGE
+    let choice = 'stay', decisions = 0; // CHANGE
+    const registry = window.TrellisEditingHolds.create({}, { isCollaborative: () => false, status() {}, release: async () => {}, decide: async () => { decisions++; return choice; } }); // CHANGE
+    h.graph.__trellisSharing = { registerEditor: config => registry.register(config), transitionEditor: operation => registry.transition(operation) }; // CHANGE
+    await h.api.openDialog(h.moduleCell); clickButton(h.document, 'Planning settings'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    const originalName = fieldInput(h.document, 'Name').value; // CHANGE
+    typeValue(h.document, fieldInput(h.document, 'Name'), 'Unfinished task type'); openSection(h.document, 'taskAdvanced'); // CHANGE
+    const display = h.document.querySelector('[aria-label="Display time in"]'); display.value = 'hours'; display.dispatchEvent(new window.Event('change', { bubbles: true })); assert.equal(decisions, 0); // CHANGE
+    const selectOther = () => [...h.document.querySelectorAll('.trellis-eq-task-choice')].find(button => button.textContent !== originalName && button.textContent !== 'Unfinished task type').click(); // CHANGE
+    selectOther(); await new Promise(resolve => setImmediate(resolve)); assert.equal(fieldInput(h.document, 'Name').value, 'Unfinished task type'); // CHANGE
+    choice = 'commit'; typeValue(h.document, h.document.querySelector('[data-work-unit] input[type="number"]'), '-1'); selectOther(); await new Promise(resolve => setImmediate(resolve)); assert.equal(fieldInput(h.document, 'Name').value, 'Unfinished task type'); // CHANGE
+    choice = 'discard'; selectOther(); await new Promise(resolve => setImmediate(resolve)); assert.notEqual(fieldInput(h.document, 'Name').value, 'Unfinished task type'); assert.equal(h.api.readTaskTypeRegistry(h.moduleCell).some(item => item.name === 'Unfinished task type'), false); // CHANGE
+    const selectedName = fieldInput(h.document, 'Name').value; typeValue(h.document, fieldInput(h.document, 'Name'), 'Committed task type'); choice = 'commit'; // CHANGE
+    [...h.document.querySelectorAll('.trellis-eq-task-choice')].find(button => button.textContent !== selectedName).click(); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    assert.equal(h.api.readTaskTypeRegistry(h.moduleCell).some(item => item.name === 'Committed task type'), true); assert.deepEqual(Array.from(registry.pinnedTargets()), []); // CHANGE
+    clickButton(h.document, 'Add task type'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    assert.equal(fieldInput(h.document, 'Name').value, 'Custom Task Type'); // CHANGE
+    choice = 'discard'; openPlanningSettings(h.document, 'maintenance'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    openPlanningSettings(h.document, 'taskTypes'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    assert.notEqual(fieldInput(h.document, 'Name').value, 'Custom Task Type'); // CHANGE
+    assert.doesNotMatch(h.document.querySelector('.trellis-eq-registry-list').textContent, /Custom Task Type/); // CHANGE
+}); // CHANGE
+
+test('reference-backed planning edits submit through the catalog draft and leave accepted rates intact', async t => { // CHANGE
+    const h = loadPlugin(); t.after(() => h.context.window.close()); seedPlanningType(h, { allowedQuantityBases: ['plants', 'beds'] }); // CHANGE
+    const accepted = h.api.readTaskTypeRegistry(h.moduleCell); // CHANGE
+    h.moduleCell.value.setAttribute('trellis_references_json', '{}'); // CHANGE
+    let proposal; // CHANGE
+    h.graph.__trellisReferences = { // CHANGE
+        isDraftReady: () => true, // CHANGE
+        catalog: (_cell, kind) => kind === 'task_type_registry_json' ? { items: JSON.parse(JSON.stringify(accepted)) } : null, // CHANGE
+        saveCatalogBatch(cell, payloads) { assert.equal(cell, h.moduleCell); proposal = payloads.task_type_registry_json; return true; } // CHANGE
+    }; // CHANGE
+    h.api.openDialog(h.moduleCell); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    typeValue(h.document, h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), '6'); // CHANGE
+    clickButton(h.document, 'Save'); await flushPromises(); // CHANGE
+    const submitted = proposal.items.find(item => item.id === 'pruning'); // CHANGE
+    assert.equal(submitted.baseHoursPerUnit.plants, 0.1); // CHANGE
+    assert.equal(Object.hasOwn(submitted.baseHoursPerUnit, 'beds'), false); // CHANGE
+    assert.equal(h.api.readTaskTypeRegistry(h.moduleCell).find(item => item.id === 'pruning').baseHoursPerUnit.plants, 0.015); // CHANGE
 }); // CHANGE

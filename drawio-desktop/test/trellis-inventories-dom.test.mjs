@@ -22,6 +22,7 @@ async function harness(t, options = {}) { // NEW
     const cropRef = Object.keys(references.bindings)[0], garden = { diagramId: 'diagram', pageId: 'page', gardenId: 'garden', name: 'Garden' }; // NEW
     for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js']) window.eval(await fs.readFile(new URL(name, directory), 'utf8')); // NEW
     window.TrellisReferenceCore = R; // NEW
+    if (options.styles) { window.Draw = { loadPlugin() {} }; window.eval(await fs.readFile(new URL('Trellis_UI_Cleanup.js', directory), 'utf8')); } // NEW
     let seeds = window.TrellisSeedsCore.normalize({ version: 1, initialized: true, items: [{ cropRef, seeds: 100 }] }); // NEW
     window.trellisInventories = { async list() { return { gardens: options.gardens || [garden] }; }, async read() { return { garden, seeds, plans: options.plans || { 2026: { year: 2026, crops: [{ cropRef, seedsReq: 40 }] } }, references, canEdit: options.canEdit !== false }; }, async saveSeeds(input) { saves.push(input); if (fail) throw new Error('The seed inventory changed. Reconcile the latest stock.'); seeds = window.TrellisSeedsCore.normalize({ ...seeds, items: input.items }); } }; // CHANGE
     await window.eval(await fs.readFile(new URL('Trellis_Inventories.js', directory), 'utf8')); // NEW
@@ -33,6 +34,36 @@ test('inventory dropdown exposes Equipment and Seeds and Escape returns focus to
     const h = await harness(t), anchor = h.document.querySelector('#anchor'); // NEW
     h.window.TrellisInventories.showMenu(anchor); assert.deepEqual([...h.document.querySelector('[role="menu"]').children].map(node => node.textContent), ['Equipment', 'Seeds']); // NEW
     h.button('Seeds').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); assert.equal(h.document.querySelector('[role="menu"]'), null); assert.equal(h.document.activeElement, anchor); // NEW
+}); // NEW
+test('inventory menus toggle one instance, preserve trigger descendants, and dismiss without stealing outside focus', async t => { // NEW
+    const h = await harness(t, { styles: true }), anchor = h.document.querySelector('#anchor'), outside = h.document.querySelector('#underlying'), api = h.window.TrellisInventories; // NEW
+    api.closeMenu(undefined); api.closeMenu(anchor); // NEW: toolbar cleanup is safe before any launcher or menu is mounted.
+    const child = h.document.createElement('span'); anchor.append(child); anchor.addEventListener('click', () => api.showMenu(anchor)); // NEW
+    child.click(); let menu = h.document.querySelector('[role=menu]'); assert.equal(menu.style.borderRadius, '6px'); assert.equal(menu.style.top, '4px'); // NEW
+    assert.equal(anchor.getAttribute('aria-expanded'), 'true'); assert.equal(anchor.getAttribute('aria-controls'), menu.id); // NEW
+    assert.ok([...menu.children].every(item => item.getAttribute('data-trellis-button-variant') === 'open')); // NEW
+    child.dispatchEvent(new h.window.Event('pointerdown', { bubbles: true })); anchor.focus(); assert.ok(menu.isConnected); child.click(); assert.equal(menu.isConnected, false); // NEW
+    assert.equal(anchor.getAttribute('aria-expanded'), 'false'); assert.equal(anchor.hasAttribute('aria-controls'), false); // NEW
+    const other = h.document.createElement('button'); h.document.body.append(other); api.showMenu(anchor); menu = h.document.querySelector('[role=menu]'); api.showMenu(other); // NEW
+    assert.equal(menu.isConnected, false); assert.equal(h.document.querySelectorAll('[role=menu]').length, 1); api.closeMenu(anchor); assert.ok(h.document.querySelector('[role=menu]')); // NEW
+    outside.focus(); assert.equal(h.document.querySelector('[role=menu]'), null); assert.equal(h.document.activeElement, outside); // NEW
+    api.showMenu(anchor); outside.dispatchEvent(new h.window.Event('pointerdown', { bubbles: true })); assert.equal(h.document.querySelector('[role=menu]'), null); // NEW
+    api.showMenu(anchor); let bubbled = false; h.document.addEventListener('keydown', () => { bubbled = true; }); // NEW
+    const escape = new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); h.button('Seeds').dispatchEvent(escape); // NEW
+    assert.equal(escape.defaultPrevented, true); assert.equal(bubbled, false); assert.equal(h.document.activeElement, anchor); // NEW
+}); // NEW
+test('inventory dismissal releases capture listeners and each item opens once after its menu closes', async t => { // NEW
+    const h = await harness(t), api = h.window.TrellisInventories, anchor = h.document.querySelector('#anchor'), listeners = new Map(); // NEW
+    const add = h.document.addEventListener.bind(h.document), remove = h.document.removeEventListener.bind(h.document); // NEW
+    h.document.addEventListener = (type, handler, capture) => { if (capture === true) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(handler); } add(type, handler, capture); }; // NEW
+    h.document.removeEventListener = (type, handler, capture) => { if (capture === true) listeners.get(type)?.delete(handler); remove(type, handler, capture); }; // NEW
+    for (let count = 0; count < 3; count++) { api.showMenu(anchor); api.closeMenu(anchor); } assert.ok([...listeners.values()].every(set => set.size === 0)); // NEW
+    let equipment = 0, reads = 0; const read = h.window.trellisInventories.read, first = { gardenId: 'first' }, current = { gardenId: 'current' }; // NEW
+    h.window.trellisInventories.read = async input => { assert.equal(h.document.querySelector('[role=menu]'), null); assert.equal(input.garden, reads === 0 ? first : current); reads++; return read(input); }; // NEW
+    h.window.TrellisEquipmentEditor = { open() { equipment++; } }; // NEW
+    api.showMenu(anchor, { gardenRef: first }); h.button('Equipment').click(); await h.settle(); assert.equal(equipment, 1); assert.equal(reads, 1); // NEW
+    api.showMenu(anchor, { gardenRef: current }); h.button('Seeds').click(); await h.settle(); assert.equal(h.document.querySelectorAll('[role=dialog]').length, 1); assert.equal(reads, 2); // NEW
+    assert.ok([...listeners.values()].every(set => set.size === 0)); // NEW
 }); // NEW
 test('unavailable Exchange remains focusable and explains sign-in on focus, hover, and click without opening', async t => { // NEW
     const h = await exchangeHarness(t, { signedOut: true }); // NEW
@@ -131,12 +162,30 @@ test('Home Equipment keeps its comparison base immutable and refreshes it after 
     let accepted = { equipment: { version: 1, items: [{ id: 'tool', name: 'Tool', quantity: 1 }] }, taskTypes: { version: 1, items: [{ id: 'sow', name: 'Sowing' }] }, capabilities: { version: 1, items: [] } }, save; // NEW
     h.window.trellisInventories.read = async () => ({ ...await readSeeds(), ...JSON.parse(JSON.stringify(accepted)) }); // NEW
     h.window.trellisInventories.saveEquipment = async request => { calls.push(JSON.parse(JSON.stringify(request))); accepted.equipment = JSON.parse(JSON.stringify(request.catalogs.equipment_inventory_json)); }; // NEW
-    h.window.TrellisEquipmentEditor = { open(snapshot, callback) { snapshot.taskTypes.items[0].name = 'Edited draft'; save = callback; } }; // NEW
-    h.window.TrellisInventories.showMenu(h.document.querySelector('#anchor')); h.button('Equipment').click(); await h.settle(); // NEW
+    let equipmentTheme; h.window.TrellisEquipmentEditor = { open(snapshot, callback, options) { snapshot.taskTypes.items[0].name = 'Edited draft'; save = callback; equipmentTheme = options.surfaceTheme; } }; // CHANGE
+    h.window.TrellisInventories.showMenu(h.document.querySelector('#anchor'), { surfaceTheme: 'parchment' }); h.button('Equipment').click(); await h.settle(); // CHANGE
+    assert.equal(equipmentTheme, 'parchment'); // NEW: the detached editor receives this library opening's theme.
     const catalogs = { equipment_inventory_json: { version: 1, items: [{ id: 'tool', name: 'Tool', quantity: 2 }] } }; // NEW
     await save(catalogs); assert.equal(calls[0].base.taskTypes.items[0].name, 'Sowing'); // NEW
     catalogs.equipment_inventory_json.items[0].quantity = 3; await save(catalogs); // NEW
     assert.equal(calls[1].base.equipment.items[0].quantity, 2); // NEW
+}); // NEW
+
+test('fixed library appearance passes through garden selection and does not carry into the next editor opening', async t => { // NEW
+    const first = { diagramId: 'one', pageId: 'page', gardenId: 'garden', name: 'First garden' }, second = { ...first, diagramId: 'two', name: 'Second garden' }; // NEW
+    const h = await harness(t, { gardens: [first, second] }); // NEW
+    const opening = h.window.TrellisInventories.openSeeds({ surfaceTheme: 'parchment' }); await h.settle(); // NEW
+    assert.equal(h.document.querySelector('[role=dialog]').dataset.trellisSurfaceTheme, 'parchment'); h.button('Open inventory').click(); await opening; // NEW
+    assert.equal(h.document.querySelector('[role=dialog]').getAttribute('aria-label'), 'Seeds inventory'); assert.equal(h.document.querySelector('[role=dialog]').dataset.trellisSurfaceTheme, 'parchment'); // NEW
+    h.button('Close').click(); h.window.trellisInventories.list = async () => ({ gardens: [first] }); // NEW
+    await h.window.TrellisInventories.openSeeds(); assert.equal(h.document.querySelector('[role=dialog]').hasAttribute('data-trellis-surface-theme'), false); // NEW
+}); // NEW
+
+test('a reused detached explanation refreshes its fixed appearance from the current opening options', async t => { // NEW
+    let options = { surfaceTheme: 'parchment' }; const h = await exchangeHarness(t, { signedOut: true, getOptions: () => options }); // NEW
+    h.anchor.focus(); assert.equal(h.document.querySelector('[role=tooltip]').dataset.trellisSurfaceTheme, 'parchment'); // NEW
+    h.control.dismiss(); h.anchor.blur(); options = {}; h.anchor.focus(); // NEW
+    assert.equal(h.document.querySelector('[role=tooltip]').hasAttribute('data-trellis-surface-theme'), false); // NEW
 }); // NEW
 test('a delayed seed save preserves newer quantities and the next save uses the accepted older base', async t => { // CHANGE
     const h = await harness(t), save = h.window.trellisInventories.saveSeeds; let release, started; const ready = new Promise(resolve => { started = resolve; }); // CHANGE

@@ -60,11 +60,11 @@ test('ordinary production saves apply current transactions, preserve views, and 
     assert.equal(saved.ok, true); // NEW
 }); // NEW
 
-test('permission failures retain the exact draft and never publish an accepted transaction', async t => { // NEW
+test('permission failures reject unsaved edits without a draft or accepted transaction', async t => { // NEW
     const f = await fixture(t), before = await f.store.snapshot(); // NEW
     const result = await f.store.action(1, 'visitor', { kind: 'save', baseXml: before.xml, xml: diagram('Forbidden') }); // NEW
     assert.equal(result.ok, false); assert.equal(result.code, 'PERMISSION_DENIED'); // NEW
-    assert.equal(await fs.readFile(result.recoveryPath, 'utf8'), diagram('Forbidden')); // NEW
+    assert.equal(result.recoveryPath, undefined); // CHANGE: rejection before submission writes no draft.
     assert.equal((await f.store.snapshot()).sequence, before.sequence); // NEW
 }); // NEW
 
@@ -439,7 +439,7 @@ test('authorized coordinator policy changes pass while policy intent cannot auth
         if (change === 'grants') cell.node.setAttribute('trellis_access_user_ids_json', JSON.stringify(['visitor', 'stranger'])); // CHANGE
         if (change === 'roster') { draft.store.users.find(user => user.id === 'visitor').admin = true; draft.cells.find(item => item.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(draft.store)); } // CHANGE
         const xml = draft.document.serialize(), result = await f.store.action(2, 'visitor', { kind: 'save', baseXml: accepted, xml, usersPolicyAction: true }); // CHANGE
-        assert.equal(result.ok, false, change); assert.equal(result.code, 'PERMISSION_DENIED', change); assert.equal(await fs.readFile(result.recoveryPath, 'utf8'), xml); assert.equal((await f.store.snapshot()).xml, accepted); // CHANGE
+        assert.equal(result.ok, false, change); assert.equal(result.code, 'PERMISSION_DENIED', change); assert.equal(result.recoveryPath, undefined); assert.equal((await f.store.snapshot()).xml, accepted); // CHANGE
     } // CHANGE
 }); // CHANGE
 

@@ -7,7 +7,7 @@ export function projectName(state) { // NEW
     const named = state.cells.filter(cell => cell.node.hasAttribute(naming.PROJECT_NAME_ATTR)); // NEW
     if (named.some(cell => !metadata(cell))) throw new Error('Project name must belong to document identity metadata.'); // NEW
     const names = named.map(cell => naming.projectName(cell.node.getAttribute(naming.PROJECT_NAME_ATTR))); // NEW
-    if (names.some(name => name !== names[0])) throw new Error('Canvas pages contain conflicting project names.'); // NEW
+    if (names.some(name => name !== names[0])) throw new Error('Garden project pages contain conflicting project names.'); // CHANGE: project terminology.
     return names[0] || ''; // NEW
 } // NEW
 export function withProjectName(xml, name) { // NEW

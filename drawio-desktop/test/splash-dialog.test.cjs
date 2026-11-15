@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { spawnSync } = require('node:child_process'); // NEW
+const { pathToFileURL } = require('node:url'); // NEW
 const { JSDOM } = require("jsdom");
 
 const projectRoot = path.resolve(__dirname, "..");
@@ -145,6 +147,12 @@ function loadSplashDialog(options = {}) {
         }
     };
 
+    if (options.nightMode) { // NEW: reproduce a saved Midnight preference before constructing either splash implementation.
+        dom.window.localStorage.setItem('trellis.dialogNightMode.v1:shared', '1'); // NEW
+        const shared = path.join(projectRoot, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
+        vm.runInNewContext(fs.readFileSync(shared, 'utf8'), { ...context, Draw: { loadPlugin() {} } }); // NEW
+    } // NEW
+
     for (const name of ['trellis-narration-catalog.js', 'trellis-narration.js']) { // NEW
         if (name === 'trellis-narration.js') options.narrationSetup?.(dom.window); // NEW
         vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js', name), 'utf8'), context); // NEW
@@ -178,6 +186,38 @@ function loadSplashDialog(options = {}) {
 function findButton(root, label) {
     return Array.from(root.querySelectorAll("button")).find((button) => button.textContent.includes(label));
 }
+
+for (const bundled of [false, true]) test('splash keeps a fixed Parchment scope over a saved Midnight preference in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
+    const f = loadSplashDialog({ bundled, nightMode: true }); // NEW
+    try { // NEW
+        const center = f.dialog.container.querySelector('.trellis-splash-center'); // NEW
+        assert.equal(f.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
+        assert.equal(center.style.getPropertyValue('--trellis-surface-base'), ''); assert.equal(center.style.getPropertyValue('--trellis-surface-ink'), ''); // NEW
+        const outer = f.dom.window.document.createElement('div'), backdrop = f.dom.window.document.createElement('div'); outer.append(f.dialog.container); // NEW
+        f.context.window.TrellisSplashEnhancements.decorateOuterDialog(f.editorUi, f.dialog, { container: outer, bg: backdrop }); // NEW
+        assert.equal(outer.dataset.trellisSurfaceTheme, 'parchment'); // NEW
+        outer.classList.add('geDialog'); outer.style.cssText = 'transform:translate(-50%,-50%);margin:0'; backdrop.classList.add('geBackground'); f.dom.window.document.body.className = 'geEditor geDarkMode'; // NEW
+        f.dom.window.document.body.append(backdrop, outer); // NEW
+        const base = f.dom.window.document.createElement('base'); base.href = pathToFileURL(path.join(projectRoot, 'drawio/src/main/webapp/')).href; f.dom.window.document.head.prepend(base); // NEW
+        for (const cssPath of [splashCssPath, path.join(projectRoot, 'drawio/src/main/webapp/styles/grapheditor.css')]) { const link = f.dom.window.document.createElement('link'); link.rel = 'stylesheet'; link.href = pathToFileURL(cssPath).href; f.dom.window.document.head.append(link); } // CHANGE: external stylesheets preserve the production asset URL base in Chromium captures.
+        const artifacts = path.join(projectRoot, '.test-artifacts/parchment-startup'); fs.mkdirSync(artifacts, { recursive: true }); // NEW
+        f.dom.window.document.getElementById('trellis-shared-surface-styles')?.remove(); // NEW: capture the first-paint path before shared plugin styles are available.
+        fs.writeFileSync(path.join(artifacts, 'splash-' + (bundled ? 'bundle' : 'source') + '.html'), f.dom.serialize()); // NEW
+        findButton(f.dialog.container, 'Continue to License')?.click(); // NEW
+        assert.equal(f.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
+        assert.equal(center.style.getPropertyValue('--trellis-surface-base'), ''); // NEW
+        assert.equal(f.dom.window.Trellis.ui.dialogTheme.getNightMode(), true); assert.equal(f.dom.window.localStorage.getItem('trellis.dialogNightMode.v1:shared'), '1'); // NEW
+        findButton(f.dialog.container, 'Personal / Noncommercial').click(); // NEW: licensing forms are also rendered before shared styles install.
+        fs.writeFileSync(path.join(artifacts, 'splash-' + (bundled ? 'bundle' : 'source') + '-license.html'), f.dom.serialize()); // NEW
+    } finally { f.dom.window.close(); } // NEW
+}); // NEW
+
+test('source and bundled startup render Parchment before and after plugin initialization in Chromium', { timeout: 90000 }, () => { // NEW
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/parchment-startup-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 85000 }); // NEW
+    assert.equal(result.error, undefined, result.stderr || result.stdout); assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
+    assert.match(result.stdout, /PARCHMENT_STARTUP_OK/); // NEW
+}); // NEW
 
 function setInputValue(dom, input, value) {
     input.value = value;
@@ -783,7 +823,7 @@ test("Trellis splash enhancement adds the branded shell, saved-state structure, 
     assert.ok(dialog.container.querySelector(".trellis-splash-identity"));
     assert.ok(dialog.container.querySelector(".trellis-splash-brand-mark"));
     assert.equal(dialog.container.querySelector(".trellis-splash-title").textContent, "Trellis OS"); // CHANGE: Trellis OS branding.
-    assert.equal(dialog.container.querySelector(".trellis-splash-tagline").textContent, "Build Systems That Grow"); // CHANGE: Trellis OS branding.
+    assert.equal(dialog.container.querySelector(".trellis-splash-tagline").textContent, "Plan Gardens. Grow Communities."); // CHANGE: shared loading and splash tagline.
 	assert.ok(dialog.container.querySelector(".trellis-splash-tagline").compareDocumentPosition(dialog.container.querySelector(".trellis-saved-license-card")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
 	assert.match(dialog.container.textContent, /License/);
 	assert.match(dialog.container.textContent, /Saved User/);
@@ -1253,7 +1293,7 @@ test("Trellis splash assets and bootstrap wire the same enhancement into package
     const enhancementIndex = indexSource.indexOf('src="js/trellis-splash.js"');
     const bootstrapIndex = indexSource.indexOf('src="js/bootstrap.js"');
 
-	assert.match(enhancementSource, /Build Systems That Grow/); // CHANGE: Trellis OS branding.
+	assert.match(enhancementSource, /Plan Gardens\. Grow Communities\./); // CHANGE: shared loading and splash tagline.
 	assert.match(enhancementSource, /getTrellisSplashBackground/);
 	assert.match(enhancementSource, /trellis-splash-active/);
 	assert.match(enhancementSource, /trellis\.splash\.avatar\.v1/);

@@ -1,19 +1,19 @@
 <!-- NEW: integration contract, operational behavior, and release acceptance checklist. -->
-# Trellis Managed Canvas Sharing
+# Trellis Managed Garden Project Sharing
 
-Shared canvases use [explicit refresh](explicit-refresh.md): background transport,
-verification and projection saving continue, while incoming canvas content waits
+Shared garden projects use [explicit refresh](explicit-refresh.md): background transport,
+verification and projection saving continue, while incoming garden project content waits
 for review. Permissions and editing holds remain current. <!-- CHANGE -->
 
 New projects use protocol 3 with [independent activity and background saving](background-saving-v3.md). Version 2 collaboration is unsupported; available old diagrams and recovery data remain local without conversion. Registrations are classified individually: current shares synchronize, recognized old diagrams open locally, and unsupported or unsafe entries are diagnosed without blocking other projects. Legacy folders are removed from the daemon configuration while it is paused. <!-- CHANGE -->
 
-File-watch notifications wait for the current document's registration classification; old document generations are discarded and Windows paths are compared canonically. Managed notifications enter journal refresh/review. The store verifies the projection against its existing accepted hash and saved-view checkpoints, preserving unexpected disk content in recovery before replacing the projection. Verified own writes clear only obsolete native file-conflict warnings, retaining unresolved content conflicts and drafts. External recovery notices use a keyboard-accessible button bound to the current file's Sharing dialog. Ordinary local files retain native external-change handling. Activity and private recovery do not await content replay or history import. <!-- NEW -->
+File-watch notifications wait for the current document's registration classification; old document generations are discarded and Windows paths are compared canonically. Managed notifications enter journal refresh/review. The store verifies the projection against its existing accepted hash and saved-view checkpoints, preserving unexpected disk content in recovery before replacing the projection. Verified own writes clear only obsolete native file-conflict warnings, retaining unresolved content conflicts and drafts. Projection repair reports that the saved garden was rebuilt from verified records. Ordinary local files retain native external-change handling. Activity does not await content replay or history import. Garden editor-draft recovery is removed; transaction staging and repair copies remain internal. <!-- NEW -->
 
 Background projection rebuilds retain external-recovery notices until each session receives them. Trusted status callbacks become DOM buttons after normal status sanitization; document HTML gains no form controls or callback attributes. Enter, Space and mouse activation share the captured current-file callback, including the native local Synchronize flow. <!-- NEW -->
 
 ## Close, Quit, and background ownership <!-- NEW -->
 
-Closing the final editor window retains configured canvas sharing and installed, non-revoked identity libraries in the tray. Locked identities continue transferring their configured data without exposing credentials. The tray's Pause All, Resume All, and Restart Sharing actions apply to both transport kinds. If native tray controls cannot be created, Trellis explains the failure once, stops its transports, and exits. Without configured syncing, Windows/Linux exit after the final window closes; macOS retains its normal application behavior. <!-- NEW -->
+Closing the final editor window retains configured garden project sharing and installed, non-revoked identity libraries in the tray. Locked identities continue transferring their configured data without exposing credentials. The tray's Pause All, Resume All, and Restart Sharing actions apply to both transport kinds. If native tray controls cannot be created, Trellis explains the failure once, stops its transports, and exits. Without configured syncing, Windows/Linux exit after the final window closes; macOS retains its normal application behavior. <!-- NEW -->
 
 Explicit Quit and Install Update first check every editor using sender/request-correlated IPC. Approving Discard in one editor does not delete its draft or close that window until all editors approve. Cancel keeps windows, drafts, transports, and refresh jobs running. Document snapshots stay in their renderer and are revalidated before discard; prepared editors temporarily block input, remote reloads, field updates, and delayed draft writes. A missing editor reply offers Cancel (the default) or Close Anyway; Close Anyway retains the recoverable draft. Failed draft removal is reported and returns to the running session. <!-- NEW -->
 
@@ -54,7 +54,7 @@ an approved device still receives the full XML and can tamper with it externally
 The existing generic filesystem bridge and diagram asset relocation also reject
 private service-profile paths, including directory aliases. Local recovery
 documents are the only user-accessible exception within that profile.
-The application file-request filter permits image requests for registered canvas
+The application file-request filter permits image requests for registered garden project
 assets only; other local-file requests retain the existing application/plugin
 directory restriction. Scripts and fetch requests cannot use the asset exception.
 
@@ -89,7 +89,8 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
 
 ## First Share And Join
 
-1. Enable Users and log in. Select eligible module, board, or garden-bed scopes.
+1. Enable Users and log in. Select the modules, boards, or garden beds to invite
+   someone to, then choose **Share**. <!-- CHANGE -->
 2. Share confirms that editing grants do not limit what recipients download.
    Save pending edits; then move the XML into an isolated folder under
    `Documents/Trellis/Shared Canvases/<share-id>/`.
@@ -97,13 +98,21 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
    XML receives relative references, while rendering resolves them locally.
    Missing files or directory references block setup with the affected paths.
    Destination contents and the unchanged source are verified before deletion.
-4. The existing Users invitation and prepared email gain a versioned invite block.
-   It contains identities/codes, not local paths or service credentials.
-5. The recipient chooses **Extras > Join Shared Canvas** (also available from the
+4. **Invite to garden project** shows the project name and the selected areas.
+   Enter the recipient's email and choose **Visitor** (the default), **Gardener**,
+   or **Coordinator**. Visitor adds viewing access; Gardener can create plantings
+   and manage their own plantings and tasks; Coordinator manages content and
+   access within the selected areas. These roles apply to the selected areas.
+   Project administrator and Exchange permissions are assigned separately. Choose
+   **Create invitation** to open the retained delivery view. Review and send the
+   email draft yourself, or use its retry and copy controls. Closing delivery
+   keeps the invitation pending. Use Resend in People & Access to recover it.
+   The email's versioned invite block contains identities and codes. <!-- CHANGE -->
+5. The recipient chooses **Extras > Join a garden project** (also available from the
    login gate), pastes the block, and returns the prepared device-approval reply.
-6. An admin pastes that reply in **Canvas Sync**. After approval and synchronization,
+6. An admin pastes that reply in **Garden project sync**. After approval and synchronization,
    the recipient opens the arrived file and uses **Accept Invite** for name/PIN.
-   Opening a pending/missing file is blocked rather than creating a blank canvas.
+   Opening a pending/missing file is blocked rather than creating a blank project.
 
 Admins can issue separate one-time device-setup invitations for existing users
 with an email and effective access. This never creates a second account or resets
@@ -112,13 +121,13 @@ token fingerprint. New Users invitations still expire after 14 days.
 
 ## Membership
 
-Each canvas has a fixed coordinator device and pinned Ed25519 public key.
+Each garden project has a fixed coordinator device and pinned Ed25519 public key.
 Immutable device-signed admin requests and coordinator-signed acknowledgements
 are transported in `.trellis/`. The coordinator publishes monotonically versioned
 membership manifests. Requests require the expected version, an approved signing
 device, a currently active admin, and a still-valid invitation/effective access.
 
-Peers configure a full per-canvas mesh of approved devices. Native introducer and
+Peers configure a full per-project mesh of approved devices. Native introducer and
 automatic-folder-accept flags remain off. Existing peer sync continues while the
 coordinator is offline; membership requests wait. Reconnection does not elect a
 new coordinator. Explicit admin recovery creates a new share/folder ID and requires
@@ -155,7 +164,7 @@ by a folder allowlist. Received versions use local Syncthing simple versioning.
 ## Background Behavior And Presence
 
 The first successful Share/Join enables launch-at-sign-in when supported, returning
-an explicit warning otherwise. Background startup creates no canvas or diagram
+an explicit warning otherwise. Background startup creates no garden project or diagram
 login session. Closing the last window keeps the tray and daemon alive; explicit
 Quit shuts down the child. If no usable Linux tray is detected, an application
 window remains accessible instead of an invisible background process.

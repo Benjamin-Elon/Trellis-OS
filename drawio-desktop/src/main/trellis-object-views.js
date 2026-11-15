@@ -188,7 +188,6 @@ export function createObjectViews({ profile, canvas, writeAtomic, now = Date.now
         }
         if (input.kind === 'ack-refresh') {
             const receipt = receipts.get(input.receipt);
-            if (receipt?.recoveryHash && receipt.recoveryHash !== documentContentHash(state.xml)) throw new Error('Current saved values changed during recovery. Retry with the latest values.'); // NEW
             if (!receipt || receipt.actor !== keyFor(actor) || receipt.expires < now() || (receipt.committed ? receipt.xml : receipt.before) !== view.xml) throw new Error('The refresh expired or this view changed. Review the changes again.'); // CHANGE
             if (receipt.committed) return { xml: view.xml, groups: summaries(view, state) }; // NEW: a lost IPC response can safely retry the durable acknowledgement.
             await remember(actor, receipt.before, receipt.xml, receipt.changes, receipt.sequence);
@@ -197,12 +196,5 @@ export function createObjectViews({ profile, canvas, writeAtomic, now = Date.now
         }
         throw new Error('Unsupported object view action.');
     }
-    /** Recovery uses the same acknowledged private-view boundary as an explicit refresh. */ // NEW
-    async function prepareRecovery(actor, state, xml) { // NEW
-        const view = await open(actor, state), id = makeId(); // NEW
-        for (const [key, receipt] of receipts) if (receipt.actor === keyFor(actor)) receipts.delete(key); // NEW
-        receipts.set(id, { actor: keyFor(actor), before: view.xml, xml, recoveryHash: documentContentHash(state.xml), changes: diffObjects(view.xml, xml).changes, sequence: ++sequence, expires: now() + 60000 }); // CHANGE
-        return id; // NEW
-    } // NEW
-    return { action, open, saved, accepted, prepareRecovery, pending: (actor, state) => analyze(sessions.get(keyFor(actor)), state).groups, get: actor => sessions.get(keyFor(actor)), forget(callerId) { for (const key of sessions.keys()) if (JSON.parse(key)[0] === callerId) sessions.delete(key); for (const [id, receipt] of receipts) if (JSON.parse(receipt.actor)[0] === callerId) receipts.delete(id); } }; // CHANGE
+    return { action, open, saved, accepted, pending: (actor, state) => analyze(sessions.get(keyFor(actor)), state).groups, get: actor => sessions.get(keyFor(actor)), forget(callerId) { for (const key of sessions.keys()) if (JSON.parse(key)[0] === callerId) sessions.delete(key); for (const [id, receipt] of receipts) if (JSON.parse(receipt.actor)[0] === callerId) receipts.delete(id); } }; // CHANGE
 }

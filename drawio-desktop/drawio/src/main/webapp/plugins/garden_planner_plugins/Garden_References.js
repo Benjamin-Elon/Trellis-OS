@@ -353,7 +353,7 @@
             if (!cell) throw new Error('Select a garden first.');
             if (!draftReady.has(draftKey(cell)) && !drafts.has(draftKey(cell))) { const user = actor(), diagram = model.getRoot(); restoreDraft(cell).then(() => { if (actor() === user && model.getRoot() === diagram && model.getCell(cell.id) === cell) show(cell); }).catch(error => ui.handleError?.(error)); return; } // CHANGE
             const store = read(cell), panel = document.createElement('div'); panel.style.cssText = 'padding:16px;overflow:auto;max-height:70vh;';
-            panel.classList.add('trellis-surfaces'); panel.dataset.trellisSurface = 'canvas'; panel.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+            panel.classList.add('trellis-surfaces'); panel.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
             text(panel, 'Garden references — ' + (attr(cell, 'garden_name') || attr(cell, 'label') || 'Garden')).style.fontWeight = 'bold';
             text(panel, 'Accepted definitions travel with this garden. Existing plantings retain their pinned revisions.');
             const input = document.createElement('textarea'); input.rows = 8; input.style.width = '100%'; input.setAttribute('aria-label', 'Reference JSON'); panel.appendChild(input);

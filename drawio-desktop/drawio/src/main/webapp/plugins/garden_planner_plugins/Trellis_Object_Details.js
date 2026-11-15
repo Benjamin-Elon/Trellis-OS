@@ -69,7 +69,11 @@
         } // NEW
         function readComments(cell) { return cell && cell.value && cell.value.getAttribute ? cell.value.getAttribute(core.COMMENTS_ATTRIBUTE) || '' : ''; } // CHANGE
         function hasContent(cell) { return !!(read(cell) || readComments(cell)); } // CHANGE
-        function hasCommentDraft(cell) { return root.TrellisDetailsComments.hasDraft(preferenceIdentity(cell)); } // CHANGE
+        function allowDraftStorage() { // CHANGE
+            const file = ui.getCurrentFile?.(), info = root.Trellis?.sharing?.getInfo?.(); // CHANGE
+            return !file?.__trellisDraftPolicyPending && !file?.__trellisDisableDrafts && !info?.managed && !info?.localOnly && graph.__trellisProjectFormat !== 2; // CHANGE
+        } // CHANGE
+        function hasCommentDraft(cell) { return allowDraftStorage() && root.TrellisDetailsComments.hasDraft(preferenceIdentity(cell)); } // CHANGE
         /** Keep description and discussion writes independent while preserving every other XML attribute. */ // CHANGE
         function writeComments(entry, raw) { // CHANGE
             if (!canEdit(entry)) throw new Error('The original object is unavailable or editing is no longer permitted.'); // CHANGE
@@ -108,7 +112,7 @@
         function state(entry, name, error) { // NEW
             entry.error = name === 'failed' ? error || new Error('The details could not be saved.') : null; // NEW
             entry.status.textContent = entry.error ? entry.error.message + ' Your text is retained.' : name === 'pending' ? 'Saving…' : canEdit(entry) ? 'Saved to diagram' : 'Read only'; // NEW
-            entry.status.style.color = entry.error ? '#b91c1c' : '#64748b'; entry.recovery.hidden = !entry.error; // NEW
+            entry.status.style.color = entry.error ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#64748b)'; entry.recovery.hidden = !entry.error; // NEW
         } // NEW
         function write(entry, html, baseline) { // NEW
             if (!canEdit(entry)) throw new Error(exists(entry) ? 'Editing is no longer permitted.' : 'The original object is no longer available.'); // NEW
@@ -145,7 +149,7 @@
         function requireFlush() { if (!flushAll()) throw new Error('Some details are unsaved. Resolve the retained draft before saving or exporting.'); } // NEW
         function makeButton(label, tooltip, callback) { // NEW
             const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.title = tooltip; button.setAttribute('aria-label', tooltip); // NEW
-            button.style.cssText = 'min-width:25px;height:24px;border:1px solid #cbd5e1;border-radius:3px;background:#fff;color:#334155;cursor:pointer;'; // NEW
+            button.style.cssText = 'min-width:25px;height:24px;border:1px solid var(--trellis-surface-border,#cbd5e1);border-radius:3px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#334155);cursor:pointer;'; // NEW
             button.addEventListener('mousedown', event => event.preventDefault()); button.addEventListener('click', callback); return button; // NEW
         } // NEW
         function positionEntry(entry) { // NEW
@@ -154,7 +158,7 @@
             const bounds = core.panelBounds(cellState, entry.preferences); // NEW
             entry.panel.style.left = bounds.x + 'px'; entry.panel.style.top = bounds.y + 'px'; // NEW
             entry.panel.style.width = bounds.width + 'px'; entry.panel.style.height = bounds.height + 'px'; // NEW
-            for (const button of entry.arrows.children) { const pressed = button.dataset.side === entry.preferences.side; button.setAttribute('aria-pressed', String(pressed)); button.style.background = pressed ? '#dbeafe' : '#fff'; } // NEW
+            for (const button of entry.arrows.children) { const pressed = button.dataset.side === entry.preferences.side; button.setAttribute('aria-pressed', String(pressed)); button.style.background = pressed ? 'var(--trellis-blue-soft,#dbeafe)' : 'var(--trellis-surface-base,#fff)'; } // NEW
         } // NEW
         /** Change stacking without detaching a focused editor or the target of an in-flight pointer gesture. */ // NEW
         function bringToFront(entry) { // NEW
@@ -165,13 +169,13 @@
         /** Match the planting overlay's joined selector without replacing either editor DOM or its native selection. */ // CHANGE
         function installTabs(entry) { // CHANGE
             const row = document.createElement('div'), toggle = document.createElement('div'); // CHANGE
-            row.style.cssText = 'padding:4px 6px;flex-shrink:0;border-bottom:1px solid #e2e8f0;'; // CHANGE
-            toggle.style.cssText = 'display:inline-flex;align-items:stretch;gap:0;max-width:100%;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE
+            row.style.cssText = 'padding:4px 6px;flex-shrink:0;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);'; // CHANGE
+            toggle.style.cssText = 'display:inline-flex;align-items:stretch;gap:0;max-width:100%;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE
             toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Details section'); row.appendChild(toggle); // CHANGE
             const pendingDiscussion = root.TrellisDetailsComments.hasPendingAction(graph, entry.identity); // NEW
             entry.activeTab = pendingDiscussion || !read(entry.cell) && (readComments(entry.cell) || hasCommentDraft(entry.cell)) ? 'comments' : 'info'; entry.tabButtons = []; // CHANGE
             if (badgeStatus(entry.cell).activeAlerts > 0) entry.activeTab = 'alerts'; // CHANGE
-            entry.comments = root.TrellisDetailsComments.mount({ entry, core, toolbar, title: title(entry.cell), graph, ui, users, identity: preferenceIdentity(entry.cell), // CHANGE
+            entry.comments = root.TrellisDetailsComments.mount({ entry, core, toolbar, title: title(entry.cell), graph, ui, users, allowDraftStorage, identity: preferenceIdentity(entry.cell), // CHANGE
                 button: makeButton, isCurrent: () => exists(entry) && entry.user === userKey(), canEdit: () => canEdit(entry), read: () => readComments(entry.cell), write: raw => writeComments(entry, raw), changed: requestRefresh, flush: flushAll }); // CHANGE
             for (const [key, label] of [['info', 'Additional info'], ['comments', 'Comments'], ['alerts', 'Alerts']]) { // CHANGE
                 const button = makeButton(label, 'Show ' + label.toLowerCase(), () => { // CHANGE
@@ -190,7 +194,7 @@
                 if (button.dataset.detailsTab === 'comments') button.textContent = 'Comments (' + count + ')'; // CHANGE
                 if (button.dataset.detailsTab === 'alerts') button.textContent = 'Alerts (' + activeAlerts + ')'; // CHANGE
                 if (root.Trellis && root.Trellis.ui && root.Trellis.ui.applyButtonStyle) root.Trellis.ui.applyButtonStyle(button, 'mode', { compact: true, active }); // CHANGE
-                else button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? '#ecfeff' : '#fff') + ';color:' + (active ? '#155e75' : '#374151') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE
+                else button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? 'var(--trellis-teal-soft,#ecfeff)' : 'var(--trellis-surface-base,#fff)') + ';color:' + (active ? 'var(--trellis-teal,#155e75)' : 'var(--trellis-surface-ink,#374151)') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE
                 button.style.minWidth = '0'; button.style.whiteSpace = 'normal'; button.style.height = 'auto'; button.style.minHeight = '24px'; // CHANGE: the joined selector remains usable at the existing minimum panel width.
             } // CHANGE
             entry.editor.style.display = entry.activeTab === 'info' ? '' : 'none'; entry.status.style.display = entry.activeTab === 'info' ? '' : 'none'; // CHANGE
@@ -201,8 +205,8 @@
             const panel = document.createElement('section'); entry.panel = panel; panel.className = 'trellis-object-details'; panel.dataset.collaborationObjectId = cell.id; // NEW
             panel.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', 'Details — ' + title(cell)); // NEW
-            panel.style.cssText = 'position:absolute;z-index:' + GRAPH_OVERLAY_Z.CONTROL + ';pointer-events:auto;display:flex;flex-direction:column;box-sizing:border-box;min-width:180px;min-height:100px;resize:both;overflow:hidden;border:1px solid #94a3b8;border-radius:5px;background:#fff;color:#111827;box-shadow:0 2px 7px #0002;font:13px/1.4 Arial,sans-serif;'; // NEW
-            const header = document.createElement('div'); header.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px 5px;border-bottom:1px solid #e2e8f0;flex-shrink:0;'; // NEW
+            panel.style.cssText = 'position:absolute;z-index:' + GRAPH_OVERLAY_Z.CONTROL + ';pointer-events:auto;display:flex;flex-direction:column;box-sizing:border-box;min-width:180px;min-height:100px;resize:both;overflow:hidden;border:1px solid var(--trellis-control-border,#94a3b8);border-radius:5px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);box-shadow:0 2px 7px #0002;font:13px/1.4 Arial,sans-serif;'; // NEW
+            const header = document.createElement('div'); header.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px 5px;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);flex-shrink:0;'; // NEW
             header.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
             const label = document.createElement('span'); label.textContent = title(cell); label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;'; header.appendChild(label); // NEW
             entry.arrows = document.createElement('span'); entry.arrows.style.cssText = 'display:flex;gap:2px;'; header.appendChild(entry.arrows); // NEW
@@ -253,13 +257,13 @@
                 }); entry.observer.observe(panel); // NEW
             } // NEW
             entry.editHold = root.Trellis?.sharing?.registerEditor?.({ // CHANGE
-                recovery: { id: 'object-details', fields: { html: entry.editor, comments: entry.comments.element?.querySelectorAll('input,textarea,[contenteditable]') || [] }, capture: () => ({ html: entry.editor.innerHTML, comments: entry.comments.snapshot() }), apply: draft => { entry.draft.cancel(); entry.editor.innerHTML = draft.html; entry.comments.restore(draft.comments); entry.frozen = false; requestRefresh(); } }, // NEW
+                 // NEW
                 kind: 'details', title: 'Details for ' + title(cell), element: panel, targets: [JSON.stringify([entry.page, String(core.detailsOwner(cell, model())?.id || cell.id)])], // CHANGE
                 isDirty: () => entry.activeTab === 'info' ? core.normalizeHtml(entry.editor.innerHTML) !== entry.draft.baseline() : entry.comments.hasUnsubmittedDraft(), // CHANGE
                 capture: () => ({ pageId: entry.page, objectId: String(cell.id), html: entry.editor.innerHTML, comments: entry.comments.snapshot() }), // CHANGE
                 save: async () => { await entry.editHold.acquire(); if (entry.activeTab !== 'info') return entry.comments.submit(); const applied = flushEntry(entry, true); if (applied) entry.editHold.complete(); return applied; }, // CHANGE
                 restore: draft => { entry.draft.cancel(); entry.editor.innerHTML = entry.draft.reload(); if (draft) entry.comments.restore(draft.comments); requestRefresh(); }, // CHANGE
-                discardDraft() { entry.comments.discard(); entry.draft.reload(); }, resume() { entry.comments.resume(); entry.frozen = false; entry.error = ''; requestRefresh(); }, reopen: cell => open(cell, true), // CHANGE
+                discardDraft() { entry.comments.discard(); entry.draft.reload(); }, // CHANGE
                 freeze() { entry.frozen = true; entry.draft.cancel(); entry.comments.freeze(); }, discard: () => removeEntry(entry), // CHANGE
             }); // CHANGE
             entry.editor.contentEditable = String(canEdit(entry)); state(entry, 'saved'); positionEntry(entry); bringToFront(entry); return entry; // CHANGE
@@ -309,8 +313,8 @@
             for (const [cell, badge] of badges) if (!live.has(cell)) { badge.remove(); badges.delete(cell); } // NEW
             for (const entry of Array.from(entries.values())) if (!entry.frozen && entry.user === currentUser && !entry.draft.dirty() && (entry.page !== pageKey() || entry.identity.key !== preferenceIdentity(entry.cell).key)) removeEntry(entry); // CHANGE
             for (const entry of Array.from(entries.values())) if (entry.user !== currentUser) { // NEW
-                if (entry.draft.dirty()) { entry.draft.cancel(); entry.panel.hidden = true; entry.panel.style.display = 'none'; entries.delete(entry.cell); retainedEntries.add(entry); } // NEW
-                else removeEntry(entry); // NEW
+                if (allowDraftStorage() && entry.draft.dirty()) { entry.draft.cancel(); entry.panel.hidden = true; entry.panel.style.display = 'none'; entries.delete(entry.cell); retainedEntries.add(entry); } // CHANGE
+                else { if (!allowDraftStorage()) { entry.draft.cancel(); entry.comments.discard(); } removeEntry(entry); } // CHANGE
             } // NEW
             for (const entry of Array.from(retainedEntries)) if (entry.user === currentUser && !entries.has(entry.cell)) { retainedEntries.delete(entry); entries.set(entry.cell, entry); } // NEW: a deleted original still exposes its retained draft when its author returns.
             for (const cell of selected) { const preferences = getPreferences(cell); if (preferences.visible && !entries.has(cell) && (hasContent(cell) || hasCommentDraft(cell) || root.TrellisDetailsComments.hasPendingAction(graph, preferenceIdentity(cell)))) createEntry(cell); } // CHANGE
@@ -334,7 +338,6 @@
             for (const [cell, badge] of badges) { const entry = entries.get(cell); badge.setAttribute('aria-expanded', String(!!entry && !entry.panel.hidden)); } // CHANGE: announce the final panel state after creation or removal in this refresh.
         } // NEW
         function requestRefresh() { if (!disposed && refreshTimer == null) refreshTimer = root.setTimeout(refresh, 0); } // NEW
-        root.TrellisEditingHolds?.defineRecoveryAdapter('object-details', (_draft, cell) => open(cell, true)); // NEW
         function open(cell, transitionResolved = false) { // CHANGE
             if (!transitionResolved && root.Trellis?.sharing?.transitionEditor && !entries.has(core.detailsOwner(cell, model()))) return root.Trellis.sharing.transitionEditor(() => open(cell, true)); // CHANGE
             cell = core.detailsOwner(cell, model()); if (!cell) return; // NEW
@@ -438,7 +441,7 @@
             if (target.element.contains(event.target) || event.target.closest('.trellis-object-details,.geToolbarContainer,.mxPopupMenu,.geDialog')) return; // NEW
             flushAll(); toolbar.deactivate(); // NEW
         }, true); // NEW
-        listen(root, 'beforeunload', event => { if (!flushAll() || [...entries.values(), ...retainedEntries].some(entry => entry.draft.dirty() || entry.comments.needsUnloadWarning())) { event.preventDefault(); event.returnValue = ''; } }, true); // CHANGE: warn when private work could not be retained durably.
+        listen(root, 'beforeunload', event => { if (allowDraftStorage() && (!flushAll() || [...entries.values(), ...retainedEntries].some(entry => entry.draft.dirty() || entry.comments.needsUnloadWarning()))) { event.preventDefault(); event.returnValue = ''; } }, true); // CHANGE: Electron owns the deliberate garden close decision.
         function destroy() { // NEW
             if (disposed) return; flushAll(); disposed = true; if (refreshTimer != null) clearTimeout(refreshTimer); // NEW
             for (const entry of [...entries.values(), ...retainedEntries]) removeEntry(entry); toolbar.destroy(); // NEW
@@ -446,19 +449,12 @@
         } // NEW
         listen(graph, mxEvent.DESTROY, destroy); // NEW
         graph.__trellisObjectDetails = { open, refresh, flush: flushAll, exportProjection, createExportGraph, destroy,
-            freezeHolds(keys, reason) { // CHANGE
-                const result = []; // CHANGE
+            discardHolds(keys) { // CHANGE
                 const rejected = new Set(keys); // CHANGE: page-scoped IDs can repeat in different pages.
                 const affected = entry => { let cell = entry.cell; while (cell) { if (rejected.has(JSON.stringify([entry.page, String(cell.id)])) || rejected.has(JSON.stringify(['', String(cell.id)]))) return true; cell = entry.model.getParent(cell); } return rejected.has('*'); }; // NEW
-                for (const entry of [...entries.values(), ...retainedEntries]) if (affected(entry)) {
-                    if (!entry.frozen) { // CHANGE
-                        entry.frozenCapture = { kind: 'details', targets: [JSON.stringify([entry.page, String(entry.cell.id)])], objectId: String(entry.cell.id), html: entry.editor.innerHTML, comments: entry.comments?.snapshot() }; // CHANGE
-                        entry.frozen = true; entry.error = reason; entry.draft.cancel(); entry.comments?.freeze(); toolbar.deactivate(); entry.editor.contentEditable = 'false'; // CHANGE
-                        const close = makeButton('Close', 'Close retained details', () => removeEntry(entry)); close.dataset.trellisReviewAllow = ''; entry.panel.appendChild(close); // CHANGE
-                    } // CHANGE
-                    result.push({ element: entry.panel, draft: entry.frozenCapture }); // CHANGE
-                }
-                return result; // CHANGE
+                for (const entry of [...entries.values(), ...retainedEntries]) if (!entry.editHold && affected(entry)) { // CHANGE: registered editors have their own discard lifecycle.
+                    entry.frozen = true; entry.draft.cancel(); entry.comments.discard(); removeEntry(entry); // CHANGE
+                } // CHANGE
             }
         }; // CHANGE
         function registerMenu() { // NEW

@@ -156,8 +156,8 @@
                     graph.__trellisSharing?.showBlockedEdit?.({ ...error, message: error.message, targets: rejectedTargets }, options.editor?.element?.()); // CHANGE
                 } // CHANGE
                 try { restoreCommit(owner, error); } catch (rollbackError) { // CHANGE
-                    captureFailure = new Error('Editor rollback failed. Saving is blocked until the diagram is reopened or recovered: ' + rollbackError.message); captureFailure.cause = rollbackError; // CHANGE
-                    try { (options.recoveryEditor || options.editor)?.freeze?.(captureFailure.message); graph.__trellisSharing?.retainFailedCommit?.(captureFailure.message); } catch (preservationError) { root.console?.error('Failed to preserve the frozen editor', preservationError); } // CHANGE: preservation failure cannot release quarantine or replace the original operation error.
+                    captureFailure = new Error('Editor rollback failed. Open the latest saved version before saving again. ' + rollbackError.message); captureFailure.cause = rollbackError; // CHANGE
+                    try { (options.recoveryEditor || options.editor)?.freeze?.(captureFailure.message); graph.__trellisSharing?.retainFailedCommit?.(captureFailure.message); } catch (notificationError) { root.console?.error('Failed to show that editing is blocked', notificationError); } // CHANGE: notification failure cannot release quarantine or replace the original operation error.
                     error.rollbackError = rollbackError; // CHANGE
                 } // CHANGE
                 throw error; // CHANGE

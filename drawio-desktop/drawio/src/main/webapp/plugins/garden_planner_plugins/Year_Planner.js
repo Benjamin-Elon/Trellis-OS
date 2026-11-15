@@ -4404,9 +4404,8 @@ Draw.loadPlugin(function (ui) {
             session.holdLost = false; // NEW
             const plannerPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             const plannerHold = window.Trellis?.sharing?.registerEditor?.({ // NEW
-                recovery: { id: 'year-plan', context: { year: currentYear }, fields: () => ({ plan: card.querySelectorAll('[data-year-plan-field]') }), groups: [['plan']], capture: () => ({ year: currentYear, plan: PlanSchema.serializeForPersistence(plan) }), apply: draft => { const restored = PlanSchema.normalizeForRuntime(JSON.parse(JSON.stringify(draft.plan)), currentYear); Object.keys(plan).forEach(key => delete plan[key]); Object.assign(plan, restored); refreshDerived(); renderSelectedEditor(); renderFooter(); } }, // NEW
+                 // NEW
                 kind: 'year-planner', title: 'Year plan', isDirty: () => !!state.baselineSnapshot && YearPlanDashboard.isDirty(state, plan), targets: [JSON.stringify([plannerPage, cellStableId(moduleCell)])], // NEW
-                resume() { session.holdLost = false; state.extraDiagnostics = []; renderFooter(); }, reopen: cell => openPlanModal(cell, currentYear, { editTransitionResolved: true }), // CHANGE
                 element: () => card, freeze() { session.holdLost = true; if (refreshTimer) clearTimeout(refreshTimer); pendingRefreshOptions = null; addCropOptionsLoadVersion++; nutritionLoadVersion++; session.expiredHarvestRequestVersion = harvestRequestVersion++; }, // CHANGE: expire outstanding suggestions before another editing generation can resume.
                 capture: () => ({ pageId: plannerPage, objectId: cellStableId(moduleCell), year: currentYear, plan: PlanSchema.serializeForPersistence(plan), fields: [...card.querySelectorAll('[data-year-plan-field]')].map(field => ({ field: field.dataset.yearPlanField, value: field.value, checked: field.checked })) }), // CHANGE
                 save: navigation => withPlannerHold(() => commitCurrent(navigation?.explicit === true && navigation.closeAfter === true, navigation?.explicit === true ? navigation.requireCommit === true : navigation?.closeAfter === false, navigation?.quickstartCapture)), // CHANGE: explicit saves retain their original guidance context across hold acquisition.
@@ -4477,18 +4476,18 @@ Draw.loadPlugin(function (ui) {
                     saveCollapsePreferences(); // NEW
                 } // NEW
             }; // NEW
-            card.style.cssText = "position:relative;width:1180px;max-width:97vw;height:92vh;background:#fff;border:1px solid #777;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;font:12px Arial,sans-serif;"; // CHANGE: card-local overlay positioning needs a containing block.
+            card.style.cssText = "position:relative;width:1180px;max-width:97vw;height:92vh;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#777);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;font:12px Arial,sans-serif;"; // CHANGE: card-local overlay positioning needs a containing block.
             const style = document.createElement("style");
             style.textContent = `
-                .yp-modal-card{--yp-primary:${YP_COLORS.primary};--yp-primary-bg:${YP_COLORS.primaryBg};--yp-primary-soft:${YP_COLORS.primarySoft};--yp-primary-dark:${YP_COLORS.primaryDark};--yp-success:${YP_COLORS.success};--yp-success-bg:${YP_COLORS.successBg};--yp-danger:${YP_COLORS.danger};--yp-danger-bg:${YP_COLORS.dangerBg};--yp-warning:${YP_COLORS.warning};--yp-warning-bg:${YP_COLORS.warningBg};--yp-neutral-900:${YP_COLORS.neutral900};--yp-neutral-700:${YP_COLORS.neutral700};--yp-neutral-500:${YP_COLORS.neutral500};--yp-neutral-300:${YP_COLORS.neutral300};--yp-neutral-100:${YP_COLORS.neutral100}}
+                .yp-modal-card{--yp-primary:var(--trellis-blue,${YP_COLORS.primary});--yp-primary-bg:var(--trellis-blue-soft,${YP_COLORS.primaryBg});--yp-primary-soft:var(--trellis-blue-soft,${YP_COLORS.primarySoft});--yp-primary-dark:var(--trellis-blue,${YP_COLORS.primaryDark});--yp-success:var(--trellis-green,${YP_COLORS.success});--yp-success-bg:var(--trellis-green-soft,${YP_COLORS.successBg});--yp-danger:var(--trellis-red,${YP_COLORS.danger});--yp-danger-bg:var(--trellis-red-soft,${YP_COLORS.dangerBg});--yp-warning:var(--trellis-warning,${YP_COLORS.warning});--yp-warning-bg:var(--trellis-warning-soft,${YP_COLORS.warningBg});--yp-neutral-900:var(--trellis-surface-ink,${YP_COLORS.neutral900});--yp-neutral-700:var(--trellis-surface-muted,${YP_COLORS.neutral700});--yp-neutral-500:var(--trellis-surface-muted,${YP_COLORS.neutral500});--yp-neutral-300:var(--trellis-surface-border,${YP_COLORS.neutral300});--yp-neutral-100:var(--trellis-surface-inset,${YP_COLORS.neutral100})}
                 .yp-dashboard-grid{display:grid;grid-template-columns:minmax(340px,32%) minmax(0,1fr);gap:12px;align-items:start}
                 .yp-scroll-body > * + *{margin-top:10px}
-                .yp-strip-box{box-sizing:border-box;border:1px solid var(--yp-neutral-300);border-radius:8px;background:#fff;overflow:hidden}
+                .yp-strip-box{box-sizing:border-box;border:1px solid var(--yp-neutral-300);border-radius:8px;background:var(--trellis-surface-base,#fff);overflow:hidden}
                 .yp-strip-header{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px 9px 10px;border:0;background:var(--yp-neutral-100);cursor:pointer;text-align:left;font:12px Arial,sans-serif}
                 .yp-strip-title{flex:0 0 auto;font-weight:700;font-size:13px}
                 .yp-strip-controls{flex:0 0 auto;display:flex;align-items:center;gap:8px} /* CHANGE */
                 .yp-strip-summary{flex:1 1 auto;min-width:0;color:var(--yp-neutral-700);overflow-wrap:anywhere}
-                .yp-strip-toggle{flex:0 0 auto;margin-left:auto;padding-left:4px;color:#333;white-space:nowrap;text-align:right}
+                .yp-strip-toggle{flex:0 0 auto;margin-left:auto;padding-left:4px;color:var(--trellis-surface-ink,#333);white-space:nowrap;text-align:right}
                 .yp-strip-details{box-sizing:border-box;padding:10px;border-top:1px solid var(--yp-neutral-300)}
                 .yp-field-grid{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px}
                 .yp-derived-totals{display:grid;grid-template-columns:repeat(3,minmax(110px,1fr));gap:8px;margin-top:12px}
@@ -4502,7 +4501,7 @@ Draw.loadPlugin(function (ui) {
                 .yp-crop-timeline-legend-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
                 .yp-crop-timeline-legend-swatch{box-sizing:border-box;display:inline-block;width:14px;height:9px;border-radius:2px}
                 .yp-crop-timeline-legend-swatch-demand{border:1px solid #c59b18;background:#ffd95a}
-                .yp-crop-timeline-legend-swatch-harvest{border:2px solid #0c3f1a;background:#fff}
+                .yp-crop-timeline-legend-swatch-harvest{border:2px solid #0c3f1a;background:var(--trellis-surface-base,#fff)}
                 .yp-crop-timeline-legend-swatch-inventory{border:1px solid #4f8b57;background:#62a96b}
                 .yp-harvest-timeline{display:grid;grid-template-columns:repeat(52,minmax(4px,1fr));gap:2px;align-items:end;min-height:70px;padding-top:16px;padding-bottom:16px}
                 .yp-harvest-week{position:relative;display:flex;align-items:flex-end;min-width:4px;min-height:38px}
@@ -4520,13 +4519,13 @@ Draw.loadPlugin(function (ui) {
                 .yp-crop-timeline-bar-demand{border:1px solid #c59b18;background:#ffd95a}
                 .yp-crop-timeline-bar-harvest{border:2px solid #0c3f1a;background:transparent;box-shadow:inset 0 0 0 1px rgba(12,63,26,.36),0 0 0 1px rgba(255,255,255,.78)}
                 .yp-crop-timeline-bar-inventory{border:1px solid #4f8b57;background:#62a96b}
-                .yp-crop-timeline-details-popover{position:absolute;z-index:6;left:50%;top:-8px;transform:translate(-50%,-100%);box-sizing:border-box;width:320px;max-width:min(84vw,360px);max-height:280px;overflow:auto;padding:9px;border:1px solid var(--yp-neutral-700);border-radius:7px;background:#fff;color:var(--yp-neutral-900);box-shadow:0 8px 22px rgba(0,0,0,.22);font:12px Arial,sans-serif;text-align:left}
-                .yp-crop-timeline-details-popover::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%) rotate(45deg);width:8px;height:8px;border-right:1px solid var(--yp-neutral-700);border-bottom:1px solid var(--yp-neutral-700);background:#fff}
+                .yp-crop-timeline-details-popover{position:absolute;z-index:6;left:50%;top:-8px;transform:translate(-50%,-100%);box-sizing:border-box;width:320px;max-width:min(84vw,360px);max-height:280px;overflow:auto;padding:9px;border:1px solid var(--yp-neutral-700);border-radius:7px;background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);box-shadow:0 8px 22px rgba(0,0,0,.22);font:12px Arial,sans-serif;text-align:left}
+                .yp-crop-timeline-details-popover::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%) rotate(45deg);width:8px;height:8px;border-right:1px solid var(--yp-neutral-700);border-bottom:1px solid var(--yp-neutral-700);background:var(--trellis-surface-base,#fff)}
                 .yp-crop-timeline-details-title{font-weight:700;font-size:13px;margin-bottom:2px}
                 .yp-crop-timeline-details-week{color:var(--yp-neutral-700);font-size:11px;margin-bottom:8px}
                 .yp-crop-timeline-details-section + .yp-crop-timeline-details-section{margin-top:8px;padding-top:7px;border-top:1px solid var(--yp-neutral-300)}
                 .yp-crop-timeline-details-heading{font-size:11px;font-weight:700;color:var(--yp-neutral-700);margin-bottom:4px}
-                .yp-crop-timeline-details-row{display:block;width:100%;box-sizing:border-box;margin:2px 0;padding:5px 6px;border:0;border-radius:5px;background:#fff;text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif}
+                .yp-crop-timeline-details-row{display:block;width:100%;box-sizing:border-box;margin:2px 0;padding:5px 6px;border:0;border-radius:5px;background:var(--trellis-surface-base,#fff);text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif}
                 .yp-crop-timeline-details-action{cursor:pointer}
                 .yp-crop-timeline-details-action:hover,.yp-crop-timeline-details-action:focus{background:var(--yp-primary-bg);outline:1px solid var(--yp-primary)}
                 .yp-crop-timeline-details-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -4534,8 +4533,8 @@ Draw.loadPlugin(function (ui) {
                 .yp-harvest-marker{position:absolute;left:50%;top:-13px;bottom:0;width:0;border-left:2px solid #7a3f12;transform:translateX(-1px);pointer-events:auto;outline:none}
                 .yp-harvest-marker::before{content:attr(data-label);position:absolute;top:-1px;left:50%;transform:translateX(-50%);min-width:12px;height:12px;line-height:12px;border-radius:6px;background:#7a3f12;color:#fff;font-size:9px;font-weight:700;text-align:center}
                 .yp-harvest-marker:focus-visible::before{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--yp-primary)}
-                .yp-harvest-marker-popover{display:none;position:absolute;left:50%;top:-8px;transform:translate(-50%,-100%);z-index:3;min-width:132px;box-sizing:border-box;padding:5px 7px;border:1px solid var(--yp-neutral-700);border-radius:5px;background:#fff;color:var(--yp-neutral-900);box-shadow:0 5px 14px rgba(0,0,0,.18);font-size:10px;font-weight:700;line-height:1.35;white-space:pre;pointer-events:none;text-align:left}
-                .yp-harvest-marker-popover::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%) rotate(45deg);width:8px;height:8px;border-right:1px solid var(--yp-neutral-700);border-bottom:1px solid var(--yp-neutral-700);background:#fff}
+                .yp-harvest-marker-popover{display:none;position:absolute;left:50%;top:-8px;transform:translate(-50%,-100%);z-index:3;min-width:132px;box-sizing:border-box;padding:5px 7px;border:1px solid var(--yp-neutral-700);border-radius:5px;background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);box-shadow:0 5px 14px rgba(0,0,0,.18);font-size:10px;font-weight:700;line-height:1.35;white-space:pre;pointer-events:none;text-align:left}
+                .yp-harvest-marker-popover::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%) rotate(45deg);width:8px;height:8px;border-right:1px solid var(--yp-neutral-700);border-bottom:1px solid var(--yp-neutral-700);background:var(--trellis-surface-base,#fff)}
                 .yp-harvest-marker:hover .yp-harvest-marker-popover,.yp-harvest-marker:focus .yp-harvest-marker-popover{display:block}
                 .yp-harvest-marker-start{border-left-color:#1f5f99}
                 .yp-harvest-marker-start::before{background:#1f5f99}
@@ -4545,12 +4544,12 @@ Draw.loadPlugin(function (ui) {
                 .yp-harvest-marker-combined::before{background:#5c4a8a;min-width:22px}
                 .yp-harvest-empty{color:var(--yp-neutral-700);font-size:11px}
                 .yp-harvest-empty-note{grid-column:1/-1;margin-bottom:2px}
-                .yp-yield-hint{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:#666;font-size:11px;margin-top:4px}
-                .yp-package-row{display:grid;grid-template-columns:repeat(4,minmax(88px,1fr)) auto;gap:8px;align-items:end;padding:8px;border:1px solid #e1e1e1;border-radius:7px;background:#fcfcfc}
+                .yp-yield-hint{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--trellis-surface-muted,#666);font-size:11px;margin-top:4px}
+                .yp-package-row{display:grid;grid-template-columns:repeat(4,minmax(88px,1fr)) auto;gap:8px;align-items:end;padding:8px;border:1px solid var(--trellis-surface-border,#e1e1e1);border-radius:7px;background:var(--trellis-surface-base,#fcfcfc)}
                 .yp-package-field{display:flex;flex-direction:column;gap:4px;min-width:0}
-                .yp-package-title{font-weight:700;color:#555}
+                .yp-package-title{font-weight:700;color:var(--trellis-surface-muted,#555)}
                 .yp-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-                .yp-disabled-area{opacity:.62;background:#f6f6f6} /* CHANGE */
+                .yp-disabled-area{opacity:.62;background:var(--trellis-surface-inset,#f6f6f6)} /* CHANGE */
                 .yp-enabled-toggle{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--yp-neutral-900);cursor:pointer;white-space:nowrap} /* CHANGE */
                 .yp-crop-select-shell{position:relative;display:inline-block;vertical-align:middle;min-width:0} /* CHANGE */
                 .yp-crop-select-shell select{position:relative;z-index:1;width:100%;color:transparent;background:transparent} /* CHANGE */
@@ -4558,22 +4557,22 @@ Draw.loadPlugin(function (ui) {
                 .yp-crop-select-display{position:absolute;z-index:0;left:7px;right:24px;top:50%;transform:translateY(-50%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--yp-neutral-900);pointer-events:none} /* CHANGE */
                 .yp-crop-select-shell select:disabled + .yp-crop-select-display{color:var(--yp-neutral-500)} /* CHANGE */
                 .yp-line{display:grid;grid-template-columns:minmax(70px,1fr) 120px 150px 150px auto;gap:8px;align-items:center}
-                .yp-demand-channel{border:1px solid #d5d5d5;border-radius:7px;background:#fff;overflow:hidden}
-                .yp-demand-channel-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;background:#f8f8f8}
+                .yp-demand-channel{border:1px solid var(--trellis-surface-border,#d5d5d5);border-radius:7px;background:var(--trellis-surface-base,#fff);overflow:hidden}
+                .yp-demand-channel-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;background:var(--trellis-surface-base,#f8f8f8)}
                 .yp-demand-channel-summary{flex:1 1 360px;color:var(--yp-neutral-700);overflow-wrap:anywhere}
                 .yp-demand-channel-details{padding:9px;border-top:1px solid var(--yp-neutral-300)}
-                .yp-demand-line-shell{border:1px solid #e1e1e1;border-radius:6px;background:#fcfcfc;overflow:hidden}
-                .yp-demand-line-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 8px;background:#fff}
+                .yp-demand-line-shell{border:1px solid var(--trellis-surface-border,#e1e1e1);border-radius:6px;background:var(--trellis-surface-base,#fcfcfc);overflow:hidden}
+                .yp-demand-line-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 8px;background:var(--trellis-surface-base,#fff)}
                 .yp-demand-line-summary{flex:1 1 320px;min-width:0;color:var(--yp-neutral-700);overflow-wrap:anywhere}
                 .yp-demand-line-toggle{min-width:30px;padding-left:0!important;padding-right:0!important;text-align:center} /* CHANGE */
-                .yp-demand-line{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:8px;padding:9px;border:1px solid #e1e1e1;border-radius:6px;background:#fcfcfc}
+                .yp-demand-line{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr));gap:8px;padding:9px;border:1px solid var(--trellis-surface-border,#e1e1e1);border-radius:6px;background:var(--trellis-surface-base,#fcfcfc)}
                 .yp-demand-line-details{border:0;border-top:1px solid var(--yp-neutral-300);border-radius:0}
-                .yp-picker-layer{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.62);padding:16px} /* CHANGE */
-                .yp-picker-dialog{box-sizing:border-box;width:min(720px,94vw);max-height:76vh;display:flex;flex-direction:column;border:1px solid var(--yp-neutral-500);border-radius:8px;background:#fff;box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden} /* CHANGE */
+                .yp-picker-layer{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 62%,transparent);padding:16px} /* CHANGE */
+                .yp-picker-dialog{box-sizing:border-box;width:min(720px,94vw);max-height:76vh;display:flex;flex-direction:column;border:1px solid var(--yp-neutral-500);border-radius:8px;background:var(--trellis-surface-base,#fff);box-shadow:0 10px 28px rgba(0,0,0,.22);overflow:hidden} /* CHANGE */
                 .yp-picker-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--yp-neutral-300);background:var(--yp-neutral-100)} /* CHANGE */
                 .yp-picker-title{font-weight:700;font-size:13px;color:var(--yp-neutral-900)} /* CHANGE */
                 .yp-picker-body{padding:10px 12px;overflow:auto;min-height:220px} /* CHANGE */
-                .yp-picker-search{width:100%;box-sizing:border-box;margin-bottom:9px;padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:12px Arial,sans-serif} /* CHANGE */
+                .yp-picker-search{width:100%;box-sizing:border-box;margin-bottom:9px;padding:6px 8px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;font:12px Arial,sans-serif} /* CHANGE */
                 .yp-picker-tree{display:flex;flex-direction:column;gap:2px} /* CHANGE */
                 .yp-picker-row{display:grid;grid-template-columns:20px 20px minmax(0,1fr) auto;gap:5px;align-items:center;min-height:25px;border-radius:5px;padding:2px 5px;color:var(--yp-neutral-900)} /* CHANGE */
                 .yp-picker-row[data-disabled="true"]{color:var(--yp-neutral-500)} /* CHANGE */
@@ -4583,23 +4582,23 @@ Draw.loadPlugin(function (ui) {
                 .yp-picker-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* CHANGE */
                 .yp-picker-meta{color:var(--yp-neutral-700);font-size:11px;white-space:nowrap} /* CHANGE */
                 .yp-picker-empty{padding:14px;text-align:center;color:var(--yp-neutral-700)} /* CHANGE */
-                .yp-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--yp-neutral-300);background:#fff} /* CHANGE */
+                .yp-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--yp-neutral-300);background:var(--trellis-surface-base,#fff)} /* CHANGE */
                 .yp-picker-warning{color:var(--yp-danger);font-weight:700} /* CHANGE */
                 .yp-package-transfer-dialog{width:min(920px,96vw)} /* CHANGE */
                 .yp-package-transfer-summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;color:var(--yp-neutral-700);font-size:11px;font-weight:700} /* CHANGE */
                 .yp-package-transfer-panes{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start} /* CHANGE */
-                .yp-package-transfer-pane{min-width:0;border:1px solid var(--yp-neutral-300);border-radius:7px;background:#fff;overflow:hidden} /* CHANGE */
+                .yp-package-transfer-pane{min-width:0;border:1px solid var(--yp-neutral-300);border-radius:7px;background:var(--trellis-surface-base,#fff);overflow:hidden} /* CHANGE */
                 .yp-package-transfer-pane-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-bottom:1px solid var(--yp-neutral-300);background:var(--yp-neutral-100);font-weight:700} /* CHANGE */
                 .yp-picker-dialog[data-year-plan-crop-transfer] .yp-package-transfer-pane-head{flex-wrap:wrap} /* CHANGE: longer crop/variety totals can wrap without crowding bulk actions. */
                 .yp-package-transfer-list{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto;padding:7px} /* CHANGE */
                 .yp-package-transfer-crop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 1px;color:var(--yp-neutral-700);font-size:11px;font-weight:700} /* CHANGE */
-                .yp-package-transfer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center;min-height:30px;padding:4px 6px;border-radius:5px;background:#fff} /* CHANGE */
+                .yp-package-transfer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center;min-height:30px;padding:4px 6px;border-radius:5px;background:var(--trellis-surface-base,#fff)} /* CHANGE */
                 .yp-package-transfer-row:hover{background:var(--yp-neutral-100)} /* CHANGE */
                 .yp-package-transfer-row[data-pending="true"]{background:var(--yp-warning-bg)} /* CHANGE */
                 .yp-package-transfer-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* CHANGE */
                 .yp-package-transfer-meta{color:var(--yp-neutral-700);font-size:10px;white-space:nowrap} /* CHANGE */
                 .yp-package-transfer-empty{padding:12px;text-align:center;color:var(--yp-neutral-700)} /* CHANGE */
-                .yp-header-main{padding:10px 12px 8px;border-bottom:1px solid var(--yp-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff}
+                .yp-header-main{padding:10px 12px 8px;border-bottom:1px solid var(--yp-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--trellis-surface-base,#fff)}
                 .yp-secondary-toolbar{padding:7px 12px;border-bottom:1px solid var(--yp-neutral-300);display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--yp-neutral-100)}
                 .yp-header-status{color:var(--yp-neutral-700);font-weight:700}
                 .yp-plan-hero{padding:8px;border:1px solid var(--yp-neutral-300);border-radius:8px;background:linear-gradient(180deg,#fff,var(--yp-neutral-100))}
@@ -4607,7 +4606,7 @@ Draw.loadPlugin(function (ui) {
                 .yp-plan-hero-title{font-size:16px;font-weight:700;color:var(--yp-neutral-900)}
                 .yp-plan-hero-sub{display:none}
                 .yp-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:6px}
-                .yp-kpi-tile{border:1px solid var(--yp-neutral-300);border-radius:6px;background:#fff;padding:6px 7px;min-width:0}
+                .yp-kpi-tile{border:1px solid var(--yp-neutral-300);border-radius:6px;background:var(--trellis-surface-base,#fff);padding:6px 7px;min-width:0}
                 .yp-kpi-tile[data-tone="primary"]{border-color:var(--yp-primary-soft);background:var(--yp-primary-bg)}
                 .yp-kpi-tile[data-tone="success"]{border-color:var(--yp-success);background:var(--yp-success-bg)}
                 .yp-kpi-tile[data-tone="danger"]{border-color:var(--yp-danger);background:var(--yp-danger-bg)}
@@ -4615,7 +4614,7 @@ Draw.loadPlugin(function (ui) {
                 .yp-kpi-label{color:var(--yp-neutral-700);font-size:10px;font-weight:700;text-transform:uppercase}
                 .yp-kpi-value{margin-top:3px;font-size:13px;font-weight:700;color:var(--yp-neutral-900);white-space:normal}
                 .yp-chip-row{display:flex;flex-wrap:wrap;gap:4px 5px;align-items:center}
-                .yp-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid var(--yp-neutral-300);border-radius:999px;background:#fff;color:var(--yp-neutral-900);font:11px Arial,sans-serif;white-space:nowrap}
+                .yp-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid var(--yp-neutral-300);border-radius:999px;background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);font:11px Arial,sans-serif;white-space:nowrap}
                 .yp-chip strong{font-weight:700}
                 .yp-chip[data-tone="primary"]{border-color:var(--yp-primary-soft);background:var(--yp-primary-bg);color:var(--yp-primary-dark)}
                 .yp-chip[data-tone="success"]{border-color:var(--yp-success);background:var(--yp-success-bg);color:var(--yp-success)}
@@ -4623,10 +4622,10 @@ Draw.loadPlugin(function (ui) {
                 .yp-chip[data-tone="warning"]{border-color:var(--yp-warning);background:var(--yp-warning-bg);color:var(--yp-warning)}
                 .yp-chip[data-clickable="true"]{cursor:pointer}
                 .yp-diagnostics-wrap{display:inline-flex;align-items:center;gap:4px;position:relative}
-                .yp-diagnostics-trigger{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1px solid var(--yp-danger);border-radius:50%;background:#fff;color:var(--yp-danger);font:700 12px Arial,sans-serif;cursor:pointer}
+                .yp-diagnostics-trigger{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1px solid var(--yp-danger);border-radius:50%;background:var(--trellis-surface-base,#fff);color:var(--yp-danger);font:700 12px Arial,sans-serif;cursor:pointer}
                 .yp-diagnostics-trigger[data-tone="warning"]{border-color:var(--yp-warning);color:var(--yp-warning)} /* CHANGE */
                 .yp-diagnostics-layer{position:absolute;inset:0;z-index:4;pointer-events:none}
-                .yp-diagnostics-popover{position:absolute;z-index:2;min-width:230px;max-width:320px;padding:7px;border:1px solid var(--yp-danger);border-radius:7px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.18);color:var(--yp-neutral-900);pointer-events:auto}
+                .yp-diagnostics-popover{position:absolute;z-index:2;min-width:230px;max-width:320px;padding:7px;border:1px solid var(--yp-danger);border-radius:7px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.18);color:var(--yp-neutral-900);pointer-events:auto}
                 .yp-diagnostics-popover[data-tone="warning"]{border-color:var(--yp-warning);max-width:360px;max-height:220px;overflow:auto} /* CHANGE */
                 .yp-diagnostics-popover[data-tone="danger"]{border-color:var(--yp-danger);max-width:360px;max-height:240px;overflow:auto} /* CHANGE */
                 .yp-diagnostics-popover[hidden]{display:none}
@@ -4642,19 +4641,19 @@ Draw.loadPlugin(function (ui) {
                 .yp-diagnostics-section-cue{flex:0 0 auto;color:var(--yp-neutral-700)} /* NEW */
                 .yp-diagnostics-section-body{padding-top:3px} /* NEW */
                 .yp-diagnostics-section-body[hidden]{display:none} /* NEW */
-                .yp-diagnostics-item{display:block;width:100%;padding:5px 6px;border:0;border-radius:5px;background:#fff;text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif;cursor:pointer}
+                .yp-diagnostics-item{display:block;width:100%;padding:5px 6px;border:0;border-radius:5px;background:var(--trellis-surface-base,#fff);text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif;cursor:pointer}
                 .yp-diagnostics-item:hover,.yp-diagnostics-item:focus{background:var(--yp-danger-bg);outline:1px solid var(--yp-danger)}
                 .yp-diagnostics-popover[data-tone="warning"] .yp-diagnostics-item:hover,.yp-diagnostics-popover[data-tone="warning"] .yp-diagnostics-item:focus{background:var(--yp-warning-bg);outline:1px solid var(--yp-warning)} /* CHANGE */
-                .yp-diagnostics-message{display:block;width:100%;box-sizing:border-box;padding:6px 7px;border-radius:5px;background:#fff;text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif;line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* CHANGE */
+                .yp-diagnostics-message{display:block;width:100%;box-sizing:border-box;padding:6px 7px;border-radius:5px;background:var(--trellis-surface-base,#fff);text-align:left;color:var(--yp-neutral-900);font:12px Arial,sans-serif;line-height:1.35;white-space:normal;overflow-wrap:anywhere} /* CHANGE */
                 .yp-diagnostics-message + .yp-diagnostics-message{margin-top:3px;border-top:1px solid var(--yp-neutral-300)} /* CHANGE */
                 .yp-diagnostics-item-source{display:block;margin-top:2px;color:var(--yp-neutral-700);font-size:10px;font-weight:700} /* CHANGE */
                 .yp-field-highlight{outline:2px solid var(--yp-danger)!important;outline-offset:2px}
                 .yp-target-highlight{outline:2px solid var(--yp-warning)!important;outline-offset:2px;background:var(--yp-warning-bg)!important} /* CHANGE */
                 .yp-attention-strip{display:none;margin-top:6px;padding:6px;border:1px solid var(--yp-warning);border-radius:6px;background:var(--yp-warning-bg)}
                 .yp-attention-title{font-weight:700;margin-bottom:4px;color:var(--yp-neutral-900)}
-                .yp-crop-search{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:12px Arial,sans-serif} /* CHANGE */
-                .yp-crop-search-wrap{padding:8px 10px;border-bottom:1px solid #eee;background:#fff} /* CHANGE */
-                .yp-crop-card{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;min-height:34px;border:0;border-bottom:1px solid #eee;background:#fff;padding:6px 10px;text-align:left;cursor:pointer;width:100%;overflow-wrap:anywhere} /* CHANGE */
+                .yp-crop-search{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;font:12px Arial,sans-serif} /* CHANGE */
+                .yp-crop-search-wrap{padding:8px 10px;border-bottom:1px solid var(--trellis-surface-border,#eee);background:var(--trellis-surface-base,#fff)} /* CHANGE */
+                .yp-crop-card{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;min-height:34px;border:0;border-bottom:1px solid var(--trellis-surface-border,#eee);background:var(--trellis-surface-base,#fff);padding:6px 10px;text-align:left;cursor:pointer;width:100%;overflow-wrap:anywhere} /* CHANGE */
                 .yp-crop-card[data-selected="true"]{background:var(--yp-primary-bg);box-shadow:inset 3px 0 0 var(--yp-primary)}
                 .yp-crop-card-name{min-width:0;font-weight:700;font-size:13px;color:var(--yp-neutral-900);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* CHANGE */
                 .yp-crop-card .yp-diagnostics-wrap{min-width:0;justify-content:flex-end;flex-wrap:nowrap} /* CHANGE */
@@ -4674,8 +4673,8 @@ Draw.loadPlugin(function (ui) {
                 .yp-crop-status-summary{margin:5px 0 8px;color:var(--yp-neutral-700);font-size:12px;line-height:1.5;white-space:pre-line} /* CHANGE */
                 .yp-crop-card-metrics{margin-top:7px;color:var(--yp-neutral-700);font-size:11px;line-height:1.5}
                 .yp-chart-legend{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:0 0 6px}
-                .yp-chart-legend-item{display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border:1px solid #aaa;border-radius:999px;background:#fff;color:var(--yp-neutral-900);cursor:pointer;font:12px Arial,sans-serif}
-                .yp-chart-legend-item[aria-pressed="false"]{opacity:.48;background:#f2f2f2;text-decoration:line-through}
+                .yp-chart-legend-item{display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border:1px solid var(--trellis-control-border,#aaa);border-radius:999px;background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);cursor:pointer;font:12px Arial,sans-serif}
+                .yp-chart-legend-item[aria-pressed="false"]{opacity:.48;background:var(--trellis-surface-inset,#f2f2f2);text-decoration:line-through}
                 .yp-chart-legend-swatch{position:relative;display:inline-block;flex:0 0 22px;width:22px;height:10px}
                 .yp-chart-legend-swatch[data-kind="line"]::before,.yp-chart-legend-swatch[data-kind="dashed-line"]::before{content:"";position:absolute;left:0;right:0;top:4px;border-top:2px solid var(--yp-series-color)}
                 .yp-chart-legend-swatch[data-kind="dashed-line"]::before{border-top-style:dashed}
@@ -4689,7 +4688,7 @@ Draw.loadPlugin(function (ui) {
                     .yp-line{display:flex;flex-wrap:wrap}
                     .yp-demand-line{grid-template-columns:1fr}
                     .yp-plan-check-grid{grid-template-columns:1fr!important}
-                }`;
+                }`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             card.appendChild(style);
 
             const header = document.createElement("div");
@@ -4726,7 +4725,7 @@ Draw.loadPlugin(function (ui) {
             sidebar.style.cssText = "overflow:hidden;"; // CHANGE: shared roles own surface colors and borders.
             sidebar.dataset.trellisSurface = "inset"; // NEW
             const sidebarHead = document.createElement("div");
-            sidebarHead.style.cssText = "padding:10px;font-weight:700;border-bottom:1px solid #eee;";
+            sidebarHead.style.cssText = "padding:10px;font-weight:700;border-bottom:1px solid var(--trellis-surface-border,#eee);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             sidebarHead.textContent = "Crops";
             sidebarHead.dataset.trellisSurface = "header"; // NEW
             const cropSearchWrap = document.createElement("div"); // CHANGE
@@ -4780,26 +4779,26 @@ Draw.loadPlugin(function (ui) {
             const cropFilterBadgeHost = document.createElement("span"); // CHANGE: selected planned crops can surface package setup warnings beside the selector.
             const planCheckSummary = document.createElement("div");
             planCheckSummary.className = "yp-plan-check-summary";
-            planCheckSummary.style.cssText = "display:flex;flex-wrap:wrap;gap:5px 14px;padding:7px 8px;margin-bottom:6px;border:1px solid #e0e0e0;border-radius:6px;background:#fafafa;";
+            planCheckSummary.style.cssText = "display:flex;flex-wrap:wrap;gap:5px 14px;padding:7px 8px;margin-bottom:6px;border:1px solid var(--trellis-surface-border,#e0e0e0);border-radius:6px;background:var(--trellis-surface-inset,#fafafa);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const chartLegend = document.createElement("div");
             chartLegend.className = "yp-chart-legend";
             chartLegend.setAttribute("role", "group");
             chartLegend.setAttribute("aria-label", "Chart series visibility");
             const chartLegendHelp = document.createElement("div");
             chartLegendHelp.className = "yp-chart-legend-help";
-            chartLegendHelp.style.cssText = "margin:-1px 0 6px;color:#666;font-size:11px;";
+            chartLegendHelp.style.cssText = "margin:-1px 0 6px;color:var(--trellis-surface-muted,#666);font-size:11px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             chartLegendHelp.textContent = "Toggle chart series. Plan Check calculations and totals are unchanged.";
             const canvas = document.createElement("canvas");
             canvas.width = 900;
             canvas.height = 240;
-            canvas.style.cssText = "width:100%;height:240px;border:1px solid #eee;";
+            canvas.style.cssText = "width:100%;height:240px;border:1px solid var(--trellis-surface-border,#eee);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const chartHiddenMessage = document.createElement("div");
             chartHiddenMessage.className = "yp-plan-chart-hidden-message";
-            chartHiddenMessage.style.cssText = "display:none;position:absolute;left:50%;top:62%;transform:translate(-50%,-50%);pointer-events:none;padding:6px 9px;border:1px solid #bbb;border-radius:5px;background:rgba(255,255,255,.94);color:#555;font-weight:700;";
+            chartHiddenMessage.style.cssText = "display:none;position:absolute;left:50%;top:62%;transform:translate(-50%,-50%);pointer-events:none;padding:6px 9px;border:1px solid var(--trellis-control-border,#bbb);border-radius:5px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 94%,transparent);color:var(--trellis-surface-muted,#555);font-weight:700;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             chartHiddenMessage.textContent = "All chart series hidden";
             const chartTooltip = document.createElement("div");
             chartTooltip.className = "yp-plan-chart-tooltip";
-            chartTooltip.style.cssText = "display:none;position:absolute;z-index:2;pointer-events:none;min-width:170px;padding:7px 8px;border:1px solid #777;border-radius:5px;background:rgba(255,255,255,.97);box-shadow:0 3px 12px rgba(0,0,0,.18);line-height:1.45;";
+            chartTooltip.style.cssText = "display:none;position:absolute;z-index:2;pointer-events:none;min-width:170px;padding:7px 8px;border:1px solid var(--trellis-control-border,#777);border-radius:5px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 97%,transparent);box-shadow:0 3px 12px rgba(0,0,0,.18);line-height:1.45;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const totalsBox = document.createElement("div");
             planCheckBox.setAttribute('data-trellis-quickstart', 'plan-review'); // CHANGE: review guidance targets the actual Plan Check section.
             selfSufficiencyBox.setAttribute('data-trellis-quickstart', 'plan-demand-self'); demandBox.setAttribute('data-trellis-quickstart', 'plan-demand-sales'); // NEW
@@ -4823,9 +4822,9 @@ Draw.loadPlugin(function (ui) {
             planCheckGrid.appendChild(totalsBox);
 
             const footer = document.createElement("div");
-            footer.style.cssText = "padding:9px 12px;border-top:1px solid #ccc;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;";
+            footer.style.cssText = "padding:9px 12px;border-top:1px solid var(--trellis-surface-border,#ccc);background:var(--trellis-surface-base,#fff);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const footerStatus = document.createElement("div");
-            footerStatus.style.color = "#555";
+            footerStatus.style.color = "var(--trellis-surface-muted,#555)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const footerActions = document.createElement("div");
             footerActions.className = "yp-row";
             const closePrompt = document.createElement("div");
@@ -4901,12 +4900,12 @@ Draw.loadPlugin(function (ui) {
                     window.Trellis.ui.applyButtonStyle(button, semanticVariant);
                 } else {
                     const styles = {
-                        add: "border:1px solid var(--yp-success);background:#fff;color:var(--yp-success);",
-                        open: "border:1px solid var(--yp-primary);background:#fff;color:var(--yp-primary);",
-                        close: "border:1px solid var(--yp-danger);background:#fff;color:var(--yp-danger);", // NEW
-                        neutral: "border:1px solid var(--yp-neutral-500);background:#fff;color:var(--yp-neutral-900);",
+                        add: "border:1px solid var(--yp-success);background:var(--trellis-surface-base,#fff);color:var(--yp-success);",
+                        open: "border:1px solid var(--yp-primary);background:var(--trellis-surface-base,#fff);color:var(--yp-primary);",
+                        close: "border:1px solid var(--yp-danger);background:var(--trellis-surface-base,#fff);color:var(--yp-danger);", // NEW
+                        neutral: "border:1px solid var(--yp-neutral-500);background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);",
                         danger: "border:1px solid var(--yp-danger);background:var(--yp-danger);color:#fff;" // CHANGE
-                    };
+                    }; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     button.style.cssText = `${styles[semanticVariant] || styles.neutral}border-radius:6px;cursor:pointer;padding:6px 10px;font:12px Arial,sans-serif;`;
                     button.setAttribute("data-trellis-button-variant", semanticVariant);
                 }
@@ -4928,7 +4927,7 @@ Draw.loadPlugin(function (ui) {
                 const input = document.createElement("input");
                 input.type = type;
                 if (value !== null && value !== undefined) input.value = String(value);
-                input.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box;";
+                input.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 if (width) input.style.width = `${width}px`;
                 return input;
             }
@@ -4956,7 +4955,7 @@ Draw.loadPlugin(function (ui) {
 
             function mkSelect(options, value, width) {
                 const select = document.createElement("select");
-                select.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box;";
+                select.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 if (width) select.style.width = `${width}px`;
                 for (const option of (options || [])) {
                     const element = document.createElement("option");
@@ -7055,7 +7054,7 @@ Draw.loadPlugin(function (ui) {
                 field.appendChild(control);
                 if (help) {
                     const note = document.createElement("span");
-                    note.style.cssText = "color:#666;font-size:11px;";
+                    note.style.cssText = "color:var(--trellis-surface-muted,#666);font-size:11px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     note.textContent = help;
                     field.appendChild(note);
                 }
@@ -7353,7 +7352,7 @@ Draw.loadPlugin(function (ui) {
                 closeDiagnosticsPopovers(null); // CHANGE: filter/selection rerenders remove popovers whose dot owners were detached.
                 if (!dashboard.cropMetrics.length) {
                     const empty = document.createElement("div");
-                    empty.style.cssText = "padding:16px;color:#666;";
+                    empty.style.cssText = "padding:16px;color:var(--trellis-surface-muted,#666);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     empty.textContent = "No crops in this plan.";
                     cropList.appendChild(empty);
                     return;
@@ -7362,7 +7361,7 @@ Draw.loadPlugin(function (ui) {
                 const visibleMetrics = dashboard.cropMetrics.filter(metric => cropMenuMetricMatches(metric, searchText)); // CHANGE
                 if (!visibleMetrics.length) { // CHANGE
                     const empty = document.createElement("div"); // CHANGE
-                    empty.style.cssText = "padding:16px;color:#666;"; // CHANGE
+                    empty.style.cssText = "padding:16px;color:var(--trellis-surface-muted,#666);"; // CHANGE
                     empty.textContent = "No matching crops."; // CHANGE
                     cropList.appendChild(empty); // CHANGE
                     return; // CHANGE
@@ -7800,7 +7799,7 @@ Draw.loadPlugin(function (ui) {
                     <div style="font-weight:700;margin:10px 0 6px;">Shortage weeks</div>
                     <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Week</th><th>Self demand</th><th>Self short</th><th>CSA demand</th><th>CSA short</th><th>Channel demand</th><th>Channel short</th></tr></thead><tbody>${shortageRows || '<tr><td colspan="7">No shortage weeks.</td></tr>'}</tbody></table>
                     <div style="margin-top:9px;"><strong>Value:</strong> Scope potential ${formatMoney(scopedRevenue.potentialRevenue)} | Scope fulfilled ${formatMoney(scopedRevenue.fulfilledRevenue)}. Self ${formatMoney(selfMetric.fulfilledGroceryValue)} | Sales ${formatMoney(dashboard.fulfilledRevenue)} | CSA ${formatMoney(dashboard.csaMetric && dashboard.csaMetric.fulfilledRevenue)}.</div>`;
-                for (const cell of totalsBox.querySelectorAll("th,td")) cell.style.cssText = "border:1px solid #ddd;padding:4px;text-align:left;";
+                for (const cell of totalsBox.querySelectorAll("th,td")) cell.style.cssText = "border:1px solid var(--trellis-surface-border,#ddd);padding:4px;text-align:left;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 const cropRows = totalsBox.querySelectorAll("table:first-of-type tbody tr");
                 visibleCrops.forEach((crop, index) => {
                     const metric = dashboard.cropMetricsById.get(String(crop.id));
@@ -7812,7 +7811,7 @@ Draw.loadPlugin(function (ui) {
                 });
                 diagnosticsBox.innerHTML = dashboard.diagnostics.length
                     ? `<div style="font-weight:700;margin-bottom:5px;">Plan Check</div><ul style="margin:0 0 0 18px;padding:0;">${dashboard.diagnostics.map(message => `<li>${mxUtils.htmlEntities(message)}</li>`).join("")}</ul>`
-                    : `<div style="color:${YP_COLORS.success};font-weight:700;">Plan Check passed.</div>`;
+                    : `<div style="color:var(--trellis-green,${YP_COLORS.success});font-weight:700;">Plan Check passed.</div>`;
             }
 
             function renderFooter() {
@@ -8140,7 +8139,7 @@ Draw.loadPlugin(function (ui) {
                 const varietyRow = document.createElement("div");
                 varietyRow.className = "yp-row";
                 const variety = document.createElement("select");
-                variety.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;flex:1 1 180px;";
+                variety.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;flex:1 1 180px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 setYearPlanField(variety, "varietyId", { cropId: crop.id });
                 const addVariety = mkBtn("+", "add");
                 function syncVarietyActionButton() { // CHANGE
@@ -8174,10 +8173,10 @@ Draw.loadPlugin(function (ui) {
                 setYearPlanField(shelf, "shelfLifeDays", { cropId: crop.id });
                 shelf.min = "0";
                 const method = document.createElement("select");
-                method.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;width:100%;";
+                method.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;width:100%;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 setYearPlanField(method, "method", { cropId: crop.id });
                 const methodDiagnostic = document.createElement("div");
-                methodDiagnostic.style.cssText = `color:${YP_COLORS.danger};font-size:11px;margin-top:4px;`;
+                methodDiagnostic.style.cssText = `color:var(--trellis-red,${YP_COLORS.danger});font-size:11px;margin-top:4px;`;
                 const methodHost = document.createElement("div");
                 methodHost.appendChild(method); methodHost.appendChild(methodDiagnostic);
                 const harvestSource = mkSelect(harvestWindowSourceOptions(), crop.harvestWindowSource || "manual");
@@ -8189,7 +8188,7 @@ Draw.loadPlugin(function (ui) {
                 setYearPlanField(syncAvailability, "syncharvest", { cropId: crop.id });
                 const estimateMessage = document.createElement("div");
                 estimateMessage.className = "yp-harvest-source-note";
-                estimateMessage.style.cssText = "grid-column:1/-1;color:#666;font-size:11px;";
+                estimateMessage.style.cssText = "grid-column:1/-1;color:var(--trellis-surface-muted,#666);font-size:11px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 const syncLabel = document.createElement("label");
                 syncLabel.className = "yp-row"; syncLabel.appendChild(syncAvailability); syncLabel.appendChild(document.createTextNode("Sync demand to harvest window"));
                 syncLabel.title = "When the crop harvest window changes, update matching demand and CSA dates to stay inside that window.";
@@ -8206,7 +8205,7 @@ Draw.loadPlugin(function (ui) {
                 const growthStage = document.createElement("select"); // CHANGE
                 setYearPlanField(growthStage, "growthStageKey", { cropId: crop.id }); // CHANGE: stage warnings navigate to the actual stage selector.
                 growthStage.appendChild(new Option(crop.growthStageLabel || "Mature", crop.growthStageKey || "mature")); // CHANGE
-                const growthStageNote = document.createElement("div"); growthStageNote.style.cssText = "grid-column:1/-1;color:#b45309;font-size:11px"; // CHANGE
+                const growthStageNote = document.createElement("div"); growthStageNote.style.cssText = "grid-column:1/-1;color:var(--trellis-warning,#b45309);font-size:11px"; // CHANGE
                 addField(grid, "Grown for", growthStage); grid.appendChild(growthStageNote); // CHANGE
                 addField(grid, "Planting method", methodHost);
                 addField(grid, "kg/plant", kgHost);
@@ -8474,7 +8473,7 @@ Draw.loadPlugin(function (ui) {
                 const notes = document.createElement("textarea");
                 notes.value = String(line.notes || "");
                 notes.rows = 2;
-                notes.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box;width:100%;resize:vertical;";
+                notes.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;box-sizing:border-box;width:100%;resize:vertical;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 const remove = mkBtn("Remove", "danger", "Remove this demand line from the year plan."); // CHANGE: explicit action tooltip.
                 setYearPlanField(cropSelect, "cropId", { lineId });
                 setYearPlanField(qty, "qty", { lineId });
@@ -8579,7 +8578,7 @@ Draw.loadPlugin(function (ui) {
                 for (const line of lines) renderDemandLine(line, rows);
                 if (!lines.length) {
                     const empty = document.createElement("div");
-                    empty.style.cssText = "color:#666;padding:4px 0 8px;";
+                    empty.style.cssText = "color:var(--trellis-surface-muted,#666);padding:4px 0 8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     empty.textContent = "No demand lines in this channel.";
                     rows.appendChild(empty);
                 }
@@ -8632,7 +8631,7 @@ Draw.loadPlugin(function (ui) {
                 for (const channel of (plan.demandChannels || [])) renderDemandChannel(channel, channelsHost);
                 if (!(plan.demandChannels || []).length) {
                     const empty = document.createElement("div");
-                    empty.style.cssText = "padding:12px;color:#666;text-align:center;";
+                    empty.style.cssText = "padding:12px;color:var(--trellis-surface-muted,#666);text-align:center;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     empty.textContent = "Add a demand channel to begin planning sales.";
                     channelsHost.appendChild(empty);
                 }
@@ -8742,12 +8741,12 @@ Draw.loadPlugin(function (ui) {
                 table.style.cssText = "width:100%;border-collapse:collapse;";
                 const rows = (nutrition.rows || []).map(row => `<tr><td>${mxUtils.htmlEntities(row.label)}</td><td>${formatNutritionValue(row.requirementAmount, row.unit)}</td><td>${formatNutritionValue(row.requestedAmount, row.unit)}</td><td>${Math.max(0, Number(row.requestedCoveragePct) || 0).toFixed(0)}%</td><td>${formatNutritionValue(row.fulfilledAmount, row.unit)}</td><td>${Math.max(0, Number(row.fulfilledCoveragePct) || 0).toFixed(0)}%</td></tr>`).join("");
                 table.innerHTML = `<thead><tr><th>Nutrient</th><th>Annual need</th><th>Requested</th><th>Target</th><th>Fulfilled</th><th>Covered</th></tr></thead><tbody>${rows}</tbody>`;
-                for (const cell of table.querySelectorAll("th,td")) cell.style.cssText = "border:1px solid #ddd;padding:4px;text-align:left;";
+                for (const cell of table.querySelectorAll("th,td")) cell.style.cssText = "border:1px solid var(--trellis-surface-border,#ddd);padding:4px;text-align:left;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 box.appendChild(title);
                 box.appendChild(table);
                 if (nutrition.warnings && nutrition.warnings.length) {
                     const warning = document.createElement("div");
-                    warning.style.cssText = `color:${YP_COLORS.warning};font-size:11px;margin-top:5px;`;
+                    warning.style.cssText = `color:var(--trellis-warning,${YP_COLORS.warning});font-size:11px;margin-top:5px;`;
                     warning.textContent = nutrition.warnings.join(" ");
                     box.appendChild(warning);
                 }
@@ -8867,7 +8866,7 @@ Draw.loadPlugin(function (ui) {
                 controls.appendChild(document.createTextNode("Nutrition multiplier")); controls.appendChild(multiplier);
                 controls.appendChild(addLine);
                 const note = document.createElement("div");
-                note.style.cssText = "color:#666;font-size:11px;margin:-2px 0 9px;";
+                note.style.cssText = "color:var(--trellis-surface-muted,#666);font-size:11px;margin:-2px 0 9px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 note.textContent = "Nutrition coverage is a planning estimate, not dietary advice. Harvest kg is treated as edible kg.";
                 const rowsHost = document.createElement("div");
                 rowsHost.style.cssText = "display:flex;flex-direction:column;gap:8px;";
@@ -8878,7 +8877,7 @@ Draw.loadPlugin(function (ui) {
                 plan.selfSufficiency.lines.forEach((line, index) => renderSelfSufficiencyLine(line, rowsHost, index));
                 if (!plan.selfSufficiency.lines.length) {
                     const empty = document.createElement("div");
-                    empty.style.cssText = "padding:12px;color:#666;text-align:center;";
+                    empty.style.cssText = "padding:12px;color:var(--trellis-surface-muted,#666);text-align:center;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     empty.textContent = "Add crop-specific household consumption lines to plan personal use.";
                     rowsHost.appendChild(empty);
                 }
@@ -9031,13 +9030,13 @@ Draw.loadPlugin(function (ui) {
                 const crop = selectedCrop();
                 if (!crop) {
                     const empty = document.createElement("div");
-                    empty.style.cssText = "padding:24px;color:#666;text-align:center;";
+                    empty.style.cssText = "padding:24px;color:var(--trellis-surface-muted,#666);text-align:center;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     empty.textContent = "Add or select a crop to edit its plan.";
                     editorBox.appendChild(empty);
                     return;
                 }
                 const head = document.createElement("div");
-                head.style.cssText = "padding:10px 12px;border-bottom:1px solid #ddd;display:flex;justify-content:space-between;gap:10px;align-items:center;";
+                head.style.cssText = "padding:10px 12px;border-bottom:1px solid var(--trellis-surface-border,#ddd);display:flex;justify-content:space-between;gap:10px;align-items:center;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 head.dataset.trellisSurface = "header"; // NEW: shared surface hierarchy.
                 const title = document.createElement("div");
                 title.style.cssText = "font-size:14px;font-weight:700;";
@@ -9304,7 +9303,7 @@ Draw.loadPlugin(function (ui) {
             const yearInput = mkInput("number", currentYear, 88);
             yearInput.min = "1900"; yearInput.max = "3000";
             const templateSel = document.createElement("select");
-            templateSel.style.cssText = "padding:5px 6px;border:1px solid #bbb;border-radius:6px;min-width:190px;";
+            templateSel.style.cssText = "padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;min-width:190px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const templateNameInput = mkInput("text", "", 170);
             templateNameInput.placeholder = "Template name";
             const applyTemplate = mkBtn("Apply template", "neutral");
@@ -9332,7 +9331,7 @@ Draw.loadPlugin(function (ui) {
             addCropsButton.setAttribute('data-trellis-quickstart', 'plan-add-crops'); // NEW
             const reloadPlants = mkBtn("Reload crops", "neutral", "Reload the crop catalog from the local database."); // CHANGE: explicit action tooltip.
             const plantMessage = document.createElement("span");
-            plantMessage.style.color = "#666";
+            plantMessage.style.color = "var(--trellis-surface-muted,#666)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             addRow.appendChild(addCropsButton); addRow.appendChild(reloadPlants); addRow.appendChild(plantMessage); // CHANGE
 
             footerActions.appendChild(exportButton); footerActions.appendChild(reset);
@@ -10359,7 +10358,6 @@ Draw.loadPlugin(function (ui) {
     }
 
     /** Starts the single year-plan modal session. */
-    window.TrellisEditingHolds?.defineRecoveryAdapter('year-plan', (draft, cell) => openPlanModal(cell, draft.year, { editTransitionResolved: true })); // NEW
     function openPlanModal(moduleCell, year, options = {}) {
         const sharing = graph.__trellisSharing; // CHANGE
         if (!options.editTransitionResolved && sharing?.transitionEditor) return sharing.transitionEditor(() => openPlanModal(moduleCell, year, { ...options, editTransitionResolved: true })); // CHANGE // CHANGE: preserve optional return behavior across the existing event entry point.

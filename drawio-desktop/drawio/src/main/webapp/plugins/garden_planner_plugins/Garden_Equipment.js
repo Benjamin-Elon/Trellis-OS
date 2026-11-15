@@ -851,6 +851,8 @@ Draw.loadPlugin(function (ui) {
             if ((tt.allowedQuantityBases || []).indexOf(tt.defaultQuantityBasis) < 0) pushValidation(report, "error", `${tt.name} default quantity basis is not allowed.`);
             validateNumberMap(tt.baseHoursPerUnit, `${tt.name} base hours`, report);
             validateNumberMap(tt.complexityModifiers, `${tt.name} complexity`, report);
+            const times = Object.values(tt.baseHoursPerUnit || {}).concat(tt.defaultSetupTimeHours ?? 0, tt.defaultCleanupTimeHours ?? 0); // CHANGE: absent rates stay unknown; authored durations must be finite and nonnegative.
+            if (times.some(value => !Number.isFinite(Number(value)) || Number(value) < 0)) pushValidation(report, 'error', `${tt.name} time estimates must be valid numbers of zero or more.`); // CHANGE
         });
 
         return report;
@@ -1518,99 +1520,124 @@ Draw.loadPlugin(function (ui) {
         style.id = STYLE_ID;
         style.textContent = `
 .trellis-eq-overlay { position: fixed; inset: 0; z-index: ${TRELLIS_DIALOG_Z}; background: rgba(0,0,0,0.28); display: flex; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-.trellis-eq-dialog { width: min(1480px, calc(100vw - 52px)); height: min(920px, calc(100vh - 52px)); background: #fff; color: #172018; border-radius: 9px; box-shadow: 0 18px 50px rgba(0,0,0,.32); overflow: hidden; display: flex; flex-direction: column; }
-.trellis-eq-header { min-height: 54px; background: linear-gradient(90deg,#0f3f25,#0b2d1b); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; } /* CHANGE */
+.trellis-eq-dialog { width: min(1480px, calc(100vw - 52px)); height: min(920px, calc(100vh - 52px)); background: var(--trellis-surface-base,#fff); color: var(--trellis-surface-ink,#172018); border-radius: 9px; box-shadow: 0 18px 50px rgba(0,0,0,.32); overflow: hidden; display: flex; flex-direction: column; }
+.trellis-eq-header { min-height: 54px; background: var(--trellis-surface-header,#ece4d7); color: var(--trellis-surface-ink,#3d352c); display: flex; align-items: center; justify-content: space-between; padding: 0 22px; } /* CHANGE */
 .trellis-eq-title { font-size: 18px; font-weight: 650; }
-.trellis-eq-close { border: 0; background: transparent; color: #fff; font-size: 24px; cursor: pointer; line-height: 1; }
-.trellis-eq-top { padding: 14px 20px; display: grid; grid-template-columns: minmax(160px, 1.5fr) minmax(120px, 1fr) minmax(180px, 1fr); gap: 14px; border-bottom: 1px solid #e6e9e6; background: #fafbfa; } /* CHANGE */
-.trellis-eq-module-label { font-size: 12px; color: #526052; margin-bottom: 6px; }
-.trellis-eq-module-box { height: 36px; border: 1px solid #d8ded8; border-radius: 6px; display: flex; align-items: center; padding: 0 12px; background: #fff; font-size: 14px; }
-.trellis-eq-tile { border: 1px solid #e0e4e0; border-radius: 7px; background: #fff; padding: 10px 12px; display: flex; gap: 10px; align-items: center; min-width: 0; }
+.trellis-eq-close { border: 0; background: transparent; color: var(--trellis-red,#b91c1c); font-size: 24px; cursor: pointer; line-height: 1; }
+.trellis-eq-top { padding: 14px 20px; display: grid; grid-template-columns: minmax(160px, 1.5fr) minmax(120px, 1fr) minmax(180px, 1fr); gap: 14px; border-bottom: 1px solid var(--trellis-surface-border,#e6e9e6); background: var(--trellis-surface-base,#fafbfa); } /* CHANGE */
+.trellis-eq-module-label { font-size: 12px; color: var(--trellis-surface-muted,#526052); margin-bottom: 6px; }
+.trellis-eq-module-box { height: 36px; border: 1px solid var(--trellis-surface-border,#d8ded8); border-radius: 6px; display: flex; align-items: center; padding: 0 12px; background: var(--trellis-surface-base,#fff); font-size: 14px; }
+.trellis-eq-tile { border: 1px solid var(--trellis-surface-border,#e0e4e0); border-radius: 7px; background: var(--trellis-surface-base,#fff); padding: 10px 12px; display: flex; gap: 10px; align-items: center; min-width: 0; }
 .trellis-eq-tile-icon { font-size: 25px; width: 30px; text-align: center; }
 .trellis-eq-tile-main { font-size: 20px; font-weight: 700; line-height: 1.1; }
-.trellis-eq-tile-sub { font-size: 12px; color: #405040; margin-top: 2px; }
-.trellis-eq-tabs { flex-shrink: 0; display: flex; gap: 22px; padding: 0 20px; border-bottom: 1px solid #dde3dd; background: #fff; height: 48px; align-items: flex-end; } /* CHANGE */
-.trellis-eq-tab { height: 48px; display: flex; align-items: center; gap: 7px; border-bottom: 3px solid transparent; cursor: pointer; font-size: 14px; color: #263226; padding: 0 2px; white-space: nowrap; }
-.trellis-eq-tab.active { color: #0d7d35; border-bottom-color: #159447; font-weight: 650; }
-.trellis-eq-body { flex: 1; min-height: 0; overflow: hidden; display: flex; background: #fff; } /* CHANGE */
+.trellis-eq-tile-sub { font-size: 12px; color: var(--trellis-surface-ink,#405040); margin-top: 2px; }
+.trellis-eq-tabs { flex-shrink: 0; display: flex; gap: 22px; padding: 0 20px; border-bottom: 1px solid var(--trellis-surface-border,#dde3dd); background: var(--trellis-surface-base,#fff); height: 48px; align-items: flex-end; } /* CHANGE */
+.trellis-eq-tab { height: 48px; display: flex; align-items: center; gap: 7px; border-bottom: 3px solid transparent; cursor: pointer; font-size: 14px; color: var(--trellis-surface-ink,#263226); padding: 0 2px; white-space: nowrap; }
+.trellis-eq-tab.active { color: var(--trellis-green,#0d7d35); border-bottom-color: var(--trellis-green-border,#159447); font-weight: 650; }
+.trellis-eq-body { flex: 1; min-height: 0; overflow: hidden; display: flex; background: var(--trellis-surface-base,#fff); } /* CHANGE */
 .trellis-eq-pane { flex: 1; min-height: 0; display: flex; overflow: hidden; } /* CHANGE */
 .trellis-eq-overview { flex-shrink: 0; } /* NEW */
-.trellis-eq-overview > summary { display: none; cursor: pointer; padding: 10px 18px; font-size: 13px; background: #fafbfa; border-bottom: 1px solid #e6e9e6; } /* NEW */
-.trellis-eq-list-panel { width: 40%; min-width: 300px; border-right: 1px solid #e3e7e3; padding: 18px; display: flex; flex-direction: column; overflow: hidden; } /* CHANGE */
+.trellis-eq-overview > summary { display: block; cursor: pointer; padding: 10px 18px; font-size: 13px; background: var(--trellis-surface-base,#fafbfa); border-bottom: 1px solid var(--trellis-surface-border,#e6e9e6); } /* CHANGE: always allow reopening the overview. */
+.trellis-eq-list-panel { width: 40%; min-width: 300px; border-right: 1px solid var(--trellis-surface-border,#e3e7e3); padding: 18px; display: flex; flex-direction: column; overflow: hidden; } /* CHANGE */
 .trellis-eq-editor-panel { flex: 1; min-width: 0; padding: 18px; overflow: auto; } /* CHANGE */
 .trellis-eq-section-title { font-size: 18px; font-weight: 650; margin-bottom: 14px; }
 .trellis-eq-toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
-.trellis-eq-btn { border: 1px solid #d5dcd5; background: #fff; color: #172018; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
-.trellis-eq-btn:hover { background: #f5f7f5; }
-.trellis-eq-btn.primary { background: #fff; color: #166534; border-color: #188038; }
-.trellis-eq-btn.danger { background: #b91c1c; color: #fff; border-color: #b91c1c; } /* CHANGE */
-.trellis-eq-search { flex: 1; min-width: 160px; border: 1px solid #d5dcd5; border-radius: 6px; height: 34px; padding: 0 9px; }
-.trellis-eq-table-wrap { overflow: auto; border: 1px solid #e0e5e0; border-radius: 7px; }
+.trellis-eq-btn { border: 1px solid var(--trellis-surface-border,#d5dcd5); background: var(--trellis-surface-base,#fff); color: var(--trellis-surface-ink,#172018); border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+.trellis-eq-btn:hover { background: var(--trellis-surface-inset,#f5f7f5); }
+.trellis-eq-btn.primary { background: var(--trellis-surface-base,#fff); color: var(--trellis-green,#166534); border-color: var(--trellis-green-border,#188038); }
+.trellis-eq-btn.danger { background: #b91c1c; color: #fff; border-color: var(--trellis-red-border,#b91c1c); } /* CHANGE */
+.trellis-eq-search { flex: 1; min-width: 160px; border: 1px solid var(--trellis-surface-border,#d5dcd5); border-radius: 6px; height: 34px; padding: 0 9px; }
+.trellis-eq-table-wrap { overflow: auto; border: 1px solid var(--trellis-surface-border,#e0e5e0); border-radius: 7px; }
 .trellis-eq-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.trellis-eq-table th { text-align: left; padding: 10px 10px; background: #fbfcfb; border-bottom: 1px solid #e0e5e0; position: sticky; top: 0; z-index: 1; }
-.trellis-eq-table td { padding: 9px 10px; border-bottom: 1px solid #edf0ed; vertical-align: top; }
-.trellis-eq-table tr.selected { background: #eaf6ed; }
-.trellis-eq-table tr:hover { background: #f5faf6; cursor: pointer; }
-.trellis-eq-badge { display: inline-block; border-radius: 4px; padding: 2px 7px; font-size: 12px; border: 1px solid #d6e7d6; background: #edf8ef; color: #0b6732; margin: 0 4px 4px 0; }
-.trellis-eq-badge.warn { background: #fff4e5; color: #8a4a00; border-color: #f2d4a0; }
-.trellis-eq-badge.err { background: #fdecec; color: #961d1d; border-color: #f2b6b6; }
-.trellis-eq-badge.gray { background: #f2f4f2; color: #4c554c; border-color: #d8ded8; }
-.trellis-eq-card { border: 1px solid #e0e5e0; border-radius: 8px; background: #fff; margin-bottom: 14px; }
-.trellis-eq-card-head { padding: 12px 14px; font-weight: 650; border-bottom: 1px solid #e8ece8; background: #fbfcfb; display: flex; align-items: center; justify-content: space-between; }
+.trellis-eq-table th { text-align: left; padding: 10px 10px; background: var(--trellis-surface-base,#fbfcfb); border-bottom: 1px solid var(--trellis-surface-border,#e0e5e0); position: sticky; top: 0; z-index: 1; }
+.trellis-eq-table td { padding: 9px 10px; border-bottom: 1px solid var(--trellis-surface-border,#edf0ed); vertical-align: top; }
+.trellis-eq-table tr.selected { background: var(--trellis-surface-header,#eaf6ed); }
+.trellis-eq-table tr:hover { background: var(--trellis-surface-inset,#f5faf6); cursor: pointer; }
+.trellis-eq-badge { display: inline-block; border-radius: 4px; padding: 2px 7px; font-size: 12px; border: 1px solid var(--trellis-surface-border,#d6e7d6); background: var(--trellis-green-soft,#edf8ef); color: var(--trellis-green,#0b6732); margin: 0 4px 4px 0; }
+.trellis-eq-badge.warn { background: var(--trellis-warning-soft,#fff4e5); color: var(--trellis-warning,#8a4a00); border-color: var(--trellis-warning-border,#f2d4a0); }
+.trellis-eq-badge.err { background: var(--trellis-red-soft,#fdecec); color: var(--trellis-red,#961d1d); border-color: var(--trellis-red-border,#f2b6b6); }
+.trellis-eq-badge.gray { background: var(--trellis-surface-inset,#f2f4f2); color: var(--trellis-surface-muted,#4c554c); border-color: var(--trellis-surface-border,#d8ded8); }
+.trellis-eq-card { border: 1px solid var(--trellis-surface-border,#e0e5e0); border-radius: 8px; background: var(--trellis-surface-base,#fff); margin-bottom: 14px; }
+.trellis-eq-card-head { padding: 12px 14px; font-weight: 650; border-bottom: 1px solid var(--trellis-surface-border,#e8ece8); background: var(--trellis-surface-base,#fbfcfb); display: flex; align-items: center; justify-content: space-between; }
 .trellis-eq-card-body { padding: 14px; }
-.trellis-eq-section { border-top: 1px solid #e4e9e4; margin-top: 14px; } /* NEW */
+.trellis-eq-section { border-top: 1px solid var(--trellis-surface-border,#e4e9e4); margin-top: 14px; } /* NEW */
 .trellis-eq-section > summary { cursor: pointer; padding: 12px 0; font-weight: 600; } /* NEW */
 .trellis-eq-section-body { padding-bottom: 12px; } /* NEW */
 .trellis-eq-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px 18px; } /* CHANGE */
-.trellis-eq-crew-range { min-width: 0; margin: 0; border: 1px solid #d5dcd5; border-radius: 6px; padding: 10px; } /* NEW */
-.trellis-eq-crew-range legend { font-size: 12px; color: #445044; } /* NEW */
+.trellis-eq-crew-range { min-width: 0; margin: 0; border: 1px solid var(--trellis-surface-border,#d5dcd5); border-radius: 6px; padding: 10px; } /* NEW */
+.trellis-eq-crew-range legend { font-size: 12px; color: var(--trellis-surface-muted,#445044); } /* NEW */
 .trellis-eq-crew-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; } /* NEW */
 .trellis-eq-form-grid.three { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
-.trellis-eq-field label { display: block; font-size: 12px; color: #445044; margin-bottom: 5px; }
-.trellis-eq-field input, .trellis-eq-field select, .trellis-eq-field textarea { width: 100%; box-sizing: border-box; border: 1px solid #d5dcd5; border-radius: 6px; padding: 8px 9px; font: inherit; font-size: 13px; background: #fff; }
+.trellis-eq-field label { display: block; font-size: 12px; color: var(--trellis-surface-muted,#445044); margin-bottom: 5px; }
+.trellis-eq-field input, .trellis-eq-field select, .trellis-eq-field textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--trellis-surface-border,#d5dcd5); border-radius: 6px; padding: 8px 9px; font: inherit; font-size: 13px; background: var(--trellis-surface-base,#fff); }
 .trellis-eq-field textarea { min-height: 68px; resize: vertical; font-family: inherit; }
 .trellis-eq-field textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height: 120px; }
-.trellis-eq-editor-tabs { display: flex; gap: 18px; padding: 0 14px; border-bottom: 1px solid #e4e9e4; }
-.trellis-eq-editor-tab { padding: 11px 0 9px; border-bottom: 3px solid transparent; cursor: pointer; font-size: 13px; }
-.trellis-eq-editor-tab.active { border-bottom-color: #159447; color: #0d7d35; font-weight: 650; }
-.trellis-eq-footer { flex-shrink: 0; min-height: 54px; flex-wrap: wrap; gap: 8px; border-top: 1px solid #dde3dd; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: #fafbfa; } /* CHANGE */
+.trellis-eq-footer { flex-shrink: 0; min-height: 54px; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--trellis-surface-border,#dde3dd); display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: var(--trellis-surface-base,#fafbfa); } /* CHANGE */
 .trellis-eq-footer-left, .trellis-eq-footer-right { display: flex; gap: 10px; align-items: center; }
-.trellis-eq-empty { padding: 28px; text-align: center; color: #657065; border: 1px dashed #d6ddd6; border-radius: 8px; background: #fbfcfb; }
+.trellis-eq-empty { padding: 28px; text-align: center; color: var(--trellis-surface-muted,#657065); border: 1px dashed var(--trellis-surface-border,#d6ddd6); border-radius: 8px; background: var(--trellis-surface-base,#fbfcfb); }
 .trellis-eq-warning-list { padding: 18px; overflow: auto; width: 100%; }
-.trellis-eq-warning { border: 1px solid #e0e5e0; border-radius: 7px; padding: 11px 13px; margin-bottom: 10px; background: #fff; }
-.trellis-eq-warning.error { border-color: #f0b4b4; background: #fff8f8; }
-.trellis-eq-warning.warning { border-color: #f0d59d; background: #fffaf0; }
-.trellis-eq-small-muted { font-size: 12px; color: #667066; }
-.trellis-eq-validation { margin: 12px 18px 0; border: 1px solid #f0d59d; background: #fffaf0; color: #5c3b00; border-radius: 7px; padding: 9px 12px; font-size: 12px; }
-.trellis-eq-validation.error { border-color: #f0b4b4; background: #fff8f8; color: #7a1717; }
+.trellis-eq-warning { border: 1px solid var(--trellis-surface-border,#e0e5e0); border-radius: 7px; padding: 11px 13px; margin-bottom: 10px; background: var(--trellis-surface-base,#fff); }
+.trellis-eq-warning.error { border-color: var(--trellis-red-border,#f0b4b4); background: var(--trellis-red-soft,#fff8f8); }
+.trellis-eq-warning.warning { border-color: var(--trellis-warning-border,#f0d59d); background: var(--trellis-warning-soft,#fffaf0); }
+.trellis-eq-small-muted { font-size: 12px; color: var(--trellis-surface-muted,#667066); }
+.trellis-eq-validation { margin: 12px 18px 0; border: 1px solid var(--trellis-warning-border,#f0d59d); background: var(--trellis-warning-soft,#fffaf0); color: var(--trellis-warning,#5c3b00); border-radius: 7px; padding: 9px 12px; font-size: 12px; }
+.trellis-eq-validation.error { border-color: var(--trellis-red-border,#f0b4b4); background: var(--trellis-red-soft,#fff8f8); color: var(--trellis-red,#7a1717); }
 .trellis-eq-validation-title { font-weight: 650; margin-bottom: 4px; }
 .trellis-eq-validation ul { margin: 5px 0 0 18px; padding: 0; }
-.trellis-eq-row-editor { border: 1px solid #e0e5e0; border-radius: 7px; overflow: hidden; margin-top: 10px; }
-.trellis-eq-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; align-items: end; padding: 10px; border-bottom: 1px solid #edf0ed; } /* CHANGE */
+.trellis-eq-row-editor { border: 1px solid var(--trellis-surface-border,#e0e5e0); border-radius: 7px; overflow: hidden; margin-top: 10px; }
+.trellis-eq-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; align-items: end; padding: 10px; border-bottom: 1px solid var(--trellis-surface-border,#edf0ed); } /* CHANGE */
 .trellis-eq-row:last-child { border-bottom: 0; }
 .trellis-eq-row.compact { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); } /* CHANGE */
-.trellis-eq-row label { display: block; font-size: 11px; color: #445044; margin-bottom: 4px; }
-.trellis-eq-row input, .trellis-eq-row select, .trellis-eq-row textarea { width: 100%; box-sizing: border-box; border: 1px solid #d5dcd5; border-radius: 6px; padding: 7px 8px; font: inherit; font-size: 12px; }
-.trellis-eq-checklist { border: 1px solid #dce2dc; border-radius: 7px; padding: 9px; background: #fff; max-height: 240px; overflow: auto; }
-.trellis-eq-checklist-search { width: 100%; box-sizing: border-box; border: 1px solid #d5dcd5; border-radius: 6px; height: 30px; padding: 0 8px; margin-bottom: 8px; }
-.trellis-eq-check-group { border-top: 1px solid #edf0ed; padding-top: 7px; margin-top: 7px; }
+.trellis-eq-row label { display: block; font-size: 11px; color: var(--trellis-surface-muted,#445044); margin-bottom: 4px; }
+.trellis-eq-row input, .trellis-eq-row select, .trellis-eq-row textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--trellis-surface-border,#d5dcd5); border-radius: 6px; padding: 7px 8px; font: inherit; font-size: 12px; }
+.trellis-eq-checklist { border: 1px solid var(--trellis-surface-border,#dce2dc); border-radius: 7px; padding: 9px; background: var(--trellis-surface-base,#fff); max-height: 240px; overflow: auto; }
+.trellis-eq-checklist-search { width: 100%; box-sizing: border-box; border: 1px solid var(--trellis-surface-border,#d5dcd5); border-radius: 6px; height: 30px; padding: 0 8px; margin-bottom: 8px; }
+.trellis-eq-check-group { border-top: 1px solid var(--trellis-surface-border,#edf0ed); padding-top: 7px; margin-top: 7px; }
 .trellis-eq-check-group:first-of-type { border-top: 0; padding-top: 0; }
-.trellis-eq-check-group-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; color: #283428; padding: 4px 2px; }
+.trellis-eq-check-group-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; color: var(--trellis-surface-ink,#283428); padding: 4px 2px; }
 .trellis-eq-check-group-head input { width: auto; }
-.trellis-eq-check-group-empty { display: none; color: #778177; font-size: 12px; padding: 5px 2px; }
+.trellis-eq-check-group-empty { display: none; color: var(--trellis-surface-muted,#778177); font-size: 12px; padding: 5px 2px; }
 .trellis-eq-check-option { display: flex; align-items: flex-start; gap: 7px; padding: 5px 2px; font-size: 12px; }
 .trellis-eq-check-option input { width: auto; margin-top: 2px; }
-.trellis-eq-table-group td { background: #f6f8f6; color: #314031; font-weight: 650; }
-.trellis-eq-table-subgroup td { background: #fbfcfb; color: #5f695f; font-size: 12px; font-weight: 650; }
+.trellis-eq-table-group td { background: var(--trellis-surface-inset,#f6f8f6); color: var(--trellis-surface-ink,#314031); font-weight: 650; }
+.trellis-eq-table-subgroup td { background: var(--trellis-surface-base,#fbfcfb); color: var(--trellis-surface-muted,#5f695f); font-size: 12px; font-weight: 650; }
 .trellis-eq-id-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.trellis-eq-id-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3f5f3; border: 1px solid #dbe1db; border-radius: 5px; padding: 6px 8px; }
-@media (max-width: 1120px) { .trellis-eq-overview > summary { display: list-item; } .trellis-eq-top { grid-template-columns: 1fr 1fr; max-height: 25vh; overflow: auto; } .trellis-eq-pane { flex-direction: column; } .trellis-eq-list-panel { width: auto; min-width: 0; height: 35%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid #e3e7e3; } } /* CHANGE */
+.trellis-eq-id-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--trellis-surface-inset,#f3f5f3); border: 1px solid var(--trellis-surface-border,#dbe1db); border-radius: 5px; padding: 6px 8px; }
+.trellis-eq-planning-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--trellis-surface-border,#dde3dd); flex-shrink: 0; } /* CHANGE */
+.trellis-eq-planning-tabs .active { font-weight: 650; color: var(--trellis-green,#166534); border-color: var(--trellis-green-border,#188038); background: var(--trellis-surface-inset,#edf8ef); } /* CHANGE */
+.trellis-eq-task-pane .trellis-eq-list-panel { width: 28%; min-width: 230px; box-sizing: border-box; } /* CHANGE */
+.trellis-eq-task-pane .trellis-eq-search { flex: none; width: 100%; min-height: 34px; box-sizing: border-box; margin-bottom: 12px; } /* CHANGE */
+.trellis-eq-registry-list { min-height: 0; display: flex; flex-direction: column; } /* CHANGE */
+.trellis-eq-task-choice { text-align: left; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px; } /* CHANGE */
+.trellis-eq-task-choice[aria-current="true"] { font-weight: 650; } /* CHANGE */
+.trellis-eq-actions { position: relative; font-size: 13px; } /* CHANGE */
+.trellis-eq-actions > summary { cursor: pointer; padding: 8px; } /* CHANGE */
+.trellis-eq-actions > button { display: block; margin: 6px 0; max-width: 100%; white-space: normal; } /* CHANGE */
+.trellis-eq-work-time { margin-top: 24px; } /* CHANGE */
+.trellis-eq-work-time > .trellis-eq-toolbar { justify-content: space-between; } /* CHANGE */
+.trellis-eq-work-time .trellis-eq-section-title { margin: 0; } /* CHANGE */
+.trellis-eq-rate-head, .trellis-eq-rate-row { display: grid; grid-template-columns: minmax(100px,1fr) minmax(110px,1.1fr) minmax(65px,.6fr) minmax(90px,1fr); gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--trellis-surface-border,#dde3dd); } /* CHANGE */
+.trellis-eq-rate-head { color: var(--trellis-surface-muted,#526052); font-size: 12px; font-weight: 650; } /* CHANGE */
+.trellis-eq-rate-row .trellis-eq-field > label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* CHANGE */
+.trellis-eq-rate-row > *, .trellis-eq-field { min-width: 0; } /* CHANGE */
+.trellis-eq-rate-row > button { white-space: normal; } /* CHANGE */
+.trellis-eq-default-choice { display: flex; align-items: center; gap: 4px; font-size: 12px; } /* CHANGE */
+.trellis-eq-retained-rate { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; } /* CHANGE */
+.trellis-eq-work-time > .trellis-eq-add-unit { justify-content: flex-start; margin-top: 14px; } /* CHANGE */
+.trellis-eq-warning-list { box-sizing: border-box; min-width: 0; } /* CHANGE */
+.trellis-eq-footer-left { flex-wrap: wrap; } /* CHANGE */
+@media (max-width: 1120px) { .trellis-eq-task-pane .trellis-eq-list-panel { width: auto; min-width: 0; height: 32%; padding: 12px 18px; } .trellis-eq-task-pane .trellis-eq-list-panel > .trellis-eq-section-title { margin-bottom: 6px; } .trellis-eq-task-pane .trellis-eq-toolbar { margin-bottom: 6px; } } /* CHANGE */
+@media (max-width: 700px) { .trellis-eq-planning-tabs { padding: 8px 12px; gap: 6px; } .trellis-eq-task-pane .trellis-eq-list-panel { height: auto; padding: 12px; } .trellis-eq-rate-head { display: none; } .trellis-eq-rate-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; } .trellis-eq-rate-row .trellis-eq-field > label { position: static; width: auto; height: auto; clip-path: none; } .trellis-eq-unit-label { font-weight: 650; } .trellis-eq-rate-row > button { justify-self: start; } } /* CHANGE */
+@media (max-width: 1120px) { .trellis-eq-overview > summary { display: list-item; } .trellis-eq-top { grid-template-columns: 1fr 1fr; max-height: 25vh; overflow: auto; } .trellis-eq-pane { flex-direction: column; } .trellis-eq-list-panel { width: auto; min-width: 0; height: 35%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--trellis-surface-border,#e3e7e3); } } /* CHANGE */
 @media (max-width: 700px) { .trellis-eq-dialog { width: calc(100vw - 20px); height: calc(100vh - 20px); } .trellis-eq-title { font-size: 16px; } .trellis-eq-header { padding: 0 14px; } .trellis-eq-pane { display: block; overflow: auto; } .trellis-eq-list-panel { height: auto; padding: 12px; } .trellis-eq-section-title { font-size: 16px; margin-bottom: 8px; } .trellis-eq-table-wrap { max-height: 130px; } .trellis-eq-editor-panel { padding: 12px; overflow: visible; } .trellis-eq-footer { padding: 8px 12px; } .trellis-eq-footer-right { flex-wrap: wrap; gap: 6px; } } /* NEW */
-`;
+.trellis-eq-work-time > p, .trellis-eq-card-body > p, .trellis-eq-section > p { font-size: 13px; line-height: 1.5; color: var(--trellis-surface-muted,#526052); } /* CHANGE: concise supporting text leaves room for the actual estimates. */
+@media (min-width: 901px) and (max-width: 1120px) { .trellis-eq-task-pane { flex-direction: row; } .trellis-eq-task-pane .trellis-eq-list-panel { width: 28%; min-width: 230px; height: auto; border-right: 1px solid var(--trellis-surface-border,#dde3dd); } } /* CHANGE: keep the task list usable rather than compressing it into a short strip. */
+@media (min-width: 701px) and (max-width: 900px) { .trellis-eq-task-pane .trellis-eq-list-panel { min-height: 230px; } } /* CHANGE */
+@media (max-width: 700px) { .trellis-eq-task-pane .trellis-eq-table-wrap { max-height: 160px; } .trellis-eq-task-pane .trellis-eq-table-group td, .trellis-eq-task-pane .trellis-eq-table-subgroup td { padding: 5px 10px; } } /* CHANGE */
+`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         document.head.appendChild(style);
     }
 
-    window.TrellisEditingHolds?.defineRecoveryAdapter('equipment', (_draft, cell) => openEquipmentDialog(cell, { editTransitionResolved: true })); // NEW
     function openEquipmentDialog(moduleCell, options = {}) {
         if (!options.editTransitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => openEquipmentDialog(moduleCell, { ...options, editTransitionResolved: true })); // CHANGE // CHANGE: detached snapshots reuse the existing editor.
         moduleCell = moduleCell || getActiveGardenModule();
@@ -1629,9 +1656,12 @@ Draw.loadPlugin(function (ui) {
             taskTypes: options.snapshot ? JSON.parse(JSON.stringify(options.snapshot.taskTypes.items)) : references?.catalog(moduleCell, ATTRS.TASK_TYPE_REGISTRY_JSON, { draft: true })?.items || readTaskTypeRegistry(moduleCell), // CHANGE: editable catalogs cannot mutate the detached comparison snapshot.
             capabilities: options.snapshot ? JSON.parse(JSON.stringify(options.snapshot.capabilities.items)) : references?.catalog(moduleCell, ATTRS.CAPABILITY_REGISTRY_JSON, { draft: true })?.items || readCapabilityRegistry(moduleCell), // CHANGE
             activeTab: "inventory",
+            lastPlanningTab: 'taskTypes', // CHANGE: preserve the report destination when returning from a tool.
+            overviewOpen: {}, // CHANGE: remember independent overview choices for equipment and planning.
+            planningTimeUnit: 'minutes', // CHANGE: presentation only; persisted durations remain in hours.
+            registryFilter: '', // CHANGE: task-list search does not mutate catalogs.
             sectionOpen: {}, // NEW: preserve disclosure state across editor refreshes.
             planningTaskLimit: 20, // NEW: long plans remain usable without omitting access to later tasks.
-            activeTaskTypeEditorTab: "general",
             selectedEquipmentId: null,
             selectedTaskTypeId: null,
             filter: "",
@@ -1647,6 +1677,7 @@ Draw.loadPlugin(function (ui) {
         const overlay = document.createElement("div");
         overlay.className = "trellis-eq-overlay";
         overlay.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
+        if (options.surfaceTheme === 'parchment') overlay.dataset.trellisSurfaceTheme = 'parchment'; // NEW: library openings carry their own fixed appearance.
         document.body.appendChild(overlay);
 
         function refreshPreview() { // NEW
@@ -1663,8 +1694,20 @@ Draw.loadPlugin(function (ui) {
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
         }
         state.close = close; // NEW
-        state.navigate = operation => { // CHANGE: the main tabs, item selection and editor sections share one draft decision.
-            const change = () => { operation(); equipmentHold?.checkpoint?.(); return true; }; // CHANGE
+        state.openEquipmentSection = (id, section) => state.navigate(() => { // CHANGE: report actions reuse guarded tool editing.
+            state.activeTab = 'inventory'; state.selectedEquipmentId = id; // CHANGE
+            render(); // CHANGE
+            const target = overlay.querySelector('[data-section="' + section + '"]'); // CHANGE
+            if (target) { target.open = true; target.scrollIntoView?.({ block: 'nearest' }); } // CHANGE
+        }); // CHANGE
+        state.touchCatalog = () => equipmentHold?.touch(); // CHANGE: button-driven catalog edits also start an editing hold.
+        state.navigate = (operation, { editsCatalog = false } = {}) => { // CHANGE: the main tabs, item selection and editor sections share one draft decision.
+            const change = () => { // CHANGE
+                operation(); // CHANGE
+                if (editsCatalog) state.touchCatalog(); // CHANGE: keep the last committed baseline when navigation creates a draft.
+                else equipmentHold?.checkpoint?.(); // CHANGE
+                return true; // CHANGE
+            }; // CHANGE
             return equipmentHold?.transition ? equipmentHold.transition(change) : change(); // CHANGE
         }; // CHANGE
         state.openTask = async task => { // CHANGE
@@ -1681,13 +1724,13 @@ Draw.loadPlugin(function (ui) {
         async function applyEquipment() { // CHANGE
             if (equipmentHold) { try { await equipmentHold.acquire(); } catch (error) { alert(error.message); return false; } } // CHANGE
             if (options.save) { // NEW: keep drafts in the existing dialog when a detached save fails.
-                if (!canSaveState(state)) { render(); return false; } // NEW
+                if (!canSaveState(state)) { overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); return false; } // NEW
                 const submitted = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); // CHANGE: a late detached save cannot bless newer edits as saved.
-                return options.save({ equipment_inventory_json: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, task_type_registry_json: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, equipment_capability_registry_json: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } }).then(() => { state.savedSnapshot = submitted; const unchanged = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) === submitted; if (unchanged) equipmentHold?.complete?.(); return unchanged ? true : { draftRetained: true }; }).catch(error => { alert(error.message); return false; }); // NEW
+                return options.save({ equipment_inventory_json: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, task_type_registry_json: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, equipment_capability_registry_json: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } }).then(() => { state.savedSnapshot = submitted; state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); const unchanged = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) === submitted; if (unchanged) equipmentHold?.complete?.(); return unchanged ? true : { draftRetained: true }; }).catch(error => { alert(error.message); return false; }); // NEW
             } // NEW
             // Preserve unmatched legacy preference IDs; missing catalogs must not erase saved data. // CHANGE
             if (!canSaveState(state)) {
-                render();
+                overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); // CHANGE: keep focused controls and incomplete numeric text intact.
                 alert("Fix equipment validation errors before saving.");
                 return false;
             }
@@ -1702,7 +1745,7 @@ Draw.loadPlugin(function (ui) {
             else fireTrellisEvent(EVENTS.WORKLOAD_ASSUMPTIONS_CHANGED, { moduleCell: state.moduleCell }); // NEW
             }; // CHANGE
             try { if (context?.apply && !state.moduleCell.getAttribute?.('trellis_references_json')) context.apply({ cells: [state.moduleCell], manualSources: [state.moduleCell], includeAncestors: false, editor: equipmentHold }, write); else write(); } catch (error) { alert(error.message); return false; } // CHANGE
-            state.validationReport = null;
+            state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); // CHANGE: successful correction clears stale error feedback.
             state.savedSnapshot = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); equipmentHold?.complete?.(); // CHANGE
             return true;
         }
@@ -1713,6 +1756,8 @@ Draw.loadPlugin(function (ui) {
 
         function render() {
             overlay.querySelectorAll('.trellis-eq-section[data-section]').forEach(section => { state.sectionOpen[section.dataset.section] = section.open; }); // NEW: capture immediately, before native asynchronous toggle events can close a refreshed section.
+            const overview = overlay.querySelector('.trellis-eq-overview'); // CHANGE: capture before an asynchronous toggle event or navigation removes the element.
+            if (overview) state.overviewOpen[overview.dataset.area] = overview.open; // CHANGE
             overlay.innerHTML = "";
             const dialog = div("trellis-eq-dialog");
             overlay.appendChild(dialog);
@@ -1720,6 +1765,7 @@ Draw.loadPlugin(function (ui) {
             dialog.appendChild(renderHeader(close));
             dialog.appendChild(renderTopSummary(state));
             dialog.appendChild(renderMainTabs(state, render));
+            if (state.activeTab !== 'inventory') dialog.appendChild(renderPlanningTabs(state, render)); // CHANGE
             dialog.appendChild(renderValidationPanel(state));
 
             const body = div("trellis-eq-body");
@@ -1733,22 +1779,29 @@ Draw.loadPlugin(function (ui) {
 
             dialog.appendChild(renderFooter(state, render, saveAll, saveAndClose, close));
             if (options.snapshot?.canEdit === false) { // NEW
-                body.querySelectorAll('input, select, textarea, button').forEach(control => { control.disabled = true; }); // NEW
-                dialog.querySelectorAll('button').forEach(control => { if (/^Save/.test(control.textContent)) control.disabled = true; }); // NEW
+                body.querySelectorAll('input, select, textarea, button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: allow read-only search and report navigation.
+                dialog.querySelectorAll('.trellis-eq-footer button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: imports and defaults cannot modify read-only snapshots.
             } // NEW
         }
 
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         equipmentHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
-            recovery: { id: 'equipment', groups: [...state.inventory.map(item => ['inventory[' + item.id + ']']), ...state.taskTypes.map(item => ['taskTypes[' + item.id + ']']), ['capabilities']], apply: draft => { for (const key of ['inventory', 'taskTypes', 'capabilities']) state[key] = JSON.parse(JSON.stringify(draft[key])); render(); }, validate: () => canSaveState(state) || 'Equipment dependencies changed. Review the highlighted values before continuing.' }, // CHANGE
+             // CHANGE
             kind: 'inventory', title: 'Equipment', element: overlay, targets: [JSON.stringify([pageId, String(moduleCell.id)])], // CHANGE
             isDirty: () => JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) !== state.savedSnapshot, // CHANGE
             capture: () => ({ pageId, objectId: String(moduleCell.id), inventory: state.inventory, taskTypes: state.taskTypes, capabilities: state.capabilities }), // CHANGE
-            restore: draft => { if (!draft) return; for (const key of ['inventory', 'taskTypes', 'capabilities']) state[key] = JSON.parse(JSON.stringify(draft[key])); state.savedSnapshot = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); render(); }, // CHANGE
-            resume() {}, reopen: cell => openEquipmentDialog(cell, { ...options, snapshot: undefined, editTransitionResolved: true }), // CHANGE
+            restore: draft => { // CHANGE: discard can remove the draft record currently being edited.
+                if (!draft) return; // CHANGE
+                for (const key of ['inventory', 'taskTypes', 'capabilities']) state[key] = JSON.parse(JSON.stringify(draft[key])); // CHANGE
+                if (!state.inventory.some(item => item.id === state.selectedEquipmentId)) state.selectedEquipmentId = state.inventory[0]?.id ?? null; // CHANGE
+                if (!state.taskTypes.some(item => item.id === state.selectedTaskTypeId)) state.selectedTaskTypeId = state.taskTypes[0]?.id ?? null; // CHANGE
+                state.savedSnapshot = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); // CHANGE
+                state.validationReport = null; render(); // CHANGE
+            }, // CHANGE
             save: applyEquipment, freeze() { overlay.querySelectorAll('input,select,textarea,button').forEach(control => { control.disabled = true; }); }, discard: () => close({ resolved: true }), // CHANGE
         }); // CHANGE
-        overlay.addEventListener('input', () => equipmentHold?.touch()); overlay.addEventListener('change', () => equipmentHold?.touch()); // CHANGE
+        const touchCatalog = event => { if (!event.target.dataset.viewControl) equipmentHold?.touch(); }; // CHANGE: display preferences and filters do not acquire an editing hold.
+        overlay.addEventListener('input', touchCatalog); overlay.addEventListener('change', touchCatalog); // CHANGE
         render();
     }
 
@@ -1763,7 +1816,9 @@ Draw.loadPlugin(function (ui) {
 
     function renderTopSummary(state) {
         const overview = document.createElement('details'); // NEW: the overview can collapse to leave editing room in compact windows.
-        overview.className = 'trellis-eq-overview'; overview.open = window.innerWidth > 1120; // NEW
+        const area = state.activeTab === 'inventory' ? 'equipment' : 'planning'; // CHANGE
+        overview.className = 'trellis-eq-overview'; overview.dataset.area = area; overview.open = state.overviewOpen[area] ?? (area === 'equipment' && window.innerWidth > 1120); // CHANGE
+        overview.addEventListener('toggle', () => { state.overviewOpen[area] = overview.open; }); // CHANGE
         const label = document.createElement('summary'); // NEW
         label.textContent = getCellLabel(state.moduleCell) + ' · ' + state.inventory.length + ' tools · Overview'; overview.appendChild(label); // NEW
         const top = div("trellis-eq-top");
@@ -1832,14 +1887,25 @@ Draw.loadPlugin(function (ui) {
 
     function renderMainTabs(state, render) {
         const tabs = div("trellis-eq-tabs");
-        tabs.appendChild(buttonEl('Equipment', 'trellis-eq-tab' + (state.activeTab === 'inventory' ? ' active' : ''), () => state.navigate(() => { state.activeTab = 'inventory'; render(); }), 'Configure tools and see their planned uses.', 'neutral')); // CHANGE
-        tabs.appendChild(buttonEl('Planning settings', 'trellis-eq-tab' + (state.activeTab !== 'inventory' ? ' active' : ''), () => state.navigate(() => { state.activeTab = state.activeTab === 'inventory' ? 'taskTypes' : 'inventory'; render(); }), 'Edit task types and planning summaries.', 'neutral')); // NEW
-        if (state.activeTab !== 'inventory') { // NEW
-            const select = selectInput([['taskTypes', 'Task Types'], ['efficiency', 'Time rules overview'], ['maintenance', 'Maintenance & Costs'], ['warnings', 'Equipment warnings']], state.activeTab, event => { const next = event.target.value; state.navigate(() => { state.activeTab = next; render(); }); }); // NEW
-            select.setAttribute('aria-label', 'Planning settings'); tabs.appendChild(select); // NEW
-        } // NEW
+        tabs.appendChild(buttonEl('Equipment', 'trellis-eq-tab' + (state.activeTab === 'inventory' ? ' active' : ''), () => { if (state.activeTab !== 'inventory') state.navigate(() => { state.activeTab = 'inventory'; render(); }); }, 'Configure tools and see their planned uses.', 'neutral')); // CHANGE
+        tabs.appendChild(buttonEl('Planning settings', 'trellis-eq-tab' + (state.activeTab !== 'inventory' ? ' active' : ''), () => { if (state.activeTab === 'inventory') state.navigate(() => { state.activeTab = state.lastPlanningTab; render(); }); }, 'Edit task types and review planning reports.', 'neutral')); // CHANGE
+        tabs.setAttribute('aria-label', 'Equipment dialog sections'); // CHANGE
+        tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.classList.contains('active') ? 'page' : 'false')); // CHANGE
         return tabs;
     }
+
+    /** Visible destinations distinguish the task editor from read-only reports. */ // CHANGE
+    function renderPlanningTabs(state, render) { // CHANGE
+        const tabs = div('trellis-eq-planning-tabs'); tabs.setAttribute('aria-label', 'Planning settings'); // CHANGE
+        [['taskTypes', 'Task types'], ['efficiency', 'Tool time rules'], ['maintenance', 'Maintenance & costs'], ['warnings', 'Warnings']].forEach(([key, label]) => { // CHANGE
+            const button = buttonEl(label, 'trellis-eq-btn' + (state.activeTab === key ? ' active' : ''), () => { // CHANGE
+                const overlay = tabs.closest('.trellis-eq-overlay'); // CHANGE
+                if (state.activeTab !== key) state.navigate(() => { state.activeTab = key; state.lastPlanningTab = key; render(); overlay.querySelector('[data-planning-tab="' + key + '"]')?.focus(); }); // CHANGE
+            }, key === 'taskTypes' ? 'Edit task details, work units and time estimates.' : 'View report: ' + label, 'neutral'); // CHANGE
+            button.dataset.planningTab = key; button.setAttribute('aria-current', state.activeTab === key ? 'page' : 'false'); tabs.appendChild(button); // CHANGE
+        }); // CHANGE
+        return tabs; // CHANGE
+    } // CHANGE
 
     function renderValidationPanel(state) {
         const report = state.validationReport;
@@ -2152,117 +2218,220 @@ Draw.loadPlugin(function (ui) {
         body.appendChild(grid);
     }
 
-    function renderTaskTypesPane(state, render) {
-        const pane = div("trellis-eq-pane");
-        const listPanel = div("trellis-eq-list-panel");
-        const editorPanel = div("trellis-eq-editor-panel");
-        editorPanel.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
-        pane.appendChild(listPanel);
-        pane.appendChild(editorPanel);
+    /** Task browsing and editing share the existing catalog draft and save boundary. */ // CHANGE
+    function renderTaskTypesPane(state, render) { // CHANGE
+        const pane = div('trellis-eq-pane trellis-eq-task-pane'); // CHANGE
+        const listPanel = div('trellis-eq-list-panel'); // CHANGE
+        const editorPanel = div('trellis-eq-editor-panel'); editorPanel.dataset.trellisSurface = 'canvas'; // CHANGE
+        pane.append(listPanel, editorPanel); // CHANGE
+        listPanel.appendChild(textDiv('trellis-eq-section-title', 'Task types')); // CHANGE
+        const toolbar = div('trellis-eq-toolbar'); // CHANGE
+        toolbar.appendChild(buttonEl('Add task type', 'trellis-eq-btn primary', () => { // CHANGE
+            state.navigate(() => { // CHANGE
+                const tt = taskType({ id: makeId('task', 'custom'), name: 'Custom Task Type' }); // CHANGE
+                state.taskTypes.push(tt); state.selectedTaskTypeId = tt.id; state.registryFilter = ''; render(); // CHANGE
+            }, { editsCatalog: true }); // CHANGE
+        }, 'Add a custom task type.', 'add')); // CHANGE
+        const actions = document.createElement('details'); actions.className = 'trellis-eq-actions'; // CHANGE
+        const summary = document.createElement('summary'); summary.textContent = 'Task actions'; actions.appendChild(summary); // CHANGE
+        actions.appendChild(buttonEl('Add missing built-in task types', 'trellis-eq-btn', () => { // CHANGE
+            state.taskTypes = mergeDefaults(state.taskTypes, DEFAULT_TASK_TYPES, normalizeTaskType); // CHANGE
+            if (!state.selectedTaskTypeId) state.selectedTaskTypeId = state.taskTypes[0]?.id || null; // CHANGE
+            state.touchCatalog(); render(); // CHANGE
+        }, 'Add missing built-ins; keep every existing task type and its values.', 'neutral')); // CHANGE
+        const remove = buttonEl('Delete task type', 'trellis-eq-btn danger', () => { // CHANGE
+            if (state.selectedTaskTypeId && deleteTaskTypeId(state, state.selectedTaskTypeId)) { state.touchCatalog(); render(); } // CHANGE
+        }, 'Review dependent references before deleting the selected task type.', 'danger'); // CHANGE
+        remove.disabled = !state.selectedTaskTypeId; actions.appendChild(remove); toolbar.appendChild(actions); listPanel.appendChild(toolbar); // CHANGE
+        const search = textInput(state.registryFilter, event => { // CHANGE
+            state.registryFilter = event.target.value; list.replaceChildren(renderTaskTypeTable(state, render)); // CHANGE
+        }); // CHANGE
+        search.className = 'trellis-eq-search'; search.placeholder = 'Search task types or categories'; // CHANGE
+        search.setAttribute('aria-label', search.placeholder); search.dataset.viewControl = 'true'; listPanel.appendChild(search); // CHANGE
+        const list = div('trellis-eq-registry-list'); list.appendChild(renderTaskTypeTable(state, render)); listPanel.appendChild(list); // CHANGE
+        editorPanel.appendChild(renderTaskTypeEditor(state, state.taskTypes.find(tt => tt.id === state.selectedTaskTypeId), render)); // CHANGE
+        return pane; // CHANGE
+    } // CHANGE
 
-        listPanel.appendChild(textDiv("trellis-eq-section-title", "Task Type Registry"));
-        const toolbar = div("trellis-eq-toolbar");
-        toolbar.appendChild(buttonEl("＋ Add", "trellis-eq-btn primary", function () {
-            const tt = taskType({ id: makeId("task", "custom"), name: "Custom Task Type" });
-            state.taskTypes.push(tt);
-            state.selectedTaskTypeId = tt.id;
-            render();
-        }, "Add a custom task type to this garden's registry.", "add")); // CHANGE: explicit action tooltip.
-        toolbar.appendChild(buttonEl("Restore Defaults", "trellis-eq-btn", function () {
-            state.taskTypes = mergeDefaults(state.taskTypes, DEFAULT_TASK_TYPES, normalizeTaskType);
-            render();
-        }, "Restore built-in task types; preserve custom IDs.", "danger")); // CHANGE: explicit action tooltip.
-        toolbar.appendChild(buttonEl("Delete", "trellis-eq-btn danger", function () {
-            if (!state.selectedTaskTypeId) return;
-            if (deleteTaskTypeId(state, state.selectedTaskTypeId)) render();
-        }, "Delete the selected task type and remove its dependent references.", "danger")); // CHANGE: explicit action tooltip.
-        listPanel.appendChild(toolbar);
-        listPanel.appendChild(renderTaskTypeTable(state, render));
+    function renderTaskTypeTable(state, render) { // CHANGE
+        const wrap = div('trellis-eq-table-wrap'); // CHANGE
+        const table = document.createElement('table'); table.className = 'trellis-eq-table'; // CHANGE
+        table.innerHTML = '<thead><tr><th>Name</th><th>Default unit</th></tr></thead>'; // CHANGE
+        const tbody = document.createElement('tbody'); // CHANGE
+        const query = state.registryFilter.trim().toLowerCase(); // CHANGE
+        const matches = state.taskTypes.filter(tt => (tt.name + ' ' + groupLabel(tt.category)).toLowerCase().includes(query)); // CHANGE
+        groupedTaskTypesForRegistry(matches).forEach(group => { // CHANGE
+            tbody.appendChild(tableGroupRow(group.name, 2)); // CHANGE
+            appendTaskTypeRegistryRows(tbody, state, render, group.canonical, 'Built-in'); // CHANGE
+            appendTaskTypeRegistryRows(tbody, state, render, group.other, 'Custom'); // CHANGE
+        }); // CHANGE
+        table.appendChild(tbody); wrap.appendChild(table); // CHANGE
+        if (!matches.length) wrap.appendChild(textDiv('trellis-eq-empty', 'No matching task types. Clear the search or add a task type.')); // CHANGE
+        return wrap; // CHANGE
+    } // CHANGE
 
-        const selected = state.taskTypes.find(function (tt) { return tt.id === state.selectedTaskTypeId; });
-        editorPanel.appendChild(renderTaskTypeEditor(state, selected, render));
-        return pane;
-    }
+    function appendTaskTypeRegistryRows(tbody, state, render, items, label) { // CHANGE
+        if (!items.length) return; // CHANGE
+        tbody.appendChild(tableSubgroupRow(label, 2)); // CHANGE
+        items.forEach(tt => { // CHANGE
+            const tr = document.createElement('tr'); // CHANGE
+            if (tt.id === state.selectedTaskTypeId) tr.className = 'selected'; // CHANGE
+            const choose = buttonEl(tt.name, 'trellis-eq-task-choice', () => { // CHANGE
+                const overlay = choose.closest('.trellis-eq-overlay'); // CHANGE
+                const focusSelection = () => { // CHANGE
+                    if (window.innerWidth <= 900) overlay.querySelector('.trellis-eq-task-pane .trellis-eq-card-head')?.focus(); // CHANGE
+                    else overlay.querySelector('.trellis-eq-task-choice[aria-current="true"]')?.focus(); // CHANGE
+                }; // CHANGE
+                if (state.selectedTaskTypeId === tt.id) { focusSelection(); return; } // CHANGE
+                state.navigate(() => { state.selectedTaskTypeId = tt.id; render(); focusSelection(); }); // CHANGE
+            }, 'Edit ' + tt.name, 'neutral'); // CHANGE
+            choose.dataset.viewControl = 'true'; choose.setAttribute('aria-current', tt.id === state.selectedTaskTypeId ? 'true' : 'false'); // CHANGE
+            const name = td(''); name.appendChild(choose); tr.append(name, td(planningUnitLabel(tt.defaultQuantityBasis))); tbody.appendChild(tr); // CHANGE
+        }); // CHANGE
+    } // CHANGE
 
-    function renderTaskTypeTable(state, render) {
-        const wrap = div("trellis-eq-table-wrap");
-        const table = document.createElement("table");
-        table.className = "trellis-eq-table";
-        table.innerHTML = "<thead><tr><th>Name</th><th>Category</th><th>Quantity</th><th>Rate units</th></tr></thead>"; // CHANGE
-        const tbody = document.createElement("tbody");
-        groupedTaskTypesForRegistry(state.taskTypes).forEach(function (group) {
-            tbody.appendChild(tableGroupRow(group.name, 4));
-            appendTaskTypeRegistryRows(tbody, state, render, group.canonical, "Canonical Tasks");
-            appendTaskTypeRegistryRows(tbody, state, render, group.other, "Other Tasks");
-        });
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        return wrap;
-    }
+    /** Human labels stay at the presentation boundary; unknown imported keys round-trip unchanged. */ // CHANGE
+    function planningUnitLabel(unit) { // CHANGE
+        const labels = { plants: 'Plants', m2: 'Square metres (m²)', row_meters: 'Row metres', beds: 'Beds', harvest_kg: 'Harvest kilograms', tasks: 'Tasks', irrigation_zones: 'Irrigation zones' }; // CHANGE
+        return Object.prototype.hasOwnProperty.call(labels, unit) ? labels[unit] : labelize(unit); // CHANGE
+    } // CHANGE
 
-    function appendTaskTypeRegistryRows(tbody, state, render, items, label) {
-        if (!items.length) return;
-        tbody.appendChild(tableSubgroupRow(label, 4));
-        items.forEach(function (tt) {
-            const tr = document.createElement("tr");
-            if (tt.id === state.selectedTaskTypeId) tr.className = "selected";
-            tr.onclick = function () { state.navigate(() => { state.selectedTaskTypeId = tt.id; render(); }); }; // CHANGE
-            tr.appendChild(td(tt.name));
-            tr.appendChild(td(labelize(tt.category)));
-            tr.appendChild(td(tt.defaultQuantityBasis));
-            tr.appendChild(td(Object.keys(tt.baseHoursPerUnit).map(unit => unit.replace(/_/g, " ")).join(", ") || "—")); // CHANGE
-            tbody.appendChild(tr);
-        });
-    }
+    /** Hide floating-point display noise without rounding the underlying saved hours. */ // CHANGE
+    function planningTimeDisplay(hours, unit) { // CHANGE
+        if (hours == null || !Number.isFinite(Number(hours))) return ''; // CHANGE
+        return String(Number((Number(hours) * (unit === 'minutes' ? 60 : 1)).toPrecision(15))); // CHANGE
+    } // CHANGE
 
-    function renderTaskTypeEditor(state, tt, render) {
-        if (!tt) return textDiv("trellis-eq-empty", "No task type selected.");
-        const card = div("trellis-eq-card");
-        card.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
-        const head = div("trellis-eq-card-head");
-        head.appendChild(textNode(`Edit Task Type: ${tt.name}`));
-        card.appendChild(head);
-        card.appendChild(renderEditorTabs(state, "activeTaskTypeEditorTab", [["general", "General"], ["rules", "Time & quantity"]], render)); // CHANGE
-        const body = div("trellis-eq-card-body");
-        body.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
-        card.appendChild(body);
+    /** Render hours without writing to the draft; only an authored input changes its stored value. */ // CHANGE
+    function renderPlanningDuration(state, target, key, label, optional = false) { // CHANGE
+        const input = numberInput(planningTimeDisplay(target[key], state.planningTimeUnit), event => { // CHANGE
+            const control = event.target; // CHANGE
+            if (control.validity.badInput) target[key] = 'invalid time'; // CHANGE
+            else if (control.value === '' && optional) delete target[key]; // CHANGE
+            else target[key] = control.value === '' ? 0 : Number(control.value) / (state.planningTimeUnit === 'minutes' ? 60 : 1); // CHANGE
+            control.setCustomValidity(Number.isFinite(Number(target[key])) && Number(target[key]) >= 0 || optional && target[key] == null ? '' : 'Enter a time of zero or more.'); // CHANGE
+            if (status) status.textContent = target[key] == null ? 'Not estimated yet' : control.validationMessage ? 'Enter a time of zero or more.' : ''; // CHANGE
+        }); // CHANGE
+        input.min = '0'; input.step = 'any'; input.setAttribute('aria-label', label); // CHANGE
+        if (target[key] != null && (!Number.isFinite(Number(target[key])) || Number(target[key]) < 0)) input.setCustomValidity('Enter a time of zero or more.'); // CHANGE
+        input.dataset.durationUnit = state.planningTimeUnit; input.dataset.durationKey = key; // CHANGE
+        const wrap = field(label, input); const status = optional ? textDiv('trellis-eq-small-muted', target[key] == null ? 'Not estimated yet' : '') : null; // CHANGE
+        if (status) { status.setAttribute('aria-live', 'polite'); wrap.appendChild(status); } // CHANGE
+        return wrap; // CHANGE
+    } // CHANGE
 
-        if (state.activeTaskTypeEditorTab === "general") {
-            const grid = div("trellis-eq-form-grid");
-            grid.appendChild(field("ID", renderIdControl(tt.id, function () { const next = prompt("New task type ID:", tt.id); if (next != null && renameTaskTypeId(state, tt.id, next)) render(); })));
-            grid.appendChild(field("Name", textInput(tt.name, function (e) { tt.name = e.target.value; }, render)));
-            grid.appendChild(field("Category", textInput(tt.category, function (e) { tt.category = sanitizeId(e.target.value); })));
-            grid.appendChild(field("Default Quantity Basis", selectInput(QUANTITY_BASES.map(optPair), tt.defaultQuantityBasis, function (e) { tt.defaultQuantityBasis = e.target.value; render(); })));
-            grid.appendChild(field("Allowed Quantity Bases", renderQuantityBasisChecklist(tt.allowedQuantityBases, function (id, checked) { tt.allowedQuantityBases = updateCheckedList(tt.allowedQuantityBases, id, checked); if (tt.allowedQuantityBases.indexOf(tt.defaultQuantityBasis) < 0) tt.defaultQuantityBasis = tt.allowedQuantityBases[0] || "tasks"; render(); })));
-            grid.appendChild(field("Base Hours Per Unit", renderNumberMapEditor(tt.baseHoursPerUnit, tt.allowedQuantityBases, function (key, value) { tt.baseHoursPerUnit[key] = coerceNumber(value, 0); }, function (key) { delete tt.baseHoursPerUnit[key]; render(); })));
-            body.appendChild(grid);
-        } else {
-            const grid = div("trellis-eq-form-grid");
-            grid.appendChild(field("Complexity Modifiers", renderNumberMapEditor(tt.complexityModifiers, COMPLEXITY_KEYS, function (key, value) { tt.complexityModifiers[key] = coerceNumber(value, 1); }, null)));
-            grid.appendChild(field("Default Setup Time", numberInput(tt.defaultSetupTimeHours, function (e) { tt.defaultSetupTimeHours = coerceNumber(e.target.value, 0); })));
-            grid.appendChild(field("Default Cleanup Time", numberInput(tt.defaultCleanupTimeHours, function (e) { tt.defaultCleanupTimeHours = coerceNumber(e.target.value, 0); })));
-            grid.appendChild(field("Notes", textareaInput(tt.notes, function (e) { tt.notes = e.target.value; }, false)));
-            body.appendChild(grid);
-        }
-        return card;
-    }
+    /** Each unit has an independent rate and one explicit default; removal retains historical rates. */ // CHANGE
+    function renderTaskWorkTime(state, tt, render) { // CHANGE
+        const section = div('trellis-eq-work-time'); // CHANGE
+        const head = div('trellis-eq-toolbar'); head.appendChild(textDiv('trellis-eq-section-title', 'Work time')); // CHANGE
+        const units = selectInput([['minutes', 'Minutes'], ['hours', 'Hours']], state.planningTimeUnit, event => { // CHANGE
+            const next = event.target.value, controls = section.parentElement.querySelectorAll('input[data-duration-unit]'); // CHANGE
+            if ([...controls].some(input => !input.checkValidity())) { event.target.value = state.planningTimeUnit; [...controls].find(input => !input.checkValidity()).reportValidity(); return; } // CHANGE
+            state.planningTimeUnit = next; // CHANGE
+            controls.forEach(input => { // CHANGE
+                const key = input.dataset.durationKey; // CHANGE
+                const target = input.dataset.durationScalar ? tt : tt.baseHoursPerUnit; // CHANGE
+                input.value = planningTimeDisplay(target[key], next); // CHANGE
+                input.dataset.durationUnit = next; // CHANGE
+            }); // CHANGE
+            section.parentElement.querySelectorAll('[data-retained-rate]').forEach(node => { node.textContent = planningTimeDisplay(tt.baseHoursPerUnit[node.dataset.retainedRate], next); }); // CHANGE
+            section.parentElement.querySelectorAll('[data-time-unit-label]').forEach(node => { node.textContent = next === 'minutes' ? 'minutes' : 'hours'; }); // CHANGE
+        }); // CHANGE
+        units.dataset.viewControl = 'true'; units.setAttribute('aria-label', 'Display time in'); head.appendChild(field('Display time in', units)); section.appendChild(head); // CHANGE
+        section.appendChild(paragraph('Time for one unit of work, before tool adjustments. Rates for beds, area, plants, and other work units are independent.')); // CHANGE
+        const headings = div('trellis-eq-rate-head'); ['Measure work in', 'Time per unit', 'Default', ''].forEach(label => headings.appendChild(textDiv('', label))); section.appendChild(headings); // CHANGE
+        tt.allowedQuantityBases.forEach(unit => { // CHANGE
+            const row = div('trellis-eq-rate-row'); row.dataset.workUnit = unit; // CHANGE
+            row.appendChild(textDiv('trellis-eq-unit-label', planningUnitLabel(unit))); // CHANGE
+            const duration = renderPlanningDuration(state, tt.baseHoursPerUnit, unit, 'Time per ' + planningUnitLabel(unit), true); // CHANGE
+            duration.querySelector('label').textContent = 'Time per unit'; // CHANGE: compact rows already display the measurement unit beside this label.
+            const suffix = textDiv('trellis-eq-small-muted', state.planningTimeUnit); suffix.dataset.timeUnitLabel = ''; duration.appendChild(suffix); row.appendChild(duration); // CHANGE
+            const defaultChoice = document.createElement('label'); defaultChoice.className = 'trellis-eq-default-choice'; // CHANGE
+            const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'trellis-task-default-unit'; radio.checked = unit === tt.defaultQuantityBasis; // CHANGE
+            radio.setAttribute('aria-label', 'Use ' + planningUnitLabel(unit) + ' as default'); // CHANGE
+            radio.onchange = () => { // CHANGE: native keyboard selection keeps focus after updating dependent controls.
+                const overlay = section.closest('.trellis-eq-overlay'); tt.defaultQuantityBasis = unit; render(); // CHANGE
+                [...overlay.querySelectorAll('[data-work-unit]')].find(node => node.dataset.workUnit === unit)?.querySelector('input[type="radio"]')?.focus(); // CHANGE
+            }; defaultChoice.append(radio, textNode('Default')); row.appendChild(defaultChoice); // CHANGE
+            const remove = buttonEl('Remove from choices', 'trellis-eq-btn', () => { tt.allowedQuantityBases = tt.allowedQuantityBases.filter(key => key !== unit); state.touchCatalog(); render(); }, 'Retain the saved rate for existing tasks. Choose another default before removing this unit.', 'neutral'); // CHANGE
+            remove.disabled = unit === tt.defaultQuantityBasis || tt.allowedQuantityBases.length <= 1; row.appendChild(remove); section.appendChild(row); // CHANGE
+        }); // CHANGE
+        const available = uniqueStrings(QUANTITY_BASES.concat(Object.keys(tt.baseHoursPerUnit))).filter(unit => !tt.allowedQuantityBases.includes(unit)); // CHANGE
+        if (available.length) { // CHANGE
+            const add = selectInput([['', 'Choose a unit…']].concat(available.map(unit => [unit, planningUnitLabel(unit)])), '', () => {}); // CHANGE
+            add.setAttribute('aria-label', 'Unit to add'); add.dataset.viewControl = 'true'; // CHANGE
+            const controls = div('trellis-eq-toolbar trellis-eq-add-unit'); controls.append(add, buttonEl('Add unit', 'trellis-eq-btn', () => { // CHANGE
+                if (!add.value) { add.focus(); return; } // CHANGE
+                tt.allowedQuantityBases.push(add.value); state.touchCatalog(); render(); // CHANGE
+            }, 'Add a work unit; a new estimate starts blank, or a retained rate is restored.', 'add')); section.appendChild(controls); // CHANGE
+        } // CHANGE
+        section.appendChild(textDiv('trellis-eq-small-muted', 'Blank means not estimated yet. Zero means no work time. To remove the default unit, select another default first.')); // CHANGE
+        return section; // CHANGE
+    } // CHANGE
+
+    /** Disclosures retain their state without treating expansion as catalog navigation. */ // CHANGE
+    function renderTaskTypeEditor(state, tt, render) { // CHANGE
+        if (!tt) return textDiv('trellis-eq-empty', 'Choose a task type, or add one to set up work estimates.'); // CHANGE
+        const card = div('trellis-eq-card'); card.dataset.trellisSurface = 'section'; // CHANGE
+        const heading = textDiv('trellis-eq-card-head', 'Task type: ' + tt.name); heading.tabIndex = -1; card.appendChild(heading); // CHANGE: compact task selection brings the form into view.
+        const body = div('trellis-eq-card-body'); body.dataset.trellisSurface = 'canvas'; card.appendChild(body); // CHANGE
+        body.appendChild(textDiv('trellis-eq-section-title', 'Task details')); // CHANGE
+        const details = div('trellis-eq-form-grid'); // CHANGE
+        const name = textInput(tt.name, event => { tt.name = event.target.value; heading.textContent = 'Task type: ' + tt.name; }); name.setAttribute('aria-label', 'Name'); // CHANGE
+        const category = textInput(groupLabel(tt.category), event => { tt.category = sanitizeId(event.target.value); }); category.setAttribute('aria-label', 'Category'); // CHANGE
+        const notes = textareaInput(tt.notes, event => { tt.notes = event.target.value; }, false); notes.setAttribute('aria-label', 'Notes'); // CHANGE
+        details.append(field('Name', name), field('Category', category), field('Notes', notes)); body.appendChild(details); // CHANGE
+        body.appendChild(renderTaskWorkTime(state, tt, render)); // CHANGE
+        function disclosure(key, label) { // CHANGE
+            const node = document.createElement('details'); node.className = 'trellis-eq-section'; node.dataset.section = key; // CHANGE
+            node.open = state.sectionOpen[key] ?? false; // CHANGE
+            const summary = document.createElement('summary'); summary.textContent = label; node.appendChild(summary); // CHANGE
+            node.addEventListener('toggle', () => { state.sectionOpen[key] = node.open; }); body.appendChild(node); return node; // CHANGE
+        } // CHANGE
+        const overhead = disclosure('taskOverhead', 'Setup and cleanup'); // CHANGE
+        overhead.appendChild(paragraph('Added once per task, in addition to work time and any selected tool’s own setup and cleanup.')); // CHANGE
+        const overheadGrid = div('trellis-eq-form-grid'); // CHANGE
+        [['defaultSetupTimeHours', 'Setup time'], ['defaultCleanupTimeHours', 'Cleanup time']].forEach(([key, label]) => { // CHANGE
+            const control = renderPlanningDuration(state, tt, key, label); control.querySelector('input').dataset.durationScalar = 'true'; // CHANGE
+            const suffix = textDiv('trellis-eq-small-muted', state.planningTimeUnit); suffix.dataset.timeUnitLabel = ''; control.appendChild(suffix); overheadGrid.appendChild(control); // CHANGE
+        }); overhead.appendChild(overheadGrid); // CHANGE
+        const advanced = disclosure('taskAdvanced', 'Advanced'); // CHANGE
+        advanced.appendChild(field('Internal ID', renderIdControl(tt.id, () => { const next = prompt('New task type ID:', tt.id); if (next != null && renameTaskTypeId(state, tt.id, next)) { state.touchCatalog(); render(); } }))); // CHANGE
+        advanced.appendChild(paragraph('Complexity multiplies work time only. A value of 1 keeps the base time unchanged.')); // CHANGE
+        const complexity = div('trellis-eq-form-grid'); // CHANGE
+        uniqueStrings(COMPLEXITY_KEYS.concat(Object.keys(tt.complexityModifiers))).forEach(key => { // CHANGE
+            const input = numberInput(tt.complexityModifiers[key], event => { if (event.target.validity.badInput) tt.complexityModifiers[key] = 'invalid multiplier'; else if (event.target.value === '') delete tt.complexityModifiers[key]; else tt.complexityModifiers[key] = Number(event.target.value); }); // CHANGE
+            input.step = 'any'; input.setAttribute('aria-label', labelize(key) + ' work-time multiplier'); complexity.appendChild(field(labelize(key) + ' multiplier', input)); // CHANGE
+        }); advanced.appendChild(complexity); // CHANGE
+        const retained = Object.keys(tt.baseHoursPerUnit).filter(unit => !tt.allowedQuantityBases.includes(unit)); // CHANGE
+        if (retained.length) { // CHANGE
+            advanced.appendChild(textDiv('trellis-eq-section-title', 'Retained rates')); // CHANGE
+            advanced.appendChild(paragraph('Removed from future choices, but retained for existing tasks. Add the unit again to edit its rate.')); // CHANGE
+            retained.forEach(unit => { // CHANGE
+                const line = div('trellis-eq-retained-rate'); line.appendChild(textNode(planningUnitLabel(unit) + ': ')); // CHANGE
+                const value = textDiv('', planningTimeDisplay(tt.baseHoursPerUnit[unit], state.planningTimeUnit)); // CHANGE
+                value.dataset.retainedRate = unit; line.appendChild(value); const suffix = textDiv('', state.planningTimeUnit); suffix.dataset.timeUnitLabel = ''; line.appendChild(suffix); advanced.appendChild(line); // CHANGE
+            }); // CHANGE
+        } // CHANGE
+        return card; // CHANGE
+    } // CHANGE
 
     function renderEfficiencyPane(state, render) {
         const pane = div("trellis-eq-warning-list");
-        pane.appendChild(textDiv("trellis-eq-section-title", "Efficiency Rules"));
+        pane.appendChild(textDiv("trellis-eq-section-title", "Tool time rules")); // CHANGE
         const note = div("trellis-eq-card");
-        note.appendChild(textDiv("trellis-eq-card-head", "How equipment efficiency is applied"));
+        note.appendChild(textDiv("trellis-eq-card-head", "Read-only report · Tool time adjustments")); // CHANGE
         const body = div("trellis-eq-card-body");
         body.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
-        body.appendChild(paragraph("Efficiency rules live inside each equipment item and use hours multipliers only. The workload helper chooses the best non-stackable multiplier for a task type, then applies explicitly stackable effects."));
-        body.appendChild(paragraph("Legacy frequency multipliers are converted to hours multipliers during normalization and import so older saved data remains usable."));
+        body.appendChild(paragraph('These rules adjust base work time after tools are selected for a task. Setup and cleanup are added separately. The best non-stackable rule combines with rules explicitly marked as stackable, within the existing calculation limits.')); // CHANGE
+        body.appendChild(paragraph('This report shows current dialog settings. Use Edit tool time rules to change a rule in its tool’s editor. Inactive rules remain saved until their task type is linked under Helps with.')); // CHANGE
         note.appendChild(body);
         pane.appendChild(note);
 
         const tableWrap = div("trellis-eq-table-wrap");
         const table = document.createElement("table");
         table.className = "trellis-eq-table";
-        table.innerHTML = "<thead><tr><th>Equipment</th><th>Status</th><th>Task Type</th><th>Effect Type</th><th>Multiplier</th><th>Scale</th></tr></thead>"; // CHANGE
+        table.innerHTML = '<thead><tr><th>Tool</th><th>Status</th><th>Task type</th><th>Work-time adjustment</th><th>Conditions</th><th>Action</th></tr></thead>'; // CHANGE
         const tbody = document.createElement("tbody");
         state.inventory.forEach(function (eq) {
             (eq.efficiencyEffects || []).forEach(function (eff) {
@@ -2270,46 +2439,57 @@ Draw.loadPlugin(function (ui) {
                 tr.appendChild(td(eq.name));
                 tr.appendChild(td(eq.relevantTaskTypes.includes(eff.taskTypeId) ? "Active" : "Inactive — link under Helps with")); // CHANGE
                 tr.appendChild(td(taskTypeDisplayName(state, eff.taskTypeId) || "—"));
-                tr.appendChild(td(labelize(eff.effectType || "hours_multiplier")));
-                tr.appendChild(td(String(eff.multiplier)));
-                tr.appendChild(td(eff.minimumScale ? `${eff.minimumScale.value} ${eff.minimumScale.unit}+` : "—"));
+                const percent = Math.round(Math.abs(1 - eff.multiplier) * 10000) / 100; // CHANGE
+                tr.appendChild(td(eff.multiplier === 1 ? 'No change to work time (×1)' : `${percent}% ${eff.multiplier < 1 ? 'less' : 'more'} work time (×${eff.multiplier})`)); // CHANGE
+                const conditions = []; // CHANGE
+                if (eff.minimumScale?.value > 0) conditions.push(`At least ${eff.minimumScale.value} ${planningUnitLabel(eff.minimumScale.unit)}`); // CHANGE
+                if (eff.maximumScale?.value > 0) conditions.push(`Up to ${eff.maximumScale.value} ${planningUnitLabel(eff.maximumScale.unit)}`); // CHANGE
+                conditions.push(eff.stackable ? 'Stackable' : 'Best non-stackable rule'); tr.appendChild(td(conditions.join(' · '))); // CHANGE
+                const action = td(''), edit = buttonEl('Edit tool time rules', 'trellis-eq-btn', () => state.openEquipmentSection(eq.id, 'effects'), 'Open time estimates for ' + eq.name, 'neutral'); // CHANGE
+                edit.dataset.viewControl = 'true'; action.appendChild(edit); tr.appendChild(action); // CHANGE
                 tbody.appendChild(tr);
             });
         });
         table.appendChild(tbody);
         tableWrap.appendChild(table);
         pane.appendChild(tableWrap);
+        if (!tbody.children.length) pane.appendChild(textDiv('trellis-eq-empty', 'No tool time rules yet. Add a rule under a tool’s Time estimates section.')); // CHANGE
         return pane;
     }
 
     function renderMaintenancePane(state) {
         const pane = div("trellis-eq-warning-list");
-        pane.appendChild(textDiv("trellis-eq-section-title", "Maintenance & Costs"));
+        pane.appendChild(textDiv("trellis-eq-section-title", "Maintenance & costs")); // CHANGE
+        pane.appendChild(paragraph('Read-only report of current dialog settings. Use Edit maintenance to change a tool’s costs and maintenance schedule. Annual figures use the existing planning assumptions; usage-based intervals are not a forecast of yearly usage.')); // CHANGE
         const tableWrap = div("trellis-eq-table-wrap");
         const table = document.createElement("table");
         table.className = "trellis-eq-table";
-        table.innerHTML = "<thead><tr><th>Equipment</th><th>Status</th><th>Maintenance Basis</th><th>Annual Hours</th><th>Annual Cost</th><th>Replacement</th></tr></thead>";
+        table.innerHTML = '<thead><tr><th>Tool</th><th>Status</th><th>Maintenance interval</th><th>Annual hours estimate</th><th>Annual cost estimate</th><th>Replacement</th><th>Action</th></tr></thead>'; // CHANGE
         const tbody = document.createElement("tbody");
-        state.inventory.sort(byName).forEach(function (eq) {
+        state.inventory.slice().sort(byName).forEach(function (eq) { // CHANGE: viewing a report must not reorder the draft.
             const tr = document.createElement("tr");
             tr.appendChild(td(eq.name));
-            tr.appendChild(td(eq.status));
-            tr.appendChild(td(`${eq.maintenanceFrequency.basis} / ${eq.maintenanceFrequency.every}`));
+            tr.appendChild(td(labelize(eq.status))); // CHANGE
+            tr.appendChild(td(`Every ${eq.maintenanceFrequency.every} ${labelize(eq.maintenanceFrequency.basis)}`)); // CHANGE
             tr.appendChild(td(formatHours(annualMaintenanceHours(eq))));
             tr.appendChild(td("$" + annualMaintenanceCost(eq).toFixed(2)));
             tr.appendChild(td(eq.replacementDate || (eq.expectedLifespanYears ? `${eq.expectedLifespanYears} yrs` : "—")));
+            const action = td(''), edit = buttonEl('Edit maintenance', 'trellis-eq-btn', () => state.openEquipmentSection(eq.id, 'maintenance'), 'Open maintenance and costs for ' + eq.name, 'neutral'); // CHANGE
+            edit.dataset.viewControl = 'true'; action.appendChild(edit); tr.appendChild(action); // CHANGE
             tbody.appendChild(tr);
         });
         table.appendChild(tbody);
         tableWrap.appendChild(table);
         pane.appendChild(tableWrap);
+        if (!tbody.children.length) pane.appendChild(textDiv('trellis-eq-empty', 'No tools to summarize. Add equipment to configure maintenance and costs.')); // CHANGE
         return pane;
     }
 
     function renderWarningsPane(state) {
         const warnings = buildAllWarnings(state.moduleCell); // CHANGE
         const pane = div("trellis-eq-warning-list");
-        pane.appendChild(textDiv("trellis-eq-section-title", "Equipment Warnings"));
+        pane.appendChild(textDiv("trellis-eq-section-title", "Warnings")); // CHANGE
+        pane.appendChild(paragraph('Read-only checks based on saved task and equipment reference settings. Save and accept reference changes where required to update the plan’s assumptions. Open the affected task to review its selections.')); // CHANGE
 
         if (warnings.length === 0) {
             pane.appendChild(textDiv("trellis-eq-empty", "No equipment planning conditions to check.")); // CHANGE
@@ -2318,24 +2498,15 @@ Draw.loadPlugin(function (ui) {
 
         warnings.forEach(function (warning) {
             const item = div("trellis-eq-warning " + (warning.severity || ""));
+            if (warning.taskCell) item.appendChild(textDiv('trellis-eq-card-head', getCellAttr(warning.taskCell, 'title') || getCellLabel(warning.taskCell) || 'Task')); // CHANGE
             item.appendChild(textDiv("", warning.message));
-            item.appendChild(textDiv("trellis-eq-small-muted", warning.type));
+            if (warning.taskCell) { // CHANGE
+                const open = buttonEl('Open task', 'trellis-eq-btn', () => state.openTask(warning.taskCell), 'Open the affected task and review its planning settings.', 'neutral'); // CHANGE
+                open.dataset.viewControl = 'true'; item.appendChild(open); // CHANGE
+            } // CHANGE
             pane.appendChild(item);
         });
         return pane;
-    }
-
-    function renderEditorTabs(state, key, tabs, render) {
-        const wrap = div("trellis-eq-editor-tabs");
-        tabs.forEach(function (tab) {
-            const item = textDiv("trellis-eq-editor-tab" + (state[key] === tab[0] ? " active" : ""), tab[1]);
-            applyTooltip(item, `Open ${tab[1]} editor section.`);
-            item.setAttribute("role", "button");
-            item.setAttribute("aria-label", `Open ${tab[1]} editor section.`);
-            item.onclick = function () { state.navigate(() => { state[key] = tab[0]; render(); }); }; // CHANGE
-            wrap.appendChild(item);
-        });
-        return wrap;
     }
 
     function renderFooter(state, render, saveAll, saveAndClose, close) {
@@ -2343,22 +2514,26 @@ Draw.loadPlugin(function (ui) {
         const left = div("trellis-eq-footer-left");
         const right = div("trellis-eq-footer-right");
 
-        left.appendChild(buttonEl("⚙ Restore Defaults", "trellis-eq-btn", function () {
-            if (!confirm("Restore default equipment and task types? Custom records will be preserved when IDs differ.")) return; // CHANGE
+        const actions = document.createElement('details'); actions.className = 'trellis-eq-actions'; // CHANGE
+        const summary = document.createElement('summary'); summary.textContent = 'More actions'; actions.appendChild(summary); left.appendChild(actions); // CHANGE
+        actions.appendChild(buttonEl('Add missing built-in tools and task types', "trellis-eq-btn", function () { // CHANGE
+            if (!confirm('Add missing built-in tools and task types? All existing records and edited values will be preserved.')) return; // CHANGE
             state.taskTypes = mergeDefaults(state.taskTypes, DEFAULT_TASK_TYPES, normalizeTaskType);
             state.inventory = mergeDefaults(state.inventory, DEFAULT_EQUIPMENT, normalizeEquipment).map(item => normalizePlanningEquipment(item, state.taskTypes)); // CHANGE
             render();
-        }, "Restore built-in equipment and task types; preserve custom IDs.", "danger")); // CHANGE: explicit action tooltip.
+        }, 'Add missing built-ins without replacing existing records.', 'neutral')); // CHANGE
 
-        right.appendChild(buttonEl("Export…", "trellis-eq-btn", function () {
+        const exportButton = buttonEl("Export…", "trellis-eq-btn", function () { // CHANGE
             exportJson(state);
-        }, "Export equipment and task types as JSON, preserving legacy data.", "neutral")); // CHANGE: explicit action tooltip.
-        right.appendChild(buttonEl("Import…", "trellis-eq-btn", function () {
+        }, "Export equipment and task types as JSON, preserving legacy data.", "neutral"); // CHANGE
+        exportButton.dataset.viewControl = 'true'; actions.appendChild(exportButton); // CHANGE
+        actions.appendChild(buttonEl("Import…", "trellis-eq-btn", function () { // CHANGE
             importJson(state, render);
         }, "Import equipment and task types from JSON, preserving legacy data.", "open")); // CHANGE: explicit action tooltip.
         right.appendChild(buttonEl("Save", "trellis-eq-btn", saveAll, "Save equipment changes to the selected garden module.", "add"));
         right.appendChild(buttonEl("Save & Close", "trellis-eq-btn", saveAndClose, "Save changes and close the equipment dialog.", "add"));
         right.appendChild(buttonEl("Cancel", "trellis-eq-btn", close, "Close without saving unsaved changes.", "close")); // CHANGE: equipment cancellation uses the red outline.
+        right.lastChild.dataset.viewControl = 'true'; // CHANGE: read-only dialogs remain closable.
 
         footer.appendChild(left);
         footer.appendChild(right);
@@ -2666,27 +2841,6 @@ Draw.loadPlugin(function (ui) {
         return wrap;
     }
 
-    function renderQuantityBasisChecklist(selectedIds, onToggle) {
-        const options = QUANTITY_BASES.map(function (id) { return { id, name: labelize(id), category: "quantity" }; });
-        return renderChecklist(options, selectedIds, "", function () {}, onToggle);
-    }
-
-    function renderNumberMapEditor(map, orderedKeys, onValue, onDelete) {
-        const editor = div("trellis-eq-row-editor");
-        const requiredKeys = new Set(orderedKeys || []);
-        const keys = uniqueStrings((orderedKeys || []).concat(Object.keys(map || {})));
-        if (!keys.length) editor.appendChild(textDiv("trellis-eq-empty", "No rows available."));
-        keys.forEach(function (key) {
-            if (map[key] == null) map[key] = 0;
-            const row = div("trellis-eq-row compact");
-            row.appendChild(rowField("Key", textDiv("trellis-eq-id-code", key)));
-            row.appendChild(rowField("Value", numberInput(map[key], function (e) { onValue(key, e.target.value); })));
-            row.appendChild(onDelete && !requiredKeys.has(key) ? buttonEl("Delete", "trellis-eq-btn danger", function () { onDelete(key); }, "Remove this optional value from the equipment configuration.", "danger") : textDiv("", "")); // CHANGE: explicit action tooltip.
-            editor.appendChild(row);
-        });
-        return editor;
-    }
-
     function renderIdControl(id, onRename) {
         const wrap = div("trellis-eq-id-row");
         wrap.appendChild(applyTooltip(textDiv("trellis-eq-id-code", id), "Stable internal ID used by saved links and cross-plugin references."));
@@ -2788,7 +2942,7 @@ Draw.loadPlugin(function (ui) {
         label.style.display = "block";
         label.style.margin = "8px 0 4px";
         label.style.fontSize = "12px";
-        label.style.color = "#445044";
+        label.style.color = "var(--trellis-surface-muted,#445044)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return label;
     }
 
@@ -2943,7 +3097,7 @@ Draw.loadPlugin(function (ui) {
         }
     }
 
-    window.TrellisEquipmentEditor = { open: (snapshot, save) => openEquipmentDialog({ id: snapshot.garden.gardenId, __detachedInventory: true, getAttribute: () => null }, { detached: true, snapshot, save }) }; // NEW
+    window.TrellisEquipmentEditor = { open: (snapshot, save, options = {}) => openEquipmentDialog({ id: snapshot.garden.gardenId, __detachedInventory: true, getAttribute: () => null }, { detached: true, snapshot, save, surfaceTheme: options.surfaceTheme }) }; // CHANGE: the optional opening theme also applies to detached library equipment.
     graph.__trellisEquipment = {
         version: PLUGIN_VERSION,
         attrs: ATTRS,

@@ -29,8 +29,14 @@ module.exports = async function ({ run, win, project, profile }) { // CHANGE
     let portableExport, portableSaveAs; // CHANGE
     try { // NEW
         portableExport = await run(`(async()=>{const file=smokeUi.getCurrentFile(),garden=Object.values(graph.model.cells).find(cell=>cell.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('label','Portable Dill 🌱');graph.model.setValue(garden,value);file.setModified(true);const previous=file.__trellisConflict;file.__trellisConflict=true;const xml=smokeUi.getFileData();try{await smokeUi.saveData('Portable Dill.drawio','xml',btoa(unescape(encodeURIComponent(xml))),'application/xml',true);}finally{file.__trellisConflict=previous;}return{gardenId:garden.id,modified:file.isModified(),path:file.fileObject.path};})()`); // NEW: captured committed draft edits export without accepting a conflict or clearing modified state.
-        for (let attempt = 0; !fs.existsSync(exportedPath) && attempt < 100; attempt++) await new Promise(resolve => setTimeout(resolve, 50)); // NEW
-        const { inspectDiagram } = await import(require('node:url').pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))), exported = inspectDiagram(fs.readFileSync(exportedPath, 'utf8')), garden = exported.cells.find(cell => cell.id === portableExport.gardenId); // NEW
+        const { inspectDiagram } = await import(require('node:url').pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // CHANGE
+        let exported, readError; // CHANGE: native export creates the destination before the whole XML has been written.
+        for (let attempt = 0; attempt < 100 && !exported; attempt++) { // CHANGE
+            try { exported = inspectDiagram(fs.readFileSync(exportedPath, 'utf8')); } // CHANGE
+            catch (error) { readError = error; await new Promise(resolve => setTimeout(resolve, 50)); } // CHANGE
+        } // CHANGE
+        if (!exported) throw readError; // CHANGE
+        const garden = exported.cells.find(cell => cell.id === portableExport.gardenId); // CHANGE
         if (garden?.node.getAttribute('label') !== 'Portable Dill 🌱' || JSON.parse(garden.node.getAttribute('trellis_references_json')).version !== 1 || !portableExport.modified) throw Error('Native portable export lost draft content, Unicode, definitions, or modified state'); // NEW
         portableExport.verified = true; // NEW
         exportTarget = copyPath; portableSaveAs = await run(`(async()=>{const file=smokeUi.getCurrentFile(),before=file.fileObject.path,beforeModified=file.isModified(),managedBefore=Trellis.sharing.getInfo()?.managed,previous=file.__trellisConflict;file.__trellisConflict=true;try{const result=await new Promise((resolve,reject)=>file.saveAs('SaveAs Dill.drawio',resolve,reject));return{beforeModified,managedBefore,copyResult:result?.portableCopy===true,sourceUnchanged:before===file.fileObject.path,modified:file.isModified()};}finally{file.__trellisConflict=previous;}})()`); // NEW

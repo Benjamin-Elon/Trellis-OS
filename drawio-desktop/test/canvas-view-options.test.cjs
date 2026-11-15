@@ -22,7 +22,7 @@ test('view dropdown replaces inline checkboxes, delegates unchanged scopes and r
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
     assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisHarvestSize, '1'); // NEW
-    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: attribution stays disabled until its controller is installed.
+    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: include the independent Night mode option.
     inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     assert.match(f.popover.textContent, /Side lengths are always shown while editing a footprint/); // NEW
@@ -56,4 +56,18 @@ test('navigation dismisses the popover and readiness/preferences refresh the pag
     for (const event of ['pageSelected', 'fileLoaded']) { f.trigger.click(); f.ui.editor.fireEvent(new f.w.mxEventObject(event)); assert.equal(f.popover.hidden, true); } // NEW
     const controller = f.graph.__trellisStructures; delete f.graph.__trellisStructures; f.controls.refresh(); assert.equal(f.popover.querySelector('[data-trellis-show-structure-lengths]').disabled, true); // NEW
     f.graph.__trellisStructures = controller; f.graph.fireEvent(new f.w.mxEventObject('trellisStructuresReady')); assert.equal(f.popover.querySelector('[data-trellis-show-structure-lengths]').disabled, false); // NEW
+}); // NEW
+
+test('Night mode switches live without a garden or editing permission and preserves focus and history', t => { // NEW
+    const f = toolbarFixture(t), night = f.popover.querySelector('[data-trellis-night-mode]'), before = f.serialized(); // NEW
+    f.controls.setGarden(null); f.graph.setEnabled(false); f.undo.clear(); f.trigger.click(); night.focus(); // NEW
+    assert.equal(night.disabled, false); night.click(); // NEW
+    assert.equal(f.w.document.documentElement.dataset.trellisDialogTheme, 'midnight'); // NEW
+    assert.equal(f.popover.hidden, false); assert.equal(f.doc.activeElement, night); // NEW
+    assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
+    f.w.Trellis.users = { getCurrentUser: () => ({ id: 'another-user' }) }; // NEW
+    f.w.dispatchEvent(new f.w.CustomEvent('trellisUsersSessionChanged')); // NEW
+    assert.equal(night.checked, false); assert.equal(f.w.document.documentElement.dataset.trellisDialogTheme, 'parchment'); // NEW
+    assert.equal(f.doc.activeElement, night); assert.equal(f.popover.hidden, false); // NEW
+    f.w.Trellis.ui.dialogTheme.setNightMode(true); assert.equal(night.checked, true); // NEW
 }); // NEW

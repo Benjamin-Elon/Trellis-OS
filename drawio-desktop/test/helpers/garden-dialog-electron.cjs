@@ -7,8 +7,9 @@ const project = path.resolve(__dirname, '../..'), output = path.join(project, '.
 fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(output, 'profile')); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: isolate captures from the user's running app and match the other restricted-host renderer fixtures.
 const deadline = setTimeout(() => { console.error('Dialog renderer test timed out'); app.exit(1); }, 60000); // NEW
 app.whenReady().then(async () => { // NEW
-    const window = new BrowserWindow({ width: 1100, height: 850, show: false, webPreferences: { backgroundThrottling: false } }); // NEW
-    await window.loadURL('data:text/html,<html><body></body></html>'); // NEW
+    const window = new BrowserWindow({ width: 1100, height: 850, show: false, webPreferences: { sandbox: false, backgroundThrottling: false } }); // CHANGE: use the same isolated renderer setup as the other Chromium fixtures.
+    window.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW: report actionable browser errors from the rendering assertions.
+    await window.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><html><body></body></html>')); // CHANGE
     const run = code => window.webContents.executeJavaScript(code); // NEW
     await run(`document.head.append(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/styles/trellis-splash.css'), 'utf8'))}+ 'body{margin:0;background:#edf0e9;font:14px Arial}.geDialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;width:920px;height:760px;box-sizing:border-box;border:1px solid #b9c2b0}.geBtn{font:14px Arial;padding:7px 12px}'})); // NEW
         window.Draw={loadPlugin(){}};void 0;`); // NEW
@@ -34,6 +35,15 @@ app.whenReady().then(async () => { // NEW
     const capture = async name => { await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); }; // NEW
     await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // CHANGE: warm the hidden compositor before the first verified capture.
     await capture('wide.png'); // NEW
+    for (const night of [false, true]) { // NEW: the library stays Parchment across live theme changes.
+        await run('Trellis.ui.dialogTheme.setNightMode(' + night + ');void 0;'); // NEW
+        assert.equal(await run('getComputedStyle(testUi.dialog.container).backgroundColor'), 'rgb(246, 242, 234)'); // NEW
+        assert.equal(await run('getComputedStyle(testUi.__trellisGardenHome.projectsRoot).color'), 'rgb(61, 53, 44)'); // NEW
+        assert.equal(await run('getComputedStyle(testUi.__trellisGardenHome.searchControl).backgroundColor'), 'rgb(255, 253, 250)'); // NEW
+        await capture(night ? 'library-night-editor.png' : 'library-light-editor.png'); // NEW
+    } // NEW
+    await run(`const nested=document.createElement('section');nested.className='trellis-surfaces';nested.dataset.trellisSurface='section';testUi.__trellisGardenHome.projectsRoot.append(nested);window.fixedScopeProbe=nested;window.dispatchEvent(new CustomEvent('trellisUsersSessionChanged'));void 0;`); // NEW
+    assert.equal(await run('getComputedStyle(fixedScopeProbe).backgroundColor'), 'rgb(255, 253, 250)'); await run('fixedScopeProbe.remove();void 0;'); // NEW
     const foldsRight = await run(`[...document.querySelectorAll('.trellis-projects-heading')].every(heading=>heading.getBoundingClientRect().right-heading.querySelector('.trellis-projects-toggle').getBoundingClientRect().right<8)`); assert.equal(foldsRight, true); // NEW
     const sticky = await run(`(()=>{const state=testUi.__trellisGardenHome,header=state.projectsRoot.querySelector('header'),top=header.getBoundingClientRect().top;state.projectsBody.scrollTop=350;return {top,after:header.getBoundingClientRect().top,scroll:state.projectsBody.scrollTop,overflow:state.projectsRoot.scrollWidth>state.projectsRoot.clientWidth+1};})()`); // NEW
     assert.equal(sticky.top, sticky.after); assert.ok(sticky.scroll > 0); assert.equal(sticky.overflow, false); // NEW
@@ -66,14 +76,20 @@ app.whenReady().then(async () => { // NEW
     assert.equal(narrow.overflow, false); assert.ok(narrow.width <= narrow.viewport); // CHANGE
     window.setSize(380, 500); await run(`accountSummary.click();accountFind('Manage devices').click();new Promise(resolve=>setTimeout(resolve,20));`); // NEW
     await capture('account-narrow.png'); // NEW
+    assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel")).backgroundColor'), 'rgb(255, 253, 250)'); // CHANGE: the device view contains status rows, while the password view below contains inputs.
+    assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel")).color'), 'rgb(61, 53, 44)'); // CHANGE
     assert.equal(await run(`(()=>{const panel=document.querySelector('.trellis-account-panel'),bounds=panel.getBoundingClientRect(),root=testUi.__trellisGardenHome.projectsRoot.getBoundingClientRect();return bounds.left>=root.left&&bounds.right<=root.right&&bounds.bottom<=root.bottom&&panel.scrollWidth<=panel.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth;})()`), true); // NEW
     await run(`accountSummary.click();accountSummary.click();accountFind('Change password').click();window.accountSubmissions=0;trellisIdentity.changePassword=()=>{accountSubmissions++;return new Promise(resolve=>window.finishAccountPassword=resolve);};document.activeElement.value='current';void 0;`); // NEW
+    assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel input")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW
+    assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel input")).color'), 'rgb(61, 53, 44)'); // NEW
     window.webContents.focus(); window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); // NEW: verify Chromium's real implicit form submission rather than dispatching a submit event.
     await run('new Promise(resolve=>setTimeout(resolve,20))'); assert.equal(await run('accountSubmissions'), 1); // NEW
     assert.equal(await run(`testUi.__trellisGardenHome.accountHost.contains(document.activeElement)`), true); // NEW
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // NEW
     await run(`finishAccountPassword({});new Promise(resolve=>setTimeout(resolve,20));`); // NEW
     assert.equal(await run(`!accountSummary.parentNode.open&&testUi.__trellisGardenHome.projectsRoot.isConnected&&document.activeElement===accountSummary`), true); // NEW
+    await run(`testUi.hideDialog();const editor=document.createElement('section');editor.className='trellis-surfaces';editor.dataset.trellisSurface='section';document.body.append(editor);window.editorScopeProbe=editor;void 0;`); // NEW
+    assert.equal(await run('getComputedStyle(editorScopeProbe).backgroundColor'), 'rgb(42, 51, 53)'); assert.equal(await run('Trellis.ui.dialogTheme.getNightMode()'), true); // NEW
     console.log('DIALOG_RENDER_OK', output); console.log('DIALOG_MEASURES',JSON.stringify(await run('dialogMeasures'))); console.log('DIALOG_TIMING', JSON.stringify(await run('dialogTimings'))); // CHANGE
     clearTimeout(deadline); window.destroy(); app.exit(0); // NEW
 }).catch(error => { console.error(error); clearTimeout(deadline); app.exit(1); }); // NEW

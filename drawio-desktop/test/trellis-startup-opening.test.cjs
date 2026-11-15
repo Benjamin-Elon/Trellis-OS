@@ -1,7 +1,7 @@
 /** Exercise the actual native opening adapter without a renderer or user profile. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); // NEW
 function fixture(prepareOpen) { // NEW
-    const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/diagramly/ElectronApp.js'), 'utf8'), start = source.indexOf('var readVerifiedGraphFile ='), end = source.indexOf('// Disables temp files in Electron', start); assert.ok(start > 0 && end > start); // NEW
+    const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/diagramly/ElectronApp.js'), 'utf8'), start = source.indexOf('var readVerifiedGraphFile ='), end = source.indexOf('const nativeUnsavedStatus =', start); assert.ok(start > 0 && end > start); // CHANGE
     const opened = [], errors = []; let current = null; function App() {} // NEW
     App.prototype.readGraphFile = function (success, _failure, filename) { opened.push(filename); success({ path: filename }); }; // NEW
     const context = vm.createContext({ App, window: { trellisGardenLibrary: { prepareOpen } } }); vm.runInContext(source.slice(start, end), context); // NEW
@@ -35,22 +35,22 @@ function recoveryFixture() { // NEW
     f.context.DraftDialog = function(...args) { dialog = { restore: args[3], discard: args[4], ignore: args[7] }; this.container = {}; this.init = () => {}; }; // NEW
     f.ui.showDialog = (_panel, _width, _height, _modal, _closeable, close) => { onClose = close; f.ui.dialog = { container: { contains: () => true } }; }; // NEW
     f.ui.hideDialog = () => { onClose?.(); f.ui.dialog = null; }; // NEW
-    const operation = { active: () => active, assertActive() { assert.ok(active); }, cancel() { canceled = true; } }; // NEW
-    return { ...f, requests, operation, dialog: () => dialog, canceled: () => canceled, invalidate() { active = false; operation.cleanupDraft?.(); } }; // NEW
+    let finish; const operation = { assertActive() { assert.ok(active); }, cancel() { canceled = true; }, prompt(open) { return Promise.race([open(), new Promise(resolve => { finish = resolve; })]); } }; // CHANGE
+    return { ...f, requests, operation, dialog: () => dialog, canceled: () => canceled, invalidate() { active = false; operation.cleanupOrdinaryDraft?.(); finish(); } }; // CHANGE
 } // NEW
 test('recovery selection returns a deferred-consumption draft and cancellation preserves it', async () => { // NEW
-    const f = recoveryFixture(), input = { entry: { path: '/garden.drawio' }, data: 'original XML' }; // NEW
-    const choosing = f.ui.chooseGardenDraft(input, f.operation); await new Promise(resolve => setImmediate(resolve)); // NEW
+    const f = recoveryFixture(), input = { entry: { path: '/ordinary.drawio' }, data: 'original XML' }; // CHANGE
+    const choosing = f.ui.chooseOrdinaryDraft(input, f.operation); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     f.dialog().restore(0); const result = await choosing; assert.equal(result.data, 'recovered XML'); assert.equal(result.draftPath, '/retained.draft'); // NEW
     assert.equal(f.requests.some(value => value.action === 'deleteFile'), false); // NEW
-    const canceled = recoveryFixture(), pending = canceled.ui.chooseGardenDraft(input, canceled.operation); await new Promise(resolve => setImmediate(resolve)); // NEW
+    const canceled = recoveryFixture(), pending = canceled.ui.chooseOrdinaryDraft(input, canceled.operation); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     canceled.ui.hideDialog(true); await pending; assert.equal(canceled.canceled(), true); assert.equal(canceled.requests.some(value => value.action === 'deleteFile'), false); // NEW
 }); // NEW
 test('discarding the last recovery draft continues opening the original file and obsolete prompts close safely', async () => { // NEW
-    const f = recoveryFixture(), input = { entry: { path: '/garden.drawio' }, data: 'original XML' }; // NEW
-    const choosing = f.ui.chooseGardenDraft(input, f.operation); await new Promise(resolve => setImmediate(resolve)); // NEW
+    const f = recoveryFixture(), input = { entry: { path: '/ordinary.drawio' }, data: 'original XML' }; // CHANGE
+    const choosing = f.ui.chooseOrdinaryDraft(input, f.operation); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     await f.dialog().discard(0, () => { throw new Error('A removed last draft must finish the selection directly'); }); // NEW
     assert.equal(await choosing, input); assert.equal(f.canceled(), false); assert.equal(f.requests.at(-1).action, 'deleteFile'); // NEW
-    const obsolete = recoveryFixture(); obsolete.ui.chooseGardenDraft(input, obsolete.operation); await new Promise(resolve => setImmediate(resolve)); obsolete.invalidate(); // NEW
+    const obsolete = recoveryFixture(), pending = obsolete.ui.chooseOrdinaryDraft(input, obsolete.operation); await new Promise(resolve => setImmediate(resolve)); obsolete.invalidate(); await pending; // CHANGE
     assert.equal(obsolete.ui.dialog, null); obsolete.dialog().restore(0); assert.equal(obsolete.requests.some(value => value.action === 'deleteFile'), false); // NEW
 }); // NEW

@@ -3244,18 +3244,18 @@ function createScheduler(ui, referenceScope = null) { // NEW
         button.style.width = '100%';
         button.style.textAlign = 'left';
         button.style.padding = '6px 8px';
-        button.style.border = '1px solid #bbb';
+        button.style.border = '1px solid var(--trellis-control-border,#bbb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.style.borderRadius = '6px';
-        button.style.background = '#fff';
+        button.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const panel = document.createElement('div');
         panel.className = 'usl-crop-combobox-panel';
         panel.style.position = 'fixed';
         panel.style.zIndex = '2000000100';
         panel.style.maxHeight = '260px';
         panel.style.overflow = 'auto';
-        panel.style.border = '1px solid #bbb';
+        panel.style.border = '1px solid var(--trellis-control-border,#bbb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.borderRadius = '6px';
-        panel.style.background = '#fff';
+        panel.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.boxShadow = '0 4px 14px rgba(0,0,0,.12)';
         panel.style.display = 'none';
         const input = document.createElement('input');
@@ -3371,7 +3371,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             badge.textContent = text;
             badge.style.fontSize = '10px';
             badge.style.fontWeight = '700';
-            badge.style.color = color || '#374151';
+            badge.style.color = color || 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             badge.style.marginLeft = '6px';
             return badge;
         }
@@ -3385,8 +3385,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             row.style.border = '0';
             row.style.borderRadius = '0';
             row.style.padding = '6px 8px';
-            row.style.background = String(option.value) === String(selectEl.value) ? '#eff6ff' : '#fff';
-            row.style.color = '#111827';
+            row.style.background = String(option.value) === String(selectEl.value) ? 'var(--trellis-blue-soft,#eff6ff)' : 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            row.style.color = 'var(--trellis-surface-ink,#111827)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             row.title = optionTitle(option);
             const label = document.createElement('span');
             label.textContent = option.displayLabel || option.label || '';
@@ -3417,7 +3417,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     heading.style.padding = '6px 8px 3px'; // CHANGE
                     heading.style.fontSize = '10px'; // CHANGE
                     heading.style.fontWeight = '700'; // CHANGE
-                    heading.style.color = '#6b7280'; // CHANGE
+                    heading.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE
                     list.appendChild(heading); // CHANGE
                 } // CHANGE
                 matching.forEach(option => list.appendChild(renderOption(option)));
@@ -3426,7 +3426,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const empty = document.createElement('div');
                 empty.textContent = options.emptyText || 'No crops match';
                 empty.style.padding = '8px';
-                empty.style.color = '#6b7280';
+                empty.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 list.appendChild(empty);
             }
         }
@@ -4615,9 +4615,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         button.type = 'button';
         button.style.width = '100%';
         button.style.padding = '6px';
-        button.style.border = '1px solid #bbb';
+        button.style.border = '1px solid var(--trellis-control-border,#bbb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.style.borderRadius = '6px';
-        button.style.background = '#fff';
+        button.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.style.textAlign = 'left';
         button.style.font = '12px Arial,sans-serif';
         const panel = document.createElement('div');
@@ -4628,9 +4628,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         panel.style.top = '100%';
         panel.style.marginTop = '3px';
         panel.style.padding = '6px';
-        panel.style.border = '1px solid #bbb';
+        panel.style.border = '1px solid var(--trellis-control-border,#bbb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.borderRadius = '6px';
-        panel.style.background = '#fff';
+        panel.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.boxShadow = '0 8px 20px rgba(0,0,0,0.18)';
         panel.style.display = 'none';
         const search = document.createElement('input');
@@ -4674,7 +4674,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             header.textContent = text;
             header.style.fontWeight = level === 1 ? '700' : '600';
             header.style.margin = level === 1 ? '8px 0 3px' : '5px 0 2px 12px';
-            header.style.color = '#374151';
+            header.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             list.appendChild(header);
         }
         function appendCity(city) {
@@ -4687,7 +4687,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             item.style.padding = '4px 6px 4px 24px';
             item.style.border = '0';
             item.style.borderRadius = '4px';
-            item.style.background = String(city.city_id ?? city.city_name) === currentValue ? '#e5f0ff' : '#fff';
+            item.style.background = String(city.city_id ?? city.city_name) === currentValue ? 'var(--trellis-blue-soft,#e5f0ff)' : 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             item.style.textAlign = 'left';
             item.style.font = '12px Arial,sans-serif';
             item.addEventListener('click', () => chooseCity(city));
@@ -4700,7 +4700,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!visible.length) {
                 const empty = document.createElement('div');
                 empty.textContent = 'No matching cities';
-                empty.style.color = '#6b7280';
+                empty.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 empty.style.padding = '6px';
                 list.appendChild(empty);
                 return;
@@ -5458,7 +5458,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             labelEl.className = 'usl-scheduler-summary-label';
             labelEl.textContent = label;
             labelEl.style.fontSize = '11px';
-            labelEl.style.color = '#4b5563';
+            labelEl.style.color = 'var(--trellis-surface-muted,#4b5563)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const valueEl = document.createElement('div');
             valueEl.className = 'usl-scheduler-summary-value';
             valueEl.style.fontSize = '12px';
@@ -5491,8 +5491,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             feasibilityField.textContent = viewState.feasibility.label;
         }
         feasibilityField.style.color = viewState.feasibility.status === 'feasible'
-            ? '#166534'
-            : (viewState.feasibility.status === 'warning' ? '#92400e' : (viewState.feasibility.status === 'not_applicable' ? '#374151' : '#b91c1c'));
+            ? 'var(--trellis-green,#166534)'
+            : (viewState.feasibility.status === 'warning' ? 'var(--trellis-warning,#92400e)' : (viewState.feasibility.status === 'not_applicable' ? 'var(--trellis-surface-ink,#374151)' : 'var(--trellis-red,#b91c1c)')); // CHANGE: shared dialog colors retain original fallbacks outside panels.
     }
 
     // Scans season feasibility day-by-day.
@@ -5803,7 +5803,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         title.style.fontWeight = '600';
         title.style.fontSize = '13px';
         title.style.paddingBottom = '6px';
-        title.style.borderBottom = '1px solid #d1d5db';
+        title.style.borderBottom = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         title.style.marginBottom = '8px';
         section.appendChild(title);
 
@@ -5830,7 +5830,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (colonIndex > 0 && !isBullet) {
             const label = document.createElement('div');
             label.textContent = text.slice(0, colonIndex);
-            label.style.color = '#4b5563';
+            label.style.color = 'var(--trellis-surface-muted,#4b5563)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.style.fontWeight = '600';
             const value = document.createElement('div');
             value.textContent = text.slice(colonIndex + 1).trim();
@@ -5871,9 +5871,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const empty = document.createElement('div');
             empty.textContent = 'scan_not_run: no daily feasibility rows were produced';
             empty.style.fontSize = '12px';
-            empty.style.color = '#92400e';
-            empty.style.background = '#fffbeb';
-            empty.style.border = '1px solid #f59e0b';
+            empty.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            empty.style.background = 'var(--trellis-warning-soft,#fffbeb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            empty.style.border = '1px solid var(--trellis-warning-border,#f59e0b)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             empty.style.padding = '8px';
             section.appendChild(empty);
             return;
@@ -5892,9 +5892,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         headers.forEach(function (header) {
             const th = document.createElement('th');
             th.textContent = header;
-            th.style.border = '1px solid #ddd';
+            th.style.border = '1px solid var(--trellis-surface-border,#ddd)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.padding = '6px 8px';
-            th.style.background = '#f3f4f6';
+            th.style.background = 'var(--trellis-surface-header,#f3f4f6)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.fontWeight = '600';
             th.style.textAlign = 'left';
             headRow.appendChild(th);
@@ -5918,12 +5918,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
             values.forEach(function (value, index) {
                 const td = document.createElement('td');
                 td.textContent = value;
-                td.style.border = '1px solid #eee';
+                td.style.border = '1px solid var(--trellis-surface-border,#eee)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 td.style.padding = '6px 8px';
                 td.style.verticalAlign = 'top';
                 td.style.overflowWrap = index === 4 ? 'anywhere' : 'normal';
                 if (index === 2) td.style.fontWeight = '600';
-                if (index === 2) td.style.color = range.ok ? '#166534' : '#92400e';
+                if (index === 2) td.style.color = range.ok ? 'var(--trellis-green,#166534)' : 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 tr.appendChild(td);
             });
             tbody.appendChild(tr);
@@ -5951,7 +5951,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const empty = document.createElement('div');
             empty.textContent = 'No heat, photoperiod, chilling, or missing-data diagnostics were produced.';
             empty.style.fontSize = '12px';
-            empty.style.color = '#166534';
+            empty.style.color = 'var(--trellis-green,#166534)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             section.appendChild(empty);
             return;
         }
@@ -5968,9 +5968,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         headers.forEach(header => {
             const th = document.createElement('th');
             th.textContent = header;
-            th.style.border = '1px solid #ddd';
+            th.style.border = '1px solid var(--trellis-surface-border,#ddd)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.padding = '6px 8px';
-            th.style.background = '#f3f4f6';
+            th.style.background = 'var(--trellis-surface-header,#f3f4f6)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.fontWeight = '600';
             th.style.textAlign = 'left';
             headRow.appendChild(th);
@@ -5996,11 +5996,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
             values.forEach((value, index) => {
                 const td = document.createElement('td');
                 td.textContent = value;
-                td.style.border = '1px solid #eee';
+                td.style.border = '1px solid var(--trellis-surface-border,#eee)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 td.style.padding = '6px 8px';
                 td.style.verticalAlign = 'top';
                 td.style.overflowWrap = index === 7 ? 'anywhere' : 'normal';
-                if (index === 2) td.style.color = value === 'block' ? '#b91c1c' : (value === 'warning' ? '#92400e' : '#4b5563');
+                if (index === 2) td.style.color = value === 'block' ? 'var(--trellis-red,#b91c1c)' : (value === 'warning' ? 'var(--trellis-warning,#92400e)' : 'var(--trellis-surface-muted,#4b5563)'); // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 tr.appendChild(td);
             });
             tbody.appendChild(tr);
@@ -6016,8 +6016,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         pre.textContent = text;
         pre.style.margin = '0';
         pre.style.padding = '8px';
-        pre.style.background = '#f9fafb';
-        pre.style.border = '1px solid #e5e7eb';
+        pre.style.background = 'var(--trellis-surface-inset,#f9fafb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        pre.style.border = '1px solid var(--trellis-surface-border,#e5e7eb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         pre.style.overflow = 'auto';
         pre.style.maxHeight = '220px';
         pre.style.fontSize = '12px';
@@ -6100,6 +6100,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         appendExplainPreSection(body, 'City data', cityText);
         div.appendChild(body);
 
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
         ui.showDialog(div, 960, 640, true, true);
         elevateTrellisDialog(ui);
     }
@@ -6145,6 +6147,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 ui.hideDialog();
             };
 
+            container.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
             ui.showDialog(container, width, height, modal, closable);
             elevateTrellisDialog(ui);
         });
@@ -6177,9 +6181,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         headers.forEach(h => {
             const th = document.createElement('th');
             th.textContent = h;
-            th.style.border = '1px solid #ddd';
+            th.style.border = '1px solid var(--trellis-surface-border,#ddd)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.padding = '6px 8px';
-            th.style.background = '#f3f4f6';
+            th.style.background = 'var(--trellis-surface-header,#f3f4f6)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             th.style.fontWeight = '600';
             th.style.textAlign = 'left';
             trh.appendChild(th);
@@ -6197,7 +6201,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             ].forEach(val => {
                 const td = document.createElement('td');
                 td.textContent = String(val ?? '');
-                td.style.border = '1px solid #eee';
+                td.style.border = '1px solid var(--trellis-surface-border,#eee)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 td.style.padding = '6px 8px';
                 tr.appendChild(td);
             });
@@ -6214,6 +6218,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         applySharedButtonStyle(closeBtn, 'close'); // CHANGE
         btns.appendChild(closeBtn);
         div.appendChild(btns);
+
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
 
         ui.showDialog(div, 860, 480, true, true);
         elevateTrellisDialog(ui);
@@ -6243,6 +6249,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         applySharedButtonStyle(closeBtn, 'close'); // CHANGE
         btns.appendChild(closeBtn);
         div.appendChild(btns);
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
         ui.showDialog(div, 440, 240, true, true);
         elevateTrellisDialog(ui);
 
@@ -6442,7 +6449,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-plant-editor-layout-panel{
                 margin-top:12px;
                 padding-top:10px;
-                border-top:1px solid #d1d5db;
+                border-top:1px solid var(--trellis-surface-border,#d1d5db);
             }
             .usl-plant-editor-layout-heading{
                 font-weight:700;
@@ -6458,9 +6465,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
             .usl-layout-preview{
                 min-height:150px;
-                border:1px solid #d1d5db;
+                border:1px solid var(--trellis-surface-border,#d1d5db);
                 border-radius:6px;
-                background:#f8fafc;
+                background:var(--trellis-surface-inset,#f8fafc);
                 overflow:hidden;
                 margin-top:8px;
             }
@@ -6482,12 +6489,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 align-items:center;
                 justify-content:center;
                 padding:12px;
-                color:#4b5563;
+                color:var(--trellis-surface-muted,#4b5563);
                 box-sizing:border-box;
                 text-align:center;
             }
             .usl-layout-status{
-                color:#4b5563;
+                color:var(--trellis-surface-muted,#4b5563);
                 margin-top:6px;
                 min-height:16px;
             }
@@ -6496,16 +6503,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 gap:8px;
             }
             .usl-plant-editor-section{
-                border:1px solid #d1d5db;
+                border:1px solid var(--trellis-surface-border,#d1d5db);
                 border-radius:7px;
-                background:#fff;
+                background:var(--trellis-surface-base,#fff);
                 overflow:hidden;
             }
             .usl-plant-editor-section-header{
                 width:100%;
                 border:0;
-                background:#f8fafc;
-                color:#111827;
+                background:var(--trellis-surface-inset,#f8fafc);
+                color:var(--trellis-surface-ink,#111827);
                 cursor:pointer;
                 display:grid;
                 grid-template-columns:auto minmax(0,1fr) auto;
@@ -6527,10 +6534,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 justify-content:flex-end;
             }
             .usl-plant-editor-chip{
-                border:1px solid #d1d5db;
+                border:1px solid var(--trellis-surface-border,#d1d5db);
                 border-radius:999px;
-                background:#fff;
-                color:#374151;
+                background:var(--trellis-surface-base,#fff);
+                color:var(--trellis-surface-ink,#374151);
                 padding:1px 6px;
                 font-size:11px;
                 line-height:16px;
@@ -6540,17 +6547,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 white-space:nowrap;
             }
             .usl-plant-editor-chip-warning{
-                border-color:#f59e0b;
-                color:#92400e;
-                background:#fffbeb;
+                border-color:var(--trellis-warning-border,#f59e0b);
+                color:var(--trellis-warning,#92400e);
+                background:var(--trellis-warning-soft,#fffbeb);
             }
             .usl-plant-editor-field-highlight{
-                outline:2px solid #f59e0b!important;
+                outline:2px solid var(--trellis-warning-border,#f59e0b)!important;
                 outline-offset:2px;
-                background:#fffbeb!important;
+                background:var(--trellis-warning-soft,#fffbeb)!important;
             }
             .usl-plant-editor-section-toggle{
-                color:#4b5563;
+                color:var(--trellis-surface-muted,#4b5563);
                 font-weight:700;
             }
             .usl-plant-editor-section-body{
@@ -6558,14 +6565,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
             .usl-companion-defaults-list{
                 margin-top:10px;
-                border-top:1px solid #e5e7eb;
+                border-top:1px solid var(--trellis-surface-border,#e5e7eb);
                 padding-top:8px;
                 display:grid;
                 gap:5px;
             }
-            .usl-companion-defaults-heading{font-weight:700;color:#374151;font-size:12px}
-            .usl-companion-defaults-empty,.usl-companion-defaults-item{font-size:12px;color:#4b5563}
-            .usl-companion-defaults-item{border:1px solid #e5e7eb;border-radius:6px;background:#fff;padding:6px 8px}
+            .usl-companion-defaults-heading{font-weight:700;color:var(--trellis-surface-ink,#374151);font-size:12px}
+            .usl-companion-defaults-empty,.usl-companion-defaults-item{font-size:12px;color:var(--trellis-surface-muted,#4b5563)}
+            .usl-companion-defaults-item{border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;background:var(--trellis-surface-base,#fff);padding:6px 8px}
             .usl-growth-stage-table{
                 display:grid;
                 grid-template-columns:90px minmax(130px,1fr) repeat(5,78px) 56px 56px 34px; /* CHANGE: yield ratio column */
@@ -6576,12 +6583,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-growth-stage-table input{
                 min-width:0;
                 padding:4px 5px;
-                border:1px solid #d1d5db;
+                border:1px solid var(--trellis-surface-border,#d1d5db);
                 border-radius:4px;
                 box-sizing:border-box;
             }
             .usl-growth-stage-table .usl-growth-stage-header{
-                color:#4b5563;
+                color:var(--trellis-surface-muted,#4b5563);
                 font-weight:700;
             }
             @media (max-width:760px){
@@ -6600,7 +6607,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     justify-content:flex-start;
                 }
             }
-        `;
+        `; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         div.appendChild(plantEditorStyle);
 
         const title = document.createElement('div');
@@ -6908,7 +6915,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const maturityClassWarning = document.createElement('div');
         maturityClassWarning.style.display = 'none';
         maturityClassWarning.style.fontSize = '12px';
-        maturityClassWarning.style.color = '#92400e';
+        maturityClassWarning.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         maturityClassWarning.style.margin = '0 0 8px 150px';
 
         const plantNameRow = row('Plant name:', nameInput);
@@ -8643,9 +8650,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         errorBar.style.display = 'none';
         errorBar.style.marginBottom = '8px';
         errorBar.style.padding = '8px';
-        errorBar.style.border = '1px solid #f59e0b';
-        errorBar.style.background = '#fffbeb';
-        errorBar.style.color = '#92400e';
+        errorBar.style.border = '1px solid var(--trellis-warning-border,#f59e0b)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        errorBar.style.background = 'var(--trellis-warning-soft,#fffbeb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        errorBar.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         errorBar.style.fontSize = '12px';
         div.appendChild(errorBar);
 
@@ -8705,7 +8712,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const advancedDetails = document.createElement('details'); advancedDetails.dataset.trellisSurface = 'inset'; // CHANGE
         advancedDetails.style.marginTop = '14px';
-        advancedDetails.style.borderTop = '1px solid #d1d5db';
+        advancedDetails.style.borderTop = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const advancedSummary = document.createElement('summary'); advancedSummary.dataset.trellisSurface = 'header'; // CHANGE
         advancedSummary.textContent = 'Advanced';
         advancedSummary.style.cursor = 'pointer';
@@ -8738,7 +8745,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             heading.style.fontWeight = '600';
             heading.style.fontSize = '13px';
             heading.style.padding = '0 0 6px 0';
-            heading.style.borderBottom = '1px solid #d1d5db';
+            heading.style.borderBottom = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             heading.style.marginBottom = '8px';
 
             const body = document.createElement('div');
@@ -8756,9 +8763,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
             el.style.boxSizing = 'border-box';
             el.style.padding = opts.emphasis ? '8px 10px' : '6px 8px';
             el.style.minHeight = opts.emphasis ? '36px' : '32px';
-            el.style.border = '1px solid #d1d5db';
-            el.style.background = opts.emphasis ? '#eef6ff' : '#f3f4f6';
-            el.style.color = '#374151';
+            el.style.border = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            el.style.background = opts.emphasis ? 'var(--trellis-surface-inset,#eef6ff)' : 'var(--trellis-surface-header,#f3f4f6)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            el.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             el.style.borderRadius = '4px';
             el.style.display = 'flex';
             el.style.alignItems = 'center';
@@ -9053,7 +9060,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const varietyStatus = document.createElement('div');
         varietyStatus.style.fontSize = '12px';
-        varietyStatus.style.color = '#92400e';
+        varietyStatus.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         varietyStatus.style.marginTop = '4px';
         varietyStatus.textContent = '';
         plantSection.body.appendChild(varietyStatus);
@@ -9369,17 +9376,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let blockingStartConflictMessage = ''; // CHANGE: incompatible occupancy overlap blocks Save but keeps warning copy next to Start.
 
         const startNoteSpan = document.createElement('span');
-        startNoteSpan.style.marginLeft = '8px'; startNoteSpan.style.fontSize = '12px'; startNoteSpan.style.color = '#92400e';
+        startNoteSpan.style.marginLeft = '8px'; startNoteSpan.style.fontSize = '12px'; startNoteSpan.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         startNoteSpan.textContent = startNote || '';
         const scheduleGapHint = document.createElement('span');
         scheduleGapHint.style.marginLeft = '8px';
         scheduleGapHint.style.fontSize = '12px';
-        scheduleGapHint.style.color = '#6b7280';
+        scheduleGapHint.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         scheduleGapHint.style.display = 'none';
         scheduleGapHint.setAttribute('data-scheduler-timing', '1'); // CHANGE: timing and compatibility remain independently observable and readable.
         const scheduleCompatibilityHint = document.createElement('span'); // CHANGE
         scheduleCompatibilityHint.setAttribute('data-scheduler-compatibility', '1'); // CHANGE
-        scheduleCompatibilityHint.style.cssText = 'display:none;margin-left:8px;font-size:12px;color:#92400e;'; // CHANGE
+        scheduleCompatibilityHint.style.cssText = 'display:none;margin-left:8px;font-size:12px;color:var(--trellis-warning,#92400e);'; // CHANGE
         let scheduleGapTooltipText = '';
         let companionTimingTooltipText = '';
         function updatePrimaryDateTooltip() {
@@ -9388,7 +9395,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const companionTimingHelp = document.createElement('span');
         companionTimingHelp.style.marginLeft = '8px';
         companionTimingHelp.style.fontSize = '12px';
-        companionTimingHelp.style.color = '#374151';
+        companionTimingHelp.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         function updateCompanionTimingHelp() {
             if (derivedContext?.mode !== 'companion') { companionTimingTooltipText = ''; updatePrimaryDateTooltip(); return; }
             const plantId = String(plantSel?.value || selPlant?.plant_id || '');
@@ -9426,7 +9433,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         transplantDaysOverrideLabel.appendChild(document.createTextNode('Override'));
         const transplantDaysBaseHint = document.createElement('span');
         transplantDaysBaseHint.style.fontSize = '11px';
-        transplantDaysBaseHint.style.color = '#6b7280';
+        transplantDaysBaseHint.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         transplantDaysWrap.appendChild(transplantDaysOverrideLabel);
         transplantDaysWrap.appendChild(transplantDaysInput);
         transplantDaysWrap.appendChild(transplantDaysBaseHint);
@@ -10291,7 +10298,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             scheduleGapHint.textContent = text; // CHANGE: compatibility can never replace the calculated start/gap comparison.
             scheduleGapHint.style.display = text ? '' : 'none'; // CHANGE
             scheduleCompatibilityHint.textContent = conflictText; // CHANGE
-            scheduleCompatibilityHint.style.color = blocking ? '#b91c1c' : '#92400e'; // CHANGE
+            scheduleCompatibilityHint.style.color = blocking ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-warning,#92400e)'; // CHANGE
             scheduleCompatibilityHint.style.display = conflictText ? '' : 'none'; // CHANGE
             scheduleGapTooltipText = ''; // CHANGE: occupancy relationship context is shown inline beside Start, not duplicated into native tooltips.
             setTooltip(scheduleGapHint, '');
@@ -10427,11 +10434,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const contextSummary = document.createElement('div');
         contextSummary.style.marginTop = '8px';
         contextSummary.style.padding = '6px 8px';
-        contextSummary.style.border = '1px solid #d1d5db';
-        contextSummary.style.background = '#f9fafb';
+        contextSummary.style.border = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        contextSummary.style.background = 'var(--trellis-surface-inset,#f9fafb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         contextSummary.style.borderRadius = '4px';
         contextSummary.style.fontSize = '12px';
-        contextSummary.style.color = '#374151';
+        contextSummary.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         contextSection.body.appendChild(contextSummary);
 
         const savedCityId = finiteNumberOrNull(cell?.getAttribute?.('city_id')); // CHANGE: saved location records the last calculation, not an override.
@@ -10625,11 +10632,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
             const effective = document.createElement('div');
             effective.style.fontSize = '12px';
-            effective.style.color = '#4b5563';
+            effective.style.color = 'var(--trellis-surface-muted,#4b5563)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
 
             const tip = document.createElement('div');
             tip.style.fontSize = '11px';
-            tip.style.color = '#6b7280';
+            tip.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tip.style.lineHeight = '1.25';
 
             const effectiveWrap = document.createElement('div');
@@ -11079,7 +11086,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const targets = { method: fieldRows.methodSelection.row, grownFor: fieldRows.growthStage.row, tasks: taskDefaultsActions }; // CHANGE
             for (const [key, target] of Object.entries(targets)) { // CHANGE
                 if (!allocationRequiredNotes[key]) { // CHANGE
-                    const note = document.createElement('div'); note.style.cssText = 'width:100%;font-size:12px;color:#92400e;'; note.tabIndex = -1; // CHANGE
+                    const note = document.createElement('div'); note.style.cssText = 'width:100%;font-size:12px;color:var(--trellis-warning,#92400e);'; note.tabIndex = -1; // CHANGE
                     note.setAttribute('data-allocation-required-field', key); target.appendChild(note); allocationRequiredNotes[key] = note; // CHANGE
                 } // CHANGE
                 allocationRequiredNotes[key].textContent = missing.has(key) ? 'Required default not saved — ' + ALLOCATION_DEFAULT_LABELS[key] : ''; // CHANGE
@@ -11316,7 +11323,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const el = document.createElement('div');
             el.textContent = text;
             el.style.fontSize = '11px';
-            el.style.color = '#6b7280';
+            el.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             el.style.lineHeight = '1.25';
             return el;
         }
@@ -11347,7 +11354,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             rail.style.right = '0';
             rail.style.top = '24px';
             rail.style.height = '8px';
-            rail.style.background = classification.status === 'feasible' ? '#e5e7eb' : '#fee2e2';
+            rail.style.background = classification.status === 'feasible' ? 'var(--trellis-surface-header,#e5e7eb)' : 'var(--trellis-red-soft,#fee2e2)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             rail.style.borderRadius = '999px';
             trackWrap.appendChild(rail);
 
@@ -11366,7 +11373,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 trackWrap.appendChild(bandEl);
             });
 
-            function appendVerticalTimelineBoundary({ percent, label, tooltip, dataAttr, lineColor = '#64748b', labelColor = '#64748b' }) {
+            function appendVerticalTimelineBoundary({ percent, label, tooltip, dataAttr, lineColor = 'var(--trellis-control-border,#64748b)', labelColor = 'var(--trellis-surface-muted,#64748b)' }) { // CHANGE: axis annotations stay readable in both themes.
                 if (!Number.isFinite(Number(percent))) return;
                 const boundary = document.createElement('div');
                 if (dataAttr) boundary.setAttribute(dataAttr, '1');
@@ -11400,7 +11407,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     tooltip: `Today: ${model.todayISO}`,
                     dataAttr: 'data-usl-today-marker',
                     lineColor: '#2563eb',
-                    labelColor: '#1d4ed8'
+                    labelColor: 'var(--trellis-blue,#1d4ed8)' // CHANGE
                 });
             }
 
@@ -11428,10 +11435,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 marker.style.height = '24px';
                 marker.style.padding = '0';
                 marker.style.borderRadius = '50%';
-                marker.style.border = milestone.stage === 'SOW' ? '2px solid #111827' : '2px solid #2563eb';
-                marker.style.background = '#fff';
+                marker.style.border = milestone.stage === 'SOW' ? '2px solid var(--trellis-surface-ink,#111827)' : '2px solid var(--trellis-blue-border,#2563eb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                marker.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 marker.style.boxSizing = 'border-box';
-                marker.style.color = '#111827';
+                marker.style.color = 'var(--trellis-surface-ink,#111827)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 marker.style.fontSize = '10px';
                 marker.style.fontWeight = '700';
                 marker.style.lineHeight = '20px';
@@ -11454,7 +11461,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     dot.style.height = '7px';
                     dot.style.borderRadius = '50%';
                     dot.style.background = '#f59e0b';
-                    dot.style.border = '1px solid #fff';
+                    dot.style.border = '1px solid var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     marker.appendChild(dot);
                 }
                 trackWrap.appendChild(marker);
@@ -11485,7 +11492,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 tick.style.left = `${marker.percent}%`;
                 tick.style.top = '0';
                 tick.style.height = '6px';
-                tick.style.borderLeft = '1px solid #cbd5e1';
+                tick.style.borderLeft = '1px solid var(--trellis-surface-border,#cbd5e1)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 tick.style.transform = 'translateX(-50%)';
                 monthRow.appendChild(tick);
                 const label = document.createElement('div');
@@ -11496,7 +11503,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.transform = timelineAxisLabelTransform(marker.percent);
                 label.style.fontSize = '10px';
                 label.style.lineHeight = '1';
-                label.style.color = '#64748b';
+                label.style.color = 'var(--trellis-surface-muted,#64748b)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 label.style.whiteSpace = 'nowrap';
                 setTooltip(label, `${marker.label}: ${marker.iso}`);
                 monthRow.appendChild(label);
@@ -11514,7 +11521,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.fontSize = '10px';
                 label.style.lineHeight = '1';
                 label.style.fontWeight = '600';
-                label.style.color = '#475569';
+                label.style.color = 'var(--trellis-surface-muted,#475569)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 label.style.whiteSpace = 'nowrap';
                 setTooltip(label, `Year ${marker.label}: ${marker.iso}`);
                 yearRow.appendChild(label);
@@ -11536,7 +11543,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             bounds.style.justifyContent = 'space-between';
             bounds.style.gap = '8px';
             bounds.style.fontSize = '11px';
-            bounds.style.color = '#6b7280';
+            bounds.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const startLabel = document.createElement('span');
             const endLabel = document.createElement('span');
             startLabel.textContent = lifecycleTimelineDateLabel(model.bounds.startISO, true);
@@ -11554,7 +11561,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 model.contextualDates.forEach(item => { // CHANGE
                     const lane = document.createElement('div'); // CHANGE
                     lane.setAttribute('data-scheduler-context-date', item.cellId); // CHANGE
-                    lane.style.cssText = 'position:relative;min-height:36px;padding:12px 0 4px;border-top:1px solid #e2e8f0;box-sizing:border-box;'; // CHANGE
+                    lane.style.cssText = 'position:relative;min-height:36px;padding:12px 0 4px;border-top:1px solid var(--trellis-surface-border,#e2e8f0);box-sizing:border-box;'; // CHANGE
                     const text = `${item.displayLabel || item.label} — ${item.dateLabel}: ${item.markerISO}`; // CHANGE
                     const label = makeTimelineSmallText(text); // CHANGE
                     label.style.overflowWrap = 'anywhere'; // CHANGE: full-width label lanes avoid collisions without moving date markers.
@@ -11562,7 +11569,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         const marker = document.createElement('div'); // CHANGE
                         marker.setAttribute('data-allocation-overlap-start', item.cellId); // CHANGE: retain the existing allocation marker hook for integrations.
                         marker.setAttribute('data-scheduler-context-marker', item.dateLabel); // CHANGE
-                        marker.style.cssText = `position:absolute;left:${item.percent}%;top:0;height:10px;border-left:2px solid #64748b;transform:translateX(-50%);`; // CHANGE
+                        marker.style.cssText = `position:absolute;left:${item.percent}%;top:0;height:10px;border-left:2px solid var(--trellis-control-border,#64748b);transform:translateX(-50%);`; // CHANGE
                         marker.setAttribute('aria-label', text); // CHANGE
                         setTooltip(marker, text); // CHANGE
                         lane.appendChild(marker); // CHANGE
@@ -11573,7 +11580,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 }); // CHANGE
             } // CHANGE
             const status = makeTimelineSmallText(classification.label);
-            status.style.color = classification.status === 'feasible' ? '#166534' : '#b91c1c';
+            status.style.color = classification.status === 'feasible' ? 'var(--trellis-green,#166534)' : 'var(--trellis-red,#b91c1c)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             timelineWrap.appendChild(status);
         }
 
@@ -12593,22 +12600,22 @@ function createScheduler(ui, referenceScope = null) { // NEW
         recipePickerTitle.style.cssText = 'font-weight:600;margin-bottom:8px;'; // NEW
         const recipeComboButton = document.createElement('button'); // NEW
         recipeComboButton.type = 'button'; // NEW
-        recipeComboButton.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid #bbb;border-radius:6px;background:#fff;text-align:left;'; // NEW
+        recipeComboButton.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;background:var(--trellis-surface-base,#fff);text-align:left;'; // NEW
         const recipeComboLabel = document.createElement('span'); // NEW
         recipeComboLabel.textContent = 'Resolved task rules'; // NEW
         recipeComboLabel.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; // NEW
         const recipeComboChevron = document.createElement('span'); // NEW
         recipeComboChevron.textContent = 'v'; // NEW
-        recipeComboChevron.style.cssText = 'flex:0 0 auto;color:#6b7280;'; // NEW
+        recipeComboChevron.style.cssText = 'flex:0 0 auto;color:var(--trellis-surface-muted,#6b7280);'; // NEW
         recipeComboButton.appendChild(recipeComboLabel); // NEW
         recipeComboButton.appendChild(recipeComboChevron); // NEW
         const recipeComboPopup = document.createElement('div'); // NEW
-        recipeComboPopup.style.cssText = 'display:none;margin-top:6px;border:1px solid #d1d5db;border-radius:6px;padding:8px;background:#fff;'; // NEW
+        recipeComboPopup.style.cssText = 'display:none;margin-top:6px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;padding:8px;background:var(--trellis-surface-base,#fff);'; // NEW
         recipeComboButton.addEventListener('click', function () { recipeComboOpen = !recipeComboOpen; void renderTaskRecipePicker(); }); // NEW
         const recipeSearchInput = document.createElement('input'); // NEW
         recipeSearchInput.type = 'search'; // NEW
         recipeSearchInput.placeholder = 'Search recipes, owners, gardens, methods, or stages'; // NEW
-        recipeSearchInput.style.cssText = 'width:100%;margin-bottom:8px;padding:5px 6px;border:1px solid #bbb;border-radius:4px;'; // NEW
+        recipeSearchInput.style.cssText = 'width:100%;margin-bottom:8px;padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:4px;'; // NEW
         recipeSearchInput.addEventListener('input', function () { recipeSearchQuery = recipeSearchInput.value; void renderTaskRecipePicker(); }); // NEW
         const recipePickerTree = document.createElement('div'); // NEW
         recipePickerTree.style.cssText = 'display:flex;flex-direction:column;gap:6px;'; // NEW
@@ -12642,7 +12649,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         taskPreviewRuleSelectors.style.gap = '6px 12px';
         const taskPreviewStatus = document.createElement('div');
         taskPreviewStatus.style.fontSize = '11px';
-        taskPreviewStatus.style.color = '#6b7280';
+        taskPreviewStatus.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         taskPreviewStatus.style.marginBottom = '6px';
         const taskPreviewTimeline = document.createElement('div');
         taskPreviewControls.appendChild(taskPreviewRuleSelectors);
@@ -12701,7 +12708,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             buildTaskRuleDisplayOrder(taskRules, generatedPreviewTasks).forEach(({ rule, originalIndex }) => {
                 const wrap = document.createElement("div");
                 wrap.dataset.schedulerTaskRuleIndex = String(originalIndex); // CHANGE: lifecycle links locate the retained task row by rule identity.
-                wrap.style.border = "1px solid #ddd";
+                wrap.style.border = "1px solid var(--trellis-surface-border,#ddd)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 wrap.style.margin = "6px 0";
                 wrap.style.padding = "6px";
                 wrap.style.display = "flex";
@@ -13037,7 +13044,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             appendBuiltInTaskRecipeOption(); // NEW
             const loading = document.createElement("div"); // NEW
             loading.textContent = "Loading saved recipes..."; // NEW
-            loading.style.cssText = "font-size:12px;color:#6b7280;"; // NEW
+            loading.style.cssText = "font-size:12px;color:var(--trellis-surface-muted,#6b7280);"; // NEW
             recipePickerTree.appendChild(loading); // NEW
             const groups = await listCompatibleTaskRecipesByModule(model, climateModelModuleCell, formState.plantId, formState.methodId, formState.growthStageKey); // NEW
             if (allocationDialogClosed || requestId !== taskRecipePickerRequestId) return; // CHANGE
@@ -13097,7 +13104,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!visibleGroups.length) { // NEW
                 const empty = document.createElement("div"); // NEW
                 empty.textContent = searchQuery ? "No matching recipes for this plant, method, and grown-for stage." : "No saved recipes for this plant, method, and grown-for stage."; // NEW
-                empty.style.cssText = "font-size:12px;color:#6b7280;"; // NEW
+                empty.style.cssText = "font-size:12px;color:var(--trellis-surface-muted,#6b7280);"; // NEW
                 recipePickerTree.appendChild(empty); // NEW
             }
         }
@@ -13312,7 +13319,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             editorHeader.style.marginTop = "14px";
             editorHeader.style.marginBottom = "8px";
             editorHeader.style.paddingTop = "8px";
-            editorHeader.style.borderTop = "1px solid #ccc";
+            editorHeader.style.borderTop = "1px solid var(--trellis-surface-border,#ccc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             editorHeader.style.fontWeight = "600";
             editorHeader.textContent = editing ? "Edit task" : "Add task";
 
@@ -13625,10 +13632,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const taskRecipeNameInput = document.createElement("input"); // NEW
         taskRecipeNameInput.type = "text"; // NEW
         taskRecipeNameInput.placeholder = "Recipe name"; // NEW
-        taskRecipeNameInput.style.cssText = "min-width:190px;padding:5px 6px;border:1px solid #bbb;border-radius:4px;"; // NEW
+        taskRecipeNameInput.style.cssText = "min-width:190px;padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:4px;"; // NEW
         taskRecipeNameInput.addEventListener("input", syncTaskRecipeSaveState); // NEW
         const taskRecipeModeHint = document.createElement("div"); // NEW
-        taskRecipeModeHint.style.cssText = "font-size:12px;color:#6b7280;"; // NEW
+        taskRecipeModeHint.style.cssText = "font-size:12px;color:var(--trellis-surface-muted,#6b7280);"; // NEW
         const deleteSelectedTaskRecipeBtn = mxUtils.button("Delete selected recipe", function () { void deleteSelectedTaskRecipe(); }); // NEW
         deleteSelectedTaskRecipeBtn.title = "Delete the selected saved task recipe."; // CHANGE: explicit action tooltip.
         applySharedButtonStyle(deleteSelectedTaskRecipeBtn, "danger"); // NEW
@@ -13638,7 +13645,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const taskRecipeGrowthStagesDiv = document.createElement("div"); // NEW
         taskRecipeGrowthStagesDiv.style.cssText = "display:flex;flex-wrap:wrap;gap:4px 8px;"; // NEW
         const taskRecipeSaveFields = document.createElement("div"); // NEW
-        taskRecipeSaveFields.style.cssText = "display:none;flex-direction:column;gap:6px;flex-basis:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;background:#f9fafb;"; // NEW
+        taskRecipeSaveFields.style.cssText = "display:none;flex-direction:column;gap:6px;flex-basis:100%;padding:8px;border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;background:var(--trellis-surface-inset,#f9fafb);"; // NEW
         taskRecipeSaveFields.appendChild(row("Task Recipe Name", taskRecipeNameInput).row); // NEW
         taskRecipeSaveFields.appendChild(taskRecipeModeHint); // NEW
         taskRecipeSaveFields.appendChild(deleteSelectedTaskRecipeBtn); // NEW
@@ -13654,7 +13661,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const taskDefaultsActions = document.createElement('div');
         taskDefaultsActions.style.marginTop = '10px';
         taskDefaultsActions.style.paddingTop = '10px';
-        taskDefaultsActions.style.borderTop = '1px solid #d1d5db';
+        taskDefaultsActions.style.borderTop = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         taskDefaultsActions.style.display = 'flex';
         taskDefaultsActions.style.flexWrap = 'wrap';
         taskDefaultsActions.style.alignItems = 'center';
@@ -13688,18 +13695,18 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const schedulerDialogStyle = document.createElement("style");
         schedulerDialogStyle.textContent = `
-            .usl-scheduler-dialog{--usl-primary:#2563eb;--usl-primary-bg:#eff6ff;--usl-primary-soft:#93c5fd;--usl-primary-dark:#1d4ed8;--usl-success:#166534;--usl-success-bg:#f0fdf4;--usl-danger:#b91c1c;--usl-danger-bg:#fef2f2;--usl-warning:#92400e;--usl-warning-bg:#fffbeb;--usl-neutral-900:#172018;--usl-neutral-700:#4b5563;--usl-neutral-500:#777;--usl-neutral-300:#d1d5db;--usl-neutral-100:#f8f8f8;background:#fff;color:var(--usl-neutral-900);font:12px Arial,sans-serif;width:100%;min-width:0}
-            .usl-scheduler-header{padding:10px 12px 8px;border-bottom:1px solid var(--usl-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff}
+            .usl-scheduler-dialog{--usl-primary:var(--trellis-blue,#2563eb);--usl-primary-bg:var(--trellis-blue-soft,#eff6ff);--usl-primary-soft:var(--trellis-blue-soft,#93c5fd);--usl-primary-dark:var(--trellis-blue,#1d4ed8);--usl-success:var(--trellis-green,#166534);--usl-success-bg:var(--trellis-green-soft,#f0fdf4);--usl-danger:var(--trellis-red,#b91c1c);--usl-danger-bg:var(--trellis-red-soft,#fef2f2);--usl-warning:var(--trellis-warning,#92400e);--usl-warning-bg:var(--trellis-warning-soft,#fffbeb);--usl-neutral-900:var(--trellis-surface-ink,#172018);--usl-neutral-700:var(--trellis-surface-muted,#4b5563);--usl-neutral-500:var(--trellis-surface-muted,#777);--usl-neutral-300:var(--trellis-surface-border,#d1d5db);--usl-neutral-100:var(--trellis-surface-inset,#f8f8f8);background:var(--trellis-surface-base,#fff);color:var(--usl-neutral-900);font:12px Arial,sans-serif;width:100%;min-width:0}
+            .usl-scheduler-header{padding:10px 12px 8px;border-bottom:1px solid var(--usl-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--trellis-surface-base,#fff)}
             .usl-scheduler-title{font-weight:700;font-size:15px;white-space:nowrap;color:var(--usl-neutral-900)}
             .usl-scheduler-subtitle{color:var(--usl-neutral-700);font-weight:700;overflow-wrap:anywhere}
             .usl-scheduler-tabs{padding:7px 12px;border-bottom:1px solid var(--usl-neutral-300);display:flex!important;gap:8px!important;align-items:center;flex-wrap:wrap;background:var(--usl-neutral-100);margin-bottom:0!important}
-            .usl-scheduler-tab{border:1px solid var(--usl-neutral-500)!important;background:#fff!important;color:var(--usl-neutral-900)!important;border-radius:6px!important;cursor:pointer!important;padding:6px 10px!important;font:12px Arial,sans-serif!important;min-width:100px!important}
+            .usl-scheduler-tab{border:1px solid var(--usl-neutral-500)!important;background:var(--trellis-surface-base,#fff)!important;color:var(--usl-neutral-900)!important;border-radius:6px!important;cursor:pointer!important;padding:6px 10px!important;font:12px Arial,sans-serif!important;min-width:100px!important}
             .usl-scheduler-tab[data-active="true"]{background:var(--usl-neutral-100)!important;color:var(--usl-neutral-900)!important;box-shadow:inset 0 -2px 0 var(--usl-neutral-900)!important}
-            .usl-scheduler-body{flex:1 1 0!important;min-height:0;overflow-y:auto!important;overflow-x:hidden;padding:12px;overscroll-behavior:contain;background:#fff}
-            .usl-scheduler-footer{padding:9px 12px;border-top:1px solid #ccc;background:#fff;display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+            .usl-scheduler-body{flex:1 1 0!important;min-height:0;overflow-y:auto!important;overflow-x:hidden;padding:12px;overscroll-behavior:contain;background:var(--trellis-surface-base,#fff)}
+            .usl-scheduler-footer{padding:9px 12px;border-top:1px solid var(--trellis-surface-border,#ccc);background:var(--trellis-surface-base,#fff);display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
             .usl-scheduler-footer-actions{margin-top:0!important;display:flex!important;justify-content:flex-end!important;gap:8px;flex-wrap:wrap}
             .usl-scheduler-action-row{display:flex!important;gap:8px!important;flex-wrap:wrap;justify-content:flex-end}
-            .usl-scheduler-dialog button{border:1px solid var(--usl-neutral-500);background:#fff;color:var(--usl-neutral-900);border-radius:6px;cursor:pointer;padding:6px 10px;font:12px Arial,sans-serif}
+            .usl-scheduler-dialog button{border:1px solid var(--usl-neutral-500);background:var(--trellis-surface-base,#fff);color:var(--usl-neutral-900);border-radius:6px;cursor:pointer;padding:6px 10px;font:12px Arial,sans-serif}
             .usl-scheduler-dialog button[data-trellis-button-variant="open"]{border-color:var(--usl-primary);color:var(--usl-primary-dark)}
             .usl-scheduler-dialog button[data-trellis-button-variant="add"]{border-color:var(--usl-success);color:var(--usl-success)}
             .usl-scheduler-dialog button[data-trellis-button-variant="danger"]{border-color:var(--usl-danger);color:var(--usl-danger)}
@@ -13707,10 +13714,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-scheduler-dialog button[data-trellis-button-variant="open"]:hover{background:var(--usl-primary-bg)}
             .usl-scheduler-dialog button[data-trellis-button-variant="add"]:hover{background:var(--usl-success-bg)}
             .usl-scheduler-dialog button[data-trellis-button-variant="danger"]:hover{background:var(--usl-danger-bg)}
-            .usl-scheduler-dialog input,.usl-scheduler-dialog select,.usl-scheduler-dialog textarea{padding:5px 6px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box;font:12px Arial,sans-serif;max-width:100%}
+            .usl-scheduler-dialog input,.usl-scheduler-dialog select,.usl-scheduler-dialog textarea{padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;box-sizing:border-box;font:12px Arial,sans-serif;max-width:100%}
             .usl-scheduler-dialog input[type="checkbox"]{width:auto;padding:0;border:0}
             .usl-scheduler-row > input[type="checkbox"]{flex:0 0 auto}
-            .usl-scheduler-dialog input:disabled,.usl-scheduler-dialog select:disabled{background:#f3f4f6;color:#6b7280}
+            .usl-scheduler-dialog input:disabled,.usl-scheduler-dialog select:disabled{background:var(--trellis-surface-header,#f3f4f6);color:var(--trellis-surface-muted,#6b7280)}
             .usl-scheduler-row{display:flex!important;gap:8px!important;align-items:center!important;flex-wrap:wrap;margin:6px 0!important}
             .usl-scheduler-row-label{flex:0 0 180px;min-width:0!important;font-weight:700;color:var(--usl-neutral-700)}
             .usl-scheduler-row > :not(label){flex:1 1 220px;min-width:0}
@@ -13725,23 +13732,23 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-scheduler-row--crop-variety select{min-width:0!important}
             .usl-crop-combobox-button{min-height:32px;min-width:0!important;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
             .usl-crop-combobox-panel{box-sizing:border-box}
-            .usl-scheduler-section{border:1px solid var(--usl-neutral-300);border-radius:8px;background:#fff;overflow:hidden;margin-top:12px!important}
+            .usl-scheduler-section{border:1px solid var(--usl-neutral-300);border-radius:8px;background:var(--trellis-surface-base,#fff);overflow:hidden;margin-top:12px!important}
             .usl-scheduler-section--allow-popover{overflow:visible}
             .usl-scheduler-section-heading{padding:9px 10px!important;border-bottom:1px solid var(--usl-neutral-300)!important;margin-bottom:0!important;background:var(--usl-neutral-100);font-weight:700!important;font-size:13px!important}
             .usl-scheduler-section-body{padding:10px}
             .usl-scheduler-summary{margin-bottom:10px!important} /* CHANGE: surface roles own summary elevation. */
             .usl-scheduler-summary-title{font-size:16px;font-weight:700!important;color:var(--usl-neutral-900)}
             .usl-scheduler-summary-grid{display:grid!important;grid-template-columns:repeat(4,minmax(120px,1fr))!important;gap:6px!important}
-            .usl-scheduler-summary-item{border:1px solid var(--usl-neutral-300);border-radius:6px;background:#fff;padding:6px 7px;min-width:0}
+            .usl-scheduler-summary-item{border:1px solid var(--usl-neutral-300);border-radius:6px;background:var(--trellis-surface-base,#fff);padding:6px 7px;min-width:0}
             .usl-scheduler-summary-item--wide{grid-column:span 2!important}
             .usl-scheduler-summary-label{color:var(--usl-neutral-700)!important;font-size:10px!important;font-weight:700;text-transform:uppercase}
             .usl-scheduler-summary-value{margin-top:3px;font-size:13px!important;font-weight:700!important;color:var(--usl-neutral-900);white-space:normal;overflow-wrap:anywhere}
             .usl-scheduler-summary-warning-list{margin:3px 0 0 16px!important;padding:0!important}
             .usl-scheduler-summary-warning-list li{margin:0 0 2px 0!important;padding:0!important}
-            .usl-scheduler-dialog details{border:1px solid var(--trellis-surface-border,var(--usl-neutral-300));border-radius:8px;background:#fff;margin-top:12px!important;overflow:hidden}
+            .usl-scheduler-dialog details{border:1px solid var(--trellis-surface-border,var(--usl-neutral-300));border-radius:8px;background:var(--trellis-surface-base,#fff);margin-top:12px!important;overflow:hidden}
             .usl-scheduler-dialog summary{padding:9px 10px!important;background:var(--usl-neutral-100);border-bottom:1px solid var(--usl-neutral-300);font-weight:700!important}
-            .usl-layout-preview{min-height:260px;border:1px solid var(--usl-neutral-300);border-radius:8px;background:#f9fafb;display:flex;align-items:center;justify-content:center;overflow:hidden}
-            .usl-layout-preview-svg{width:100%;height:260px;display:block;background:#f9fafb}
+            .usl-layout-preview{min-height:260px;border:1px solid var(--usl-neutral-300);border-radius:8px;background:var(--trellis-surface-inset,#f9fafb);display:flex;align-items:center;justify-content:center;overflow:hidden}
+            .usl-layout-preview-svg{width:100%;height:260px;display:block;background:var(--trellis-surface-inset,#f9fafb)}
             .usl-layout-preview-bed{fill:#eef2ff;stroke:#4f46e5;stroke-width:2}
             .usl-layout-preview-source{fill:rgba(37,99,235,.12);stroke:#2563eb;stroke-width:1.5;stroke-dasharray:4 3}
             .usl-layout-preview-companion{fill:rgba(22,101,52,.12);stroke:#166534;stroke-width:1.5;stroke-dasharray:4 3}
@@ -13749,8 +13756,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-layout-preview-companion-dot{fill:#16a34a}
             .usl-layout-preview-label{font:11px Arial,sans-serif;fill:#172018;font-weight:700}
             .usl-layout-preview-warning{font:11px Arial,sans-serif;fill:#92400e;font-weight:700}
-            .usl-layout-preview-empty{padding:18px;color:#92400e;font-weight:700;text-align:center}
-            .usl-layout-status{margin-top:8px;color:#92400e;font-weight:700;min-height:16px}
+            .usl-layout-preview-empty{padding:18px;color:var(--trellis-warning,#92400e);font-weight:700;text-align:center}
+            .usl-layout-status{margin-top:8px;color:var(--trellis-warning,#92400e);font-weight:700;min-height:16px}
             .usl-companion-layout-note{font-size:12px;color:var(--usl-neutral-700);margin-bottom:8px}
             .usl-companion-layout-editor{display:grid;gap:4px;overflow-x:auto}
             .usl-companion-layout-row{display:grid;grid-template-columns:minmax(120px,1.4fr) minmax(100px,.9fr) 78px 78px 78px 78px 78px minmax(100px,1fr) 72px;gap:6px;align-items:center;min-width:860px}
@@ -13759,8 +13766,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-companion-layout-name{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
             .usl-companion-layout-anchor-tag{font-size:12px;color:var(--usl-neutral-700)}
             .usl-companion-layout-input{width:72px!important;box-sizing:border-box}
-            .usl-companion-layout-warning{font-size:11px;color:#92400e;font-weight:700;min-height:14px}
-            .usl-companion-layout-changed{font-size:11px;color:#2563eb;font-weight:700;min-height:14px}
+            .usl-companion-layout-warning{font-size:11px;color:var(--trellis-warning,#92400e);font-weight:700;min-height:14px}
+            .usl-companion-layout-changed{font-size:11px;color:var(--trellis-blue,#2563eb);font-weight:700;min-height:14px}
             .usl-companion-layout-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
             .usl-layout-preview-companion-interplant{fill:rgba(217,119,6,.13);stroke:#b45309}
             .usl-layout-preview-companion-staggered{fill:rgba(22,163,74,.12);stroke:#15803d}
@@ -13771,7 +13778,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             @media (max-width:900px){.usl-scheduler-row--crop-picker{grid-template-columns:50px minmax(120px,1fr) auto auto!important}.usl-scheduler-crop-combobox-wrap{grid-column:2 / -1;min-width:0!important}.usl-scheduler-crop-action{grid-row:3}.usl-scheduler-crop-action:first-of-type{grid-column:3}.usl-scheduler-crop-action:last-of-type{grid-column:4}}
             @media (max-width:760px){.usl-scheduler-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.usl-scheduler-row-label{flex-basis:100%}.usl-scheduler-body{padding:10px}.usl-scheduler-title{white-space:normal}}
             @media (max-width:640px){.usl-scheduler-row--crop-picker{grid-template-columns:1fr auto auto!important}.usl-scheduler-row--crop-picker > .usl-scheduler-row-label{grid-column:1 / -1}.usl-scheduler-row--crop-variety > .usl-scheduler-row-label{flex-basis:100%!important}.usl-scheduler-crop-filter{grid-column:1 / -1}.usl-scheduler-crop-combobox-wrap{grid-column:1 / -1;min-width:0!important}}
-        `;
+        `; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         tabsContainer.appendChild(schedulerDialogStyle);
 
         const dialogHeader = document.createElement("div");
@@ -13848,7 +13855,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         dialogFooter.appendChild(btns);
 
         tabsContainer.appendChild(dialogHeader);
-        if (allocationRequiredMode) { allocationRequiredSummary.style.cssText = 'padding:10px 14px;color:#92400e;overflow-wrap:anywhere;'; tabsContainer.appendChild(allocationRequiredSummary); } // CHANGE
+        if (allocationRequiredMode) { allocationRequiredSummary.style.cssText = 'padding:10px 14px;color:var(--trellis-warning,#92400e);overflow-wrap:anywhere;'; tabsContainer.appendChild(allocationRequiredSummary); } // CHANGE
         tabsContainer.appendChild(tabsHeader);
         tabsContainer.appendChild(tabsBody);
         tabsContainer.appendChild(dialogFooter);
@@ -13917,9 +13924,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 taskRules = JSON.parse(JSON.stringify(draft.taskRules)); taskDirty = true; recipeSaveMethodIds = draft.recipeMethods.slice(); recipeSaveGrowthStageKeys = draft.recipeStages.slice(); taskRecipeNameInput.value = draft.recipeName; renderTasksList(); await refreshTasksTabUI(); // NEW
             } // NEW
             collaborationEditor = window.Trellis?.sharing?.registerEditor?.({ // NEW
-                recovery: { id: 'planting-schedule', fields: recoveryScheduleFields, fieldGroups: { schedule: Object.keys(recoveryScheduleFields) }, groups: [['schedule', 'taskRules']], capture: captureScheduleRecovery, apply: applyScheduleRecovery, validate: draft => Object.entries(recoveryScheduleFields).every(([key, field]) => field.tagName !== 'SELECT' || !draft.schedule.values[key] || String(field.value) === String(draft.schedule.values[key])) || 'Some schedule choices are no longer available. Review the recovered values.' }, // NEW
+                 // NEW
                 kind: 'planting', title: 'Planting schedule', targets: () => [JSON.stringify([pageId, String(cell.id)])], // NEW
-                resume() { allocationDialogClosed = false; }, reopen: currentCell => openScheduleDialogForTarget(ui, currentCell, { editTransitionResolved: true }), // CHANGE
                 element: tabsContainer, freeze() { allocationDialogClosed = true; allocationFitVersion++; taskRecipePickerRequestId++; taskPreviewVersion++; climateTipVersion++; scheduleRelationshipVersion++; companionLayoutEditorLoadToken++; schedulerCropPickerRefreshVersion++; }, // CHANGE: invalidate pending computations without closing or discarding the editor.
                 capture() { // NEW
                     syncStateFromControls(); // NEW
@@ -15098,7 +15104,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             tick.style.left = `${marker.percent}%`;
             tick.style.top = '0';
             tick.style.height = '6px';
-            tick.style.borderLeft = '1px solid #cbd5e1';
+            tick.style.borderLeft = '1px solid var(--trellis-surface-border,#cbd5e1)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tick.style.transform = 'translateX(-50%)';
             monthRow.appendChild(tick);
             const label = document.createElement('div');
@@ -15110,7 +15116,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             label.style.transform = taskTimelineAxisLabelTransform(marker.percent);
             label.style.fontSize = '10px';
             label.style.lineHeight = '1';
-            label.style.color = '#64748b';
+            label.style.color = 'var(--trellis-surface-muted,#64748b)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.style.whiteSpace = 'nowrap';
             setTooltip(label, `${marker.label}: ${marker.iso}`);
             monthRow.appendChild(label);
@@ -15125,7 +15131,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             tick.style.left = `${marker.percent}%`;
             tick.style.top = '0';
             tick.style.height = '14px';
-            tick.style.borderLeft = '1px solid #94a3b8';
+            tick.style.borderLeft = '1px solid var(--trellis-control-border,#94a3b8)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tick.style.transform = 'translateX(-50%)';
             yearRow.appendChild(tick);
             const label = document.createElement('div');
@@ -15138,7 +15144,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             label.style.fontSize = '10px';
             label.style.lineHeight = '1';
             label.style.fontWeight = '600';
-            label.style.color = '#475569';
+            label.style.color = 'var(--trellis-surface-muted,#475569)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.style.whiteSpace = 'nowrap';
             setTooltip(label, `Year ${marker.label}: ${marker.iso}`);
             yearRow.appendChild(label);
@@ -15157,7 +15163,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         todayLine.style.top = top;
         todayLine.style.bottom = bottom;
         todayLine.style.width = '0';
-        todayLine.style.borderLeft = '1px dashed #2563eb'; // CHANGE: task preview Today marker uses the scheduler blue timeline style.
+        todayLine.style.borderLeft = '1px dashed var(--trellis-blue-border,#2563eb)'; // CHANGE: task preview Today marker uses the scheduler blue timeline style.
         todayLine.style.transform = 'translateX(-50%)';
         todayLine.style.opacity = '0.78';
         todayLine.style.zIndex = '3';
@@ -15172,9 +15178,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const empty = document.createElement('div');
             empty.textContent = error || message || 'No tasks are available for the current preview selection.';
             empty.style.padding = '10px';
-            empty.style.border = `1px solid ${error ? '#fca5a5' : '#d1d5db'}`;
-            empty.style.background = error ? '#fef2f2' : '#f9fafb';
-            empty.style.color = error ? '#991b1b' : '#4b5563';
+            empty.style.border = `1px solid ${error ? '#fca5a5' : 'var(--trellis-surface-border,#d1d5db)'}`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            empty.style.background = error ? 'var(--trellis-red-soft,#fef2f2)' : 'var(--trellis-surface-inset,#f9fafb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            empty.style.color = error ? 'var(--trellis-red,#991b1b)' : 'var(--trellis-surface-muted,#4b5563)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             container.appendChild(empty);
             return;
         }
@@ -15200,7 +15206,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         dateScale.style.position = 'relative';
         dateScale.style.minHeight = '54px';
         dateScale.style.fontSize = '11px';
-        dateScale.style.color = '#6b7280';
+        dateScale.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         if (todayPercent != null) {
             const todayLabel = document.createElement('div');
             todayLabel.setAttribute('data-usl-task-timeline-today-label', '1');
@@ -15212,7 +15218,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             todayLabel.style.fontSize = '10px';
             todayLabel.style.lineHeight = '1';
             todayLabel.style.fontWeight = '700';
-            todayLabel.style.color = '#1d4ed8'; // CHANGE: task preview Today label uses blue instead of neutral text.
+            todayLabel.style.color = 'var(--trellis-blue,#1d4ed8)'; // CHANGE: task preview Today label uses blue instead of neutral text.
             todayLabel.style.whiteSpace = 'nowrap';
             setTooltip(todayLabel, `Today: ${fmtISO(todayDate)}`);
             dateScale.appendChild(todayLabel);
@@ -15254,7 +15260,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const track = document.createElement('div');
             track.style.position = 'relative';
             track.style.height = '16px';
-            track.style.background = '#e5e7eb';
+            track.style.background = 'var(--trellis-surface-header,#e5e7eb)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             track.style.borderRadius = '3px';
             if (todayPercent != null) appendTaskTimelineTodayMarker(track, todayPercent); // CHANGE: each task row shows the same Today boundary as the scale.
             group.occurrences.forEach(task => {
@@ -16529,7 +16535,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         body.textContent = message;
         body.style.fontSize = '13px';
         body.style.lineHeight = '1.4';
-        body.style.color = '#374151';
+        body.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const actions = document.createElement('div');
         actions.style.textAlign = 'right';
         actions.style.marginTop = '16px';
@@ -16539,6 +16545,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         root.appendChild(title);
         root.appendChild(body);
         root.appendChild(actions);
+        root.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
         ui.showDialog(root, 430, 160, true, true);
         elevateTrellisDialog(ui);
     }
@@ -17228,17 +17235,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return Object.assign({}, task || {});
         });
         const div = document.createElement("div");
-        div.style.cssText = "padding:14px;font:12px Arial,sans-serif;color:#111827;display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow:auto;";
+        div.style.cssText = "padding:14px;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow:auto;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const title = document.createElement("div");
         title.style.cssText = "font-weight:700;font-size:15px;";
         title.textContent = "Edit Allocation Tasks";
         div.appendChild(title);
         const hint = document.createElement("div");
-        hint.style.cssText = "color:#4b5563;line-height:1.35;";
+        hint.style.cssText = "color:var(--trellis-surface-muted,#4b5563);line-height:1.35;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         hint.textContent = "Review the generated task schedule before creating the planting.";
         div.appendChild(hint);
         const list = document.createElement("div");
-        list.style.cssText = "display:flex;flex-direction:column;gap:6px;border:1px solid #e5e7eb;border-radius:6px;padding:8px;background:#f9fafb;";
+        list.style.cssText = "display:flex;flex-direction:column;gap:6px;border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;padding:8px;background:var(--trellis-surface-inset,#f9fafb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         function renderTaskRows() {
             list.innerHTML = "";
             if (!tasks.length) {
@@ -17293,7 +17300,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         });
         div.appendChild(addTask);
         const prefLabel = document.createElement("label");
-        prefLabel.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #188038;border-radius:6px;background:#f0fff4;font-weight:700;";
+        prefLabel.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--trellis-green-border,#188038);border-radius:6px;background:var(--trellis-surface-inset,#f0fff4);font-weight:700;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const pref = document.createElement("input");
         pref.type = "checkbox";
         pref.checked = true;
@@ -17326,6 +17333,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 if (ui && typeof ui.hideDialog === "function") ui.hideDialog();
                 resolve(next);
             });
+            div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
             ui.showDialog(div, 520, 420, true, true);
             elevateTrellisDialog(ui);
         });
@@ -17955,7 +17963,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     function showOverhangDefaultFailures(activeGraph, records) { // CHANGE
         if (!activeGraph?.container || !records.some(record => record.error && cropOverhangWrites.get(record.plantId) === record)) return; // CHANGE
         const notice = document.createElement('div'), message = document.createElement('span'), retry = document.createElement('button'); // CHANGE
-        notice.className = 'trellis-overhang-default-notice'; notice.style.cssText = 'position:fixed;bottom:36px;right:24px;max-width:360px;padding:8px;background:#fff;border:1px solid #b45309;border-radius:4px;z-index:10030;'; // CHANGE
+        notice.className = 'trellis-overhang-default-notice'; notice.style.cssText = 'position:fixed;bottom:36px;right:24px;max-width:360px;padding:8px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-warning,#b45309);border-radius:4px;z-index:10030;'; // CHANGE
         notice.appendChild(message); retry.textContent = 'Retry crop default'; notice.appendChild(retry); document.body.appendChild(notice); // CHANGE
         const update = () => { // CHANGE
             const failed = records.filter(record => record.error && cropOverhangWrites.get(record.plantId) === record); // CHANGE
@@ -18558,6 +18566,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         btns.appendChild(ok);
         btns.appendChild(cancel);
         div.appendChild(btns);
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
         ui.showDialog(div, 440, 260, true, true);
         elevateTrellisDialog(ui);
     }
@@ -19239,6 +19248,5 @@ Draw.loadPlugin(function (ui) { // NEW
     facade.taskPlanning = { resolveType: rootApi.taskPlanning.resolveType, prepareSeries: (group, card, patch) => forGarden(group).taskPlanning.prepareSeries(group, card, patch) }; // NEW
     facade.taskGuide = { ...rootApi.taskGuide, resolveContext: (group, card) => forGarden(group).taskGuide.resolveContext(group, card), readRecipes: cell => forGarden(cell).taskGuide.readRecipes(cell), saveRecipe: (cell, ...args) => forGarden(cell).taskGuide.saveRecipe(cell, ...args) }; // NEW
     window.USL.scheduler = facade; window.openUSLScheduleDialog = facade.openScheduleDialog; // NEW
-    window.TrellisEditingHolds?.defineRecoveryAdapter('planting-schedule', (_draft, cell) => facade.openScheduleDialog(ui, cell, { editTransitionResolved: true })); // NEW
 }); // NEW
 })(); // NEW

@@ -23,27 +23,27 @@
         const operationKey = () => pendingKey(options.graph, options.identity); // NEW
         const pendingAction = () => operations.get(operationKey()); // NEW
         let destroyed = false, frozen = false, discarded = false, composing = false, pending = false, unresolvedExpanded = true, resolvedExpanded = false, retentionTimer = null, fingerprint = '', storageError = '', commandError = ''; // CHANGE
-        let saved = privateDrafts.get(storageKey), loadedDraft; // CHANGE
+        let saved = options.allowDraftStorage() ? privateDrafts.get(storageKey) : null, loadedDraft; // CHANGE
         if (!saved) { // CHANGE
             saved = { active: 'new', drafts: {} }; // CHANGE
-            if (options.identity.persistent) try { // CHANGE
+            if (options.allowDraftStorage() && options.identity.persistent) try { // CHANGE
                 const value = JSON.parse(root.localStorage.getItem(storageKey)); // CHANGE
                 if (value && typeof value.active === 'string' && value.drafts && typeof value.drafts === 'object' && !Array.isArray(value.drafts)) saved = value; // CHANGE
             } catch (_) { storageError = 'Private draft storage is unavailable; drafts remain in this session.'; } // CHANGE
-            privateDrafts.set(storageKey, saved); // CHANGE
+            if (options.allowDraftStorage()) privateDrafts.set(storageKey, saved); // CHANGE
         } // CHANGE
         const container = document.createElement('div'); container.className = 'trellis-details-comments'; // CHANGE
         container.classList.add('trellis-surfaces'); container.dataset.trellisSurface = 'canvas'; // NEW: comments share their host panel's light surface hierarchy.
         container.style.cssText = 'flex:1;min-height:0;overflow:auto;padding:6px;box-sizing:border-box;'; // CHANGE
         const list = document.createElement('div'), composer = document.createElement('div'), heading = document.createElement('div'); // CHANGE
-        composer.style.cssText = 'border-top:1px solid #e2e8f0;margin-top:6px;padding-top:6px;'; // CHANGE
+        composer.style.cssText = 'border-top:1px solid var(--trellis-surface-border,#e2e8f0);margin-top:6px;padding-top:6px;'; // CHANGE
         composer.dataset.trellisSurface = 'inset'; composer.style.borderTop = ''; // NEW: private drafts sit inside the comments canvas.
         const editor = document.createElement('div'); editor.className = 'trellis-object-details-editor trellis-comment-editor'; editor.tabIndex = 0; // CHANGE
         const alertLabel = document.createElement('label'), alertToggle = document.createElement('input'); alertToggle.type = 'checkbox'; alertToggle.dataset.commentAlert = 'true'; alertLabel.append(alertToggle, document.createTextNode('Mark as alert')); // CHANGE
         alertLabel.style.cssText = 'display:flex;align-items:center;gap:4px;font-size:11px;margin-top:4px;'; // CHANGE
         editor.setAttribute('role', 'textbox'); editor.setAttribute('aria-multiline', 'true'); editor.setAttribute('aria-label', 'Comment for ' + options.title); // CHANGE
-        editor.style.cssText = 'min-height:44px;max-height:160px;overflow:auto;overflow-wrap:anywhere;outline:none;padding:5px;border:1px solid #cbd5e1;'; // CHANGE
-        const message = document.createElement('div'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite'); message.style.cssText = 'font-size:11px;color:#64748b;padding:3px 0;'; // CHANGE
+        editor.style.cssText = 'min-height:44px;max-height:160px;overflow:auto;overflow-wrap:anywhere;outline:none;padding:5px;border:1px solid var(--trellis-surface-border,#cbd5e1);'; // CHANGE
+        const message = document.createElement('div'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite'); message.style.cssText = 'font-size:11px;color:var(--trellis-surface-muted,#64748b);padding:3px 0;'; // CHANGE
         const actions = document.createElement('div'); actions.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;'; // CHANGE
         const submit = options.button('Post', 'Post comment', () => submitDraft()); submit.dataset.commentAction = 'submit'; // CHANGE
         const discard = options.button('Discard', 'Discard this private draft', () => { delete saved.drafts[saved.active]; saved.active = 'new'; commandError = ''; loadDraft(); persist(); refresh(); }); // CHANGE
@@ -80,6 +80,7 @@
         function loadDraft() { loadedDraft = draft(); editor.innerHTML = core.normalizeHtml(loadedDraft.html); alertToggle.checked = loadedDraft.isAlert; } // CHANGE
         function capture() { if (loadedDraft !== saved.drafts[saved.active]) return; if (!composing) loadedDraft.html = core.normalizeHtml(editor.innerHTML); loadedDraft.isAlert = alertToggle.checked; } // CHANGE: a detached panel cannot restore text cleared by a save.
         function persist() { // CHANGE
+            if (!options.allowDraftStorage() || discarded) return; // CHANGE: garden entries live only in their open panel.
             privateDrafts.set(storageKey, saved); // CHANGE
             if (!options.identity.persistent) { storageError = 'This diagram has no stable identity; private drafts remain in this session.'; return; } // CHANGE
             try { root.localStorage.setItem(storageKey, JSON.stringify(saved)); storageError = ''; } // CHANGE
@@ -89,7 +90,7 @@
         function updateMessage() { // CHANGE
             const value = actor(); // CHANGE
             const operation = pendingAction(); // NEW
-            message.textContent = [commandError, storageError, pending || operation?.running ? 'Saving comment…' : operation ? 'Comment change unsaved. ' + operation.error : !value.enabled ? 'Enable Trellis users and log in to post or manage comments.' : !value.user ? 'Log in to post or manage comments.' : !value.editable ? 'Comments are read only.' : 'Drafts are private. Use Post or Save changes to publish.'].filter(Boolean).join(' '); // CHANGE
+            message.textContent = [commandError, storageError, pending || operation?.running ? 'Saving comment…' : operation ? 'Comment change unsaved. ' + operation.error : !value.enabled ? 'Enable Trellis users and log in to post or manage comments.' : !value.user ? 'Log in to post or manage comments.' : !value.editable ? 'Comments are read only.' : 'Use Post or Save changes to publish.'].filter(Boolean).join(' '); // CHANGE
         } // CHANGE
         function rememberInput() { // CHANGE
             if (!editable()) return; capture(); persist(); entry.editHold?.touch(); submit.disabled = composing || !core.normalizeHtml(editor.innerHTML); // CHANGE
@@ -210,16 +211,16 @@
             button.dataset.commentAction = type; button.disabled = disabled || !editable(); parent.appendChild(button); // CHANGE
         } // CHANGE
         function renderComment(item, currentActor) { // CHANGE
-            const article = document.createElement('article'); article.dataset.commentId = item.id; article.style.cssText = 'padding:6px 0;border-bottom:1px solid #e2e8f0;'; // CHANGE
+            const article = document.createElement('article'); article.dataset.commentId = item.id; article.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);'; // CHANGE
             article.dataset.trellisSurface = 'entry'; // NEW: posted comments remain compact, without extra elevation.
-            const meta = document.createElement('div'); meta.style.cssText = 'font-size:10px;color:#64748b;'; // CHANGE
+            const meta = document.createElement('div'); meta.style.cssText = 'font-size:10px;color:var(--trellis-surface-muted,#64748b);'; // CHANGE
             meta.textContent = item.authorName + ' · ' + new Date(item.createdAt).toLocaleString() + (item.updatedAt !== item.createdAt ? ' · edited' : ''); // CHANGE
-            if (item.isAlert) { const flag = document.createElement('strong'); flag.textContent = ' · Alert'; flag.style.color = '#b91c1c'; meta.appendChild(flag); } // CHANGE
+            if (item.isAlert) { const flag = document.createElement('strong'); flag.textContent = ' · Alert'; flag.style.color = 'var(--trellis-red,#b91c1c)'; meta.appendChild(flag); } // CHANGE
             const body = document.createElement('div'); body.className = 'trellis-comment-body trellis-object-details-editor'; body.style.overflowWrap = 'anywhere'; body.innerHTML = core.normalizeHtml(item.html); // CHANGE
             body.tabIndex = 0; body.addEventListener('focus', () => toolbar.deactivate()); body.addEventListener('pointerdown', () => toolbar.deactivate()); // CHANGE: selecting posted text must not format the private composer through a stale toolbar target.
             article.append(meta, body); // CHANGE
             if (item.resolvedAt !== null) { // CHANGE
-                const resolution = document.createElement('div'); resolution.style.cssText = 'font-size:10px;color:#64748b;'; // CHANGE
+                const resolution = document.createElement('div'); resolution.style.cssText = 'font-size:10px;color:var(--trellis-surface-muted,#64748b);'; // CHANGE
                 resolution.textContent = 'Resolved by ' + item.resolvedByName + ' · ' + new Date(item.resolvedAt).toLocaleString() + ' · Deletion available ' + new Date(item.resolvedAt + core.COMMENT_RETENTION_MS).toLocaleString(); article.appendChild(resolution); // CHANGE
             } // CHANGE
             const controls = document.createElement('div'); controls.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;'; // CHANGE
@@ -238,7 +239,7 @@
             summary.textContent = label + ' (' + records.length + ')'; summary.style.cursor = 'pointer'; section.appendChild(summary); // CHANGE
             section.addEventListener('toggle', () => { if (section.isConnected) { if (label === 'Resolved') resolvedExpanded = section.open; else unresolvedExpanded = section.open; } }); // CHANGE
             for (const item of records) section.appendChild(renderComment(item, currentActor)); // CHANGE
-            if (!records.length) { const empty = document.createElement('div'); empty.textContent = 'No ' + label.toLowerCase() + (entry.activeTab === 'alerts' ? ' alerts.' : ' comments.'); empty.style.cssText = 'font-size:11px;color:#64748b;padding:4px 0;'; section.appendChild(empty); } // CHANGE
+            if (!records.length) { const empty = document.createElement('div'); empty.textContent = 'No ' + label.toLowerCase() + (entry.activeTab === 'alerts' ? ' alerts.' : ' comments.'); empty.style.cssText = 'font-size:11px;color:var(--trellis-surface-muted,#64748b);padding:4px 0;'; section.appendChild(empty); } // CHANGE
             return section; // CHANGE
         } // CHANGE
         function refresh() { // CHANGE
@@ -283,8 +284,8 @@
             loadDraft(); persist(); refresh(); // NEW
         } // NEW
         return { element: container, submit: submitDraft, restore, refresh, focus: () => editor.focus(), hasDraft, hasUnsubmittedDraft, hasPendingAction: () => !!pendingAction(), needsUnloadWarning: () => hasDraft() && (!!storageError || composing), // CHANGE
-            snapshot() { capture(); return JSON.parse(JSON.stringify(saved)); }, resume() { if (pending) throw new Error('Wait for the previous comment operation to finish before resuming.'); frozen = false; refresh(); }, freeze() { frozen = true; capture(); persist(); editor.contentEditable = 'false'; }, // CHANGE
-            discard() { discarded = true; saved = { active: 'new', drafts: {} }; editor.innerHTML = ''; privateDrafts.delete(storageKey); if (options.identity.persistent) root.localStorage.removeItem(storageKey); }, // NEW: explicit hold rejection discards unapplied entries rather than retaining them on close.
+            snapshot() { capture(); return JSON.parse(JSON.stringify(saved)); }, freeze() { frozen = true; editor.contentEditable = 'false'; }, // CHANGE
+            discard() { discarded = true; frozen = true; saved = { active: 'new', drafts: {} }; editor.innerHTML = ''; if (options.allowDraftStorage()) { privateDrafts.delete(storageKey); if (options.identity.persistent) root.localStorage.removeItem(storageKey); } }, // CHANGE: obsolete garden entries in browser storage are ignored.
             persist() { capture(); persist(); }, // CHANGE
             destroy() { if (!discarded) { capture(); persist(); } destroyed = true; if (retentionTimer !== null) root.clearTimeout(retentionTimer); if (options.ui.getActiveRichTextTarget() === target) toolbar.deactivate(); target.dispose(); } }; // CHANGE
     } // CHANGE

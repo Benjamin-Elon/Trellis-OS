@@ -12,6 +12,16 @@ A selected task offers a **Task type** dropdown and an equipment dropdown with c
 
 Recurring tasks ask whether to apply task-type or tool changes to **This occurrence** or **Series**. Series edits change the current planting’s saved rule and unfinished occurrences. They preserve other occurrence overrides and completed tasks, and do not modify shared recipes. Source-rule edits require a unique reciprocal planting link and permission to edit the source and affected tasks.
 
+## Planning settings
+
+Planning settings has four visible destinations: **Task types**, **Tool time rules**, **Maintenance & costs**, and **Warnings**. Task types use one form for details, work time, setup/cleanup, and Advanced settings. The list can be searched by name or category. The equipment overview starts collapsed while planning. <!-- CHANGE -->
+
+Each work-time row combines a configured measurement unit, its independent time estimate, and a default-unit choice. **Display time in** switches the form between minutes and hours without changing stored precision or acquiring an editing hold. Stored durations remain hours. A blank rate is omitted from `baseHoursPerUnit` and means **Not estimated yet**; an explicit zero remains a valid estimate. Rendering must never insert zero rates into the draft. Setup and cleanup are added once per task. <!-- CHANGE -->
+
+**Remove from choices** removes the unit from `allowedQuantityBases` while retaining its saved rate for existing tasks. Retained rates appear under Advanced and are restored when their unit is added again. Choose another default before removing the default unit; at least one configured unit remains. Unknown imported unit keys are preserved. **Add missing built-in task types** merges missing definitions without overwriting existing values. <!-- CHANGE -->
+
+The reports remain read-only. Tool time rules and maintenance show current dialog settings and link to the corresponding tool editor section. Warnings use saved plan/reference settings and can open the affected task. Navigation and report actions retain shared Commit/Discard/Stay handling; expanding a section, searching, and changing display units do not require a transition. Read-only snapshots permit browsing and export while disabling catalog changes. <!-- CHANGE -->
+
 ## Matching and estimates
 
 **Helps with** is the authoritative matching list. Available matching tools with verified requirements rank before conditional tools, followed by total estimated time and stable name/ID ordering. Unavailable tools and unmet requirements appear separately as opportunities. Existing unsuitable or missing selections remain visible. Crop preferences, bed preferences, and capabilities do not participate in active matching or warnings.

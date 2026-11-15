@@ -1,3 +1,4 @@
+import { gardenDraftsDisabled } from './trellis-draft-policy.js'; // CHANGE
 import './trellis-asset-scheme.cjs'; // NEW
 import { prepareExportAssets } from './trellis-export-assets.js'; // NEW
 import { createAssetBroker, saveReceivedAsset } from './trellis-asset-policy.js'; // NEW
@@ -728,7 +729,7 @@ app.whenReady().then(() => {
 			.argument('[input file/folder]', 'input diagram file or a folder with diagram files') // CHANGE
 			.allowUnknownOption() //-h and --help are considered unknown!!
 			.option('-c, --create', 'creates a new empty file if no file is passed')
-			.option('--trellis-background', 'start managed canvas syncing in the tray') // NEW
+			.option('--trellis-background', 'start managed garden project syncing in the tray') // CHANGE: project terminology.
 			.option('-k, --check', 'does not overwrite existing files')
 			.option('-x, --export', 'export the input file/folder based on the given options')
 			.option('-r, --recursive', 'for a folder input, recursively convert all files in sub-folders also')
@@ -2065,6 +2066,17 @@ function getDraftFileName(fileObject) {
 	return draftFileName;
 };
 
+/** Resolve policy before native draft reads or writes, including signed-out and local-only projects. */ // CHANGE
+async function disablesGardenDrafts(fileObject, xml) { // CHANGE
+    const filename = fileObject?.path; // CHANGE
+    const legacy = filename && /\.drawio$/i.test(filename) ? await getSharingService() : null; // CHANGE
+    const canvases = filename ? (await Promise.all([legacy, ...identityTransports.values()].filter(Boolean).map(service => service.listCanvases()))).flat() : []; // CHANGE // CHANGE
+    if (gardenDraftsDisabled({ filename, canvases })) return true; // CHANGE
+    if (xml == null && filename && /\.(drawio|xml)$/i.test(filename)) { // CHANGE
+        xml = await readBounded(filename, LIMITS.diagram).catch(error => { if (error.code === 'ENOENT') return ''; throw error; }); // CHANGE
+    } // CHANGE // CHANGE
+    return gardenDraftsDisabled({ filename, xml, canvases }); // CHANGE
+} // CHANGE
 async function getFileDrafts(fileObject) {
 	let filePath = fileObject.path;
 	let draftsPaths = [], drafts = [], draftFileName, counter = 1, uniquePart = '';
@@ -2579,18 +2591,11 @@ async function prepareProjectionRename(input) { // NEW
 	projectRenamePaths.set(input.oldPath, null); // NEW
 	for (const win of prepared) fileWatchRegistry.unwatch(input.oldPath, win); // NEW
 	return async outcome => { // NEW
-		const drafts = new Map(), errors = []; // CHANGE
+		const errors = []; // CHANGE
 		try { // NEW
 			if (outcome.committed) { // NEW
 				projectRenamePaths.delete(outcome.path); projectRenamePaths.set(input.oldPath, outcome.path); // CHANGE
-				for (const previousPath of new Set([input.oldPath, ...(outcome.previousPaths || [])])) if (previousPath !== outcome.path && path.dirname(previousPath) === path.dirname(outcome.path)) { // CHANGE
-					try { // NEW
-						for (const draft of await getFileDrafts({ path: previousPath })) { // NEW
-							const target = getDraftFileName({ path: outcome.path }); // NEW
-							try { await fsProm.link(draft.path, target); await fsProm.unlink(draft.path); drafts.set(draft.path, target); } catch (error) { errors.push(error); } // NEW
-						} // NEW
-					} catch (error) { errors.push(error); } // NEW
-				} // NEW
+				// CHANGE: obsolete garden drafts stay at their original paths after project rename.
 			} else projectRenamePaths.delete(input.oldPath); // NEW
 			for (const win of prepared) if (!win.isDestroyed()) { // NEW
 				const watched = sharingWindowPaths.get(win.webContents.id); // NEW
@@ -2598,7 +2603,7 @@ async function prepareProjectionRename(input) { // NEW
 				try { // NEW
 					const nextPath = outcome.committed ? outcome.path : input.oldPath; // NEW
 					sharingWindowPaths.set(win.webContents.id, nextPath); fileWatchRegistry.watch(nextPath, win); // NEW
-					const reply = await ask(win, outcome.committed ? 'commit' : 'cancel', { ...outcome, drafts: [...drafts] }); // NEW
+					const reply = await ask(win, outcome.committed ? 'commit' : 'cancel', outcome); // NEW
 					if (reply.error) throw new Error(reply.error); // NEW
 				} catch (error) { errors.push(error); } // NEW: notify other prepared editors even if one editor fails to acknowledge.
 			} // NEW
@@ -2606,7 +2611,7 @@ async function prepareProjectionRename(input) { // NEW
 		} finally { for (const win of prepared) if (!win.isDestroyed()) win.webContents.send('trellisProjectNaming', { ...input, phase: 'cancel' }); } // NEW
 	}; // NEW
 } // NEW
-/** Preserve remote drafts before retiring a project; an unresponsive editor blocks file removal. */ // NEW
+/** Close the retired project in each window without writing its unfinished edits to disk. */ // CHANGE
 async function prepareProjectRetirement(input) { // NEW
 	let filename = input.path; // NEW
 	if (!filename) { // NEW
@@ -2621,12 +2626,7 @@ async function prepareProjectRetirement(input) { // NEW
 	try { // NEW
 		for (const win of targets) { // NEW
 			const ask = phase => requestWindowReply({ ipcMain, window: win, channel: 'trellisProjectRetiring', replyChannel: 'trellisProjectRetiring-result', validateSender, timeoutMs: 10000, payload: { uniqueId: 'project-' + (++closeRequestSequence), phase, path: filename } }); // NEW
-			const draft = await ask('prepare'); if (draft.error) throw new Error(draft.error); // NEW
-			if (draft.modified) { // NEW
-				if (typeof draft.xml !== 'string' || Buffer.byteLength(draft.xml) > 128 * 1024 * 1024) throw new Error('The project draft could not be preserved.'); // NEW
-				const recoveryRoot = path.join(app.getPath('userData'), 'project-draft-recovery'); await fsProm.mkdir(recoveryRoot, { recursive: true }); // NEW
-				await fsProm.writeFile(path.join(recoveryRoot, 'draft-' + Date.now() + '-' + win.webContents.id + '.drawio'), draft.xml, { flag: 'wx', mode: 0o600, flush: true }); // NEW
-			} // NEW
+			const prepared = await ask('prepare'); if (prepared.error) throw new Error(prepared.error); // CHANGE
 			const committed = await ask('commit'); if (committed.error) throw new Error(committed.error); // NEW
 		} // NEW
 	} finally { for (const win of targets) if (!win.isDestroyed()) win.webContents.send('trellisProjectRetiring', { phase: 'cancel', path: filename }); } // NEW
@@ -2657,6 +2657,14 @@ async function prepareWindowClose(win) { // NEW
 		if (reply.error) throw new Error(reply.error); // NEW // NEW
 		if (win.isDestroyed()) return reply; // NEW
 		if (!reply.isModified) return reply; // NEW
+        if (reply.garden) { // CHANGE
+            const answer = await dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'Discard Changes', 'Save and Close'], defaultId: 0, cancelId: 0, title: 'Unsaved garden changes', message: 'Save or discard the unfinished changes before closing.' }); // CHANGE
+            if (answer.response === 0) return null; // CHANGE
+            if (answer.response === 1) return reply; // CHANGE
+            const saved = await closeReply(win, 'save', reply, 60000); // CHANGE
+            if (saved.error) await dialog.showMessageBox(win, { type: 'error', message: 'Could not save garden changes.', detail: saved.error }); // CHANGE
+            return !saved.error && !saved.isModified ? saved : null; // CHANGE
+        } // CHANGE
 		const answer = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Cancel', 'Discard Changes'], defaultId: 0, cancelId: 0, title: 'Confirm', message: 'The document has unsaved changes. Do you really want to quit without saving?' }); // NEW
 		return answer === 1 ? reply : null; // NEW
 	} catch (error) { // NEW
@@ -2805,24 +2813,40 @@ async function getScopedSharingService(callerId, diagramPath) { // NEW
 	const service = await getSharingService(); sharingWindowServices.set(callerId, { path: watched, generation: session?.generation, service }); return service; // CHANGE
 }
 /** Reuse the existing renderer modification handshake across all editor windows. */ // NEW
-async function lockIdentitySafely() { // NEW
-	for (const win of windowsRegistry) {
-		if (win.isDestroyed()) continue;
-		const uniqueId = 'identity-lock-' + (++closeRequestSequence); // CHANGE
-		const reply = await requestWindowReply({ ipcMain, window: win, channel: 'isModified', replyChannel: 'isModified-result', payload: { uniqueId }, validateSender, timeoutMs: 10000 }); // CHANGE
-		if (win.isDestroyed()) continue; // NEW
-		if (reply.error) throw new Error('Cannot preserve the current draft before logging out: ' + reply.error); // NEW: recovery failure must not become an implicit discard or identity change.
-		const modified = reply.isModified; // NEW
-		if (modified) {
-			const answer = await dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'Discard Changes and Log Out'], defaultId: 0, cancelId: 0, title: 'Log out of Trellis', message: 'This window has unsaved changes. Save them before logging out, or discard them.' });
-			if (win.isDestroyed()) continue; // NEW
-			if (answer.response !== 1) return { ok: false, canceled: true };
-		}
-	}
-	await (await getIdentityService()).lock(); // CHANGE: do not report logout until the remembered credential has been removed.
-	for (const win of windowsRegistry) if (canNotifyWindow(win)) win.webContents.send('trellisIdentityLocked');
-	return { ok: true };
-}
+async function lockIdentitySafely() { // CHANGE
+    const approved = [], sealed = []; // CHANGE
+    try { // CHANGE
+        for (const win of windowsRegistry) { // CHANGE
+            if (win.isDestroyed()) continue; // CHANGE
+            const uniqueId = 'identity-lock-' + (++closeRequestSequence); // CHANGE
+            let reply = await requestWindowReply({ ipcMain, window: win, channel: 'isModified', replyChannel: 'isModified-result', payload: { uniqueId, phase: 'prepare' }, validateSender, timeoutMs: 10000 }); // CHANGE
+            if (win.isDestroyed()) continue; // CHANGE
+            if (reply.error) throw new Error('Cannot check unsaved changes before logging out: ' + reply.error); // CHANGE
+            if (reply.isModified) { // CHANGE
+                const buttons = ['Cancel', 'Discard Changes and Log Out']; // CHANGE
+                if (reply.garden) buttons.push('Save and Log Out'); // CHANGE
+                const answer = await dialog.showMessageBox(win, { type: 'question', buttons, defaultId: 0, cancelId: 0, title: 'Log out of Trellis', message: 'This window has unsaved changes. Save them before logging out, or discard them.' }); // CHANGE
+                if (win.isDestroyed()) continue; // CHANGE
+                if (answer.response === 2 && reply.garden) { // CHANGE
+                    reply = await closeReply(win, 'save', reply, 60000); // CHANGE
+                    if (reply.error) throw new Error('Could not save garden changes: ' + reply.error); // CHANGE
+                    if (reply.isModified) return { ok: false, canceled: true }; // CHANGE
+                } else if (answer.response !== 1) return { ok: false, canceled: true }; // CHANGE
+            } // CHANGE
+            if (reply.garden) approved.push([win, reply]); // CHANGE
+        } // CHANGE
+        for (const [win, reply] of approved) { // CHANGE
+            if (win.isDestroyed()) continue; // CHANGE
+            sealed.push(win); // CHANGE
+            if (!await validateWindowClose(win, reply)) throw new Error('A garden changed during logout. Review it and try again.'); // CHANGE
+        } // CHANGE
+        await (await getIdentityService()).lock(); // CHANGE
+        for (const win of windowsRegistry) if (canNotifyWindow(win)) win.webContents.send('trellisIdentityLocked'); // CHANGE
+        return { ok: true }; // CHANGE
+    } finally { // CHANGE
+        for (const win of sealed) releaseWindowClose(win); // CHANGE
+    } // CHANGE
+} // CHANGE
 /** One aggregate tray remains useful for legacy shares and locked identity libraries. */ // NEW
 async function ensureSharingTray() { // CHANGE
 	if (!lifecycle.acceptsWork || sharingTray || backgroundFailureShown || !hasConfiguredSync()) return; // NEW
@@ -2849,7 +2873,7 @@ app.on('before-quit', event => { // CHANGE: approve every document before stoppi
 async function openTrellisEmailDraft(args) { // CHANGE: await the email-specific handoff without changing other external links.
 	const source = args || {};
 	const to = String(source.to || '').trim();
-	const subject = String(source.subject || 'Trellis garden canvas invite');
+	const subject = String(source.subject || 'Trellis garden project invite'); // CHANGE: project terminology.
 	const body = String(source.body || '');
 	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { ok: false, reason: 'A valid recipient email is required.' };
 	const url = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
@@ -2928,10 +2952,12 @@ ipcMain.on("rendererReq", async (event, args) => {
 				ret = await writeFile(args.path, args.data, args.enc);
 				break;
 			case 'saveDraft':
-				ret = await saveDraft(args.fileObject, args.data);
+				ret = await disablesGardenDrafts(args.fileObject, args.data) ? null : await saveDraft(args.fileObject, args.data); // CHANGE
 				break;
+			case 'getDraftPolicy': // CHANGE
+				ret = { disabled: await disablesGardenDrafts(args.fileObject, args.data) }; break; // CHANGE
 			case 'getFileDrafts':
-				ret = await getFileDrafts(args.fileObject);
+				ret = await disablesGardenDrafts(args.fileObject, args.data) ? [] : await getFileDrafts(args.fileObject); // CHANGE
 				break;
 			case 'getDocumentsFolder':
 				ret = await getDocumentsFolder();
@@ -3017,7 +3043,7 @@ ipcMain.on("rendererReq", async (event, args) => {
 				else if (args.method === 'joinCanvas') ret = await service.joinCanvas(payload);
 				else if (args.method === 'saveAsset') ret = await saveReceivedAsset({ input: payload, read: value => service.readAsset(callerId, value), choose: options => dialog.showSaveDialog(getRequestWindow(event), options), write: (filename, bytes) => fsProm.writeFile(filename, bytes) }); // CHANGE: attachment saving cannot launch an OS handler. // NEW: open only registered, explicitly copied assets.
 				else if (args.method === 'setPaused') ret = await service.setPausedForContext(callerId, payload); // CHANGE: bind renderer pause controls to its open canvas.
-				else if (['activityAction', 'recoveryAction', 'collaborationAction', 'setupCanvas', 'reshareCanvas', 'createInviteBlock', 'createDeviceInvite', 'requestMembership', 'listRequests', 'saveRecoveryCopy', 'exportHistory', 'importHistory', 'historyStorage', 'recovery'].includes(args.method)) ret = await service[args.method](callerId, payload); // CHANGE: all coordination remains bound to the watched document.
+				else if (['activityAction', 'collaborationAction', 'setupCanvas', 'reshareCanvas', 'createInviteBlock', 'createDeviceInvite', 'requestMembership', 'listRequests', 'exportHistory', 'importHistory', 'historyStorage', 'recovery'].includes(args.method)) ret = await service[args.method](callerId, payload); // CHANGE: all coordination remains bound to the watched document.
 				else throw new Error('Unsupported sharing operation.');
 				if (['setupCanvas', 'reshareCanvas', 'joinCanvas', 'recovery'].includes(args.method)) await ensureSharingTray(service);
 				break;

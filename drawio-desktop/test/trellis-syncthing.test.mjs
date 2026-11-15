@@ -112,16 +112,16 @@ test('production receipt publication recovers after a partial temporary write wi
     assert.deepEqual(await fs.readdir(path.join(directory, 'receipts', head.epoch)), [input.proposalId + '.json']); // NEW
 }); // NEW
 
-test('activity status observes current holds and private loss retention cannot be overwritten or read by another author', async t => { // CHANGE
-    const f = await fixture(t), { result } = await setup(f), baseXml = await fs.readFile(result.diagramPath, 'utf8'), key = '["","board"]'; // CHANGE
-    const claim = await f.service.activityAction(1, { shareId: result.shareId, expectedUserId: 'admin', kind: 'claim', targets: [key] }), status = f.service.listStatus(1).find(item => item.shareId === result.shareId); // CHANGE
-    assert.ok(status.collaboration.observationRevision > claim.collaboration.observationRevision); assert.equal(status.collaboration.holds[0].claimId, claim.collaboration.holds[0].claimId); assert.equal(status.collaboration.actorUserId, 'admin'); // CHANGE
-    const input = { shareId: result.shareId, expectedUserId: 'admin', kind: 'retain', lossId: 'lost-hold', reason: 'Access changed', revision: 1, baseXml, xml: baseXml, editorDrafts: [{ kind: 'object-form', targets: [key], fields: [{ name: 'notes', value: 'private entry' }] }] }; // CHANGE
-    await f.service.recoveryAction(1, input); await f.service.recoveryAction(1, input); await f.service.recoveryAction(1, { ...input, kind: 'checkpoint', revision: 2, editorDrafts: [] }); // CHANGE
-    assert.equal((await f.service.recoveryAction(1, { shareId: result.shareId, kind: 'restore' })).drafts.filter(draft => draft.retained).length, 1); // CHANGE
-    f.service.setContext(1, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'alice' }); await assert.rejects(f.service.recoveryAction(1, input), /author changed/); assert.equal((await f.service.recoveryAction(1, { shareId: result.shareId, kind: 'restore' })).drafts.length, 0); // CHANGE
+test('activity observes current ownership without exposing draft storage or reading old drafts', async t => { // CHANGE
+    const f = await fixture(t), { result } = await setup(f), key = '["","board"]'; // CHANGE
+    const directory = path.join(f.root, 'drafts-v3', result.shareId); await fs.mkdir(directory, { recursive: true }); // CHANGE
+    const obsolete = path.join(directory, 'obsolete.json'); await fs.writeFile(obsolete, 'leave this draft untouched'); // CHANGE
+    const claim = await f.service.activityAction(1, { shareId: result.shareId, expectedUserId: 'admin', kind: 'claim', targets: [key] }); // CHANGE
+    const status = f.service.listStatus(1).find(item => item.shareId === result.shareId); // CHANGE
+    assert.ok(status.collaboration.observationRevision > claim.collaboration.observationRevision); assert.equal(status.collaboration.holds[0].claimId, claim.collaboration.holds[0].claimId); // CHANGE
+    assert.equal(f.service.recoveryAction, undefined); assert.equal(await fs.readFile(obsolete, 'utf8'), 'leave this draft untouched'); // CHANGE
 }); // CHANGE
-test('scoped activity and private recovery complete while a content commit is stalled, and reject a changed author', { timeout: 20000 }, async t => { // NEW
+test('scoped activity completes independently while a content commit is stalled', { timeout: 20000 }, async t => { // NEW
     let block = false, release, entered; const gate = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { entered = resolve; }); // NEW
     t.after(release); // NEW
     const f = await fixture(t); // CHANGE: current-state saving does not invoke the retired replayWorker hook.
@@ -131,10 +131,7 @@ test('scoped activity and private recovery complete while a content commit is st
     block = true; let completed = false; const save = f.service.collaborationAction(1, { shareId: result.shareId, kind: 'save', baseXml, xml: baseXml.replace('label="Board"', 'label="Changed"') }).finally(() => { completed = true; }); // CHANGE
     await waiting; const activity = await f.service.activityAction(1, { shareId: result.shareId, kind: 'publish', expectedUserId: 'admin', revision: 1, pending: [key] }); // NEW
     assert.equal(activity.collaboration.pendingChanges[0].userId, 'admin'); assert.equal(completed, false); // NEW
-    await f.service.recoveryAction(1, { shareId: result.shareId, kind: 'checkpoint', expectedUserId: 'admin', revision: 1, baseXml, xml: baseXml.replace('label="Bed"', 'label="Draft"'), editorDrafts: [] }); // NEW
-    assert.equal((await f.service.recoveryAction(1, { shareId: result.shareId, kind: 'restore' })).drafts.length, 1); assert.equal(completed, false); // NEW
     f.service.setContext(1, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'alice' }); // NEW
-    await assert.rejects(f.service.recoveryAction(1, { shareId: result.shareId, kind: 'checkpoint', expectedUserId: 'admin' }), /author changed/); // NEW
     block = false; release(); await save; // NEW
 }); // NEW
 
@@ -562,7 +559,7 @@ test('history export requires the saved file hash and validates immutable import
     const reset = await f.service.importHistory(1, { archive: true, shareId: result.shareId }); // NEW
     const revision = await f.histories.run('record', { diagramId: 'diagram-1', xml: result.xml, forceFull: true, metadata: { id: 'revision-1', actorUserId: 'alice', timestamp: Date.now() + 1000 } }); // NEW
     const entry = { revision, snapshot: { snapshotId: revision.id } }; // CHANGE
-    await assert.rejects(f.service.exportHistory(1, { shareId: result.shareId, savedHash: 'bad', entries: [entry] }), /saved canvas/);
+    await assert.rejects(f.service.exportHistory(1, { shareId: result.shareId, savedHash: 'bad', entries: [entry] }), /saved garden project/); // CHANGE
     await assert.rejects(f.service.exportHistory(1, { shareId: result.shareId, savedHash: digest(result.xml), entries: [{ ...entry, revision: { ...entry.revision, timestamp: undefined } }] }), /Invalid shared/); // NEW
     await f.service.exportHistory(1, { shareId: result.shareId, savedHash: digest(result.xml), entries: [entry] });
     await f.service.exportHistory(1, { shareId: result.shareId, savedHash: digest(result.xml), entries: [entry] });
@@ -647,18 +644,6 @@ test('receiving a pre-approval manifest does not revoke or pause a pending join'
     assert.equal(b.config().folders[0].paused, false);
 });
 
-test('manual recovery copies stay private and indexed without blocking membership', async t => { // CHANGE
-    const a = await fixture(t, 'A'), b = await fixture(t, 'B'), { result } = await setup(a); // CHANGE
-    const block = await a.service.createInviteBlock(1, { shareId: result.shareId, inviteId: 'invite-1', code: 'ABCDE' }); // CHANGE
-    const joined = await b.service.joinCanvas({ block: block.block }); // CHANGE
-    const copy = await a.service.saveRecoveryCopy(1, { shareId: result.shareId, xml: xml({ label: 'Local recovery' }) }); // CHANGE
-    assert.equal(copy.recoveryPath.startsWith(result.folderPath), false); // CHANGE
-    assert.match(await fs.readFile(copy.recoveryPath, 'utf8'), /Local recovery/); // CHANGE
-    const state = await a.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }); // CHANGE
-    assert.ok(state.collaboration.recoveries.some(item => item.recoveryPath === copy.recoveryPath)); // CHANGE
-    const request = await a.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // CHANGE
-    assert.equal((await a.service.listRequests(1, { shareId: result.shareId })).requests.find(item => item.id === request.requestId).status, 'applied'); // CHANGE
-}); // CHANGE
 
 test('managed rename retains sharing identity while excluding the local projection', async t => { // CHANGE
     const f = await fixture(t);

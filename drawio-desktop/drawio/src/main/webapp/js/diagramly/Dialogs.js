@@ -755,7 +755,7 @@ var SplashDialog = function(editorUi)
 			var mark = createTrellisElement('div', 'trellis-splash-brand-mark'); // NEW
 			var copy = createTrellisElement('div', 'trellis-splash-brand-copy'); // NEW
 			var title = createTrellisElement('div', 'trellis-splash-title', 'Trellis OS'); // CHANGE
-			var slogan = createTrellisElement('div', 'trellis-splash-tagline', 'Build Systems That Grow'); // CHANGE
+			var slogan = createTrellisElement('div', 'trellis-splash-tagline', 'Plan Gardens. Grow Communities.'); // CHANGE: shared loading and splash tagline.
 			mark.setAttribute('aria-hidden', 'true'); // NEW
 			copy.appendChild(title); // NEW
 			copy.appendChild(slogan); // NEW

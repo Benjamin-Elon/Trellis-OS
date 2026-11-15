@@ -69,7 +69,7 @@
         "createAPrivateGardenProjectUsingThe": "Create a private garden project using the highlighted control. Give it a name and submit; the existing project workflow will open its starter garden.", // NEW
         "openTheInvitedProjectFromSharedGarden": "Open the invited project from Shared garden projects, or finish the access request if approval is pending. Then return to its diagram for orientation.", // NEW
         "chooseAddGardenInAnExistingCommunity": "Choose Add garden in an existing community or Create Garden Community. Select this project in the form and submit. Approval may remain pending.", // NEW
-        "joinSharedCanvasUsingYourInvitationFinish": "Join Shared Canvas using your invitation, finish its approval/access steps, and open the project. If it is already open with access, this step is complete.", // NEW
+        "joinSharedCanvasUsingYourInvitationFinish": "Join a garden project using your invitation, finish its approval/access steps, and open the project. If it is already open with access, this step is complete.", // CHANGE: project terminology.
         "selectYourGardenModuleToRevealIts": "Select your garden module to reveal its layout controls and locate its beds.", // NEW
         "usePlanYearOrTheGardenDashboard": "Use Plan Year or the garden dashboard to inspect the existing year plan. You do not need to edit it.", // NEW
         "locateTheAllocatedPlantingsInsideTheGarden": "Locate the allocated plantings inside the garden beds. You do not need to edit them.", // NEW
@@ -81,7 +81,7 @@
         "openPlanYearToCreateASmall": "Open Plan Year to create a small sales plan.", // NEW
         "openPlanYearToCreateASmall2": "Open Plan Year to create a small self-use plan.", // NEW
         "openAllocateAfterSavingTheYearPlan": "Open Allocate after saving the year plan, then create one planting.", // NEW
-        "chooseShareToInviteAUserOr": "Choose Share to invite a user, or Canvas Sync to add another computer. Finish preparing an invitation; approval can happen later.", // NEW
+        "chooseShareToInviteAUserOr": "Choose Share to invite a user, or Garden project sync to add another computer. Finish preparing an invitation; approval can happen later.", // CHANGE: project terminology.
         "openGardenProjectsThenChooseAnExisting": "Open Garden Projects, then choose an existing community or create one with this project.", // NEW
         "saveAYearPlanWithPositiveDemand": "Save a year plan with positive demand before allocating. Finish the planning step first.", // NEW
         "ifTheControlIsHiddenSelectThe": " If the control is hidden, select the garden module again. Close another open dialog or mode, then retry.", // NEW

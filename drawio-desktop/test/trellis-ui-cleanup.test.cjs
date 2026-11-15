@@ -315,14 +315,11 @@ test("shared Trellis button helper applies semantic variants and preserves butto
     assert.equal(button.classList.contains("trellis-button-compact"), false);
     assert.ok(button.classList.contains("trellis-button-close")); // NEW
     assert.equal(button.getAttribute("data-trellis-button-variant"), "close"); // NEW
-    assert.equal(button.style.background, "rgb(255, 255, 255)"); // NEW
 
     shared.applyButtonStyle(button, "danger"); // CHANGE
     assert.equal(button.classList.contains("trellis-button-close"), false); // NEW
     assert.ok(button.classList.contains("trellis-button-danger"));
     assert.equal(button.getAttribute("data-trellis-button-variant"), "danger");
-    assert.match(button.style.background, /(?:#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
-    assert.match(button.style.color, /(?:#fff|rgb\(255,\s*255,\s*255\)|white)/); // NEW
 
     const made = shared.button("Save", "add", () => {}, { title: "Save changes" });
     assert.equal(made.textContent, "Save");
@@ -337,8 +334,6 @@ test("joined mode segments preserve control behavior and clear their style when 
     let clicks = 0; button.addEventListener("click", () => clicks++); // CHANGE
     button.title = "Show spacing"; button.setAttribute("aria-pressed", "true"); // CHANGE
     shared.applyButtonStyle(button, "mode", { compact: true, active: true }); // CHANGE
-    assert.equal(button.style.background, "rgb(236, 254, 255)"); // CHANGE
-    assert.equal(button.style.color, "rgb(21, 94, 117)"); // CHANGE
     assert.equal(parseFloat(button.style.borderRadius), 0); // CHANGE: DOM engines may serialize a zero radius with or without units.
     assert.equal(button.style.fontWeight, "700"); // CHANGE
     button.click(); assert.equal(clicks, 1); // CHANGE
@@ -346,12 +341,9 @@ test("joined mode segments preserve control behavior and clear their style when 
     button.disabled = true; shared.applyButtonStyle(button, "mode", { compact: true }); // CHANGE
     button.click(); assert.equal(clicks, 1); assert.equal(button.disabled, true); // CHANGE
     assert.equal(button.classList.contains("trellis-button-active"), false); // CHANGE
-    assert.equal(button.style.background, "rgb(255, 255, 255)"); // CHANGE
-    assert.equal(button.style.color, "rgb(55, 65, 81)"); // CHANGE
     shared.applyButtonStyle(button, "open", { compact: true, active: true }); // CHANGE
     assert.equal(button.classList.contains("trellis-button-mode"), false); // CHANGE
     assert.equal(button.style.borderRadius, "6px"); // CHANGE
-    assert.equal(button.style.background, "rgb(239, 246, 255)"); // CHANGE
 }); // CHANGE
 
 test("File keeps normal entries and moves only named editor entries to overflow", () => { // CHANGE

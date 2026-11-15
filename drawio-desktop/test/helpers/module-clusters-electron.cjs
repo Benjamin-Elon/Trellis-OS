@@ -14,6 +14,7 @@ app.commandLine.appendSwitch('js-flags', '--expose-gc'); // NEW: release generat
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW: use the repository's stable isolated-test renderer on this Windows host.
 const benchmark = process.argv.includes('--benchmark'); // NEW
 const baseline = process.argv.includes('--baseline'); // NEW
+const selector = process.argv.includes('--selector'); // NEW: reuse the real graph/dashboard fixture for the combined garden selector.
 let server; // NEW
 
 /** Use a private loopback origin so preference tests exercise real localStorage. */ // NEW
@@ -57,12 +58,59 @@ async function initialize(win) { // NEW
         window.undo=new mxUndoManager(); graph.model.addListener(mxEvent.UNDO,(_sender,event)=>undo.undoableEditHappened(event.getProperty('edit'))); // NEW
         void 0; // NEW
     `); // NEW
+    if (selector) { // NEW: install the production appearance API without unrelated editor cleanup callbacks.
+        await run('window.Draw.loadPlugin=()=>{};void 0;'); await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); await run('window.Draw.loadPlugin=callback=>callback(ui);void 0;'); // NEW
+        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
+    } // NEW
     for (const name of ['Modules_Standalone.js', 'Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']) { // NEW
         const source = baseline ? execFileSync('git', ['show', 'HEAD:drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/' + name], { cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) : fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8'); // NEW
         await run(source + '\n//# sourceURL=' + name); // NEW
     } // NEW
     await run('window.clusters=graph.__trellisModules.clusters;frames()'); // NEW
     return run; // NEW
+} // NEW
+
+/** Exercise name updates and picker behavior through the full dashboard's native model/selection listeners. */ // NEW
+async function selectorBehavior(run, win) { // NEW
+    const output = path.resolve(__dirname, '../../.test-artifacts/garden-selector'); fs.mkdirSync(output, { recursive: true }); // NEW
+    win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // NEW: offscreen windows need page-focus emulation to emit native focusin events.
+    async function capture(name) { await run('frames()'); fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage()).toPNG()); } // NEW
+    function key(keyCode) { win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); } // NEW
+    await run('window.picker=()=>document.querySelector(".trellis-garden-dashboard-picker-button");window.pickerName=()=>picker().querySelector(".trellis-garden-dashboard-picker-name").textContent;window.createButton=()=>document.querySelector(".trellis-garden-dashboard-create-garden");frames()'); // NEW
+    assert.equal(await run('pickerName()'), 'Select garden…'); assert.equal(await run('getComputedStyle(picker().parentElement).display'), 'none'); assert.notEqual(await run('getComputedStyle(createButton()).display'), 'none'); // NEW
+    await run('window.garden=makeModule("selector-garden",0,{garden_module:1,label:"Kitchen garden",city_id:"1",city_name:"Langley"});graph.setSelectionCell(garden);frames()'); // NEW
+    assert.equal(await run('pickerName()'), 'Kitchen garden'); assert.equal(await run('picker().title'), 'Select garden: Kitchen garden'); assert.equal(await run('picker().getAttribute("aria-label")'), 'Select garden: Kitchen garden'); // NEW
+    assert.equal(await run('document.querySelectorAll(".trellis-garden-dashboard-picker-button").length'), 1); assert.equal(await run('!!document.querySelector(".trellis-garden-dashboard-active-garden")'), false); // NEW
+    assert.equal(await run('picker().classList.contains("trellis-button-open")'), true); assert.equal(await run('getComputedStyle(picker()).fontWeight'), '700'); // NEW
+    await run('write(garden,{label:"Renamed kitchen garden"});frames()'); assert.equal(await run('pickerName()'), 'Renamed kitchen garden'); // NEW
+    await run('graph.setSelectionCell(null);frames()'); assert.equal(await run('pickerName()'), 'Renamed kitchen garden'); // NEW: a sole garden remains the context without a selected cell.
+    for (const workspace of ['garden', 'tasks', 'team', 'roadmap']) { // NEW
+        await run(workspace === 'garden' ? 'graph.setSelectionCell(garden);frames()' : `window.companion=makeModule('selector-${workspace}',300,{${workspace === 'tasks' ? 'task' : workspace}_module:1,trellis_garden_module_id:garden.id});graph.setSelectionCell(companion);frames()`); // NEW
+        assert.equal(await run('pickerName()'), 'Renamed kitchen garden'); assert.equal(await run('picker().disabled'), false); // NEW
+        await run('picker().click();frames()'); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'true'); key('Escape'); await run('frames()'); assert.equal(await run('document.activeElement===picker()'), true); // NEW
+    } // NEW
+    await run('graph.setSelectionCell(garden);window.other=makeModule("selector-other",600,{garden_module:1,label:"Other garden",city_id:"1",city_name:"Langley"});frames()'); // NEW
+    await run('picker().click();frames()'); await run('document.querySelector(\'[data-garden-cell-id="selector-other"]\').click();frames()'); assert.equal(await run('pickerName()'), 'Other garden'); // NEW
+    await run('graph.clearSelection();frames()'); assert.equal(await run('pickerName()'), 'Select garden…'); assert.equal(await run('picker().disabled'), false); // NEW
+    await run('picker().click();frames()'); assert.equal(await run('!!document.querySelector(".trellis-garden-dashboard-city-select")'), true); key('Escape'); await run('frames()'); // NEW
+    await run('graph.setSelectionCell(garden);window.longName="Community garden with a very long name that must truncate without hiding the dropdown arrow";write(garden,{label:longName});frames()'); // NEW
+    const geometry = await run('(()=>{const p=picker(),name=p.firstElementChild,arrow=p.lastElementChild,r=p.getBoundingClientRect(),a=arrow.getBoundingClientRect();return {width:r.width,clipped:name.scrollWidth>name.clientWidth,arrowVisible:a.width>0&&a.left>=r.left&&a.right<=r.right,fullName:p.title==="Select garden: "+longName&&p.getAttribute("aria-label")==="Select garden: "+longName};})()'); // NEW
+    assert.ok(geometry.width <= 230.1 && geometry.clipped && geometry.arrowVisible && geometry.fullName, JSON.stringify(geometry)); // NEW
+    await run('picker().style.transition="none";void 0;'); // NEW: compare settled palette colors independently of hidden-window animation timing.
+    for (const night of [false, true]) { // NEW
+        await run('Trellis.ui.dialogTheme.setNightMode(' + night + ');frames()'); assert.equal(await run('getComputedStyle(picker()).color'), night ? 'rgb(147, 197, 253)' : 'rgb(29, 78, 216)'); await capture(night ? 'midnight' : 'parchment'); // NEW
+    } // NEW
+    await win.setSize(480, 720); await run('frames()'); await capture('narrow-midnight'); // NEW
+    assert.ok(await run('(()=>{const r=picker().getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})()')); // NEW
+    await run('picker().focus();void 0;'); key('Space'); await run('frames()'); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'true'); key('Escape'); await run('frames()'); // NEW
+    key('Return'); await run('frames()'); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'true'); // NEW
+    await run('document.querySelector(".trellis-garden-dashboard-garden-search").focus();void 0;'); key('Tab'); await run('frames()'); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'true'); // NEW: moving within the picker must preserve it.
+    await run('window.outside=document.createElement("button");outside.textContent="Outside picker";outside.style.cssText="position:fixed;bottom:0;left:0";document.body.append(outside);outside.focus();void 0;'); assert.equal(await run('document.activeElement===outside'), true); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'false', await run('JSON.stringify({focus:document.hasFocus(),popovers:document.querySelectorAll(".trellis-garden-dashboard-picker-popover").length})')); // NEW
+    await run('picker().click();frames()'); await run('[...document.querySelectorAll("button")].find(button=>button.textContent==="Inventories ▾").click();frames()'); assert.equal(await run('picker().getAttribute("aria-expanded")'), 'false'); assert.equal(await run('document.querySelectorAll("[role=menu]").length'), 1); // NEW
+    await run('picker().click();frames()'); assert.equal(await run('document.querySelectorAll("[role=menu]").length'), 0); key('Escape'); await run('frames()'); // NEW
+    await run('graph.model.remove(other);graph.model.remove(garden);graph.clearSelection();frames()'); assert.equal(await run('pickerName()'), 'Select garden…'); assert.notEqual(await run('getComputedStyle(picker().parentElement).display'), 'none'); // NEW: companion modules still make city navigation available.
+    await run('graph.model.beginUpdate();try{for(const cell of graph.getChildVertices(graph.getDefaultParent()))graph.model.remove(cell);}finally{graph.model.endUpdate();}frames()'); assert.equal(await run('getComputedStyle(picker().parentElement).display'), 'none'); assert.notEqual(await run('getComputedStyle(createButton()).display'), 'none'); // NEW
+    assert.deepEqual(await run('errors'), []); console.log('GARDEN_SELECTOR_RESULT:' + JSON.stringify({ geometry, screenshots: output })); // NEW
 } // NEW
 
 /** Native transactions, renderer states and undo all run inside Chromium, without a model double. */ // NEW
@@ -191,6 +239,7 @@ app.whenReady().then(async()=>{ // NEW
         const run=await initialize(win); // NEW
         if(process.argv.includes('--profile')) { win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Profiler.enable');await win.webContents.debugger.sendCommand('Profiler.start'); } // NEW
         if(process.argv.includes('--clock')) console.log('CLOCK:',await run('(async()=>{const times=[];for(let i=0;i<5;i++){const t=performance.now();await frames();times.push(performance.now()-t);}return times;})()')); // NEW
+        else if (selector) await selectorBehavior(run, win); // NEW
         else {if(!baseline)await behavior(run);await scale(run);} // NEW
     } // NEW
     finally { // NEW

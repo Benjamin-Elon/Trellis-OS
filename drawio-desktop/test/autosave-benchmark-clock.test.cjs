@@ -6,7 +6,7 @@ function fixture(mode) { // NEW
     const root = { performance: { now: () => realTime }, setInterval: (_fn, delay) => { intervals.push(delay); return intervals.length; }, clearInterval() {}, setTimeout: (fn, delay) => { sleeps.push(delay); realTime += delay; fn(); return sleeps.length; }, clearTimeout() {} }; // NEW
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-background-saving.js'), 'utf8'), { window: root, Promise }); // NEW
     const originalNow = root.performance.now, originalTimeout = root.setTimeout, clock = installAutosaveClock(root, mode); // NEW
-    const controller = root.TrellisBackgroundSaving.create({ pending: () => [], viewing: () => [], revision: () => 1, dirty: () => true, capture: () => ({}), checkpoint: async () => {}, publish: async () => {}, report: assert.fail }); // NEW
+    const controller = root.TrellisBackgroundSaving.create({ pending: () => [], viewing: () => [], revision: () => 1, publish: async () => {} }); // CHANGE
     return { root, clock, controller, intervals, sleeps, originalNow, originalTimeout, advance: duration => { realTime += duration; } }; // NEW
 } // NEW
 test('split mode waits once, then expires the production quiet countdown without advancing real time', async () => { // NEW
@@ -19,7 +19,7 @@ test('split mode waits once, then expires the production quiet countdown without
     h.clock.beginExecution(); const start = h.root.performance.now(); h.advance(31); assert.equal(h.clock.endExecution(), 0); // NEW
     assert.equal(h.root.performance.now() - start, 31); assert.equal(next.executionAdvanceMs, 0); // NEW
     assert.equal(h.root.performance.now, h.originalNow); assert.equal(h.root.setTimeout, h.originalTimeout); // NEW
-    assert.deepEqual(h.intervals, [5000, 10000]); assert.deepEqual(h.sleeps, [20000]); h.controller.dispose(); // NEW
+    assert.deepEqual(h.intervals, [5000]); assert.deepEqual(h.sleeps, [20000]); h.controller.dispose(); // CHANGE: activity keeps its cadence without a checkpoint timer.
 }); // NEW
 test('real mode preserves a full wall-clock quiet wait for every preparation', async () => { // NEW
     const h = fixture('real'); // NEW

@@ -81,7 +81,7 @@ export function diagramDocument(xml, maximum = LIMITS.diagram) { // CHANGE: cons
             }
         }
     }
-    if (!pages.length) throw new Error('Only XML .drawio canvases can be shared.');
+    if (!pages.length) throw new Error('Only XML .drawio garden projects can be shared.'); // CHANGE: project terminology.
     policy.validatePageIds(pages.map(page => page.container?.getAttribute('id'))); // CHANGE: reject names inherited by native page dictionaries too.
     if (cache) { // NEW: cache only after complete structural and budget validation succeeds.
         const size = xml.length * 8 + decodedBytes * 4, limit = 32 * 1024 * 1024; // NEW: bounded per-verification working set.
@@ -97,7 +97,7 @@ export function diagramDocument(xml, maximum = LIMITS.diagram) { // CHANGE: cons
 function jsonAttr(node, key, fallback) {
     const raw = node.getAttribute(key);
     if (!raw) return fallback;
-    try { return parseJson(raw, LIMITS.diagram); } catch (_) { throw new Error('Invalid canvas permission metadata.'); }
+    try { return parseJson(raw, LIMITS.diagram); } catch (_) { throw new Error('Invalid garden project permission metadata.'); } // CHANGE: project terminology.
 }
 export function inspectDiagram(xml) {
     const document = diagramDocument(xml);
@@ -115,8 +115,8 @@ export function inspectDiagram(xml) {
         }
     }
     const store = stores[0] || { users: [], pendingUsers: [], invites: [] };
-    for (const field of ['users', 'pendingUsers', 'invites']) if (store[field] !== undefined) { if (!Array.isArray(store[field])) policy.fail('INVALID_SCHEMA', 'Invalid canvas user store.'); const ids = new Set(); for (const item of store[field]) { if (!item || typeof (item.id || (field === 'invites' && item.pendingUserId)) !== 'string' || ids.has(item.id || item.pendingUserId)) policy.fail('INVALID_SCHEMA', 'Invalid or duplicate user-store identity.'); ids.add(item.id || item.pendingUserId); } } // NEW
-    if (stores.some(entry => canonical(entry) !== canonical(store))) throw new Error('Canvas pages contain conflicting user stores.');
+    for (const field of ['users', 'pendingUsers', 'invites']) if (store[field] !== undefined) { if (!Array.isArray(store[field])) policy.fail('INVALID_SCHEMA', 'Invalid garden project user store.'); const ids = new Set(); for (const item of store[field]) { if (!item || typeof (item.id || (field === 'invites' && item.pendingUserId)) !== 'string' || ids.has(item.id || item.pendingUserId)) policy.fail('INVALID_SCHEMA', 'Invalid or duplicate user-store identity.'); ids.add(item.id || item.pendingUserId); } } // CHANGE: project terminology.
+    if (stores.some(entry => canonical(entry) !== canonical(store))) throw new Error('Garden project pages contain conflicting user stores.'); // CHANGE: project terminology.
     return { document, store, cells };
 }
 export function activeAdmin(state, userId) {

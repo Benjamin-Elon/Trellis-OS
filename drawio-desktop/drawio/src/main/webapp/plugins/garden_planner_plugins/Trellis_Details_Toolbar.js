@@ -123,6 +123,8 @@
                         if (active !== target || !value) return; target.applyStyles([key], [value]); // NEW
                         if (key === 'fontFamily' && fn) fn(value); // NEW
                     }, mxResources.get('enterValue') + (hint ? ' ' + hint : '')); // NEW
+                    dialog.container.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
                     ui.showDialog(dialog.container, 300, 80, true, true); dialog.init(); // NEW
                 }, parent, sprite, enabled); // NEW
             }; // NEW
@@ -156,6 +158,8 @@
                             const dialog = new FontDialog(ui, target.computedStyle().fontFamily, null, 's', (name, url) => { // NEW
                                 if (active !== target || !name) return; menus.addCustomFont(name, url); Graph.addFont(name, url); target.execute('fontName', name); // NEW
                             }); // NEW
+                            dialog.container.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
                             ui.showDialog(dialog.container, 380, 250, true, true); dialog.init(); // NEW
                         }; // NEW
                         return menu.addItem.apply(menu, args); // NEW

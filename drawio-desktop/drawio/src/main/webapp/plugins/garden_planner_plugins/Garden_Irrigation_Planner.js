@@ -3409,13 +3409,13 @@ Draw.loadPlugin(function (ui) {
         const trigger = document.createElement("button"); // NEW
         trigger.type = "button"; // NEW
         trigger.className = "trellis-irrigation-part-picker-trigger trellis-irrigation-connection-combobox-trigger"; // NEW
-        trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid #aaa;border-radius:4px;background:#fff;color:#111827;text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;"; // NEW
+        trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;"; // NEW
         const label = document.createElement("span"); // NEW
         label.className = "trellis-irrigation-part-picker-label"; // NEW
         const chevron = document.createElement("span"); // NEW
         chevron.textContent = "v"; // NEW
         chevron.setAttribute("aria-hidden", "true"); // NEW
-        chevron.style.cssText = "position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:10px;color:#4b5563;"; // NEW
+        chevron.style.cssText = "position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--trellis-surface-muted,#4b5563);"; // NEW
         trigger.appendChild(label); // NEW
         trigger.appendChild(chevron); // NEW
         trigger.setAttribute("aria-haspopup", "listbox"); // NEW
@@ -3491,7 +3491,7 @@ Draw.loadPlugin(function (ui) {
             option.className = "trellis-irrigation-part-picker-option trellis-irrigation-connection-combobox-option"; // NEW
             option.setAttribute("role", "option"); // NEW
             option.setAttribute("data-part-id", ""); // NEW
-            option.style.cssText = partComboboxOptionStyle(7) + "font-weight:600;color:#374151;"; // NEW
+            option.style.cssText = partComboboxOptionStyle(7) + "font-weight:600;color:var(--trellis-surface-ink,#374151);"; // NEW
             option.textContent = config.placeholder || "Choose part"; // NEW
             option.addEventListener("click", function () { choosePart(""); }); // NEW
             option.addEventListener("keydown", function (ev) { // NEW
@@ -3574,7 +3574,7 @@ Draw.loadPlugin(function (ui) {
             if (!state.renderedPartsForList) { // NEW
                 const empty = document.createElement("div"); // NEW
                 empty.className = "trellis-irrigation-connection-combobox-empty"; // NEW
-                empty.style.cssText = "padding:7px;color:#6b7280;"; // NEW
+                empty.style.cssText = "padding:7px;color:var(--trellis-surface-muted,#6b7280);"; // NEW
                 empty.textContent = query ? "No matching parts" : (config.emptyText || "No compatible parts"); // NEW
                 state.list.appendChild(empty); // NEW
             } // NEW
@@ -3590,13 +3590,13 @@ Draw.loadPlugin(function (ui) {
             root.classList.add("trellis-irrigation-connection-combobox-open"); // NEW
             const panel = document.createElement("div"); // NEW
             panel.className = "trellis-irrigation-part-picker-panel trellis-irrigation-connection-combobox-panel"; // NEW
-            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid #9ca3af;border-radius:4px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;"; // NEW
+            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;"; // NEW
             const search = document.createElement("input"); // NEW
             search.className = "trellis-irrigation-part-picker-search trellis-irrigation-connection-combobox-search"; // NEW
             search.type = "search"; // NEW
             search.placeholder = "Search parts"; // NEW
             search.value = state.query; // NEW
-            search.style.cssText = "position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;padding:6px 7px;border:0;border-bottom:1px solid #d1d5db;outline:none;"; // NEW
+            search.style.cssText = "position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;padding:6px 7px;border:0;border-bottom:1px solid var(--trellis-surface-border,#d1d5db);outline:none;"; // NEW
             const list = document.createElement("div"); // NEW
             list.className = "trellis-irrigation-part-picker-list trellis-irrigation-connection-combobox-list"; // NEW
             list.setAttribute("role", "listbox"); // NEW
@@ -3635,7 +3635,7 @@ Draw.loadPlugin(function (ui) {
         buttonNode.title = (collapsed ? "Expand " : "Collapse ") + label + " parts."; // CHANGE: explicit action tooltip.
         buttonNode.type = "button"; // NEW
         buttonNode.className = className; // NEW
-        buttonNode.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 7px 5px " + paddingLeft + ";border:0;border-top:1px solid #e5e7eb;background:" + background + ";color:" + color + ";font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
+        buttonNode.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 7px 5px " + paddingLeft + ";border:0;border-top:1px solid var(--trellis-surface-border,#e5e7eb);background:" + background + ";color:" + color + ";font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
         buttonNode.setAttribute("data-category-key", key); // NEW
         buttonNode.setAttribute("aria-expanded", collapsed ? "false" : "true"); // NEW
         buttonNode.textContent = (collapsed ? "> " : "v ") + label + " (" + count + ")"; // NEW
@@ -3643,7 +3643,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function partComboboxOptionStyle(indentPx) { // NEW
-        return "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:5px 8px 5px " + Math.max(18, indentPx || 18) + "px;border:0;border-top:1px solid #f3f4f6;background:#fff;color:#111827;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
+        return "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:5px 8px 5px " + Math.max(18, indentPx || 18) + "px;border:0;border-top:1px solid var(--trellis-surface-border,#f3f4f6);background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
     } // NEW
 
     function appendPartComboboxOptionContent(option, part) { // NEW
@@ -3654,7 +3654,7 @@ Draw.loadPlugin(function (ui) {
         name.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
         const detail = document.createElement("span"); // NEW
         detail.className = "trellis-irrigation-part-picker-option-detail"; // NEW
-        detail.style.cssText = "font-size:11px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
+        detail.style.cssText = "font-size:11px;color:var(--trellis-surface-muted,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
         detail.textContent = connectionComboboxPartDetail(part); // NEW
         text.appendChild(name); // NEW
         text.appendChild(detail); // NEW
@@ -5686,7 +5686,7 @@ Draw.loadPlugin(function (ui) {
         title.style.cssText = "font-size:16px;margin:0;";
         const totalText = document.createElement("div");
         totalText.className = "trellis-irrigation-bom-totals"; // CHANGE: allow search refresh to update totals without replacing controls
-        totalText.style.cssText = "font-weight:700;color:#1f2937;";
+        totalText.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#1f2937);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         updateBomTotalsNode(totalText, view); // CHANGE
         titleRow.appendChild(title);
         titleRow.appendChild(totalText);
@@ -5695,7 +5695,7 @@ Draw.loadPlugin(function (ui) {
         if (state.selectedScopeActive) {
             const selectedScopeNotice = document.createElement("div");
             selectedScopeNotice.className = "trellis-irrigation-selected-bom-scope";
-            selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:#eef5ff;color:#1f3b64;";
+            selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:var(--trellis-surface-inset,#eef5ff);color:#1f3b64;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const label = document.createElement("span");
             label.textContent = "Showing BOM for " + selectedScopePartIds.length + " selected catalog part" + (selectedScopePartIds.length === 1 ? "" : "s") + ".";
             selectedScopeNotice.appendChild(label);
@@ -5718,7 +5718,7 @@ Draw.loadPlugin(function (ui) {
         search.className = "trellis-irrigation-bom-search"; // CHANGE: stable hook for tests and focused in-place filtering
         search.placeholder = "Search BOM";
         search.value = state.search || "";
-        search.style.cssText = "min-width:160px;padding:4px;border:1px solid #aaa;border-radius:4px;";
+        search.style.cssText = "min-width:160px;padding:4px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         search.addEventListener("input", function () { state.search = search.value; refreshBomDialogResults(container, moduleCell, state); if (search.focus) search.focus(); }); // CHANGE: keep the focused search input mounted while filtering
         filterRow.appendChild(search);
         const statusFilter = document.createElement("select");
@@ -5817,7 +5817,7 @@ Draw.loadPlugin(function (ui) {
     function renderPlannedBomTable(container, moduleCell, state, visibleRows) { // CHANGE
         const tableWrap = document.createElement("div");
         tableWrap.className = "trellis-irrigation-bom-table-wrap"; // CHANGE
-        tableWrap.style.cssText = "overflow:auto;border:1px solid #d1d5db;";
+        tableWrap.style.cssText = "overflow:auto;border:1px solid var(--trellis-surface-border,#d1d5db);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const table = document.createElement("table");
         table.className = "trellis-irrigation-bom-table"; // NEW
         table.style.cssText = "width:100%;border-collapse:collapse;min-width:" + (state.compactView ? "760px" : "980px") + ";"; // CHANGE
@@ -5834,7 +5834,7 @@ Draw.loadPlugin(function (ui) {
         if (!visibleRows.length) {
             const emptyRow = document.createElement("tr");
             emptyRow.innerHTML = "<td colspan=\"" + colspan + "\">No planned BOM rows match the current scope and filters.</td>"; // CHANGE
-            emptyRow.children[0].style.cssText = "padding:10px;color:#6b7280;font-style:italic;";
+            emptyRow.children[0].style.cssText = "padding:10px;color:var(--trellis-surface-muted,#6b7280);font-style:italic;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tbody.appendChild(emptyRow);
         }
         table.appendChild(tbody);
@@ -5851,7 +5851,7 @@ Draw.loadPlugin(function (ui) {
             const completedTitle = document.createElement("h3");
             completedTitle.textContent = "Completed Parts";
             completedTitle.dataset.trellisSurface = 'header'; // NEW: main section heading.
-            completedTitle.style.cssText = "font-size:13px;margin:12px 0 6px;color:#1f2937;";
+            completedTitle.style.cssText = "font-size:13px;margin:12px 0 6px;color:var(--trellis-surface-ink,#1f2937);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             section.appendChild(completedTitle); // CHANGE
             section.appendChild(renderCompletedBomTable(moduleCell, visibleCompletedRows)); // CHANGE
         }
@@ -5888,7 +5888,7 @@ Draw.loadPlugin(function (ui) {
         appendBomCell(tr, formatMoney(row.totalCost));
         appendBomCell(tr, formatMoney(row.purchaseCost));
         const actions = document.createElement("td");
-        actions.style.cssText = "border-bottom:1px solid #e5e7eb;padding:5px;vertical-align:top;display:flex;gap:5px;";
+        actions.style.cssText = "border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding:5px;vertical-align:top;display:flex;gap:5px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         actions.appendChild(save);
         actions.appendChild(undo);
         tr.appendChild(actions);
@@ -5911,7 +5911,7 @@ Draw.loadPlugin(function (ui) {
 
     function renderCompletedBomTable(moduleCell, rows) {
         const tableWrap = document.createElement("div");
-        tableWrap.style.cssText = "overflow:auto;border:1px solid #c8e6c9;";
+        tableWrap.style.cssText = "overflow:auto;border:1px solid var(--trellis-surface-border,#c8e6c9);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const table = document.createElement("table");
         table.className = "trellis-irrigation-bom-completed-table"; // NEW
         table.style.cssText = "width:100%;border-collapse:collapse;min-width:620px;";
@@ -5968,7 +5968,7 @@ Draw.loadPlugin(function (ui) {
         const groupRow = document.createElement("tr"); // NEW
         groupRow.className = "trellis-irrigation-bom-group" + (subgroup ? " trellis-irrigation-bom-subgroup" : " trellis-irrigation-bom-broad-group"); // NEW
         groupRow.innerHTML = "<td colspan=\"" + colspan + "\">" + html(label) + "</td>"; // NEW
-        groupRow.children[0].style.cssText = subgroup ? "border-bottom:1px solid #e5e7eb;padding:5px 6px 5px 16px;background:#f8fafc;font-weight:700;color:#374151;" : "border-bottom:1px solid #d1d5db;padding:6px;background:#eef2f7;font-weight:700;color:#1f2937;"; // NEW
+        groupRow.children[0].style.cssText = subgroup ? "border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding:5px 6px 5px 16px;background:var(--trellis-surface-inset,#f8fafc);font-weight:700;color:var(--trellis-surface-ink,#374151);" : "border-bottom:1px solid var(--trellis-surface-border,#d1d5db);padding:6px;background:var(--trellis-surface-inset,#eef2f7);font-weight:700;color:var(--trellis-surface-ink,#1f2937);"; // NEW
         tbody.appendChild(groupRow); // NEW
     } // NEW
 
@@ -5978,19 +5978,19 @@ Draw.loadPlugin(function (ui) {
         input.min = "0";
         input.step = "0.01";
         input.value = value == null ? "" : String(value);
-        input.style.cssText = "width:86px;box-sizing:border-box;padding:3px;border:1px solid #aaa;border-radius:4px;";
+        input.style.cssText = "width:86px;box-sizing:border-box;padding:3px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return input;
     }
 
     function applyIrrigationTableHeaderStyles(table, kind) { // NEW
-        const css = kind === "catalog" ? "border:1px solid #ccc;padding:4px;vertical-align:top;text-align:left;" : "border-bottom:1px solid #e5e7eb;padding:5px;vertical-align:top;text-align:left;"; // NEW
+        const css = kind === "catalog" ? "border:1px solid var(--trellis-surface-border,#ccc);padding:4px;vertical-align:top;text-align:left;" : "border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding:5px;vertical-align:top;text-align:left;"; // NEW
         Array.from((table && table.querySelectorAll && table.querySelectorAll("thead th")) || []).forEach(function (th) { th.style.cssText = css; }); // NEW
     } // NEW
 
     function appendBomCell(row, text) {
         const td = document.createElement("td");
         td.textContent = text == null ? "" : String(text);
-        td.style.cssText = "border-bottom:1px solid #e5e7eb;padding:5px;vertical-align:top;";
+        td.style.cssText = "border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding:5px;vertical-align:top;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         row.appendChild(td);
         return td;
     }
@@ -6373,7 +6373,7 @@ Draw.loadPlugin(function (ui) {
         if (state.selectedScopeActive) {
             const selectedScopeNotice = document.createElement("div");
             selectedScopeNotice.className = "trellis-irrigation-selected-catalog-scope";
-            selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:#eef5ff;color:#1f3b64;";
+            selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:var(--trellis-surface-inset,#eef5ff);color:#1f3b64;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const label = document.createElement("span");
             label.textContent = "Showing " + selectedScopePartIds.length + " selected catalogue part" + (selectedScopePartIds.length === 1 ? "" : "s") + ".";
             selectedScopeNotice.appendChild(label);
@@ -6451,14 +6451,14 @@ Draw.loadPlugin(function (ui) {
                 const groupRow = document.createElement("tr");
                 groupRow.className = "trellis-irrigation-catalog-group";
                 groupRow.innerHTML = "<td colspan=\"" + (state.compactView ? "3" : "8") + "\">" + html(group) + "</td>"; // CHANGE
-                groupRow.children[0].style.cssText = "border:1px solid #bbb;padding:5px 6px;background:#eef2f7;font-weight:700;color:#1f2937;";
+                groupRow.children[0].style.cssText = "border:1px solid var(--trellis-control-border,#bbb);padding:5px 6px;background:var(--trellis-surface-inset,#eef2f7);font-weight:700;color:var(--trellis-surface-ink,#1f2937);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 tbody.appendChild(groupRow);
             }
             const validation = validateCatalogPart(part);
             const tr = document.createElement("tr");
             tr.style.cursor = "pointer";
             tr.dataset.partId = part.id;
-            if (part.id === state.selectedId) tr.style.background = "#e8f1ff";
+            if (part.id === state.selectedId) tr.style.background = "var(--trellis-surface-inset,#e8f1ff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             appendCatalogCell(tr, part.name || part.id); // CHANGE
             if (!state.compactView) { // NEW
                 appendCatalogCell(tr, catalogBroadCategoryLabel(part)); // NEW
@@ -6478,7 +6478,7 @@ Draw.loadPlugin(function (ui) {
             const emptyRow = document.createElement("tr");
             emptyRow.className = "trellis-irrigation-catalog-empty";
             emptyRow.innerHTML = "<td colspan=\"" + (state.compactView ? "3" : "8") + "\">No catalogue parts match the current filters.</td>"; // CHANGE
-            emptyRow.children[0].style.cssText = "border:1px solid #ccc;padding:8px;color:#6b7280;font-style:italic;";
+            emptyRow.children[0].style.cssText = "border:1px solid var(--trellis-surface-border,#ccc);padding:8px;color:var(--trellis-surface-muted,#6b7280);font-style:italic;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tbody.appendChild(emptyRow);
         }
         table.appendChild(tbody);
@@ -6539,7 +6539,7 @@ Draw.loadPlugin(function (ui) {
     function updateCatalogSelectedRowStyles(tableWrap, selectedId) { // NEW
         if (!tableWrap || !tableWrap.querySelectorAll) return; // NEW
         Array.from(tableWrap.querySelectorAll("tr[data-part-id]")).forEach(function (row) { // NEW
-            row.style.background = row.dataset.partId === selectedId ? "#e8f1ff" : ""; // NEW
+            row.style.background = row.dataset.partId === selectedId ? "var(--trellis-surface-inset,#e8f1ff)" : ""; // NEW
         }); // NEW
     } // NEW
 
@@ -6561,7 +6561,7 @@ Draw.loadPlugin(function (ui) {
     function appendCatalogCell(row, text) { // NEW
         const td = document.createElement("td"); // NEW
         td.textContent = text == null ? "" : String(text); // NEW
-        td.style.cssText = "border:1px solid #ccc;padding:4px;vertical-align:top;"; // NEW
+        td.style.cssText = "border:1px solid var(--trellis-surface-border,#ccc);padding:4px;vertical-align:top;"; // NEW
         row.appendChild(td); // NEW
         return td; // NEW
     } // NEW
@@ -6574,7 +6574,7 @@ Draw.loadPlugin(function (ui) {
         input.step = "0.01"; // NEW
         input.className = "trellis-irrigation-catalog-on-hand-input"; // NEW
         input.value = bomDisplayQuantityValue(part.stockQuantity, part, moduleCell); // NEW
-        input.style.cssText = "width:76px;box-sizing:border-box;padding:3px;border:1px solid #aaa;border-radius:4px;"; // NEW
+        input.style.cssText = "width:76px;box-sizing:border-box;padding:3px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // NEW
         let committed = false; // NEW
         input.addEventListener("click", stopCatalogInputEvent); // NEW
         input.addEventListener("mousedown", stopCatalogInputEvent); // NEW
@@ -6598,7 +6598,7 @@ Draw.loadPlugin(function (ui) {
         input.step = "0.01"; // NEW
         input.className = "trellis-irrigation-catalog-price-input"; // NEW
         input.value = formatBomNumber(bomDisplayUnitCost(part, moduleCell)); // NEW
-        input.style.cssText = "width:76px;box-sizing:border-box;padding:3px;border:1px solid #aaa;border-radius:4px;"; // NEW
+        input.style.cssText = "width:76px;box-sizing:border-box;padding:3px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // NEW
         let committed = false; // NEW
         input.addEventListener("click", stopCatalogInputEvent); // NEW
         input.addEventListener("mousedown", stopCatalogInputEvent); // NEW
@@ -6988,7 +6988,7 @@ Draw.loadPlugin(function (ui) {
         wrap.textContent = label;
         const input = document.createElement("input");
         input.value = value == null ? "" : String(value);
-        input.style.cssText = "width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding:4px;border:1px solid #aaa;border-radius:4px;";
+        input.style.cssText = "width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding:4px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         wrap.appendChild(input);
         parent.appendChild(wrap);
         return input;
@@ -7027,7 +7027,7 @@ Draw.loadPlugin(function (ui) {
             select.appendChild(option);
         });
         select.value = value;
-        select.style.cssText = "width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding:4px;border:1px solid #aaa;border-radius:4px;";
+        select.style.cssText = "width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding:4px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         wrap.appendChild(select);
         parent.appendChild(wrap);
         return select;
@@ -8023,7 +8023,7 @@ Draw.loadPlugin(function (ui) {
             const hud = document.createElement("div");
             hud.className = "trellis-irrigation-mode-hud";
             hud.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
-            hud.style.cssText = "position:absolute;z-index:1005;width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;box-sizing:border-box;overflow:hidden;background:var(--trellis-surface-canvas,#fff);border:1px solid #777;border-radius:6px;box-shadow:0 3px 12px rgba(0,0,0,.22);padding:8px;font:12px Arial,sans-serif;color:#222;display:flex;flex-direction:column;gap:6px;pointer-events:auto;"; // CHANGE: shared roles own surface colors and borders.
+            hud.style.cssText = "position:absolute;z-index:1005;width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;box-sizing:border-box;overflow:hidden;background:var(--trellis-surface-canvas,#fff);border:1px solid var(--trellis-control-border,#777);border-radius:6px;box-shadow:0 3px 12px rgba(0,0,0,.22);padding:8px;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#222);display:flex;flex-direction:column;gap:6px;pointer-events:auto;"; // CHANGE: shared roles own surface colors and borders.
             hud.dataset.trellisSurface = 'canvas'; // NEW: expose the neutral background between section surfaces.
             shieldHudEvents(hud);
             if (analysisView) renderAnalysisHud(session, hud, analysisView); // NEW
@@ -8148,7 +8148,7 @@ Draw.loadPlugin(function (ui) {
         const section = hudSection("Zone"); // NEW
         const select = document.createElement("select"); // NEW
         select.className = "trellis-irrigation-analysis-zone-select"; // NEW
-        select.style.cssText = "width:100%;min-width:0;box-sizing:border-box;padding:4px;border:1px solid #aaa;border-radius:4px;background:#fff;"; // NEW
+        select.style.cssText = "width:100%;min-width:0;box-sizing:border-box;padding:4px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;background:var(--trellis-surface-base,#fff);"; // NEW
         (view.zoneOptions || []).forEach(function (option) { appendSelectOption(select, option.id, option.name); }); // NEW
         select.value = view.activeZoneId || ""; // NEW
         select.addEventListener("change", function () { session.analysisZoneId = select.value; renderIrrigationMode(session); }); // NEW
@@ -8173,7 +8173,7 @@ Draw.loadPlugin(function (ui) {
         issues.slice(0, 8).forEach(function (issue) { // NEW
             const row = button(analysisIssuePrefix(issue) + issue.message, function () { const cell = findCellById(session.moduleCell, issue.cellId); if (cell) selectCell(cell, true); }); // NEW
             row.className += " trellis-irrigation-analysis-issue"; // NEW
-            row.style.cssText += "justify-content:flex-start;text-align:left;width:100%;border-color:" + analysisIssueColor(issue) + ";color:" + analysisIssueColor(issue) + ";background:#fff;"; // NEW
+            row.style.cssText += "justify-content:flex-start;text-align:left;width:100%;border-color:" + analysisIssueColor(issue) + ";color:" + analysisIssueColor(issue) + ";background:var(--trellis-surface-base,#fff);"; // NEW
             row.disabled = !issue.cellId; // NEW
             row.title = row.disabled ? "This issue has no linked canvas item to select." : "Select the irrigation item associated with this issue."; // CHANGE
             section.appendChild(row); // NEW
@@ -8331,7 +8331,7 @@ Draw.loadPlugin(function (ui) {
     function appendPortOnlyHudHeader(hud, titleText) {
         const header = document.createElement("div");
         header.className = "trellis-irrigation-hud-header trellis-irrigation-port-only-header";
-        header.style.cssText = "border-bottom:1px solid #e5e7eb;padding-bottom:6px;margin-bottom:2px;min-width:0;max-width:100%;box-sizing:border-box;";
+        header.style.cssText = "border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding-bottom:6px;margin-bottom:2px;min-width:0;max-width:100%;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const title = document.createElement("div");
         title.className = "trellis-irrigation-hud-header-title";
         title.style.cssText = "font-weight:700;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;";
@@ -8747,7 +8747,7 @@ Draw.loadPlugin(function (ui) {
         const neighbor = internalNeighborForPort(row.cell, row.role);
         if (edge || neighbor) controls.appendChild(renderConnectionStatus(session, row, edge, neighbor));
         else controls.appendChild(renderConnectionDropdown(session, row));
-        if (!edge && !neighbor) { const pipe = document.createElement("div"); pipe.className = "trellis-irrigation-pipe-row"; pipe.style.cssText = "font-size:11px;color:#4b5563;white-space:normal;"; pipe.textContent = connectionRowDetailLabel(session.moduleCell, row, edge, neighbor); controls.appendChild(pipe); }
+        if (!edge && !neighbor) { const pipe = document.createElement("div"); pipe.className = "trellis-irrigation-pipe-row"; pipe.style.cssText = "font-size:11px;color:var(--trellis-surface-muted,#4b5563);white-space:normal;"; pipe.textContent = connectionRowDetailLabel(session.moduleCell, row, edge, neighbor); controls.appendChild(pipe); } // CHANGE: shared dialog colors retain original fallbacks outside panels.
         line.appendChild(controls);
         wrap.appendChild(line);
     }
@@ -8763,7 +8763,7 @@ Draw.loadPlugin(function (ui) {
         const trigger = document.createElement("button");
         trigger.type = "button";
         trigger.className = "trellis-irrigation-connection-combobox-trigger";
-        trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid #aaa;border-radius:4px;background:#fff;color:#111827;text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;";
+        trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         trigger.textContent = hasParts ? (current || "No change") : "No compatible parts";
         trigger.setAttribute("aria-haspopup", "listbox");
         trigger.setAttribute("aria-expanded", "false");
@@ -8772,7 +8772,7 @@ Draw.loadPlugin(function (ui) {
         const chevron = document.createElement("span");
         chevron.textContent = "v";
         chevron.setAttribute("aria-hidden", "true");
-        chevron.style.cssText = "position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:10px;color:#4b5563;";
+        chevron.style.cssText = "position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--trellis-surface-muted,#4b5563);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         trigger.appendChild(chevron);
         root.appendChild(trigger);
         const state = { open: false, query: "", panel: null, search: null, list: null, activeIndex: -1, outsideListener: null, resizeListener: null, blurTimer: null };
@@ -8854,7 +8854,7 @@ Draw.loadPlugin(function (ui) {
             subgroupButton.title = (subgroupCollapsed ? "Expand " : "Collapse ") + subgroup.label + " parts."; // CHANGE: explicit action tooltip.
             subgroupButton.type = "button"; // NEW
             subgroupButton.className = "trellis-irrigation-connection-combobox-fitting-subgroup"; // NEW
-            subgroupButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:4px 7px 4px 18px;border:0;border-top:1px solid #eef2f7;background:#fff;color:#4b5563;font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
+            subgroupButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:4px 7px 4px 18px;border:0;border-top:1px solid var(--trellis-surface-border,#eef2f7);background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-muted,#4b5563);font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
             subgroupButton.setAttribute("data-category-key", subgroupKey); // NEW
             subgroupButton.setAttribute("aria-expanded", subgroupCollapsed ? "false" : "true"); // NEW
             subgroupButton.textContent = (subgroupCollapsed ? "> " : "v ") + subgroup.label + " (" + subgroup.parts.length + ")"; // NEW
@@ -8881,7 +8881,7 @@ Draw.loadPlugin(function (ui) {
             childButton.title = (childCollapsed ? "Expand " : "Collapse ") + childGroup.label + " parts."; // CHANGE: explicit action tooltip.
             childButton.type = "button"; // NEW
             childButton.className = "trellis-irrigation-connection-combobox-fitting-size-pair"; // NEW
-            childButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:4px 7px 4px 30px;border:0;border-top:1px solid #f3f4f6;background:#fff;color:#6b7280;font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
+            childButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:4px 7px 4px 30px;border:0;border-top:1px solid var(--trellis-surface-border,#f3f4f6);background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-muted,#6b7280);font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
             childButton.setAttribute("data-category-key", childKey); // NEW
             childButton.setAttribute("aria-expanded", childCollapsed ? "false" : "true"); // NEW
             childButton.textContent = (childCollapsed ? "> " : "v ") + childGroup.label + " (" + childGroup.parts.length + ")"; // NEW
@@ -8909,7 +8909,7 @@ Draw.loadPlugin(function (ui) {
                 groupNode.className = "trellis-irrigation-connection-combobox-safety-group trellis-irrigation-connection-combobox-safety-" + group.id;
                 const groupLabel = document.createElement("div");
                 groupLabel.className = "trellis-irrigation-connection-combobox-safety-label";
-                groupLabel.style.cssText = "padding:5px 7px;font-weight:700;color:" + (group.id === "disconnect" ? "#7f1d1d" : "#14532d") + ";background:" + (group.id === "disconnect" ? "#fee2e2" : "#dcfce7") + ";border-top:1px solid #e5e7eb;";
+                groupLabel.style.cssText = "padding:5px 7px;font-weight:700;color:" + (group.id === "disconnect" ? "#7f1d1d" : "#14532d") + ";background:" + (group.id === "disconnect" ? "var(--trellis-red-soft,#fee2e2)" : "var(--trellis-green-soft,#dcfce7)") + ";border-top:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 groupLabel.textContent = group.label;
                 groupNode.appendChild(groupLabel);
                 categories.forEach(function (category, categoryIndex) {
@@ -8919,7 +8919,7 @@ Draw.loadPlugin(function (ui) {
                     categoryButton.title = (collapsed ? "Expand " : "Collapse ") + catalogCategoryLabel(category.category) + " parts."; // CHANGE: explicit action tooltip.
                     categoryButton.type = "button";
                     categoryButton.className = "trellis-irrigation-connection-combobox-category";
-                    categoryButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 7px;border:0;border-top:1px solid #e5e7eb;background:#f9fafb;color:#374151;font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;";
+                    categoryButton.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 7px;border:0;border-top:1px solid var(--trellis-surface-border,#e5e7eb);background:var(--trellis-surface-inset,#f9fafb);color:var(--trellis-surface-ink,#374151);font-weight:700;text-align:left;box-sizing:border-box;cursor:pointer;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     categoryButton.setAttribute("data-category-key", categoryKey);
                     categoryButton.setAttribute("aria-expanded", collapsed ? "false" : "true");
                     categoryButton.textContent = (collapsed ? "> " : "v ") + catalogCategoryLabel(category.category) + " (" + category.parts.length + ")";
@@ -8943,7 +8943,7 @@ Draw.loadPlugin(function (ui) {
             if (!state.renderedPartsForList && query) { // CHANGE
                 const empty = document.createElement("div");
                 empty.className = "trellis-irrigation-connection-combobox-empty";
-                empty.style.cssText = "padding:7px;color:#6b7280;";
+                empty.style.cssText = "padding:7px;color:var(--trellis-surface-muted,#6b7280);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 empty.textContent = "No matching parts";
                 state.list.appendChild(empty);
             }
@@ -8959,13 +8959,13 @@ Draw.loadPlugin(function (ui) {
             root.classList.add("trellis-irrigation-connection-combobox-open");
             const panel = document.createElement("div");
             panel.className = "trellis-irrigation-connection-combobox-panel";
-            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid #9ca3af;border-radius:4px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;";
+            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const search = document.createElement("input");
             search.className = "trellis-irrigation-connection-combobox-search";
             search.type = "search";
             search.placeholder = "Search parts";
             search.value = state.query;
-            search.style.cssText = "position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;padding:6px 7px;border:0;border-bottom:1px solid #d1d5db;outline:none;";
+            search.style.cssText = "position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;padding:6px 7px;border:0;border-bottom:1px solid var(--trellis-surface-border,#d1d5db);outline:none;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const list = document.createElement("div");
             list.className = "trellis-irrigation-connection-combobox-list";
             list.setAttribute("role", "listbox");
@@ -9005,7 +9005,7 @@ Draw.loadPlugin(function (ui) {
     function renderConnectionStatus(session, row, edge, neighbor) {
         const status = document.createElement("div");
         status.className = "trellis-irrigation-connection-status";
-        status.style.cssText = "min-width:0;width:100%;padding:3px 4px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;color:#374151;box-sizing:border-box;overflow-wrap:anywhere;";
+        status.style.cssText = "min-width:0;width:100%;padding:3px 4px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:4px;background:var(--trellis-surface-inset,#f9fafb);color:var(--trellis-surface-ink,#374151);box-sizing:border-box;overflow-wrap:anywhere;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         status.textContent = connectionRowCurrentLabel(session.moduleCell, row);
         status.title = edge || neighbor ? "Connected. Disconnect before changing this connection." : "";
         return status;
@@ -9878,7 +9878,7 @@ Draw.loadPlugin(function (ui) {
         if (!suggestions.length) return;
         const header = document.createElement("div");
         header.className = "trellis-irrigation-bridge-group";
-        header.style.cssText = "font-weight:700;margin-top:4px;color:#1f2937;";
+        header.style.cssText = "font-weight:700;margin-top:4px;color:var(--trellis-surface-ink,#1f2937);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         header.textContent = title;
         wrap.appendChild(header);
         suggestions.forEach(function (suggestion, index) {
@@ -10427,11 +10427,11 @@ Draw.loadPlugin(function (ui) {
         function bedTemplateFieldGroup(parent, title) { // CHANGE
             const group = document.createElement("div"); // CHANGE
             group.className = "trellis-irrigation-bed-template-group"; // CHANGE
-            group.style.cssText = "display:grid;gap:6px;align-content:start;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding-top:4px;border-top:1px solid #e5e7eb;"; // CHANGE
+            group.style.cssText = "display:grid;gap:6px;align-content:start;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;padding-top:4px;border-top:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE
             const heading = document.createElement("div"); // CHANGE
             heading.className = "trellis-irrigation-bed-template-group-title"; // CHANGE
             heading.textContent = title; // CHANGE
-            heading.style.cssText = "font:700 11px Arial,sans-serif;color:#374151;letter-spacing:0;text-transform:uppercase;"; // CHANGE
+            heading.style.cssText = "font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#374151);letter-spacing:0;text-transform:uppercase;"; // CHANGE
             group.appendChild(heading); // CHANGE
             parent.appendChild(group); // CHANGE
             return group; // CHANGE
@@ -10573,7 +10573,7 @@ Draw.loadPlugin(function (ui) {
             syncTerminalPartVisibility(bom.recipe && bom.recipe.supplyPipePartId);
             syncPrerequisiteLocks(selfEmitting, rowPartIsPipe); // CHANGE
             summary.textContent = bomSummaryText(draft.catalog, bom); // CHANGE
-            summary.style.color = bom.missingPartIds.length ? "#8a4b00" : "#333";
+            summary.style.color = bom.missingPartIds.length ? "#8a4b00" : "var(--trellis-surface-ink,#333)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             return draft;
         }
         function validateBedTemplateDraft(draft) {
@@ -10978,7 +10978,7 @@ Draw.loadPlugin(function (ui) {
         const node = document.createElement("div");
         node.className = "trellis-irrigation-selected-pipe-highlight";
         node.setAttribute("data-edge-id", getCellId(edge) || "");
-        node.style.cssText = "position:absolute;z-index:999;left:" + Math.round(finiteNumber(state.x, 0) - borderWidth - 1) + "px;top:" + Math.round(finiteNumber(state.y, 0) - borderWidth - 1) + "px;width:" + Math.round(width + (borderWidth + 1) * 2) + "px;height:" + Math.round(height + (borderWidth + 1) * 2) + "px;pointer-events:none;border:" + borderWidth + "px solid #f59e0b;border-radius:6px;box-shadow:0 0 0 3px rgba(245,158,11,.20);box-sizing:border-box;";
+        node.style.cssText = "position:absolute;z-index:999;left:" + Math.round(finiteNumber(state.x, 0) - borderWidth - 1) + "px;top:" + Math.round(finiteNumber(state.y, 0) - borderWidth - 1) + "px;width:" + Math.round(width + (borderWidth + 1) * 2) + "px;height:" + Math.round(height + (borderWidth + 1) * 2) + "px;pointer-events:none;border:" + borderWidth + "px solid var(--trellis-warning-border,#f59e0b);border-radius:6px;box-shadow:0 0 0 3px rgba(245,158,11,.20);box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return node;
     }
 
@@ -11160,7 +11160,7 @@ Draw.loadPlugin(function (ui) {
         wrap.appendChild(select);
         const actions = hudActions();
         const editZones = button("Edit Zones", function () { openZoneManager(session.moduleCell, session); }, null, "Edit zone names and overrides for this garden's irrigation system."); // CHANGE: explicit action tooltip.
-        editZones.style.border = "1px solid #2563eb"; editZones.style.background = "#eff6ff"; editZones.style.color = "#1e3a8a";
+        editZones.style.border = "1px solid var(--trellis-blue-border,#2563eb)"; editZones.style.background = "var(--trellis-blue-soft,#eff6ff)"; editZones.style.color = "var(--trellis-blue,#1e3a8a)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         actions.appendChild(editZones);
         const resetZone = button("Reset Zone", function () {
             runIrrigationEdit("resetZone", function () { ZoneModel.resetBedOverrides(session.moduleCell, bedIds); HudController.syncGraphState(session.moduleCell); });
@@ -11201,7 +11201,7 @@ Draw.loadPlugin(function (ui) {
             const alias = document.createElement("input");
             alias.value = zone.alias || "";
             alias.placeholder = ZoneModel.displayName(moduleCell, zone);
-            alias.style.cssText = "width:150px;padding:3px;border:1px solid #aaa;border-radius:4px;";
+            alias.style.cssText = "width:150px;padding:3px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             nameTd.appendChild(alias);
             const originTd = document.createElement("td");
             originTd.textContent = zone.originType === ZONE_ORIGIN_TIMER_OUTLET ? "Timer outlet " + (finiteNumber(zone.outletIndex, 0) + 1) : (zone.originType === ZONE_ORIGIN_SOURCE ? "Source" : "Legacy manual"); // CHANGE
@@ -11219,7 +11219,7 @@ Draw.loadPlugin(function (ui) {
             detail.memberBedIds.forEach(function (bedId) {
                 actionsTd.appendChild(button("Reset " + bedAssemblyLabel(moduleCell, findCellById(moduleCell, bedId)), function () { runIrrigationEdit("resetBedZoneOverride", function () { ZoneModel.resetBedOverrides(moduleCell, [bedId]); HudController.syncGraphState(moduleCell); }); renderZoneManager(container, moduleCell, state, session); if (session) renderIrrigationMode(session); }, "danger", "Clear zone overrides for this bed assembly.")); // CHANGE: explicit action tooltip.
             });
-            [nameTd, originTd, bedsTd, demandTd, statusTd, actionsTd].forEach(function (td) { td.style.border = "1px solid #ccc"; td.style.padding = "4px"; td.style.verticalAlign = "top"; tr.appendChild(td); });
+            [nameTd, originTd, bedsTd, demandTd, statusTd, actionsTd].forEach(function (td) { td.style.border = "1px solid var(--trellis-surface-border,#ccc)"; td.style.padding = "4px"; td.style.verticalAlign = "top"; tr.appendChild(td); }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tbody.appendChild(tr);
         });
         table.appendChild(tbody);
@@ -11263,7 +11263,7 @@ Draw.loadPlugin(function (ui) {
         const opts = options || {};
         const header = document.createElement("div");
         header.className = "trellis-irrigation-hud-header";
-        header.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;border-bottom:1px solid #e5e7eb;padding-bottom:6px;margin-bottom:2px;min-width:0;max-width:100%;box-sizing:border-box;";
+        header.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);padding-bottom:6px;margin-bottom:2px;min-width:0;max-width:100%;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const title = document.createElement("div");
         title.className = "trellis-irrigation-hud-header-title";
         title.style.cssText = "font-weight:700;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;";
@@ -11291,8 +11291,8 @@ Draw.loadPlugin(function (ui) {
         exit.setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
         styleCompactHudButton(exit);
         exit.className = (exit.className || "") + " trellis-irrigation-hud-exit-button";
-        exit.style.borderColor = "#b91c1c";
-        exit.style.color = "#b91c1c";
+        exit.style.borderColor = "var(--trellis-red-border,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        exit.style.color = "var(--trellis-red,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         actions.appendChild(exit);
         header.appendChild(title);
         header.appendChild(actions);
@@ -11303,7 +11303,7 @@ Draw.loadPlugin(function (ui) {
     function appendAnalysisModeToggle(parent, session) { // NEW
         const group = document.createElement("div"); // NEW
         group.className = "trellis-irrigation-analysis-mode-toggle"; // NEW
-        group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;"; // NEW
+        group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;"; // NEW
         [[ANALYSIS_MODE_BUILD, "Build"], [ANALYSIS_MODE_ANALYSIS, "Analysis"]].forEach(function (entry) { // NEW
             const mode = entry[0]; // NEW
             const btn = compactHudButton(entry[1], function () { // NEW
@@ -11328,8 +11328,8 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         buttonNode.style.border = "0"; // NEW
         buttonNode.style.borderRadius = "0"; // NEW
-        buttonNode.style.background = active ? "#ecfeff" : "#fff"; // NEW
-        buttonNode.style.color = active ? "#155e75" : "#374151"; // NEW
+        buttonNode.style.background = active ? "var(--trellis-teal-soft,#ecfeff)" : "var(--trellis-surface-base,#fff)"; // NEW
+        buttonNode.style.color = active ? "var(--trellis-teal,#155e75)" : "var(--trellis-surface-ink,#374151)"; // NEW
         buttonNode.style.fontWeight = active ? "700" : "400"; // NEW
         buttonNode.style.outlineOffset = "-2px"; // CHANGE: keep native focus outlines inside the joined selector in fallback mode.
     } // NEW
@@ -11345,18 +11345,18 @@ Draw.loadPlugin(function (ui) {
         b.style.font = "12px Arial,sans-serif";
         b.style.whiteSpace = "nowrap";
         b.style.overflowWrap = "normal";
-        b.style.border = b.style.border || "1px solid #c7c7cc";
+        b.style.border = b.style.border || "1px solid var(--trellis-surface-border,#c7c7cc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         b.style.borderRadius = "4px";
-        b.style.background = b.style.background || "#fff";
+        b.style.background = b.style.background || "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return b;
     }
 
     function styleHudOutlineButton(b, color) {
         const danger = color === HUD_OUTLINE_RED; // NEW
         applyIrrigationButtonStyle(b, color === HUD_OUTLINE_BLUE ? "open" : (color === HUD_OUTLINE_GREEN ? "add" : (danger ? "danger" : "neutral")), { compact: true }); // CHANGE
-        b.style.border = "1px solid " + color;
-        b.style.color = danger ? "#fff" : color; // CHANGE
-        b.style.background = danger ? color : "#fff"; // CHANGE
+        b.style.border = "1px solid var(--trellis-button-border," + color + ")"; // CHANGE: preserve semantic colors in Midnight as well as Parchment.
+        b.style.color = "var(--trellis-button-ink," + (danger ? "#fff" : color) + ")"; // CHANGE
+        b.style.background = "var(--trellis-button-background," + (danger ? color : "#fff") + ")"; // CHANGE
         return b;
     }
 
@@ -11368,7 +11368,7 @@ Draw.loadPlugin(function (ui) {
         const completedOnly = states.size === 1 && states.has(PART_STATE_COMPLETED);
         const group = document.createElement("div");
         group.className = "trellis-irrigation-lifecycle-toggle";
-        group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;";
+        group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const planned = compactHudButton("Planned", function () { markIrrigationSelectionState(session, selected, PART_STATE_PLANNED); });
         planned.title = "Mark the selected irrigation items as planned."; // CHANGE: explicit action tooltip.
         const completed = compactHudButton("Completed", function () { markIrrigationSelectionState(session, selected, PART_STATE_COMPLETED); });
@@ -11386,17 +11386,17 @@ Draw.loadPlugin(function (ui) {
     function styleLifecycleSegment(buttonNode, active) {
         buttonNode.style.border = "0";
         buttonNode.style.borderRadius = "0";
-        buttonNode.style.background = active ? "#e8f5e9" : "#fff";
-        buttonNode.style.color = active ? "#166534" : "#374151";
+        buttonNode.style.background = active ? "var(--trellis-green-soft,#e8f5e9)" : "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        buttonNode.style.color = active ? "var(--trellis-green,#166534)" : "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         buttonNode.style.fontWeight = active ? "700" : "400";
     }
 
     function stylePipeEdgeStyleButton(buttonNode, active) {
         buttonNode.style.padding = "4px 7px";
-        buttonNode.style.border = "1px solid " + (active ? "#2563eb" : "#c7c7cc");
+        buttonNode.style.border = "1px solid " + (active ? "var(--trellis-blue-border,#2563eb)" : "var(--trellis-surface-border,#c7c7cc)"); // CHANGE: shared dialog colors retain original fallbacks outside panels.
         buttonNode.style.borderRadius = "4px";
-        buttonNode.style.background = active ? "#dbeafe" : "#fff";
-        buttonNode.style.color = active ? "#1e3a8a" : "#374151";
+        buttonNode.style.background = active ? "var(--trellis-blue-soft,#dbeafe)" : "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        buttonNode.style.color = active ? "var(--trellis-blue,#1e3a8a)" : "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         buttonNode.style.fontWeight = active ? "700" : "400";
         buttonNode.style.whiteSpace = "nowrap";
     }
@@ -11417,7 +11417,7 @@ Draw.loadPlugin(function (ui) {
 
     function hudText(text) {
         const div = document.createElement("div");
-        div.style.cssText = "margin:6px 0;color:#333;line-height:1.35;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;";
+        div.style.cssText = "margin:6px 0;color:var(--trellis-surface-ink,#333);line-height:1.35;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         div.textContent = text;
         return div;
     }
@@ -11439,11 +11439,11 @@ Draw.loadPlugin(function (ui) {
     function appendHudDangerAction(hud, label, fn, tooltip) { // CHANGE: destructive help distinguishes removal from disconnection.
         const wrap = document.createElement("div");
         wrap.className = "trellis-irrigation-danger-actions";
-        wrap.style.cssText = "display:flex;justify-content:flex-end;gap:6px;border-top:1px solid #f1d5d5;padding-top:6px;margin-top:6px;min-width:0;max-width:100%;box-sizing:border-box;";
+        wrap.style.cssText = "display:flex;justify-content:flex-end;gap:6px;border-top:1px solid var(--trellis-surface-border,#f1d5d5);padding-top:6px;margin-top:6px;min-width:0;max-width:100%;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const danger = button(label, fn, "danger", tooltip); // CHANGE
         danger.className = (danger.className || "") + " trellis-irrigation-danger-button";
         danger.style.padding = "4px 7px";
-        danger.style.border = "1px solid #b91c1c";
+        danger.style.border = "1px solid var(--trellis-red-border,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         danger.style.borderRadius = "4px";
         danger.style.background = "#b91c1c"; // CHANGE
         danger.style.color = "#fff"; // CHANGE
@@ -11624,7 +11624,7 @@ Draw.loadPlugin(function (ui) {
             badge.className = "trellis-irrigation-zone-badge";
             badge.title = "Zone: " + ZoneModel.displayName(session.moduleCell, zone);
             badge.textContent = zoneBadgeLabel(session.moduleCell, zone);
-            badge.style.cssText = "position:absolute;z-index:997;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 5px;border:1px solid #2563eb;border-radius:4px;background:#eff6ff;color:#1e3a8a;font:bold 11px Arial,sans-serif;";
+            badge.style.cssText = "position:absolute;z-index:997;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 5px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:4px;background:var(--trellis-blue-soft,#eff6ff);color:var(--trellis-blue,#1e3a8a);font:bold 11px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             positionOverlayBox(badge, bedAssembly, 4);
             badge.style.width = "";
             badge.style.height = "";
@@ -11734,7 +11734,7 @@ Draw.loadPlugin(function (ui) {
         const label = document.createElement("div"); // NEW
         label.className = className; // NEW
         label.textContent = text; // NEW
-        label.style.cssText = "position:absolute;z-index:999;pointer-events:none;white-space:pre;max-width:168px;padding:2px 4px;border:1px solid " + color + ";border-radius:4px;background:#fff;color:" + color + ";font:bold 10px Arial,sans-serif;line-height:1.2;box-shadow:0 1px 4px rgba(0,0,0,.16);"; // CHANGE
+        label.style.cssText = "position:absolute;z-index:999;pointer-events:none;white-space:pre;max-width:168px;padding:2px 4px;border:1px solid " + color + ";border-radius:4px;background:var(--trellis-surface-base,#fff);color:" + color + ";font:bold 10px Arial,sans-serif;line-height:1.2;box-shadow:0 1px 4px rgba(0,0,0,.16);"; // CHANGE
         return label; // NEW
     } // NEW
 
@@ -11882,7 +11882,7 @@ Draw.loadPlugin(function (ui) {
             badge.className = "trellis-irrigation-warning-badge";
             badge.title = warning;
             badge.textContent = "!";
-            badge.style.cssText = "position:absolute;z-index:998;width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;background:#f6c343;color:#111;font:bold 11px Arial,sans-serif;";
+            badge.style.cssText = "position:absolute;z-index:998;width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;background:#f6c343;color:var(--trellis-surface-ink,#111);font:bold 11px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             positionOverlayBox(badge, cell, -8);
             appendOverlayNode(badge);
             session.warningBadges.push(badge);
@@ -11906,7 +11906,7 @@ Draw.loadPlugin(function (ui) {
             const navigationLabel = spec[0] === "parent" ? "Select upstream irrigation item" : spec[0] === "child" ? "Select downstream irrigation item" : spec[0] === "prev" ? "Select previous irrigation item" : "Select next irrigation item"; // CHANGE
             nav.title = navigationLabel + ": " + irrigationCellLabel(spec[1]); // CHANGE
             nav.setAttribute("aria-label", navigationLabel); // CHANGE
-            nav.style.cssText = "position:absolute;z-index:1004;width:22px;height:22px;padding:0;border:1px solid #777;border-radius:4px;background:#fff;cursor:pointer;font:12px Arial,sans-serif;";
+            nav.style.cssText = "position:absolute;z-index:1004;width:22px;height:22px;padding:0;border:1px solid var(--trellis-control-border,#777);border-radius:4px;background:var(--trellis-surface-base,#fff);cursor:pointer;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             positionNavigatorButton(nav, activeCell, spec[2], spec[3]);
             nav.addEventListener("click", function () { selectCell(spec[1], true); renderIrrigationMode(session); });
             appendOverlayNode(nav);
@@ -12753,7 +12753,7 @@ Draw.loadPlugin(function (ui) {
             openIrrigationMode(moduleCell, { selectCell: selected, preserveViewport: true });
         }, null, "Open irrigation design controls for the selected garden module."); // CHANGE: explicit action tooltip.
         btn.className = "trellis-irrigation-enter-mode";
-        btn.style.cssText = "position:absolute;z-index:1005;padding:5px 8px;border:1px solid #2563eb;border-radius:4px;background:#eff6ff;color:#1e3a8a;box-shadow:0 2px 8px rgba(0,0,0,.18);font:bold 12px Arial,sans-serif;cursor:pointer;white-space:nowrap;";
+        btn.style.cssText = "position:absolute;z-index:1005;padding:5px 8px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:4px;background:var(--trellis-blue-soft,#eff6ff);color:var(--trellis-blue,#1e3a8a);box-shadow:0 2px 8px rgba(0,0,0,.18);font:bold 12px Arial,sans-serif;cursor:pointer;white-space:nowrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         if (typeof mxEvent !== "undefined" && mxEvent.addListener) mxEvent.addListener(btn, "mousedown", function (evt) { mxEvent.consume(evt); });
         appendOverlayNode(btn);
         positionInactiveEntryOverlay(btn, selected);
@@ -12822,14 +12822,14 @@ Draw.loadPlugin(function (ui) {
     function createAssemblyPreviewNode(label, mode) { // NEW
         const node = document.createElement("div"); // NEW
         node.className = "trellis-irrigation-creation-preview trellis-irrigation-creation-preview-" + mode; // NEW
-        node.style.cssText = "position:absolute;z-index:1004;box-sizing:border-box;border:1px dashed #2563eb;border-radius:6px;background:rgba(239,246,255,.72);box-shadow:0 2px 8px rgba(37,99,235,.18);pointer-events:none;color:#1f2937;font:12px Arial,sans-serif;overflow:hidden;"; // NEW
+        node.style.cssText = "position:absolute;z-index:1004;box-sizing:border-box;border:1px dashed var(--trellis-blue-border,#2563eb);border-radius:6px;background:rgba(239,246,255,.72);box-shadow:0 2px 8px rgba(37,99,235,.18);pointer-events:none;color:var(--trellis-surface-ink,#1f2937);font:12px Arial,sans-serif;overflow:hidden;"; // NEW
         const header = document.createElement("div"); // NEW
         header.className = "trellis-irrigation-creation-preview-header"; // NEW
-        header.style.cssText = "height:" + ASSEMBLY_HEADER_SIZE + "px;line-height:" + ASSEMBLY_HEADER_SIZE + "px;padding:0 8px;box-sizing:border-box;border-bottom:1px dashed #93c5fd;background:rgba(255,255,255,.78);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
+        header.style.cssText = "height:" + ASSEMBLY_HEADER_SIZE + "px;line-height:" + ASSEMBLY_HEADER_SIZE + "px;padding:0 8px;box-sizing:border-box;border-bottom:1px dashed #93c5fd;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 78%,transparent);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
         header.textContent = mode === "source" ? "Source Assembly" : "Assembly"; // NEW
         const row = document.createElement("div"); // NEW
         row.className = "trellis-irrigation-creation-preview-row"; // NEW
-        row.style.cssText = "position:absolute;left:20px;right:40px;top:" + ASSEMBLY_HEADER_SIZE + "px;height:" + ASSEMBLY_PART_HEIGHT + "px;line-height:" + ASSEMBLY_PART_HEIGHT + "px;box-sizing:border-box;border:1px solid #4b5563;border-radius:4px;background:rgba(255,255,255,.88);font-size:10px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;"; // NEW
+        row.style.cssText = "position:absolute;left:20px;right:40px;top:" + ASSEMBLY_HEADER_SIZE + "px;height:" + ASSEMBLY_PART_HEIGHT + "px;line-height:" + ASSEMBLY_PART_HEIGHT + "px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#4b5563);border-radius:4px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 88%,transparent);font-size:10px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;"; // NEW
         row.textContent = label; // NEW
         node.appendChild(header); // NEW
         node.appendChild(row); // NEW

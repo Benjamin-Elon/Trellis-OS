@@ -1,6 +1,6 @@
 # Joining garden projects <!-- NEW -->
 
-Home offers **Join a garden project** beside Create and Open. It opens the join guide inside Garden Projects. Existing Canvas Sync join commands use the same guide when the desktop join bridge is available; their legacy dialog remains the fallback. <!-- NEW -->
+Home offers **Join a garden project** beside Create and Open. It opens the join guide inside Garden Projects. The **Join a garden project** commands use the same guide when the desktop join bridge is available; their legacy dialog remains the fallback. <!-- CHANGE -->
 
 Paste the complete plain-text invitation email or its Trellis invitation block. Preview validates exactly one current v2 invitation, including conventional email quoting, before creating any transport registration. It displays the claimed project name, recipient email, expiration, and whether the invitation adds a new collaborator or another computer for an existing member. Preview alone does not establish project access. <!-- NEW -->
 

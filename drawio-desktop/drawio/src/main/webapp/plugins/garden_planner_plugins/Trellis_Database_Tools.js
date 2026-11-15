@@ -29,22 +29,22 @@
     function addStyles(root) {
         const style = createEl("style");
         style.textContent = [
-            ".trellis-db-tools{font-family:Arial,sans-serif;color:#1f2933;padding:16px;box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:12px}",
+            ".trellis-db-tools{font-family:Arial,sans-serif;color:var(--trellis-surface-ink,#1f2933);padding:16px;box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:12px}",
             ".trellis-db-tools-title{font-size:18px;font-weight:700}",
-            ".trellis-db-tools-status{padding:10px 12px;background:#f5f7fa;border:1px solid #d7dde5;border-radius:4px;line-height:1.4}",
-            ".trellis-db-tools-danger{background:#fff7ed;border-color:#f59e0b}",
-            ".trellis-db-tools-error{background:#fef2f2;border-color:#ef4444}",
-            ".trellis-db-tools-warning{margin-top:6px;color:#b91c1c;font-weight:700}", // CHANGE
+            ".trellis-db-tools-status{padding:10px 12px;background:var(--trellis-surface-base,#f5f7fa);border:1px solid var(--trellis-surface-border,#d7dde5);border-radius:4px;line-height:1.4}",
+            ".trellis-db-tools-danger{background:var(--trellis-surface-inset,#fff7ed);border-color:var(--trellis-warning-border,#f59e0b)}",
+            ".trellis-db-tools-error{background:var(--trellis-red-soft,#fef2f2);border-color:#ef4444}",
+            ".trellis-db-tools-warning{margin-top:6px;color:var(--trellis-red,#b91c1c);font-weight:700}", // CHANGE
             ".trellis-db-tools-paths{font-size:12px;line-height:1.45;word-break:break-all}",
             ".trellis-db-tools-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:auto}",
-            ".trellis-db-tools-btn{border:1px solid #6b7280;background:#fff;color:#111827;padding:7px 10px;border-radius:4px;cursor:pointer}",
-            ".trellis-db-tools-btn-close{border-color:#b91c1c;color:#b91c1c}", // NEW
-            ".trellis-db-tools-btn-close:hover{background:#fef2f2}", // NEW
-            ".trellis-db-tools-btn-danger{border-color:#b91c1c;background:#b91c1c;color:#fff}", // CHANGE
-            ".trellis-db-tools-btn-danger:hover{background:#991b1b;border-color:#991b1b}", // CHANGE
-            ".trellis-db-tools-btn-neutral:hover{background:#f9fafb}",
+            ".trellis-db-tools-btn{border:1px solid var(--trellis-control-border,#6b7280);background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);padding:7px 10px;border-radius:4px;cursor:pointer}",
+            ".trellis-db-tools-btn-close{border-color:var(--trellis-red-border,#b91c1c);color:var(--trellis-red,#b91c1c)}", // NEW
+            ".trellis-db-tools-btn-close:hover{background:var(--trellis-red-soft,#fef2f2)}", // NEW
+            ".trellis-db-tools-btn-danger{border-color:var(--trellis-red-border,#b91c1c);background:#b91c1c;color:#fff}", // CHANGE
+            ".trellis-db-tools-btn-danger:hover{background:#991b1b;border-color:var(--trellis-red-border,#991b1b)}", // CHANGE
+            ".trellis-db-tools-btn-neutral:hover{background:var(--trellis-surface-inset,#f9fafb)}",
             ".trellis-db-tools-btn:disabled{opacity:.65;cursor:default}"
-        ].join("\n");
+        ].join("\n"); // CHANGE: shared dialog colors retain original fallbacks outside panels.
         root.appendChild(style);
     }
 
@@ -55,8 +55,8 @@
         if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === "function") window.Trellis.ui.applyButtonStyle(button, semanticVariant);
         else { // NEW
             button.setAttribute("data-trellis-button-variant", semanticVariant); // NEW
-            if (semanticVariant === "danger") { button.style.background = "#b91c1c"; button.style.borderColor = "#b91c1c"; button.style.color = "#fff"; } // NEW
-            else if (semanticVariant === "close") { button.style.borderColor = "#b91c1c"; button.style.color = "#b91c1c"; } // NEW
+            if (semanticVariant === "danger") { button.style.background = "#b91c1c"; button.style.borderColor = "var(--trellis-red-border,#b91c1c)"; button.style.color = "#fff"; } // NEW
+            else if (semanticVariant === "close") { button.style.borderColor = "var(--trellis-red-border,#b91c1c)"; button.style.color = "var(--trellis-red,#b91c1c)"; } // NEW
         } // NEW
         button.addEventListener("click", onClick);
         return button;
@@ -132,6 +132,7 @@
 
     function buildRestoreDialog(ui) {
         const root = createEl("div", "trellis-db-tools");
+        root.classList.add('trellis-surfaces'); // NEW: database tooling is an owned Trellis dialog.
         addStyles(root);
         root.appendChild(createEl("div", "trellis-db-tools-title", ACTION_LABEL));
         root.appendChild(createEl("div", "trellis-db-tools-status trellis-db-tools-danger", "This will replace the local AppData Trellis database with the built-in database. A timestamped backup of the current AppData database will be created first."));

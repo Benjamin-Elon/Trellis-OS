@@ -14,10 +14,9 @@ import { reviewDraft, resolveDraft } from './trellis-draft-conflicts.js'; // NEW
 import { prepareSeedTransaction } from './trellis-seed-effects.js'; // NEW
 import { createReferenceSnapshots } from './trellis-reference-snapshots.js'; // NEW
 import { analyzeDocument } from './trellis-analysis-worker.js'; // NEW
-import { documentContentHash, changedEditingInputs } from './trellis-collaboration-protocol.js'; // CHANGE
-import { prepareEditorRecovery } from './trellis-editor-recovery.js'; // NEW
+import { documentContentHash } from './trellis-collaboration-protocol.js'; // CHANGE
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
-export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
     let nextOperationId = 0, activeOperationId = 0; // NEW
     const timing = sample => { try { onTiming({ operationId: activeOperationId, ...sample }); } catch (_) {} }; // NEW: observers cannot fail a durable operation.
     const sessions = new Map(); // CHANGE
@@ -64,15 +63,13 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
         if (generation !== verificationGeneration) throw Object.assign(new Error('Garden verification was canceled.'), { code: 'ABORT_ERR' }); // NEW
         latest = verified; referenceView = hydrated; onVerified(latest); return latest; // CHANGE
     } // CHANGE
-    async function preserve(xml, reason, editorDrafts = [], proposal) { // CHANGE
-        if (!Array.isArray(editorDrafts) || editorDrafts.some(editor => !editor || !['planting', 'year-planner', 'inventory', 'details', 'label', 'object-form'].includes(editor.kind) || !Array.isArray(editor.targets))) throw new Error('Invalid editor recovery data.'); // CHANGE
-        const filename = 'local-' + makeId() + '.drawio', recoveryPath = path.join(profile, 'recovery', canvas.shareId, filename); // NEW
+    /** Transaction staging and project repair retain document copies without editor draft sidecars. */ // CHANGE
+    async function preserve(xml, reason, proposal) { // CHANGE
+        const filename = 'local-' + makeId() + '.drawio', recoveryPath = path.join(profile, 'recovery', canvas.shareId, filename); // CHANGE
         await writeAtomic(recoveryPath, xml); // CHANGE
-        const editorDataPath = editorDrafts.length ? recoveryPath + '.editors.json' : undefined; // NEW
-        if (editorDataPath) await writeAtomic(editorDataPath, JSON.stringify({ schema: 1, diagramId: canvas.diagramId, at: now(), reason, editors: editorDrafts })); // NEW
-        recoveryPaths.push({ filename, recoveryPath, reason, ...(editorDataPath ? { editorDataPath } : {}), ...(proposal ? { proposal } : {}) }); // CHANGE: retained draft indexes identify the exact original private submission after restart.
-        await writeAtomic(path.join(profile, 'recovery', canvas.shareId, 'index.json'), JSON.stringify(recoveryPaths)); return recoveryPath; // NEW
-    } // NEW
+        recoveryPaths.push({ filename, recoveryPath, reason, ...(proposal ? { proposal } : {}) }); // CHANGE
+        await writeAtomic(path.join(profile, 'recovery', canvas.shareId, 'index.json'), JSON.stringify(recoveryPaths)); return recoveryPath; // CHANGE
+    } // CHANGE
     let projectionRecoveryPath = null; const notifiedProjectionRecoveries = new Map(); // NEW: notify each live session once, including recoveries found by background materialization.
     async function materialize(state) { // NEW
         const started = performance.now(), generation = verificationGeneration; // CHANGE
@@ -132,7 +129,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
             if (input.transaction) { // CHANGE: only the coordinator chooses the remembered base and derives authority and dependency targets.
                 if (input.kind !== 'save' || input.transaction.version !== 1 || !Array.isArray(input.transaction.changes)) throw new Error('Unsupported object transaction.'); // CHANGE
                 if (input.proposalId) { const receipt = await current.receipt(input.proposalId); if (receipt) { if (receipt.proposal.payload.userId !== userId || receipt.proposal.payload.clientRequestHash !== wireRequestHash) throw new Error('Proposal ID was reused with different contents.'); await materialize(state); if (input.explicitRefresh) await views.accepted(actor, receipt.proposal.payload.changes, state); checkpointRetries.delete(JSON.stringify([callerId, userId])); await current.acknowledge(input.proposalId); return { ok: true, duplicate: true, acceptedPosition: { epoch: receipt.epoch, sequence: receipt.sequence, hash: receipt.commitHash }, xml: input.explicitRefresh ? undefined : state.xml, objectViews: 1, collaboration: publicState(state, actor.sessionId, 'reset') }; } } // CHANGE: completed transactions never reconstruct against a newer saved base.
-                const baseXml = views.get(actor)?.xml || state.xml; if (documentContentHash(baseXml) !== input.transaction.baseHash) throw new Error('The saved view changed before this transaction. Refresh its baseline and retry; the draft is retained.'); // CHANGE
+                const baseXml = views.get(actor)?.xml || state.xml; if (documentContentHash(baseXml) !== input.transaction.baseHash) throw new Error('The saved view changed before this transaction. Refresh its baseline and retry; your current changes remain open.'); // CHANGE
                 input = { ...input, baseXml, xml: applyChanges(baseXml, input.transaction.changes) }; // CHANGE: per-object predecessor hashes and complete structure are validated here, then again at acceptance.
             } // CHANGE
             const clientRequestHash = wireRequestHash || (input.kind === 'save' && input.proposalId ? digest(canonical({ userId, baseXml: input.baseXml, xml: input.xml, claimIds: [...new Set(input.claimIds || [])].sort(), usersPolicyAction: !!input.usersPolicyAction, explicitRefresh: !!input.explicitRefresh, resolution: input.resolution || null })) : null); // CHANGE: compact retries retain their exact original intent.
@@ -155,38 +152,11 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 for (const hold of state.holds) if (hold.deviceId === deviceId && !active.has(hold.sessionId)) abandoned.set(hold.sessionId, hold); // NEW
                 for (const hold of abandoned.values()) { await current.append(hold, 'release', {}); state = await read(); } // NEW
             } // NEW
-            if (input.kind === 'recover-editor') { // NEW
-                const view = await views.open(actor, state); // NEW
-                if (documentContentHash(view.xml) !== documentContentHash(input.viewXml)) throw new Error('The saved view changed. Retry recovery with the current view.'); // NEW
-                let prepared; try { prepared = prepareEditorRecovery(input, state.xml, userId, now()); } catch (error) { return { ok: false, code: 'RECOVERY_REVIEW_REQUIRED', reason: error.message, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
-                if (input.targets.some(key => !prepared.creationKeys.includes(key) && authorityFor(state.xml, key, userId, authorityContext) < 1)) return { ok: false, code: 'PERMISSION_DENIED', reason: 'Your editing access changed.', collaboration: publicState(state, actor.sessionId) }; // NEW
-                if (!acquireEditing) throw new Error('Editing access cannot be confirmed.'); // NEW
-                const receipt = await views.prepareRecovery(actor, state, prepared.baseXml); // CHANGE: prepare all fallible view work before acquiring fresh ownership.
-                const result = await acquireEditing(actor, input); actor.assertActive(); // NEW
-                if (!result.ok) return { ...result, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
-                return { ...prepared, ok: true, receipt, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
-            } // NEW
-            if (input.kind === 'resume-holds') { // CHANGE: compare against accepted content and acquire inside the same local content queue.
-                const changed = changedEditingInputs(input.baseXml, state.xml, input.targets, input.dependencies, input.scope); // CHANGE
-                if (changed.length) return { ok: false, code: 'EDITING_INPUTS_CHANGED', targets: changed, reason: 'This object or its required inputs changed. Review the current changes before continuing.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
-                if (input.targets.some(key => authorityFor(state.xml, key, userId, authorityContext) < 1)) return { ok: false, code: 'PERMISSION_DENIED', reason: 'Your editing access changed. Request access before continuing.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
-                if (!acquireEditing) throw new Error('Editing access cannot be confirmed. Review the object before continuing.'); // CHANGE
-                const result = await acquireEditing(actor, input); actor.assertActive(); // CHANGE
-                return { ...result, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // CHANGE
+            if (input.kind === 'discard-holds') { // CHANGE: access-loss rollback never creates a recovery snapshot.
+                inspectDiagram(input.xml); inspectDiagram(input.baseXml); // CHANGE
+                const discarded = revertDraftChanges(input.baseXml, input.xml, input.targets || [], input.actions || []); // CHANGE
+                return { ok: true, ...discarded, collaboration: publicState(state, actor.sessionId) }; // CHANGE
             } // CHANGE
-            if (input.kind === 'recover-holds' || input.kind === 'discard-holds') { // CHANGE: explicit discard reuses rollback without requiring a recovery write.
-                inspectDiagram(input.xml); inspectDiagram(input.baseXml); // NEW
-                const recovered = revertDraftChanges(input.baseXml, input.xml, input.targets || [], input.actions || []); // NEW
-                if (input.kind === 'discard-holds') return { ok: true, ...recovered, collaboration: publicState(state, actor.sessionId) }; // CHANGE
-                const recoveryPath = await preserve(input.xml, input.reason || 'Editing hold ended; affected unsaved actions were reverted.', input.editorDrafts || []); // NEW
-                return { ok: true, ...recovered, recoveryPath, editorDataPath: recoveryPaths.at(-1).editorDataPath, collaboration: publicState(state, actor.sessionId) }; // NEW
-            } // NEW
-            if (input.kind === 'recovery-data') { // NEW: derive paths locally; a renderer may select only an indexed recovery filename.
-                const copy = recoveryPaths.find(copy => copy.filename === input.filename && copy.editorDataPath); // NEW
-                if (!copy || !/^local-[a-f0-9-]{36}\.drawio$/.test(copy.filename)) throw new Error('Unknown editor recovery copy.'); // NEW
-                const data = await readJson(path.join(profile, 'recovery', canvas.shareId, copy.filename + '.editors.json')) /* CHANGE */; // NEW
-                return { ok: true, data, collaboration: publicState(state, actor.sessionId) }; // NEW
-            } // NEW
             const roster = inspectDiagram(state.xml).store; // NEW
             const actorKey = JSON.stringify([callerId, userId]), checkpoint = checkpointRetries.get(actorKey); // NEW
             if (checkpoint && ['save', 'projectName'].includes(input.kind)) { // CHANGE: complete the accepted save checkpoint before deriving any subsequent local changes.
@@ -200,9 +170,8 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 input = { kind: 'save', baseXml, xml: withProjectName(baseXml, naming.projectName(input.name)), explicitRefresh: !!ownView }; // CHANGE
             } // NEW
             if (!roster.users?.some(u => u.id === userId && !u.disabled) && !roster.invites?.some(i => i.pendingUserId === userId && i.status === 'pending' && i.expiresAt > now())) { // CHANGE
-                if (input.explicitRefresh) { // CHANGE: revoke live renderer authority without losing a submitted diagram proposal.
-                    const recoveryPath = input.kind === 'save' && input.xml ? await preserve(input.xml, 'The submitting user is no longer active.') : undefined;
-                    return { ok: false, reason: 'Log in with an active project user.', recoveryPath, collaboration: publicState(state, actor.sessionId, true) };
+                if (input.explicitRefresh) { // CHANGE: return only current policy when the author is no longer active.
+                    return { ok: false, reason: 'Log in with an active project user.', collaboration: publicState(state, actor.sessionId, true) };
                 }
                 throw new Error('Log in with an active project user.');
             }
@@ -211,7 +180,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 const resolution = resolveDraft(input.baseXml, input.xml, state.xml, input); // NEW
                 if (!resolution.ok) return { ...resolution, collaboration: publicState(state, actor.sessionId) }; // NEW
                 if (input.mode === 'later') return { ok: true, resolution, collaboration: publicState(state, actor.sessionId) }; // NEW
-                await preserve(input.xml, 'Original draft retained before explicit conflict resolution.', input.editorDrafts || []); // NEW
+                // CHANGE: current-session conflict resolution does not retain editor drafts. // NEW
                 if (input.mode === 'accepted') { await views.saved(actor, input.baseXml, resolution.baseXml); return { ok: true, resolution, collaboration: publicState(state, actor.sessionId) }; } // NEW
                 input = { kind: 'save', baseXml: state.xml, xml: resolution.xml, resolution, originalBaseXml: input.baseXml }; // NEW: all submitted content still passes ordinary claim and permission validation.
             } // NEW
@@ -262,26 +231,28 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 assertActor(actor, generation); // NEW
                 if (input.kind === 'save' && delta.changes.length) { // NEW
                     const permission = validatePermissionChanges(input.baseXml, input.xml, userId, now(), { policy: permissionSnapshot(inspectDiagram(state.xml)) }); // NEW
-                    if (!permission.allowed) { const recoveryPath = await preserve(input.xml, permission.reason); return { ok: false, code: 'PERMISSION_DENIED', reason: permission.reason, recoveryPath, collaboration: publicState(state, actor.sessionId) }; } // NEW: reject the complete proposal before selecting independent conflict-free groups.
+                    if (!permission.allowed) { // CHANGE
+                        const lostTargets = delta.targets.filter(key => authorityFor(state.xml, key, userId, authorityContext) < 1 && authorityFor(input.baseXml, key, userId, authorityContext) >= 1); // CHANGE
+                        return { ok: false, code: lostTargets.length ? 'HOLD_LOST' : 'PERMISSION_DENIED', reason: permission.reason, ...(lostTargets.length ? { targets: lostTargets } : {}), collaboration: publicState(state, actor.sessionId) }; // CHANGE
+                    } // CHANGE: reject the complete proposal before selecting independent conflict-free groups.
                 } // NEW
                 if (input.kind === 'save' && !input.resolution && input.baseXml !== state.xml && diffObjects(input.baseXml, state.xml).changes.length) { // CHANGE: serialization-only differences must not enter conflict resolution.
                     const review = reviewDraft(input.baseXml, input.xml, state.xml); // NEW
-                    if (review.groups.some(group => group.conflict) && !review.canApplyNonConflicting) { const recoveryPath = await preserve(input.xml, 'Conflicting local draft preserved for review.'); return { ok: false, code: 'CONFLICT', staleView: !!input.explicitRefresh, reason: 'The object changed; review conflicting changes before applying them.', review, recoveryPath, collaboration: publicState(state, actor.sessionId) }; } // NEW
+                    if (review.groups.some(group => group.conflict) && !review.canApplyNonConflicting) { return { ok: false, code: 'CONFLICT', staleView: !!input.explicitRefresh, reason: 'The object changed; review conflicting changes before applying them.', review, collaboration: publicState(state, actor.sessionId) }; } // NEW
                     if (review.groups.some(group => group.conflict || group.alreadyApplied)) { // NEW
                         const originalBaseXml = input.baseXml, resolution = resolveDraft(input.baseXml, input.xml, state.xml, { token: review.token, mode: 'non-conflicting' }); // NEW
-                        await preserve(input.xml, 'Draft retained while independent groups are applied.'); // NEW
+                        // CHANGE: unresolved groups remain only in the current renderer session. // NEW
                         input = { ...input, baseXml: state.xml, xml: resolution.xml, resolution, originalBaseXml: originalBaseXml, explicitRefresh: false }; delta = diffObjects(input.baseXml, input.xml); // NEW
                     } // NEW
                 } // NEW
-                if (input.kind === 'save' && delta.changes.length) { const blocked = await beforeCommit(actor, delta.targets); if (blocked.length) { const recoveryPath = await preserve(input.xml, 'A connected editor still holds this group.'); return { ok: false, code: 'EDITING_BUSY', reason: 'Another connected user is editing this object. Your draft is preserved.', blocked, recoveryPath, collaboration: publicState(state, actor.sessionId) }; } } // NEW
+                if (input.kind === 'save' && delta.changes.length) { const blocked = await beforeCommit(actor, delta.targets); if (blocked.length) { return { ok: false, code: 'EDITING_BUSY', reason: 'Another connected user is editing this object. Your changes remain open in this session.', blocked, collaboration: publicState(state, actor.sessionId) }; } } // NEW
                 assertActor(actor, generation); // NEW
                 const view = input.explicitRefresh && views.get(actor); // NEW
                 const missing = input.kind === 'save' && Array.isArray(input.claimIds) ? delta.targets.filter(key => !state.holds.some(h => h.key === key && h.sessionId === actor.sessionId && input.claimIds.includes(h.claimId))) : []; // NEW
                 const denied = delta.targets.filter(key => authorityFor(state.xml, key, userId, authorityContext) < 1); // NEW
                 if (input.kind === 'save' && delta.changes.length && missing.length) { // NEW
-                    const reason = 'The editing hold expired or was replaced. Recover and revert its affected unsaved actions before saving.'; // CHANGE
-                    const recoveryPath = await preserve(input.xml, reason); // NEW
-                    return { ok: false, code: 'HOLD_LOST', targets: missing, reason, recoveryPath, xml: input.explicitRefresh ? undefined : state.xml, collaboration: publicState(state, actor.sessionId) }; // CHANGE
+                    const reason = 'The editing hold expired or was replaced. Discard its affected unsaved actions before saving.'; // CHANGE
+                    return { ok: false, code: 'HOLD_LOST', targets: missing, reason, xml: input.explicitRefresh ? undefined : state.xml, collaboration: publicState(state, actor.sessionId) }; // CHANGE
                 } // NEW
                 if (view && delta.changes.length) { // NEW: stale views cannot acquire holds or publish reversions, even through a delayed form.
                     const pending = views.pending(actor, state); // CHANGE
@@ -295,34 +266,31 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                     const reserved = state.reservations.filter(h => delta.targets.includes(h.key) && h.sessionId !== actor.sessionId); // NEW
                     if (blocked.length || reserved.length) { // NEW
                         const reason = 'Another user is editing or has the next editing turn. The entire action was rejected.'; // NEW
-                        const recoveryPath = await preserve(input.xml || state.xml, reason); // NEW
-                        return { ok: false, reason, blocked, recoveryPath, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // NEW
+                        return { ok: false, reason, blocked, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // NEW
                     } // NEW
                     const stale = input.kind === 'save' && Array.isArray(input.claimIds) && delta.targets.some(key => !state.holds.some(h => h.key === key && h.sessionId === actor.sessionId && input.claimIds.includes(h.claimId))); // NEW
                     const usersAction = !!input.usersPolicyAction || state.records.some(r => r.kind === 'claim' && r.sessionId === actor.sessionId && r.deviceId === deviceId && r.usersPolicyAction && state.holds.some(h => h.claimId === r.id)); // NEW
                     let accountSetup = false; if (usersAction && input.xml) try { accountSetup = invitationAcceptance(state.xml, applyChanges(state.xml, delta.changes), userId, now()); } catch (_) {} // NEW: reuse the signed Users bootstrap after validating its saved invitation transition.
                     if (stale || !accountSetup && delta.targets.some(k => authorityFor(state.xml, k, userId, authorityContext) < 1)) { // CHANGE
                         const reason = stale ? 'This draft belongs to an expired or replaced editing hold. Begin a new edit before applying it.' : 'This edit includes an object you can no longer manage.'; // NEW
-                        const recoveryPath = await preserve(input.xml || state.xml, reason); // NEW
-                        return { ok: false, code: 'HOLD_LOST', targets: stale ? delta.targets : denied, reason, recoveryPath, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // CHANGE
+                        return { ok: false, code: 'HOLD_LOST', targets: stale ? delta.targets : denied, reason, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // CHANGE
                     } // NEW
                     let holds = state.holds.filter(h => delta.targets.includes(h.key) && h.sessionId === actor.sessionId); // NEW
                     if (input.kind === 'claim' && delta.targets.some(k => !holds.some(h => h.key === k))) { // CHANGE: saves acquire transient holds atomically with their accepted content.
                         await current.append(actor, 'claim', { targets: delta.targets, holdPolicy: 'request', ...(accountSetup ? { usersPolicyAction: true, policyChanges: delta.changes } : {}) }); state = await read(); // CHANGE
                         holds = state.holds.filter(h => delta.targets.includes(h.key) && h.sessionId === actor.sessionId); // NEW
                         if (delta.targets.some(key => !holds.some(h => h.key === key))) { // NEW
-                            const reason = 'A concurrent editing claim has priority. Your entire action was preserved locally.'; // NEW
-                            const recoveryPath = await preserve(input.xml || state.xml, reason); // NEW
-                            return { ok: false, reason, recoveryPath, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // NEW
+                            const reason = 'A concurrent editing claim has priority. Your entire action was rejected.'; // NEW
+                            return { ok: false, reason, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // NEW
                         } // NEW
                     } else if (input.kind === 'claim') { await current.append(actor, 'activity', { targets: delta.targets, claimIds: [...new Set(holds.map(h => h.claimId))] }); journalChanged = true; } // CHANGE: activity renews a hold without publishing private form fields.
                     if (input.kind === 'save') { // NEW
                         const id = input.proposalId || makeId(); // CHANGE
-                        stagedRecovery = await preserve(input.xml, 'Submitted work retained until acceptance and local save completion.', [], { id, userId, requestHash: clientRequestHash }); // CHANGE: the indexed ID resolves the original signed private proposal after interruption.
+                        stagedRecovery = await preserve(input.xml, 'Submitted work retained until acceptance and local save completion.', { id, userId, requestHash: clientRequestHash }); // CHANGE: the indexed ID resolves the original signed private proposal after interruption.
                         assertActor(actor, generation); // NEW: retaining a draft never authorizes publication after its caller changes.
                         const edit = await current.append(actor, 'save', { id, targets: delta.targets, changes: delta.changes, ...(clientRequestHash ? { clientRequestHash } : {}), ...(accountSetup ? { usersPolicyAction: true } : {}) }); // CHANGE
                         state = await read(); const rejection = state.rejected.find(r => r.id === edit.id); // NEW
-                        if (rejection) { const recoveryPath = await preserve(input.xml, rejection.reason); const ended = delta.targets.filter(key => !state.holds.some(hold => hold.key === key && hold.sessionId === actor.sessionId)); return { ok: false, ...rejection, ...(ended.length ? { code: 'HOLD_LOST', targets: ended } : {}), recoveryPath, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
+                        if (rejection) { const ended = delta.targets.filter(key => !state.holds.some(hold => hold.key === key && hold.sessionId === actor.sessionId)); return { ok: false, ...rejection, ...(ended.length ? { code: 'HOLD_LOST', targets: ended } : {}), recoveryPath: stagedRecovery, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
                         if (!await current.receipt(edit.id)) throw new Error('Changes are preserved locally but are waiting for missing predecessor records.'); // CHANGE: a peer acceptance remains valid after a later edit supersedes its current attribution.
                     } // NEW
                 } // NEW
@@ -346,7 +314,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
             } catch (error) { // CHANGE
                 if (!['CONFLICT', 'PEER_REJECTED', 'PEER_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) throw error; // CHANGE: unexpected storage and programming failures are not terminal domain outcomes.
                 state = await read(); // CHANGE: review uses the newly verified coordinator position.
-                const recoveryPath = stagedRecovery || (input.xml ? await preserve(input.xml, error.message) : undefined); // CHANGE
+                const recoveryPath = stagedRecovery; // CHANGE: only submitted transactions retain a staging copy.
                 const submissionStatus = error.code === 'CONFLICT' ? 'conflict' : error.code === 'PEER_REJECTED' ? 'rejected' : 'awaiting'; // CHANGE
                 const review = submissionStatus === 'conflict' && input.baseXml && input.xml ? reviewDraft(input.baseXml, input.xml, state.xml) : undefined; // CHANGE
                 return { ok: false, code: error.code, submissionStatus, localComplete: false, reason: error.message, recoveryPath, ...(review ? { review } : {}), collaboration: publicState(state, actor.sessionId) }; // CHANGE
@@ -366,5 +334,5 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
         const captured = structuredClone(fields), actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; actor.assertActive = () => assertActor(actor, generation); // NEW
         return serialized(async () => { actor.assertActive(); return current.submitMembership(actor, captured); }); // NEW
     } // NEW
-    return { updateBackup: (backup, userId) => serialized(async () => { await current.updateBackup(backup, userId); const state = await read(); latest = state; onVerified(state); return state.backupConsents || []; }), acceptedReceipt: current.signedReceipt, applyAccess: grant => serialized(async () => { await current.applyAccess(grant); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), applyDeparture: (departure, stage) => serialized(async () => { await current.applyDeparture(departure, stage); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), processReconciliation: (record, budget) => serialized(async () => { const result = await current.processReconciliation(record, budget); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileCoordinator: record => serialized(async () => { const before = await read(); await preserve(before.xml, 'Coordinator branch retained before deterministic reconciliation.'); const result = await current.reconcileCoordinator(record); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileSources: (sources, recoveryXml) => serialized(async () => { if (recoveryXml) await preserve(recoveryXml, 'Divergent coordinator edits retained before reconciliation.'); const result = await current.reconcileSources(sources); const state = await read(); await materialize(state); return result; }), submitCommunityCommand: (userId, command) => serialized(() => current.submitCommunityCommand({ userId, sessionId: 'community-command' }, command)), coordinationEvidence: current.coordinationEvidence, submitMembership, submissionPage: current.submissionPage, initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, coordinationPosition: current.coordinationPosition, coordinatorReadiness: current.readyForCoordinator, beginCoordinatorHandoff: current.beginCoordinatorHandoff, adoptCoordinator: record => serialized(async () => { const state = await current.adoptCoordinator(record); await materialize(state); latest = state; onVerified(state); return publicState(state); }), cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, saveRecovery: (xml, editorDrafts = []) => serialized(async () => { await read(); const recoveryPath = await preserve(xml, 'Manually saved recovery copy.', editorDrafts); return { recoveryPath, filename: path.basename(recoveryPath), editorDataPath: recoveryPaths.at(-1).editorDataPath }; }), flush: () => queue, forget }; // CHANGE
+    return { updateBackup: (backup, userId) => serialized(async () => { await current.updateBackup(backup, userId); const state = await read(); latest = state; onVerified(state); return state.backupConsents || []; }), acceptedReceipt: current.signedReceipt, applyAccess: grant => serialized(async () => { await current.applyAccess(grant); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), applyDeparture: (departure, stage) => serialized(async () => { await current.applyDeparture(departure, stage); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), processReconciliation: (record, budget) => serialized(async () => { const result = await current.processReconciliation(record, budget); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileCoordinator: record => serialized(async () => { const before = await read(); await preserve(before.xml, 'Coordinator branch retained before deterministic reconciliation.'); const result = await current.reconcileCoordinator(record); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileSources: (sources, recoveryXml) => serialized(async () => { if (recoveryXml) await preserve(recoveryXml, 'Divergent coordinator edits retained before reconciliation.'); const result = await current.reconcileSources(sources); const state = await read(); await materialize(state); return result; }), submitCommunityCommand: (userId, command) => serialized(() => current.submitCommunityCommand({ userId, sessionId: 'community-command' }, command)), coordinationEvidence: current.coordinationEvidence, submitMembership, submissionPage: current.submissionPage, initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, coordinationPosition: current.coordinationPosition, coordinatorReadiness: current.readyForCoordinator, beginCoordinatorHandoff: current.beginCoordinatorHandoff, adoptCoordinator: record => serialized(async () => { const state = await current.adoptCoordinator(record); await materialize(state); latest = state; onVerified(state); return publicState(state); }), cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, flush: () => queue, forget }; // CHANGE
 } // NEW

@@ -68,7 +68,7 @@
             panel = document.createElement('div'); panel.className = 'trellis-incoming-review'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Incoming changes');
             panel.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             panel.__anchor = anchor; // NEW
-            panel.style.cssText = 'position:fixed;z-index:10020;box-sizing:border-box;width:400px;max-width:calc(100vw - 16px);max-height:65vh;overflow:auto;background:#fff;color:#111827;border:1px solid #b56a00;border-radius:7px;padding:10px;box-shadow:0 6px 18px #0003;font:12px Arial;line-height:1.5;';
+            panel.style.cssText = 'position:fixed;z-index:10020;box-sizing:border-box;width:400px;max-width:calc(100vw - 16px);max-height:65vh;overflow:auto;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid #b56a00;border-radius:7px;padding:10px;box-shadow:0 6px 18px #0003;font:12px Arial;line-height:1.5;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             if (continuation) panel.style.zIndex = '2147483150'; // CHANGE: recovery reviews must sit above the frozen domain dialog.
             const bounds = anchor.getBoundingClientRect(); panel.style.left = Math.max(8, Math.min(bounds.left, root.innerWidth - 408)) + 'px'; panel.style.top = Math.max(8, Math.min(bounds.bottom + 4, root.innerHeight * .3)) + 'px';
             document.body.appendChild(panel); mark(panel); renderReview('Loading review…');
@@ -104,7 +104,7 @@
             const wanted = new Set(); // CHANGE
             function badgeFor(key, text, ids, left, top, label) { // NEW
                 wanted.add(key); let badge = badges.get(key);
-                if (!badge) { badge = button(layer, text, event => show(event.currentTarget, event.currentTarget.__incomingGroups, true)); badge.style.cssText += 'position:absolute;pointer-events:auto;border:1px solid #b56a00;background:#fff4df;color:#8a5000;border-radius:7px;padding:3px 7px;font:12px Arial;'; bindBadge(badge, ids); badges.set(key, badge); } // CHANGE
+                if (!badge) { badge = button(layer, text, event => show(event.currentTarget, event.currentTarget.__incomingGroups, true)); badge.style.cssText += 'position:absolute;pointer-events:auto;border:1px solid #b56a00;background:var(--trellis-surface-inset,#fff4df);color:#8a5000;border-radius:7px;padding:3px 7px;font:12px Arial;'; bindBadge(badge, ids); badges.set(key, badge); } // CHANGE
                 badge.__incomingGroups = ids; if (badge.textContent !== text) badge.textContent = text;
                 badge.setAttribute('aria-label', label);
                 if (badge.style.left !== left + 'px') badge.style.left = left + 'px'; if (badge.style.top !== top + 'px') badge.style.top = top + 'px';

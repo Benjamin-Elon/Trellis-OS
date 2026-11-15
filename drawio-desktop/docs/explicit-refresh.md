@@ -72,7 +72,7 @@ after 60 seconds and cannot cross windows. <!-- NEW -->
 
 Native Synchronize and force Reload enter the same review rather than merging the
 projection. Same-user permission revalidation does not reset the view. An actual
-user switch preserves unsaved diagram work in Recovery copies before loading the
+user switch resolves unsaved work through save/discard/cancel before loading the
 next user's remembered objects; queued saves cannot submit as that next user.
 Durable acknowledgements support retry after a lost bridge reply. Native tests
 also inject a failure after a patch has partially applied and check restoration

@@ -77,18 +77,18 @@ test('Undo removes pending creations and Redo restores their authorization befor
 }); // CHANGE
 test('non-admin creation uses prior parent authority and cannot acquire a protected existing module', async t => { // CHANGE
     const h = await fixture(t), old = h.create('team', { x: 0, y: 0 }); await settle(); await h.save(); const editor = h.users.createUser('Editor', '2222', false).user; await settle(); await h.save(); // CHANGE
-    h.users.logout(); assert.equal(h.users.login('Editor', '2222').ok, true); await settle(); assert.equal(h.users.canEditCell(old), false); const previous = JSON.stringify(old.geometry); // CHANGE
+    await h.users.logout(); assert.equal((await h.users.login('Editor', '2222')).ok, true); await settle(); assert.equal(h.users.canEditCell(old), false); const previous = JSON.stringify(old.geometry); // CHANGE
     const created = h.create('regular', { x: 0, y: 0 }); await settle(); assert.ok(created); assert.equal(h.users.canEditCell(created), true); assert.equal(JSON.stringify(old.geometry), previous); // CHANGE
     const value = old.value.cloneNode(true); value.setAttribute('trellis_owner_user_id', editor.id); value.setAttribute('label', 'Unauthorized takeover'); h.graph.model.setValue(old, value); await settle(); // CHANGE
     assert.notEqual(old.getAttribute('trellis_owner_user_id'), editor.id); assert.notEqual(old.getAttribute('label'), 'Unauthorized takeover'); assert.equal(h.users.canEditCell(created), true); // CHANGE
 }); // CHANGE
 test('rejected creation rolls back complete starter content and leaves valid native notifications', async t => { // CHANGE
-    const h = await fixture(t); h.users.logout(); await settle(); const before = h.ui.getFileData(), root = h.graph.getDefaultParent(), count = h.graph.model.getChildCount(root); // CHANGE
+    const h = await fixture(t); await h.users.logout(); await settle(); const before = h.ui.getFileData(), root = h.graph.getDefaultParent(), count = h.graph.model.getChildCount(root); // CHANGE
     assert.equal(h.create('garden'), null, 'refused UI creation returns no module without a second uncaught error'); await settle(); // CHANGE
     assert.equal(h.graph.model.getChildCount(root), count); assert.equal(h.ui.getFileData(), before); assert.deepEqual(h.errors, []); // CHANGE
 }); // CHANGE
 
-test('real garden creation publishes one summary, claims only the garden, and retains every generated object in recovery', async t => { // NEW
+test('real garden creation publishes one summary, claims only the garden, and saves every generated object without draft writes', async t => { // NEW
     const h = await fixture(t); h.activityCalls.length = 0; const edits = []; // NEW
     h.graph.model.addListener(h.w.mxEvent.CHANGE, (_sender, event) => edits.push(event.getProperty('edit'))); // NEW
     const garden = h.create('garden'); // NEW
@@ -103,9 +103,10 @@ test('real garden creation publishes one summary, claims only the garden, and re
     assert.ok(descriptor.cells.some(cell => /role_name=1/.test(cell.style || ''))); // NEW
     assert.equal(Object.prototype.propertyIsEnumerable.call(creation, '__trellisGardenCreation'), false); // NEW
     for (const change of creation.changes.filter(change => !change.__trellisUsersActorStamp && (change.cell || change.child)?.id !== garden.id)) assert.notEqual(h.graph.__trellisEditContext.kindOf(change), 'manual'); // NEW
-    await h.file.__trellisCheckpoint(); const checkpoint = h.recoveryCalls.findLast(call => call.kind === 'checkpoint'); // NEW
-    for (const cell of descriptor.cells) assert.ok(checkpoint.xml.includes('id="' + cell.id + '"'), 'recovery includes ' + cell.id); // NEW
-    assert.ok(!checkpoint.xml.includes('__trellisGardenCreation')); // NEW
+    assert.equal(h.file.__trellisCheckpoint, undefined); assert.deepEqual(h.recoveryCalls, []); // CHANGE
+    await h.save(); const saved = h.replies.at(-1).xml; // CHANGE
+    for (const cell of descriptor.cells) assert.ok(saved.includes('id="' + cell.id + '"'), 'save includes ' + cell.id); // CHANGE
+    assert.ok(!saved.includes('__trellisGardenCreation')); // CHANGE
     assert.deepEqual(h.errors, []); // NEW
 }); // NEW
 
@@ -177,7 +178,7 @@ test('automatically seeded garden creation has a summary without manual holds', 
 test('creation visibility cannot cross an author switch on the same open diagram', async t => { // NEW
     const h = await fixture(t), garden = h.create('garden'); await settle(); await h.save(); // NEW
     assert.equal(h.users.createUser('Next admin', '2222', true).ok, true); await h.save(); // NEW
-    h.users.logout(); assert.equal(h.users.login('Next admin', '2222').ok, true); await settle(); // NEW
+    await h.users.logout(); assert.equal((await h.users.login('Next admin', '2222')).ok, true); await settle(); // NEW
     h.observe({ holds: [{ key: h.key(garden), sessionId: 'local', name: 'Next admin', claimId: 'next-author', expiresAt: Date.now() + 30000 }] }); // NEW
     assert.ok(h.badges().some(badge => badge.key === h.key(garden) && badge.text.includes('Next admin · editing'))); // NEW
 }); // NEW
@@ -217,7 +218,7 @@ for (const stale of ['none', 'undo', 'document', 'page', 'actor', 'deleted']) te
     if (stale === 'undo') h.undo.undo(); // CHANGE
     if (stale === 'document') h.graph.model.setRoot(new h.w.mxGraphModel().getRoot()); // CHANGE
     if (stale === 'page') h.ui.currentPage = {}; // CHANGE
-    if (stale === 'actor') h.users.logout(); // CHANGE
+    if (stale === 'actor') h.users.logout({ forced: true }); // CHANGE
     if (stale === 'deleted') h.graph.model.remove(task); // CHANGE
     const before = h.ui.getFileData(); for (const callback of timers) callback(); await settle(); // CHANGE
     if (stale === 'none') assert.ok(h.graph.model.getChildren(task).some(cell => !!cell.getAttribute('board_key')), 'initialization finishes without another click or save'); // CHANGE
@@ -262,7 +263,7 @@ for (const stale of ['undo', 'document', 'actor']) test('late creation claim can
     const h = await fixture(t), initial = h.ui.getFileData(), request = h.bridge.activityAction; let release; const pending = new Promise(resolve => { release = resolve; }); // CHANGE
     h.bridge.activityAction = async input => { if (input.kind === 'claim') await pending; return request(input); }; // CHANGE
     const garden = h.create('garden'); await settle(); // CHANGE
-    if (stale === 'undo') h.undo.undo(); if (stale === 'document') h.ui.setFileData(initial); if (stale === 'actor') h.users.logout(); await settle(); // CHANGE
+    if (stale === 'undo') h.undo.undo(); if (stale === 'document') h.ui.setFileData(initial); if (stale === 'actor') h.users.logout({ forced: true }); await settle(); // CHANGE
     const before = h.ui.getFileData(); release(); await settle(); await settle(); // CHANGE
     assert.equal(h.ui.getFileData(), before, 'late activity cannot change the current document or author'); // CHANGE
     if (stale !== 'actor') assert.equal(h.graph.model.getCell(garden.id), undefined); assert.deepEqual(h.errors, []); // CHANGE

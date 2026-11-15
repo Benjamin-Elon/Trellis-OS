@@ -572,9 +572,9 @@ Draw.loadPlugin(function (ui) {
         button.type = "button";
         button.style.width = "100%";
         button.style.padding = "6px";
-        button.style.border = "1px solid #bbb";
+        button.style.border = "1px solid var(--trellis-control-border,#bbb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.style.borderRadius = "6px";
-        button.style.background = "#fff";
+        button.style.background = "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.style.textAlign = "left";
         applyTilerButtonStyle(button, "open", { compact: true });
         const panel = document.createElement("div");
@@ -585,9 +585,9 @@ Draw.loadPlugin(function (ui) {
         panel.style.top = "100%";
         panel.style.marginTop = "3px";
         panel.style.padding = "6px";
-        panel.style.border = "1px solid #bbb";
+        panel.style.border = "1px solid var(--trellis-control-border,#bbb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.borderRadius = "6px";
-        panel.style.background = "#fff";
+        panel.style.background = "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.style.boxShadow = "0 8px 20px rgba(0,0,0,0.18)";
         panel.style.display = "none";
         const search = document.createElement("input");
@@ -611,7 +611,7 @@ Draw.loadPlugin(function (ui) {
             header.textContent = text;
             header.style.fontWeight = level === 1 ? "700" : "600";
             header.style.margin = level === 1 ? "8px 0 3px" : "5px 0 2px 12px";
-            header.style.color = "#374151";
+            header.style.color = "var(--trellis-surface-ink,#374151)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             list.appendChild(header);
         }
         function chooseCity(city) {
@@ -629,7 +629,7 @@ Draw.loadPlugin(function (ui) {
             if (!visible.length) {
                 const empty = document.createElement("div");
                 empty.textContent = "No matching cities";
-                empty.style.color = "#6b7280";
+                empty.style.color = "var(--trellis-surface-muted,#6b7280)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 empty.style.padding = "6px";
                 list.appendChild(empty);
                 return;
@@ -648,7 +648,7 @@ Draw.loadPlugin(function (ui) {
                 item.style.padding = "4px 6px 4px 24px";
                 item.style.border = "0";
                 item.style.borderRadius = "4px";
-                item.style.background = String(city.city_id) === currentValue ? "#e5f0ff" : "#fff";
+                item.style.background = String(city.city_id) === currentValue ? "var(--trellis-blue-soft,#e5f0ff)" : "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 item.style.textAlign = "left";
                 item.addEventListener("click", () => chooseCity(city));
                 list.appendChild(item);
@@ -1928,13 +1928,13 @@ Draw.loadPlugin(function (ui) {
 
         const title = document.createElement("div");
         title.textContent = "City Manager";
-        div.classList.add('trellis-surfaces'); div.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+        div.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         title.style.fontWeight = "600";
         title.style.marginBottom = "8px";
         div.appendChild(title);
 
         const err = document.createElement("div");
-        err.style.color = "#b91c1c";
+        err.style.color = "var(--trellis-red,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         err.style.fontSize = "12px";
         err.style.marginBottom = "8px";
         err.style.display = "none";
@@ -2141,6 +2141,7 @@ Draw.loadPlugin(function (ui) {
 
         refreshPicker(current?.city_id);
         fillForm(current || { city_id: 1, timezone: "America/Los_Angeles" }, !!current);
+
         ui.showDialog(div, 800, 720, true, true, () => referenceContext?.release().catch(() => {})); // CHANGE
         elevateTrellisDialog();
     }
@@ -2170,11 +2171,10 @@ Draw.loadPlugin(function (ui) {
         let activePathDisplayUnits = curUnits || ""; // NEW
         let bedDimensionsEdited = false;
         let pathWidthsEdited = false; // NEW
-        let closeNotified = false, starterApplied = false, starterComplete = false, recoveryReopening = false; // CHANGE
+        let closeNotified = false, starterApplied = false, starterComplete = false, discardingSettings = false; // CHANGE
 
         function notifyClose() {
-            if (recoveryReopening) { settingsReferenceContext?.release().catch(() => {}); return; } // NEW: replacement recovery keeps the original starter completion pending.
-            if (starter && !starterComplete && starter.isCurrent()) return false; // CHANGE: Escape and implicit dismissal cannot cancel required setup.
+            if (starter && !starterComplete && !discardingSettings && starter.isCurrent()) return false; // CHANGE: Escape and implicit dismissal cannot cancel required setup.
             if (closeNotified) return;
             closeNotified = true; settingsHold?.dispose(true); // CHANGE
             settingsReferenceContext?.release().catch(() => {}); // NEW
@@ -2202,11 +2202,11 @@ Draw.loadPlugin(function (ui) {
         title.style.fontWeight = "600";
         title.style.marginBottom = "10px";
         title.textContent = "Garden Settings";
-        div.classList.add('trellis-surfaces'); div.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+        div.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         div.appendChild(title);
 
         const err = document.createElement("div");
-        err.style.color = "#b91c1c";
+        err.style.color = "var(--trellis-red,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         err.style.fontSize = "12px";
         err.style.marginBottom = "8px";
         err.style.display = "none";
@@ -2591,8 +2591,8 @@ Draw.loadPlugin(function (ui) {
 
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         starter?.assertCurrent(); // CHANGE: reference and template loading cannot publish a form for a stale document or account.
-        const recoveryFields = { template: templateSelect, name: gardenNameInput, city: citySel, units: unitsSel, bedWidth: bedWidthInput, bedLength: bedLengthInput, margin: moduleExternalMarginInput, ...Object.fromEntries(circleInputs.map(item => [item.key, item.input])), ...Object.fromEntries(pathPresetRows.flatMap(item => [['pathEnabled_' + item.preset.id, item.enabledInput], ['pathWidth_' + item.preset.id, item.widthInput]])) }; // CHANGE: recover only remaining settings fields.
-        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({ recovery: { id: 'garden-settings', fields: recoveryFields, groups: [['template', 'city', 'units', 'bedWidth', 'bedLength', 'margin', ...pathPresetRows.flatMap(item => ['pathEnabled_' + item.preset.id, 'pathWidth_' + item.preset.id])]], retire() { recoveryReopening = true; ui.hideDialog(); recoveryReopening = false; }, async prepare(values) { if (templateSelect && templateSelect.value !== values.template) { if (![...templateSelect.options].some(option => option.value === values.template)) throw new Error('The previous template is no longer available. Choose a current template.'); templateSelect.value = values.template; templateSelect.dispatchEvent(new Event('change')); const deadline = Date.now() + 10000; while (templateLoading && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20)); if (templateLoading || templateError) throw new Error(templateError || 'Template recovery is still loading.'); } }, validate: () => !templateLoading && !templateError }, resume() {}, reopen: cell => showGardenSettingsDialog(ui, graph, cell, onClose, true, starter), title: 'Garden settings', element: div, targets: [JSON.stringify([pageId, String(moduleCell.id)])], save: commitGardenSettings, discard: () => ui.hideDialog() }); // CHANGE
+        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({  title: 'Garden settings', element: div, targets: [JSON.stringify([pageId, String(moduleCell.id)])], save: commitGardenSettings, discard: () => { discardingSettings = true; try { ui.hideDialog(); } finally { discardingSettings = false; } } }); // CHANGE: confirmed access loss can cancel required setup. // CHANGE
+
         ui.showDialog(div, 460, 576, true, !starter, notifyClose); // CHANGE: remove the two garden dimension rows.
         elevateTrellisDialog();
         div.dataset.quickstartSurface = 'settings'; div.dataset.quickstartGarden = String(moduleCell.id); // NEW
@@ -2602,7 +2602,6 @@ Draw.loadPlugin(function (ui) {
         } catch (error) { settingsHold?.dispose(true); await settingsReferenceContext?.release().catch(() => {}); throw error; } // NEW
     }
 
-    window.TrellisEditingHolds?.defineRecoveryAdapter('garden-settings', (_draft, cell) => showGardenSettingsDialog(ui, graph, cell, undefined, true, ui.getCurrentFile()?.__trellisStarterSetup)); // NEW
     let openGardenSettingsDialogWithOverlaySuppressed = null;
 
     function cellBoundsInModel(cell) { // NEW
@@ -2697,10 +2696,10 @@ Draw.loadPlugin(function (ui) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = text;
-            btn.style.border = "1px solid #b8b8b8";
+            btn.style.border = "1px solid var(--trellis-control-border,#b8b8b8)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.borderRadius = "4px";
-            btn.style.background = "#fff";
-            btn.style.color = "#222";
+            btn.style.background = "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            btn.style.color = "var(--trellis-surface-ink,#222)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.cursor = "pointer";
             btn.style.font = "12px Arial, sans-serif";
             btn.style.padding = "5px 8px";
@@ -2818,8 +2817,8 @@ Draw.loadPlugin(function (ui) {
             toolbar.style.flexDirection = "column";
             toolbar.style.gap = "4px";
             toolbar.style.padding = "4px";
-            toolbar.style.background = "rgba(255,255,255,0.96)";
-            toolbar.style.border = "1px solid #c7c7cc";
+            toolbar.style.background = "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            toolbar.style.border = "1px solid var(--trellis-surface-border,#c7c7cc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             toolbar.style.borderRadius = "6px";
             toolbar.style.boxShadow = "0 2px 8px rgba(0,0,0,0.16)";
             toolbar.style.font = "12px Arial, sans-serif";
@@ -2829,7 +2828,7 @@ Draw.loadPlugin(function (ui) {
 
             labelInputWrap = document.createElement("div");
             labelInputWrap.className = "trellis-garden-module-label-controls";
-            labelInputWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;padding:2px 2px 4px;border-bottom:1px solid #e5e7eb;";
+            labelInputWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;padding:2px 2px 4px;border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             settingsBtn = makeButton("Set Garden Settings", "open");
             addBedBtn = makeButton("Add Garden Bed", "add");
             addStructureBtn = makeButton("Add Structure", "add"); // NEW
@@ -3825,7 +3824,7 @@ Draw.loadPlugin(function (ui) {
             if (!from || !to) return; // CHANGE
             const line = document.createElement('div'); // CHANGE
             line.className = 'trellis-path-snap-segment'; // CHANGE
-            line.style.cssText = `position:absolute;left:${from.x}px;top:${from.y}px;width:${Math.hypot(to.x - from.x, to.y - from.y)}px;height:0;border-top:2px solid #2563eb;transform-origin:0 0;transform:rotate(${Math.atan2(to.y - from.y, to.x - from.x)}rad);`; // CHANGE
+            line.style.cssText = `position:absolute;left:${from.x}px;top:${from.y}px;width:${Math.hypot(to.x - from.x, to.y - from.y)}px;height:0;border-top:2px solid var(--trellis-blue-border,#2563eb);transform-origin:0 0;transform:rotate(${Math.atan2(to.y - from.y, to.x - from.x)}rad);`; // CHANGE
             root.appendChild(line); // CHANGE
             appendBadge(root, moduleCell, Object.assign({}, candidate, { band: { x: (candidate.segment.from.x + candidate.segment.to.x) / 2, y: (candidate.segment.from.y + candidate.segment.to.y) / 2, w: 0, h: 0 } }), units); // CHANGE
         } // CHANGE
@@ -3848,7 +3847,7 @@ Draw.loadPlugin(function (ui) {
             const snapLabel = candidate.preset ? ` · ${candidate.preset.label} snap` : ""; // NEW
             badge.className = PATH_SNAP_BADGE_CLASS + (candidate.activeSnap ? " active" : ""); // NEW
             badge.textContent = formatPathDistanceLabelFromUnits(candidate.gap, units) + snapLabel; // NEW
-            badge.style.cssText = `position:absolute;left:${Math.round(vr.x + vr.w / 2)}px;top:${Math.round(vr.y + vr.h / 2)}px;transform:translate(-50%,-50%);max-width:160px;padding:3px 6px;border-radius:4px;border:1px solid ${candidate.activeSnap ? "#2563eb" : "#6b7280"};background:${candidate.activeSnap ? "rgba(239,246,255,0.98)" : "rgba(255,255,255,0.96)"};color:${candidate.activeSnap ? "#1d4ed8" : "#374151"};box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;`; // NEW
+            badge.style.cssText = `position:absolute;left:${Math.round(vr.x + vr.w / 2)}px;top:${Math.round(vr.y + vr.h / 2)}px;transform:translate(-50%,-50%);max-width:160px;padding:3px 6px;border-radius:4px;border:1px solid ${candidate.activeSnap ? "var(--trellis-blue-border,#2563eb)" : "var(--trellis-control-border,#6b7280)"};background:${candidate.activeSnap ? "rgba(239,246,255,0.98)" : "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"};color:${candidate.activeSnap ? "var(--trellis-blue,#1d4ed8)" : "var(--trellis-surface-ink,#374151)"};box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;`; // NEW
             root.appendChild(badge); // NEW
         } // NEW
 
@@ -5247,15 +5246,16 @@ Draw.loadPlugin(function (ui) {
 
         if (groupCell) { // NEW
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; div.dataset.collaborationObjectId = String(groupCell.id); div.dataset.trellisCollaborativeEditor = 'planting'; // NEW
-            editingHold = window.Trellis?.sharing?.registerEditor?.({ recovery: { id: 'planting-spacing', groups: [['spacingX', 'spacingY']], fields: { spacingX: inputX, spacingY: inputY }, retire: () => ui.hideDialog() }, kind: 'planting', title: 'Planting spacing', resume() {}, reopen: cell => runSetGroupSpacingOn(graph, cell), restore: draft => { if (draft) { inputX.value = draft.spacingX; inputY.value = draft.spacingY; } }, element: div, targets: [JSON.stringify([pageId, String(groupCell.id)])], capture: () => ({ pageId, objectId: String(groupCell.id), spacingX: inputX.value, spacingY: inputY.value }), save: submitSpacing, discard: () => { inputX.disabled = true; inputY.disabled = true; okBtn.disabled = true; } }); // CHANGE
+            editingHold = window.Trellis?.sharing?.registerEditor?.({  kind: 'planting', title: 'Planting spacing', restore: draft => { if (draft) { inputX.value = draft.spacingX; inputY.value = draft.spacingY; } }, element: div, targets: [JSON.stringify([pageId, String(groupCell.id)])], capture: () => ({ pageId, objectId: String(groupCell.id), spacingX: inputX.value, spacingY: inputY.value }), save: submitSpacing, discard: () => { inputX.disabled = true; inputY.disabled = true; okBtn.disabled = true; } }); // CHANGE
             div.addEventListener('input', () => editingHold?.touch()); // NEW
         } // NEW
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
         ui.showDialog(div, 360, 170, true, true, () => editingHold?.dispose(true)); // CHANGE
         elevateTrellisDialog();
         inputX.focus();
     }
 
-    window.TrellisEditingHolds?.defineRecoveryAdapter('planting-spacing', (_draft, cell) => runSetGroupSpacingOn(graph, cell)); // NEW
     function runSetGroupSpacingOn(graph, groupCell) {
         if (!groupCell || !isTilerGroup(groupCell)) {
             log("[spacing] not a planting group");
@@ -8593,8 +8593,8 @@ Draw.loadPlugin(function (ui) {
             Object.assign(title.style, { // CHANGE
                 position: 'absolute', left: point.x + 'px', top: point.y + 'px', width: Math.max(0, rect.width - 2 * frameBorderPx) + 'px', height: height + 'px', // CHANGE: retain the former header's inner width.
                 transform: 'translate(-50%, -50%)', boxSizing: 'border-box', padding: paddingY + 'px ' + paddingX + 'px', // CHANGE
-                fontFamily: 'Arial, sans-serif', fontWeight: '700', fontSize: fontSize + 'px', lineHeight: '1.2', textAlign: 'center', color: '#111827', // CHANGE
-                background: 'rgba(255,255,255,0.88)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', // CHANGE: the usable footprint's top edge delineates header space.
+                fontFamily: 'Arial, sans-serif', fontWeight: '700', fontSize: fontSize + 'px', lineHeight: '1.2', textAlign: 'center', color: 'var(--trellis-surface-ink,#111827)', // CHANGE
+                background: 'color-mix(in srgb,var(--trellis-surface-base,#fff) 88%,transparent)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', // CHANGE: the usable footprint's top edge delineates header space.
             }); // CHANGE
             host.appendChild(title); // CHANGE: an upright title may extend beyond the frame without changing planting geometry.
         } // CHANGE
@@ -8626,7 +8626,7 @@ Draw.loadPlugin(function (ui) {
                 border: frameBorderPx + 'px ' + (bedFrame ? 'solid ' : 'dashed ') + color, // CHANGE
                 background: bedFrame ? 'rgba(22,163,74,0.035)' : 'rgba(37,99,235,0.04)', // CHANGE
                 boxShadow: '0 0 0 3px rgba(37,99,235,0.16)', // CHANGE
-                color: '#111827', // CHANGE
+                color: 'var(--trellis-surface-ink,#111827)', // CHANGE
                 fontFamily: 'Arial, sans-serif', // CHANGE
                 fontWeight: '700', // CHANGE
                 fontSize: Math.max(8, Math.round(Number(row.groupLabelFontPx || 12) * rect.scale)) + 'px', // CHANGE
@@ -8662,10 +8662,10 @@ Draw.loadPlugin(function (ui) {
                 height: Math.round(radius * 2) + 'px', // CHANGE
                 borderRadius: '50%', // CHANGE
                 boxSizing: 'border-box', // CHANGE
-                border: '2px solid ' + (tone === 'warning' ? '#d97706' : '#2563eb'), // CHANGE
-                background: 'rgba(255,255,255,0.72)', // CHANGE
+                border: '2px solid ' + (tone === 'warning' ? '#d97706' : 'var(--trellis-blue-border,#2563eb)'), // CHANGE
+                background: 'color-mix(in srgb,var(--trellis-surface-base,#fff) 72%,transparent)', // CHANGE
                 boxShadow: '0 0 0 2px rgba(37,99,235,0.14)', // CHANGE
-                color: '#1d4ed8', // CHANGE
+                color: 'var(--trellis-blue,#1d4ed8)', // CHANGE
                 display: 'flex', // CHANGE
                 alignItems: 'center', // CHANGE
                 justifyContent: 'center', // CHANGE
@@ -9589,8 +9589,8 @@ Draw.loadPlugin(function (ui) {
             applyPlantingOverlayButtonStyle(button, 'add', { compact: true }); // CHANGE: migrated planting overlay.
             button.style.border = '1px solid ' + color; // CHANGE: migrated planting overlay.
             button.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-            button.style.background = enabled ? '#ffffff' : '#f1f3f4'; // CHANGE: migrated planting overlay.
-            button.style.color = enabled ? color : '#9aa0a6'; // CHANGE: migrated planting overlay.
+            button.style.background = enabled ? 'var(--trellis-surface-base,#ffffff)' : 'var(--trellis-surface-inset,#f1f3f4)'; // CHANGE: migrated planting overlay.
+            button.style.color = enabled ? color : 'var(--trellis-surface-muted,#9aa0a6)'; // CHANGE: migrated planting overlay.
             button.style.cursor = enabled ? 'pointer' : 'default'; // CHANGE: migrated planting overlay.
             button.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             button.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
@@ -9652,13 +9652,13 @@ Draw.loadPlugin(function (ui) {
             panel.style.padding = '8px'; // CHANGE: migrated planting overlay.
             panel.style.border = '1px solid rgba(60, 64, 67, 0.28)'; // CHANGE: migrated planting overlay.
             panel.style.borderRadius = '6px'; // CHANGE: migrated planting overlay.
-            panel.style.background = 'rgba(255, 255, 255, 0.97)'; // CHANGE: migrated planting overlay.
+            panel.style.background = 'color-mix(in srgb,var(--trellis-surface-base,#fff) 97%,transparent)'; // CHANGE: migrated planting overlay.
             panel.style.boxShadow = '0 3px 10px rgba(0, 0, 0, 0.20)'; // CHANGE: migrated planting overlay.
             panel.style.fontFamily = 'Arial, Helvetica, sans-serif'; // CHANGE: migrated planting overlay.
             panel.style.fontSize = '11px'; // CHANGE: migrated planting overlay.
             panel.style.lineHeight = '16px'; // CHANGE: migrated planting overlay.
             panel.style.pointerEvents = 'all'; // CHANGE: migrated planting overlay.
-            panel.style.color = '#202124'; // CHANGE: migrated planting overlay.
+            panel.style.color = 'var(--trellis-surface-ink,#202124)'; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
         function dynamicPanelWidth(panel) { // CHANGE: migrated planting overlay.
@@ -9703,8 +9703,8 @@ Draw.loadPlugin(function (ui) {
             badge.style.padding = '1px 6px'; // CHANGE: migrated planting overlay.
             badge.style.border = '1px solid rgba(60, 64, 67, 0.25)'; // CHANGE: migrated planting overlay.
             badge.style.borderRadius = '10px'; // CHANGE: migrated planting overlay.
-            badge.style.background = '#f8f9fa'; // CHANGE: migrated planting overlay.
-            badge.style.color = '#3c4043'; // CHANGE: migrated planting overlay.
+            badge.style.background = 'var(--trellis-surface-inset,#f8f9fa)'; // CHANGE: migrated planting overlay.
+            badge.style.color = 'var(--trellis-surface-ink,#3c4043)'; // CHANGE: migrated planting overlay.
             badge.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             badge.style.lineHeight = '14px'; // CHANGE: migrated planting overlay.
             return badge; // CHANGE: migrated planting overlay.
@@ -9719,8 +9719,8 @@ Draw.loadPlugin(function (ui) {
             button.style.height = '22px'; // CHANGE: migrated planting overlay.
             button.style.border = '1px solid rgba(60, 64, 67, 0.28)'; // CHANGE: migrated planting overlay.
             button.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-            button.style.background = disabled ? '#f1f3f4' : '#ffffff'; // CHANGE: migrated planting overlay.
-            button.style.color = disabled ? '#9aa0a6' : '#202124'; // CHANGE: migrated planting overlay.
+            button.style.background = disabled ? 'var(--trellis-surface-inset,#f1f3f4)' : 'var(--trellis-surface-base,#ffffff)'; // CHANGE: migrated planting overlay.
+            button.style.color = disabled ? 'var(--trellis-surface-muted,#9aa0a6)' : 'var(--trellis-surface-ink,#202124)'; // CHANGE: migrated planting overlay.
             button.style.cursor = disabled ? 'default' : 'pointer'; // CHANGE: migrated planting overlay.
             button.style.padding = '0'; // CHANGE: migrated planting overlay.
             button.style.lineHeight = '18px'; // CHANGE: migrated planting overlay.
@@ -9754,10 +9754,10 @@ Draw.loadPlugin(function (ui) {
             button.title = scheduleActionButtonTitleFor(source, opener, allowed); // CHANGE: migrated planting overlay.
             button.disabled = !opener || !allowed; // CHANGE: migrated planting overlay.
             applyPlantingOverlayButtonStyle(button, 'open', { compact: true }); // CHANGE: migrated planting overlay.
-            button.style.border = '1px solid #2563eb'; // CHANGE: migrated planting overlay.
+            button.style.border = '1px solid var(--trellis-blue-border,#2563eb)'; // CHANGE: migrated planting overlay.
             button.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-            button.style.background = opener && allowed ? '#ffffff' : '#f1f3f4'; // CHANGE: migrated planting overlay.
-            button.style.color = opener && allowed ? '#1d4ed8' : '#9aa0a6'; // CHANGE: migrated planting overlay.
+            button.style.background = opener && allowed ? 'var(--trellis-surface-base,#ffffff)' : 'var(--trellis-surface-inset,#f1f3f4)'; // CHANGE: migrated planting overlay.
+            button.style.color = opener && allowed ? 'var(--trellis-blue,#1d4ed8)' : 'var(--trellis-surface-muted,#9aa0a6)'; // CHANGE: migrated planting overlay.
             button.style.cursor = opener && allowed ? 'pointer' : 'default'; // CHANGE: migrated planting overlay.
             button.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             button.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
@@ -9791,10 +9791,10 @@ Draw.loadPlugin(function (ui) {
             button.title = opener ? 'Assign a plant and its default spacing to this planting group.' : 'Scheduler plant picker is unavailable.'; // CHANGE
             button.disabled = !opener; // CHANGE: migrated planting overlay.
             applyPlantingOverlayButtonStyle(button, 'add', { compact: true }); // CHANGE: migrated planting overlay.
-            button.style.border = '1px solid #188038'; // CHANGE: migrated planting overlay.
+            button.style.border = '1px solid var(--trellis-green-border,#188038)'; // CHANGE: migrated planting overlay.
             button.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-            button.style.background = opener ? '#ffffff' : '#f1f3f4'; // CHANGE: migrated planting overlay.
-            button.style.color = opener ? '#137333' : '#9aa0a6'; // CHANGE: migrated planting overlay.
+            button.style.background = opener ? 'var(--trellis-surface-base,#ffffff)' : 'var(--trellis-surface-inset,#f1f3f4)'; // CHANGE: migrated planting overlay.
+            button.style.color = opener ? '#137333' : 'var(--trellis-surface-muted,#9aa0a6)'; // CHANGE: migrated planting overlay.
             button.style.cursor = opener ? 'pointer' : 'default'; // CHANGE: migrated planting overlay.
             button.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             button.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
@@ -9898,7 +9898,7 @@ Draw.loadPlugin(function (ui) {
             label.style.textAlign = 'center'; // CHANGE: migrated planting overlay.
             label.style.border = '1px solid rgba(60, 64, 67, 0.28)'; // CHANGE: migrated planting overlay.
             label.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-            label.style.background = '#ffffff'; // CHANGE: migrated planting overlay.
+            label.style.background = 'var(--trellis-surface-base,#ffffff)'; // CHANGE: migrated planting overlay.
             label.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
             label.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             label.style.lineHeight = '20px'; // CHANGE: migrated planting overlay.
@@ -9943,7 +9943,7 @@ Draw.loadPlugin(function (ui) {
             title.style.whiteSpace = 'nowrap'; // CHANGE: migrated planting overlay.
             const subtitle = document.createElement('div'); // CHANGE: migrated planting overlay.
             subtitle.textContent = activeMode === MODE_SPACING ? (count + (count === 1 ? ' planting row' : ' planting rows')) : (count + (count === 1 ? ' linked task' : ' linked tasks')); // CHANGE: migrated planting overlay.
-            subtitle.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            subtitle.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             subtitle.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             titleWrap.appendChild(title); // CHANGE: migrated planting overlay.
             titleWrap.appendChild(subtitle); // CHANGE: migrated planting overlay.
@@ -9958,7 +9958,7 @@ Draw.loadPlugin(function (ui) {
             actions.style.justifyContent = 'flex-end'; // CHANGE: migrated planting overlay.
 
             const toggle = document.createElement('div'); // CHANGE: migrated planting overlay.
-            toggle.style.cssText = 'display:inline-flex;align-items:center;gap:0;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE: match the irrigation Build/Analysis selector.
+            toggle.style.cssText = 'display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE: match the irrigation Build/Analysis selector.
             toggle.appendChild(createModeButton(entry, 'Cards', MODE_CARDS)); // CHANGE: migrated planting overlay.
             toggle.appendChild(createModeButton(entry, 'Schedule', MODE_SCHEDULE)); // CHANGE: migrated planting overlay.
             toggle.appendChild(createModeButton(entry, 'Spacing', MODE_SPACING)); // CHANGE: migrated planting overlay.
@@ -9995,7 +9995,7 @@ Draw.loadPlugin(function (ui) {
             appendPlantGrowthDetails(header, model.getCell(entry.sourceId)); // NEW
 
             const toggle = document.createElement('div'); // CHANGE: migrated planting overlay.
-            toggle.style.cssText = 'display:inline-flex;align-items:center;gap:0;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE: schedule-only groups use the same joined mode selector.
+            toggle.style.cssText = 'display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE: schedule-only groups use the same joined mode selector.
             toggle.style.alignSelf = 'flex-start'; // CHANGE: migrated planting overlay.
             const effectiveMode = activeMode === MODE_SPACING ? MODE_SPACING : MODE_SCHEDULE; // CHANGE: migrated planting overlay.
             toggle.appendChild(createModeButton(entry, 'Schedule', MODE_SCHEDULE, effectiveMode)); // CHANGE: migrated planting overlay.
@@ -10029,7 +10029,7 @@ Draw.loadPlugin(function (ui) {
             if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === 'function') { // CHANGE: share the irrigation mode styling.
                 window.Trellis.ui.applyButtonStyle(button, 'mode', { compact: true, active }); // CHANGE
             } else { // CHANGE: keep the same appearance when the shared UI helper has not loaded.
-                button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? '#ecfeff' : '#fff') + ';color:' + (active ? '#155e75' : '#374151') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE: match the irrigation segment palette and dimensions.
+                button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? 'var(--trellis-teal-soft,#ecfeff)' : 'var(--trellis-surface-base,#fff)') + ';color:' + (active ? 'var(--trellis-teal,#155e75)' : 'var(--trellis-surface-ink,#374151)') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE: match the irrigation segment palette and dimensions.
             } // CHANGE
             mxEvent.addListener(button, 'mousedown', function (evt) { // CHANGE: migrated planting overlay.
                 setMode(mode); // CHANGE: migrated planting overlay.
@@ -10052,7 +10052,7 @@ Draw.loadPlugin(function (ui) {
         function renderEmptyTaskOverlayMessage(body) { // CHANGE: migrated planting overlay.
             const empty = document.createElement('div'); // CHANGE: migrated planting overlay.
             empty.textContent = 'No linked tasks visible for this year'; // CHANGE: migrated planting overlay.
-            empty.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            empty.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             empty.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
             body.appendChild(empty); // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
@@ -10345,7 +10345,7 @@ Draw.loadPlugin(function (ui) {
             wrap.style.flexDirection = 'column'; // CHANGE: migrated planting overlay.
             wrap.style.gap = '6px'; // CHANGE: migrated planting overlay.
             const overhangHint = document.createElement('div'); // CHANGE
-            overhangHint.className = 'manual-link-overhang-hint'; overhangHint.style.cssText = 'font-size:10px;line-height:13px;color:#5f6368;'; // CHANGE
+            overhangHint.className = 'manual-link-overhang-hint'; overhangHint.style.cssText = 'font-size:10px;line-height:13px;color:var(--trellis-surface-muted,#5f6368);'; // CHANGE
             overhangHint.textContent = 'Allowed overhang (%) is circle diameter per bed edge (0–50%). Committed edits update the crop default.'; // CHANGE
             if (context.rows?.some(row => row.clipBounds || row.generatedPattern || row.strictFootprint) || options.live && !options.fitToDemand) overhangHint.textContent += ' Companion layouts keep the existing planting area.'; // CHANGE
             wrap.appendChild(overhangHint); // CHANGE
@@ -10379,7 +10379,7 @@ Draw.loadPlugin(function (ui) {
                 const head = document.createElement('div'); // CHANGE: migrated planting overlay.
                 head.textContent = text; // CHANGE: migrated planting overlay.
                 head.style.fontSize = '9px'; // CHANGE: migrated planting overlay.
-                head.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+                head.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
                 head.style.fontWeight = '700'; // CHANGE: migrated planting overlay.
                 head.style.minWidth = '0'; // CHANGE: headers no longer force the spacing grid wider than the panel.
                 head.style.textAlign = text === 'Planting' ? 'left' : 'center'; // CHANGE: compact columns remain visually aligned.
@@ -10409,7 +10409,7 @@ Draw.loadPlugin(function (ui) {
                     const marker = document.createElement('span'); // CHANGE: migrated planting overlay.
                     marker.textContent = 'Inactive'; // CHANGE: migrated planting overlay.
                     marker.style.fontSize = '9px'; // CHANGE: migrated planting overlay.
-                    marker.style.color = '#9aa0a6'; // CHANGE: migrated planting overlay.
+                    marker.style.color = 'var(--trellis-surface-muted,#9aa0a6)'; // CHANGE: migrated planting overlay.
                     marker.style.whiteSpace = 'nowrap'; // CHANGE: migrated planting overlay.
                     marker.style.lineHeight = '10px'; // CHANGE: migrated planting overlay.
                     labelCell.appendChild(marker); // CHANGE: disabled rows are explicitly outside the active occupancy window.
@@ -10465,7 +10465,7 @@ Draw.loadPlugin(function (ui) {
             defaultLabel.style.alignItems = 'center'; // CHANGE: migrated planting overlay.
             defaultLabel.style.gap = '6px'; // CHANGE: migrated planting overlay.
             defaultLabel.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
-            defaultLabel.style.color = '#3c4043'; // CHANGE: migrated planting overlay.
+            defaultLabel.style.color = 'var(--trellis-surface-ink,#3c4043)'; // CHANGE: migrated planting overlay.
             const saveDefaults = document.createElement('input'); // CHANGE: migrated planting overlay.
             saveDefaults.type = 'checkbox'; // CHANGE: migrated planting overlay.
             defaultLabel.appendChild(saveDefaults); // CHANGE: migrated planting overlay.
@@ -10477,7 +10477,7 @@ Draw.loadPlugin(function (ui) {
             const status = document.createElement('div'); // CHANGE: migrated planting overlay.
             if (options.live) status.style.whiteSpace = 'pre-line'; // CHANGE: count and coverage changes for affected crops remain readable on separate lines.
             status.style.minHeight = '14px'; // CHANGE: migrated planting overlay.
-            status.style.color = '#92400e'; // CHANGE: migrated planting overlay.
+            status.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: migrated planting overlay.
             status.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             status.style.fontWeight = '700'; // CHANGE: migrated planting overlay.
             wrap.appendChild(status); // CHANGE: migrated planting overlay.
@@ -10689,9 +10689,8 @@ Draw.loadPlugin(function (ui) {
                 const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
                 entry.spacingEditorState = { targets: () => rowStates.filter(state => state.row.enabled !== false && spacingRowChanged(state)).map(state => JSON.stringify([pageId, String(state.row.cellId)])), capture: () => ({ pageId, objectId: entry.sourceId, rows: spacingDraftFromRowStates(rowStates), saveDefaults: saveDefaults.checked }), save: applySpacing }; // NEW: refresh controls without replacing the held editing generation.
                 if (!entry.spacingHold) entry.spacingHold = window.Trellis?.sharing?.registerEditor?.({ // CHANGE
-                    recovery: { id: 'planting-spacing-overlay', groups: [['rows', 'saveDefaults']], apply: draft => { for (const state of rowStates) { const saved = draft.rows.find(row => String(row.cellId) === String(state.row.cellId)); if (saved) { setSpacingIntegerValue(state.spacingX, saved.spacingXCm); setSpacingIntegerValue(state.spacingY, saved.spacingYCm); setSpacingOffsetValue(state.offsetX, saved.offsetXCm); setSpacingOffsetValue(state.offsetY, saved.offsetYCm); state.overhang.value = saved.allowedOverhangPct; state.overhangEdited = saved.overhangEdited; } } saveDefaults.checked = draft.saveDefaults; refreshDraftState(); } }, // NEW
+                     // NEW
                     kind: 'planting', title: 'Planting spacing', isDirty: () => entry.spacingEditorState.targets().length > 0, restore: () => { clearStoredSpacingDrafts(entry); clearSpacingPreview(); refresh(); }, targets: () => entry.spacingEditorState.targets(), capture: () => entry.spacingEditorState.capture(), save: () => entry.spacingEditorState.save(), // CHANGE
-                    resume() { entry.spacingFrozen = false; if (entry.panel) registry.set(entry.sourceId, entry); }, reopen: cell => showScheduleOnly(cell), // CHANGE
                     element: () => entry.panel || wrap, freeze() { entry.spacingFrozen = true; entry.spacingRenderToken = (entry.spacingRenderToken || 0) + 1; if (registry.get(entry.sourceId) === entry) registry.delete(entry.sourceId); clearSpacingPreview(); }, // CHANGE: detach frozen overlays from model-driven rebuilds while keeping their original controls mounted.
                     discard() { clearStoredSpacingDrafts(entry); clearSpacingPreview(); if (entry.panel) removeEntry(entry, false); else { entry.spacingHold?.dispose(); entry.spacingHold = null; wrap.remove(); } } // CHANGE
                 }); // NEW
@@ -10707,7 +10706,7 @@ Draw.loadPlugin(function (ui) {
             if (!tools || typeof tools.buildSpacingLayoutRows !== 'function') { // CHANGE: migrated planting overlay.
                 const empty = document.createElement('div'); // CHANGE: migrated planting overlay.
                 empty.textContent = 'Spacing tools are unavailable.'; // CHANGE: migrated planting overlay.
-                empty.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+                empty.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
                 empty.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
                 body.appendChild(empty); // CHANGE: migrated planting overlay.
                 return; // CHANGE: migrated planting overlay.
@@ -10717,7 +10716,7 @@ Draw.loadPlugin(function (ui) {
             entry.spacingRenderToken = token; // CHANGE: migrated planting overlay.
             const loading = document.createElement('div'); // CHANGE: migrated planting overlay.
             loading.textContent = 'Loading spacing...'; // CHANGE: migrated planting overlay.
-            loading.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            loading.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             loading.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
             body.appendChild(loading); // CHANGE: migrated planting overlay.
             Promise.resolve(tools.buildSpacingLayoutRows(graph, source)).then(context => { // CHANGE: migrated planting overlay.
@@ -10729,7 +10728,7 @@ Draw.loadPlugin(function (ui) {
                 body.innerHTML = ''; // CHANGE: migrated planting overlay.
                 const error = document.createElement('div'); // CHANGE: migrated planting overlay.
                 error.textContent = e && e.message ? e.message : String(e); // CHANGE: migrated planting overlay.
-                error.style.color = '#b91c1c'; // CHANGE: migrated planting overlay.
+                error.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE: migrated planting overlay.
                 error.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
                 body.appendChild(error); // CHANGE: migrated planting overlay.
             }); // CHANGE: migrated planting overlay.
@@ -10793,7 +10792,7 @@ Draw.loadPlugin(function (ui) {
             header.style.alignItems = 'center'; // CHANGE: migrated planting overlay.
             header.style.columnGap = '6px'; // CHANGE: migrated planting overlay.
             header.style.margin = '8px 0 3px'; // CHANGE: migrated planting overlay.
-            header.style.color = '#3c4043'; // CHANGE: migrated planting overlay.
+            header.style.color = 'var(--trellis-surface-ink,#3c4043)'; // CHANGE: migrated planting overlay.
             header.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
             header.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             header.style.cursor = 'pointer'; // CHANGE: visible toggle replaces browser title tooltip
@@ -10803,7 +10802,7 @@ Draw.loadPlugin(function (ui) {
             toggle.style.display = 'inline-block'; // CHANGE: migrated planting overlay.
             toggle.style.width = '21px'; // CHANGE: migrated planting overlay.
             toggle.style.textAlign = 'center'; // CHANGE: migrated planting overlay.
-            toggle.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            toggle.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             toggle.style.fontSize = '15px'; // CHANGE: migrated planting overlay.
             toggle.style.lineHeight = '14px'; // CHANGE: migrated planting overlay.
             header.appendChild(toggle); // CHANGE: migrated planting overlay.
@@ -10817,7 +10816,7 @@ Draw.loadPlugin(function (ui) {
             header.appendChild(makeTextSpan(group.label || 'Lane', null)); // CHANGE: migrated planting overlay.
             const count = document.createElement('span'); // CHANGE: migrated planting overlay.
             count.textContent = String(group.items.length); // CHANGE: migrated planting overlay.
-            count.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            count.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             count.style.fontWeight = 'normal'; // CHANGE: migrated planting overlay.
             header.appendChild(count); // CHANGE: migrated planting overlay.
             mxEvent.addListener(header, 'mousedown', function (evt) { // CHANGE: migrated planting overlay.
@@ -10845,7 +10844,7 @@ Draw.loadPlugin(function (ui) {
                 row.style.margin = '4px 0'; // CHANGE: migrated planting overlay.
                 row.style.border = '1px solid rgba(60, 64, 67, 0.18)'; // CHANGE: migrated planting overlay.
                 row.style.borderRadius = '5px'; // CHANGE: migrated planting overlay.
-                row.style.background = '#ffffff'; // CHANGE: migrated planting overlay.
+                row.style.background = 'var(--trellis-surface-base,#ffffff)'; // CHANGE: migrated planting overlay.
                 row.style.cursor = 'pointer'; // CHANGE: migrated planting overlay.
                 row.style.overflow = 'hidden'; // CHANGE: migrated planting overlay.
 
@@ -10908,14 +10907,14 @@ Draw.loadPlugin(function (ui) {
 
             const taskHead = document.createElement('div'); // CHANGE: migrated planting overlay.
             taskHead.textContent = leftHeaderText; // CHANGE: migrated planting overlay.
-            taskHead.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            taskHead.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             taskHead.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             axis.appendChild(taskHead); // CHANGE: migrated planting overlay.
 
             const ticks = document.createElement('div'); // CHANGE: migrated planting overlay.
             ticks.style.display = 'grid'; // CHANGE: migrated planting overlay.
             ticks.style.gridTemplateColumns = 'repeat(4, 1fr)'; // CHANGE: migrated planting overlay.
-            ticks.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            ticks.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             ticks.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             ticks.style.position = 'relative'; // CHANGE: migrated planting overlay.
             ticks.appendChild(makeTextSpan(axisLabelForDay(minDay), null)); // CHANGE: migrated planting overlay.
@@ -10931,7 +10930,7 @@ Draw.loadPlugin(function (ui) {
                 today.style.left = todayPct + '%'; // CHANGE: migrated planting overlay.
                 today.style.top = '-12px'; // CHANGE: migrated planting overlay.
                 today.style.transform = 'translateX(-50%)'; // CHANGE: migrated planting overlay.
-                today.style.color = '#1d4ed8'; // CHANGE: today marker label uses neutral blue instead of error red.
+                today.style.color = 'var(--trellis-blue,#1d4ed8)'; // CHANGE: today marker label uses neutral blue instead of error red.
                 today.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
                 ticks.appendChild(today); // CHANGE: migrated planting overlay.
             } // CHANGE: migrated planting overlay.
@@ -11047,7 +11046,7 @@ Draw.loadPlugin(function (ui) {
             const track = document.createElement('div'); // CHANGE: migrated planting overlay.
             track.style.position = 'relative'; // CHANGE: migrated planting overlay.
             track.style.height = '18px'; // CHANGE: migrated planting overlay.
-            track.style.borderBottom = '1px solid #e8eaed'; // CHANGE: migrated planting overlay.
+            track.style.borderBottom = '1px solid var(--trellis-surface-border,#e8eaed)'; // CHANGE: migrated planting overlay.
             if (todayPct != null) { // CHANGE: migrated planting overlay.
                 const todayLine = document.createElement('div'); // CHANGE: migrated planting overlay.
                 todayLine.style.position = 'absolute'; // CHANGE: migrated planting overlay.
@@ -11096,7 +11095,7 @@ Draw.loadPlugin(function (ui) {
             const track = document.createElement('div'); // CHANGE: migrated planting overlay.
             track.style.position = 'relative'; // CHANGE: migrated planting overlay.
             track.style.height = '18px'; // CHANGE: migrated planting overlay.
-            track.style.borderBottom = '1px solid #e8eaed'; // CHANGE: migrated planting overlay.
+            track.style.borderBottom = '1px solid var(--trellis-surface-border,#e8eaed)'; // CHANGE: migrated planting overlay.
             if (todayPct != null) { // CHANGE: migrated planting overlay.
                 const todayLine = document.createElement('div'); // CHANGE: migrated planting overlay.
                 todayLine.style.position = 'absolute'; // CHANGE: migrated planting overlay.
@@ -11129,7 +11128,7 @@ Draw.loadPlugin(function (ui) {
             title.textContent = 'Unscheduled'; // CHANGE: migrated planting overlay.
             title.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
             title.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
-            title.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            title.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             title.style.marginBottom = '3px'; // CHANGE: migrated planting overlay.
             section.appendChild(title); // CHANGE: migrated planting overlay.
             for (const scheduleRow of unscheduledRows) { // CHANGE: migrated planting overlay.
@@ -11202,7 +11201,7 @@ Draw.loadPlugin(function (ui) {
             if (!scheduledRows.length) { // CHANGE: migrated planting overlay.
                 const empty = document.createElement('div'); // CHANGE: migrated planting overlay.
                 empty.textContent = 'No scheduled task dates'; // CHANGE: migrated planting overlay.
-                empty.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+                empty.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
                 empty.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
                 body.appendChild(empty); // CHANGE: migrated planting overlay.
             } else { // CHANGE: migrated planting overlay.
@@ -11226,7 +11225,7 @@ Draw.loadPlugin(function (ui) {
             title.textContent = 'Unscheduled'; // CHANGE: migrated planting overlay.
             title.style.fontWeight = 'bold'; // CHANGE: migrated planting overlay.
             title.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
-            title.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+            title.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
             title.style.marginBottom = '3px'; // CHANGE: migrated planting overlay.
             section.appendChild(title); // CHANGE: migrated planting overlay.
             for (const item of items) { // CHANGE: migrated planting overlay.
@@ -11273,7 +11272,7 @@ Draw.loadPlugin(function (ui) {
             if (!scheduledRows.length) { // CHANGE: migrated planting overlay.
                 const empty = document.createElement('div'); // CHANGE: migrated planting overlay.
                 empty.textContent = 'No scheduled occupancy dates'; // CHANGE: migrated planting overlay.
-                empty.style.color = '#5f6368'; // CHANGE: migrated planting overlay.
+                empty.style.color = 'var(--trellis-surface-muted,#5f6368)'; // CHANGE: migrated planting overlay.
                 empty.style.padding = '8px 0'; // CHANGE: migrated planting overlay.
                 body.appendChild(empty); // CHANGE: migrated planting overlay.
             } else { // CHANGE: migrated planting overlay.
@@ -11549,7 +11548,6 @@ Draw.loadPlugin(function (ui) {
             renderEntry(entry); // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        window.TrellisEditingHolds?.defineRecoveryAdapter('planting-spacing-overlay', (_draft, cell) => showScheduleOnly(cell)); // NEW
         function showScheduleOnly(source) { // CHANGE: migrated planting overlay.
             clear(); // CHANGE: migrated planting overlay.
             if (isTeamPermissionModeActiveForTaskScheduleOverlay()) return; // NEW
@@ -11701,7 +11699,7 @@ Draw.loadPlugin(function (ui) {
         if (!isTilerGroup(cell)) return; // NEW
         const detail = document.createElement('div'); // NEW
         detail.dataset.trellisGrowthDetails = cell.id; // NEW
-        detail.style.cssText = 'font:11px Arial,sans-serif;color:#374151;'; // NEW
+        detail.style.cssText = 'font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#374151);'; // NEW
         header.appendChild(detail); // NEW
         graph.__trellisPlantingGroup?.growth?.updateDetail(detail, cell); // NEW
     } // NEW
@@ -11920,7 +11918,7 @@ Draw.loadPlugin(function (ui) {
             if (!layer) return; // NEW
             if (!entry.badge) { // NEW
                 entry.badge = document.createElement('span'); entry.badge.dataset.trellisGrowthBadge = cell.id; // NEW
-                entry.badge.style.cssText = 'position:absolute;width:30px;height:30px;box-sizing:border-box;border:1px solid #6b7280;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px Arial,sans-serif;color:#111827;pointer-events:auto;'; // NEW
+                entry.badge.style.cssText = 'position:absolute;width:30px;height:30px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#6b7280);border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);pointer-events:auto;'; // NEW
                 ['mousedown', 'pointerdown', 'click', 'dblclick'].forEach(name => entry.badge.addEventListener(name, event => event.stopPropagation())); // NEW
                 layer.appendChild(entry.badge); // NEW
                 graph.__trellisOverlayVisibility?.mark(entry.badge); // NEW: informational overlays must not obstruct manipulation.
@@ -11928,7 +11926,7 @@ Draw.loadPlugin(function (ui) {
             const growth = estimate(cell), anchor = plantingHeaderAnchor(cell, state, 'right', 30, 30); // CHANGE
             entry.badge.textContent = growth.percentage == null ? (['complete', 'established'].includes(growth.stage) ? '✓' : '—') : growth.percentage + '%'; // NEW
             entry.badge.title = tooltip(cell); entry.badge.setAttribute('aria-label', description(cell)); // NEW
-            Object.assign(entry.badge.style, { display: 'flex', background: colors[growth.stage] || '#e5e7eb', left: Math.round(anchor.x - 15) + 'px', top: Math.round(anchor.y - 15) + 'px' }); // CHANGE
+            Object.assign(entry.badge.style, { display: 'flex', background: colors[growth.stage] || 'var(--trellis-surface-header,#e5e7eb)', left: Math.round(anchor.x - 15) + 'px', top: Math.round(anchor.y - 15) + 'px' }); // CHANGE
         } // NEW
         function refresh() { // NEW
             scheduled = false; if (disposed) return; // NEW

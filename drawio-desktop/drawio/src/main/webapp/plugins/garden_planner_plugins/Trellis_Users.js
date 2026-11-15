@@ -861,7 +861,16 @@ Draw.loadPlugin(function (ui) {
         return { ok: true, user: publicUser(user) };
     }
 
-    function login(name, pin) {
+    function login(name, pin) { // CHANGE: ordinary-file callers retain their synchronous contract.
+        const guard = window.Trellis?.sharing?.prepareAuthorChange; // CHANGE
+        const next = currentUserId && guard ? userByName(name) : null; // CHANGE
+        if (next && next.id !== currentUserId && next.pinHash === hashPin(String(pin || ''), next.pinSalt)) { // CHANGE
+            const ready = guard(); // CHANGE
+            if (ready !== true) return ready.then(allowed => allowed ? completeLogin(name, pin) : { ok: false, canceled: true, reason: 'Author change canceled.' }); // CHANGE
+        } // CHANGE
+        return completeLogin(name, pin); // CHANGE
+    } // CHANGE
+    function completeLogin(name, pin) { // CHANGE
         const hadAuthGate = !!authOverlay;
         const result = loginState(name, pin);
         if (result.ok && result.user) finalizePublicAuthMutation("Logged in as " + result.user.name, hadAuthGate);
@@ -905,7 +914,15 @@ Draw.loadPlugin(function (ui) {
         return { ok: true };
     }
 
-    function logout() {
+    function logout(options) { // CHANGE
+        const guard = window.Trellis?.sharing?.prepareAuthorChange; // CHANGE
+        if (currentUserId && guard && !options?.forced) { // CHANGE
+            const ready = guard(); // CHANGE
+            if (ready !== true) return ready.then(allowed => { if (allowed) completeLogout(); return { ok: allowed, canceled: !allowed }; }); // CHANGE
+        } // CHANGE
+        completeLogout(); // CHANGE
+    } // CHANGE
+    function completeLogout() { // CHANGE
         pendingIdentityJoin = null; // NEW
         currentUserId = "";
         authenticatedUserId = ""; // NEW
@@ -1903,12 +1920,12 @@ Draw.loadPlugin(function (ui) {
     }
 
     function canInviteScopes(cells) {
-        if (!isEnabled()) return { ok: false, reason: "Enable users before sharing this garden canvas." };
-        if (!isLoggedIn()) return { ok: false, reason: "Log in before sharing this garden canvas." };
+        if (!isEnabled()) return { ok: false, reason: "Enable users before sharing this garden project." }; // CHANGE: project terminology.
+        if (!isLoggedIn()) return { ok: false, reason: "Log in before sharing this garden project." }; // CHANGE: project terminology.
         const eligible = getEligibleShareScopes(cells);
         if (!eligible.ok) return eligible;
         for (let i = 0; i < eligible.cells.length; i++) {
-            if (!canManageAccess(eligible.cells[i])) return { ok: false, reason: "You can only share scopes you own or administer.", scopes: eligible.scopes };
+            if (!canManageAccess(eligible.cells[i])) return { ok: false, reason: "You can only invite people to areas you own or administer.", scopes: eligible.scopes }; // CHANGE
         }
         return eligible;
     }
@@ -2363,7 +2380,7 @@ Draw.loadPlugin(function (ui) {
     function composeInviteEmail(invite, code, shareInfo) {
         const info = shareInfo || {};
         const lines = [
-            "You have been invited to collaborate on a Trellis garden canvas.",
+            "You have been invited to collaborate on a Trellis garden project.", // CHANGE: project terminology.
             "",
             "1. On the Trellis OS Home screen, choose Join a garden project and paste this invitation email.", // CHANGE
             "2. Send the prepared device reply to the sender and wait for an admin to approve it.", // CHANGE
@@ -2373,7 +2390,7 @@ Draw.loadPlugin(function (ui) {
             "Trellis invite code: " + code,
             "Invite expires: " + new Date(invite.expiresAt).toLocaleString(),
             "Recipient email: " + invite.email,
-            "Shared scopes: " + ((invite.scopeLabels || []).join(", ") || "Selected scopes"),
+            "Selected areas: " + ((invite.scopeLabels || []).join(", ") || "Selected areas"), // CHANGE
             "",
             "Syncthing device ID: " + (info.deviceId || "(unavailable)"),
             "Syncthing folder ID: " + (info.folderId || "(unavailable)"),
@@ -2381,7 +2398,7 @@ Draw.loadPlugin(function (ui) {
             "",
             "This is a low-security local workflow invite. Access can be revoked from the People & Access panel."
         ];
-        return { to: invite.email, subject: "Trellis garden canvas invite", body: lines.join("\n") };
+        return { to: invite.email, subject: "Trellis garden project invite", body: lines.join("\n") }; // CHANGE: project terminology.
     }
 
     function createPendingInvite(options) {
@@ -2389,9 +2406,9 @@ Draw.loadPlugin(function (ui) {
         const email = normalizeEmail(source.email);
         if (!validEmail(email)) return { ok: false, reason: "Enter a complete recipient email address." };
         const store = expireInvites(readStore());
-        if (!store.usersEnabled) return { ok: false, reason: "Enable users before sharing this garden canvas." };
+        if (!store.usersEnabled) return { ok: false, reason: "Enable users before sharing this garden project." }; // CHANGE: project terminology.
         const actor = currentUser();
-        if (!actor) return { ok: false, reason: "Log in before sharing this garden canvas." };
+        if (!actor) return { ok: false, reason: "Log in before sharing this garden project." }; // CHANGE: project terminology.
         if (emailExists(store, email)) return { ok: false, reason: "That email is already invited or already belongs to a user." };
         const scopeCheck = canInviteScopes(source.scopeCellIds || source.cells || []);
         if (!scopeCheck.ok) return { ok: false, reason: scopeCheck.reason };
@@ -2471,7 +2488,7 @@ Draw.loadPlugin(function (ui) {
             if (existing.portableIdentityId && existing.portableIdentityId !== session.identityId) return { ok: false, reason: 'This project account is linked to a different identity. Connect that identity before joining.' }; // NEW
             if (existing.portableIdentityId === session.identityId) { const result = await restorePortableLogin(); return result.ok && result.user.id === source.userId ? result : { ok: false, reason: 'The linked project account could not be restored.' }; } // NEW
             if (!source.pin) return { ok: false, needsPin: true, reason: 'Enter your existing project PIN once to link this account to your identity.' }; // NEW
-            const logged = login(existing.name, source.pin); if (!logged.ok) return logged; // NEW
+            const logged = await login(existing.name, source.pin); if (!logged.ok) return logged; // CHANGE
             return linkPortableIdentity(); // NEW
         } // NEW
         if (!store.invites.some(invite => invite.pendingUserId === source.userId && normalizeEmail(invite.email) === normalizeEmail(source.email) && invite.status === 'pending')) return { ok: false, reason: 'No active invitation matches this project account. Ask the sender for a new invitation.' }; // NEW
@@ -3065,7 +3082,7 @@ Draw.loadPlugin(function (ui) {
         button.type = "button";
         button.textContent = label;
         if (tooltip) button.title = tooltip; // CHANGE
-        button.style.cssText = "padding:4px 8px;border:1px solid #9CA3AF;border-radius:4px;background:#fff;cursor:pointer;font:12px Arial,sans-serif;";
+        button.style.cssText = "padding:4px 8px;border:1px solid var(--trellis-control-border,#9CA3AF);border-radius:4px;background:var(--trellis-surface-base,#fff);cursor:pointer;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         applyUsersButtonStyle(button, variant || "neutral", { compact: true });
         button.addEventListener("click", function (evt) { if (evt) evt.stopPropagation(); onClick(evt); });
         return button;
@@ -3075,7 +3092,7 @@ Draw.loadPlugin(function (ui) {
         const input = document.createElement("input");
         input.type = type;
         input.placeholder = placeholder || "";
-        input.style.cssText = "box-sizing:border-box;width:100%;padding:4px 6px;border:1px solid #D1D5DB;border-radius:3px;font:12px Arial,sans-serif;";
+        input.style.cssText = "box-sizing:border-box;width:100%;padding:4px 6px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:3px;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return input;
     }
 
@@ -3250,13 +3267,13 @@ Draw.loadPlugin(function (ui) {
         const root = document.createElement("div");
         root.className = "trellis-users-rejected-edit-popover";
         root.setAttribute("role", "status");
-        root.style.cssText = "position:fixed;left:" + pos.left + "px;top:" + pos.top + "px;z-index:" + USERS_UI_LAYER_Z + ";width:" + width + "px;max-width:calc(100vw - 16px);background:#fff;border:1px solid #B91C1C;border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);padding:10px 12px;box-sizing:border-box;font:12px Arial,sans-serif;color:#1F2937;line-height:16px;";
+        root.style.cssText = "position:fixed;left:" + pos.left + "px;top:" + pos.top + "px;z-index:" + USERS_UI_LAYER_Z + ";width:" + width + "px;max-width:calc(100vw - 16px);background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-red-border,#B91C1C);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.24);padding:10px 12px;box-sizing:border-box;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#1F2937);line-height:16px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const title = document.createElement("div");
         title.textContent = "Change rejected";
-        title.style.cssText = "font-weight:700;color:#991B1B;margin-bottom:4px;";
+        title.style.cssText = "font-weight:700;color:var(--trellis-red,#991B1B);margin-bottom:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const detail = document.createElement("div");
         detail.textContent = message;
-        detail.style.cssText = "color:#374151;";
+        detail.style.cssText = "color:var(--trellis-surface-ink,#374151);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         root.appendChild(title);
         root.appendChild(detail);
         const action = rejectedEditPopoverAction(context);
@@ -3460,7 +3477,7 @@ Draw.loadPlugin(function (ui) {
 
     function authKeepRow() {
         const label = document.createElement("label");
-        label.style.cssText = "display:flex;gap:6px;align-items:center;margin:8px 0;color:#374151;";
+        label.style.cssText = "display:flex;gap:6px;align-items:center;margin:8px 0;color:var(--trellis-surface-ink,#374151);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         label.appendChild(checkbox);
@@ -3505,7 +3522,7 @@ Draw.loadPlugin(function (ui) {
     function appendAuthEnableForm(parent) {
         const hint = document.createElement("div");
         hint.textContent = "Users are off for this diagram. Create the first admin to enable login and permissions.";
-        hint.style.cssText = "color:#4B5563;margin-bottom:8px;";
+        hint.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         parent.appendChild(hint);
         const row = document.createElement("div");
         row.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;";
@@ -3526,7 +3543,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendAuthInviteForm(parent) {
         const box = document.createElement("div");
-        box.style.cssText = "border-top:1px solid #E5E7EB;margin-top:12px;padding-top:10px;";
+        box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);margin-top:12px;padding-top:10px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const title = document.createElement("div");
         title.textContent = "Accept invite";
         title.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
@@ -3570,10 +3587,10 @@ Draw.loadPlugin(function (ui) {
         authOverlay = document.createElement("div");
         authOverlay.className = "trellis-users-auth-overlay";
         authOverlay.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
-        authOverlay.style.cssText = "position:fixed;inset:0;z-index:" + AUTH_OVERLAY_Z + ";background:#fff;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font:12px Arial,sans-serif;";
+        authOverlay.style.cssText = "position:fixed;inset:0;z-index:" + AUTH_OVERLAY_Z + ";background:var(--trellis-surface-base,#fff);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         authOverlay.addEventListener("mousedown", function (evt) { evt.stopPropagation(); });
         const card = document.createElement("div");
-        card.style.cssText = "width:min(460px,100%);border:1px solid #111;border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:14px;background:#fff;box-sizing:border-box;";
+        card.style.cssText = "width:min(460px,100%);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:14px;background:var(--trellis-surface-base,#fff);box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const header = document.createElement("div");
         header.style.cssText = "display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;";
         const title = document.createElement("div");
@@ -3586,15 +3603,15 @@ Draw.loadPlugin(function (ui) {
         }, "close", blocking ? 'Close this diagram without logging in.' : 'Close the login prompt.')); // CHANGE: explicit action tooltip.
         card.appendChild(header);
         authStatusNode = document.createElement("div");
-        authStatusNode.style.cssText = "min-height:16px;color:#4B5563;margin-bottom:8px;";
+        authStatusNode.style.cssText = "min-height:16px;color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         authStatusNode.textContent = source.message || (isEnabled() ? "Log in to open this diagram." : "Enable users for this diagram.");
         card.appendChild(authStatusNode);
         if (!isEnabled()) appendAuthEnableForm(card);
         else { appendAuthLoginForm(card); appendAuthInviteForm(card); }
-        card.appendChild(makeButton("Join Shared Canvas", function () { // NEW: joining must work before a diagram login.
+        card.appendChild(makeButton("Join a garden project", function () { // NEW: joining must work before a diagram login. // CHANGE: project terminology.
             const sharing = window.Trellis && window.Trellis.sharing;
             if (sharing) sharing.showJoinDialog();
-        }, "neutral", "Join a shared canvas using its invitation."));
+        }, "neutral", "Join a shared garden project using its invitation.")); // CHANGE: project terminology.
         authOverlay.appendChild(card);
         host.appendChild(authOverlay);
         if (blocking) setGraphAuthBlocked(true);
@@ -3640,7 +3657,7 @@ Draw.loadPlugin(function (ui) {
         const pos = fixedPositionNearButton(menuWidth, menuHeight, 4);
         accountMenu = document.createElement("div");
         accountMenu.className = "trellis-users-account-menu";
-        accountMenu.style.cssText = "position:fixed;top:" + pos.top + "px;left:" + pos.left + "px;z-index:" + USERS_UI_LAYER_Z + ";background:#fff;border:1px solid #111;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:8px;width:" + menuWidth + "px;font:12px Arial,sans-serif;box-sizing:border-box;";
+        accountMenu.style.cssText = "position:fixed;top:" + pos.top + "px;left:" + pos.left + "px;z-index:" + USERS_UI_LAYER_Z + ";background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:8px;width:" + menuWidth + "px;font:12px Arial,sans-serif;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         accountMenu.addEventListener("mousedown", function (evt) { evt.stopPropagation(); });
         const label = document.createElement("div");
         label.textContent = user ? user.name + " (" + (user.admin ? "admin" : "regular") + ")" : "Not logged in";
@@ -3755,7 +3772,7 @@ Draw.loadPlugin(function (ui) {
         const host = document.body;
         if (!host) return;
         panel = document.createElement("div");
-        panel.style.cssText = "position:fixed;top:36px;right:12px;z-index:" + USERS_UI_LAYER_Z + ";background:var(--trellis-surface-canvas,#fff);border:1px solid #111;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.22);width:400px;max-height:calc(100vh - 72px);overflow:auto;padding:10px;font:12px Arial,sans-serif;display:none;box-sizing:border-box;"; // CHANGE: shared roles own surface colors and borders.
+        panel.style.cssText = "position:fixed;top:36px;right:12px;z-index:" + USERS_UI_LAYER_Z + ";background:var(--trellis-surface-canvas,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.22);width:400px;max-height:calc(100vh - 72px);overflow:auto;padding:10px;font:12px Arial,sans-serif;display:none;box-sizing:border-box;"; // CHANGE: shared roles own surface colors and borders.
         panel.dataset.trellisSurface = 'canvas'; // NEW: expose the neutral background between section surfaces.
         panel.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         panel.addEventListener("mousedown", function (evt) { evt.stopPropagation(); });
@@ -3768,7 +3785,7 @@ Draw.loadPlugin(function (ui) {
         header.appendChild(makeButton("Close", function () { if (panel) panel.style.display = "none"; updateToolbarButton(); }, "close")); // CHANGE: closing the panel clears the user button active state
         panel.appendChild(header);
         statusNode = document.createElement("div");
-        statusNode.style.cssText = "min-height:16px;color:#4B5563;margin-bottom:8px;";
+        statusNode.style.cssText = "min-height:16px;color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         panel.appendChild(statusNode);
         peopleFilterNode = document.createElement("div");
         peopleFilterNode.style.cssText = "display:none;margin-bottom:8px;";
@@ -3848,8 +3865,8 @@ Draw.loadPlugin(function (ui) {
         row.style.cssText = "display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;margin-bottom:10px;";
         row.appendChild(loginNameInput);
         row.appendChild(loginPinInput);
-        row.appendChild(makeButton(canBootstrapAdmin() ? "Create admin" : "Login", function () {
-            const result = login(loginNameInput.value, loginPinInput.value);
+        row.appendChild(makeButton(canBootstrapAdmin() ? "Create admin" : "Login", async function () { // CHANGE
+            const result = await login(loginNameInput.value, loginPinInput.value);
             if (!result.ok) showStatus(result.reason);
             loginPinInput.value = "";
         }, canBootstrapAdmin() ? "add" : "open", canBootstrapAdmin() ? 'Create the first administrator for this diagram.' : 'Log in to this diagram with the entered name and PIN.')); // CHANGE: explicit action tooltip.
@@ -3858,7 +3875,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendAcceptInviteSection(parent) {
         const box = document.createElement("div");
-        box.style.cssText = "border-top:1px solid #E5E7EB;padding-top:8px;margin-top:8px;";
+        box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;margin-top:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         box.dataset.trellisSurface = 'section'; box.style.borderTop = ''; // NEW: shared surface hierarchy.
         const title = document.createElement("div");
         title.textContent = "Accept invite";
@@ -3889,7 +3906,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendEnableSection(parent) {
         const hint = document.createElement("div");
-        hint.style.cssText = "color:#4B5563;margin-bottom:8px;";
+        hint.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         hint.textContent = "Users are off for this diagram. Enable users to require login and apply owner/access permissions.";
         parent.appendChild(hint);
         const row = document.createElement("div");
@@ -3909,7 +3926,7 @@ Draw.loadPlugin(function (ui) {
         const invites = listPendingInvites().filter(inviteMatchesPeopleFilter);
         if (!invites.length) return;
         const box = document.createElement("div");
-        box.style.cssText = "border-top:1px solid #E5E7EB;padding-top:8px;margin-top:8px;";
+        box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;margin-top:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         box.dataset.trellisSurface = 'section'; box.style.borderTop = ''; // NEW: shared surface hierarchy.
         const title = document.createElement("div");
         title.textContent = "Pending invites";
@@ -4063,7 +4080,7 @@ Draw.loadPlugin(function (ui) {
         const dropdown = document.createElement("div");
         dropdown.className = "trellis-users-garden-access-dropdown";
         dropdown.setAttribute("data-trellis-users-user-id", user.id);
-        dropdown.style.cssText = "position:relative;margin-left:12px;padding:2px 0 4px 0;color:#374151;";
+        dropdown.style.cssText = "position:relative;margin-left:12px;padding:2px 0 4px 0;color:var(--trellis-surface-ink,#374151);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const button = makeButton("Garden access (" + activeCount + ")", function () {
             openGardenAccessUserId = isOpen ? "" : user.id;
             refreshPanel();
@@ -4077,7 +4094,7 @@ Draw.loadPlugin(function (ui) {
         popover.className = "trellis-users-garden-access-popover";
         popover.setAttribute("role", "dialog");
         popover.setAttribute("aria-label", "Garden access");
-        popover.style.cssText = "position:absolute;left:0;top:28px;z-index:" + (USERS_UI_LAYER_Z + 2) + ";width:360px;max-width:calc(100vw - 32px);max-height:360px;overflow:auto;background:#fff;border:1px solid #111;border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.22);padding:6px;box-sizing:border-box;";
+        popover.style.cssText = "position:absolute;left:0;top:28px;z-index:" + (USERS_UI_LAYER_Z + 2) + ";width:360px;max-width:calc(100vw - 32px);max-height:360px;overflow:auto;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.22);padding:6px;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const search = makeInput("search", "Search gardens");
         search.className = (search.className || "") + " trellis-users-garden-access-search";
         search.setAttribute("aria-label", "Search gardens");
@@ -4109,7 +4126,7 @@ Draw.loadPlugin(function (ui) {
             accessRow.appendChild(presetSelect);
             const status = document.createElement("div");
             status.textContent = gardenAccessStatusLabel(garden, user.id, grant);
-            status.style.cssText = "font-size:11px;color:" + (grant ? "#047857" : (archivedGardenRoleCardForUi(garden, user.id) ? "#92400E" : "#6B7280")) + ";";
+            status.style.cssText = "font-size:11px;color:" + (grant ? "var(--trellis-green,#047857)" : (archivedGardenRoleCardForUi(garden, user.id) ? "var(--trellis-warning,#92400E)" : "var(--trellis-surface-muted,#6B7280)")) + ";"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             accessRow.appendChild(status);
             checkbox.addEventListener("change", function () {
                 openGardenAccessUserId = user.id;
@@ -4123,7 +4140,7 @@ Draw.loadPlugin(function (ui) {
             const empty = document.createElement("div");
             empty.className = "trellis-users-garden-access-empty";
             empty.textContent = "No matching gardens";
-            empty.style.cssText = "color:#6B7280;padding:4px 2px;";
+            empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:4px 2px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             popover.appendChild(empty);
         }
         dropdown.appendChild(popover);
@@ -4139,12 +4156,12 @@ Draw.loadPlugin(function (ui) {
         group.style.cssText = "margin-top:8px;";
         const title = document.createElement("div");
         title.textContent = titleText;
-        title.style.cssText = "font-weight:700;color:#111827;";
+        title.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#111827);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         group.appendChild(title);
         if (users.length) users.forEach(function (user) { appendAdminUserRow(group, user); });
         else {
             const empty = document.createElement("div");
-            empty.style.cssText = "color:#6B7280;padding:3px 0;";
+            empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:3px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             empty.textContent = filteredEmptyText(titleText);
             group.appendChild(empty);
         }
@@ -4152,26 +4169,10 @@ Draw.loadPlugin(function (ui) {
         return group;
     }
 
-    function appendLocalUserCreator(parent) {
-        const addRow = document.createElement("div");
-        addRow.style.cssText = "display:grid;grid-template-columns:1fr 72px auto;gap:6px;margin-top:6px;";
-        const name = makeInput("text", "Local user");
-        const pin = makeInput("password", "PIN");
-        addRow.appendChild(name);
-        addRow.appendChild(pin);
-        addRow.appendChild(makeButton("Add local user", function () {
-            const result = createUser(name.value, pin.value, false);
-            if (!result.ok) showStatus(result.reason);
-            name.value = "";
-            pin.value = "";
-        }, "add", "Create a local user for this diagram.")); // CHANGE: explicit action tooltip.
-        parent.appendChild(addRow);
-    }
-
     function appendAdminRoster(parent) {
         if (!isEnabled() || !isAdmin()) return;
         const box = document.createElement("div");
-        box.style.cssText = "border-top:1px solid #E5E7EB;padding-top:8px;margin-top:8px;";
+        box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;margin-top:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         box.dataset.trellisSurface = 'section'; box.style.borderTop = ''; // NEW: shared surface hierarchy.
         const title = document.createElement("div");
         title.textContent = "Users";
@@ -4181,8 +4182,7 @@ Draw.loadPlugin(function (ui) {
         const users = listUsers().filter(userMatchesPeopleFilter);
         if (activePeopleTypeFilter() !== "local") appendUserGroup(box, "Networked users", users.filter(userIsNetworked));
         if (activePeopleTypeFilter() !== "networked") {
-            const localGroup = appendUserGroup(box, "Local users", users.filter(function (user) { return !userIsNetworked(user); }));
-            appendLocalUserCreator(localGroup);
+            appendUserGroup(box, "Local users", users.filter(function (user) { return !userIsNetworked(user); })); // CHANGE: retain existing local accounts without offering account creation.
         }
         parent.appendChild(box);
     }
@@ -4272,7 +4272,7 @@ Draw.loadPlugin(function (ui) {
         if (!list.length) return;
         const wrap = document.createElement("div");
         wrap.className = "trellis-users-selected-scopes";
-        wrap.style.cssText = "color:#374151;margin:4px 0 6px 0;";
+        wrap.style.cssText = "color:var(--trellis-surface-ink,#374151);margin:4px 0 6px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         list.forEach(function (scope) {
             const line = document.createElement("div");
             line.textContent = titleCaseScopeType(scope.type) + ": " + scope.label;
@@ -4284,7 +4284,7 @@ Draw.loadPlugin(function (ui) {
     function appendGrantedBadge(parent) {
         const badge = document.createElement("span");
         badge.textContent = "Granted";
-        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #9CA3AF;border-radius:3px;color:#374151;font-size:10px;line-height:14px;";
+        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid var(--trellis-control-border,#9CA3AF);border-radius:3px;color:var(--trellis-surface-ink,#374151);font-size:10px;line-height:14px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         parent.appendChild(badge);
     }
 
@@ -4293,14 +4293,14 @@ Draw.loadPlugin(function (ui) {
         if (!label) return;
         const badge = document.createElement("span");
         badge.textContent = label;
-        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #BFDBFE;border-radius:3px;color:#1D4ED8;background:#EFF6FF;font-size:10px;line-height:14px;";
+        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #BFDBFE;border-radius:3px;color:var(--trellis-blue,#1D4ED8);background:var(--trellis-blue-soft,#EFF6FF);font-size:10px;line-height:14px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         parent.appendChild(badge);
     }
 
     function appendTeamDerivedBadge(parent, grant) {
         const badge = document.createElement("span"); // NEW
         badge.textContent = "Team-derived"; // NEW
-        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #93C5FD;border-radius:3px;color:#1D4ED8;background:#EFF6FF;font-size:10px;line-height:14px;"; // NEW
+        badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #93C5FD;border-radius:3px;color:var(--trellis-blue,#1D4ED8);background:var(--trellis-blue-soft,#EFF6FF);font-size:10px;line-height:14px;"; // NEW
         const names = (grant && grant.sourceTeamIds || []).map(function (teamId) { const team = teamSectionForId(teamId); return team ? cellDisplayLabel(team, "Team") : teamId; }).filter(Boolean); // NEW
         if (names.length) badge.title = "From " + names.join(", "); // NEW
         parent.appendChild(badge); // NEW
@@ -4338,7 +4338,7 @@ Draw.loadPlugin(function (ui) {
         overlay.style.cssText = "position:fixed;inset:0;z-index:" + USERS_UI_LAYER_Z + ";background:rgba(0,0,0,.24);display:flex;align-items:flex-start;justify-content:center;padding-top:72px;box-sizing:border-box;font:12px Arial,sans-serif;";
         overlay.addEventListener("mousedown", function (evt) { if (evt.target === overlay) closeAccessDialog(overlay); });
         const box = document.createElement("div");
-        box.style.cssText = "width:" + (width || 420) + "px;max-width:calc(100vw - 32px);background:#fff;border:1px solid #111;border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:14px;box-sizing:border-box;";
+        box.style.cssText = "width:" + (width || 420) + "px;max-width:calc(100vw - 32px);background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:14px;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const header = document.createElement("div");
         header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;";
         const title = document.createElement("div");
@@ -4359,7 +4359,7 @@ Draw.loadPlugin(function (ui) {
         const text = document.createElement("textarea");
         text.placeholder = placeholder || "";
         text.rows = 3;
-        text.style.cssText = "box-sizing:border-box;width:100%;padding:5px 6px;border:1px solid #D1D5DB;border-radius:3px;font:12px Arial,sans-serif;resize:vertical;";
+        text.style.cssText = "box-sizing:border-box;width:100%;padding:5px 6px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:3px;font:12px Arial,sans-serif;resize:vertical;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         return text;
     }
 
@@ -4370,14 +4370,14 @@ Draw.loadPlugin(function (ui) {
         if (!shell) return;
         const currentRequest = getAccessRequestForCurrentUser(cell);
         const scopeText = document.createElement("div");
-        scopeText.style.cssText = "color:#374151;margin-bottom:8px;line-height:18px;";
+        scopeText.style.cssText = "color:var(--trellis-surface-ink,#374151);margin-bottom:8px;line-height:18px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         scopeText.textContent = titleCaseScopeType(scope.type) + ": " + scope.label;
         const preset = makePresetSelect(currentRequest && currentRequest.requestedPreset || "gardener", function () { });
         preset.style.marginBottom = "8px";
         const note = makeTextArea("Optional note");
         note.value = currentRequest && currentRequest.status === "pending" ? currentRequest.note : "";
         const status = document.createElement("div");
-        status.style.cssText = "min-height:18px;color:#4B5563;margin:8px 0;";
+        status.style.cssText = "min-height:18px;color:var(--trellis-surface-muted,#4B5563);margin:8px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const actions = document.createElement("div");
         actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
         actions.appendChild(makeButton("Cancel", function () { closeAccessDialog(shell.overlay); }, "close")); // CHANGE: access-request cancellation uses the red outline.
@@ -4401,7 +4401,7 @@ Draw.loadPlugin(function (ui) {
         if (decisionStatusVisible && request.status === "denied") return;
         const status = document.createElement("div");
         status.className = "trellis-users-access-request-status";
-        status.style.cssText = "border:1px solid " + (request.status === "denied" ? "#FCA5A5" : "#FDE68A") + ";background:" + (request.status === "denied" ? "#FEF2F2" : "#FFFBEB") + ";color:#374151;border-radius:3px;padding:5px 6px;margin:6px 0;line-height:16px;";
+        status.style.cssText = "border:1px solid " + (request.status === "denied" ? "#FCA5A5" : "#FDE68A") + ";background:" + (request.status === "denied" ? "var(--trellis-red-soft,#FEF2F2)" : "var(--trellis-warning-soft,#FFFBEB)") + ";color:var(--trellis-surface-ink,#374151);border-radius:3px;padding:5px 6px;margin:6px 0;line-height:16px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         status.textContent = request.status === "denied" ? "Access request denied" : "Access request pending";
         status.textContent += " (" + presetLabel(request.requestedPreset) + ").";
         if (request.status === "denied" && request.decisionNote) status.textContent += " " + request.decisionNote;
@@ -4424,7 +4424,7 @@ Draw.loadPlugin(function (ui) {
         const approved = message.decision !== "denied";
         const status = document.createElement("div");
         status.className = "trellis-users-access-decision-status";
-        status.style.cssText = "border:1px solid " + (approved ? "#86EFAC" : "#FCA5A5") + ";background:" + (approved ? "#F0FDF4" : "#FEF2F2") + ";color:#374151;border-radius:3px;padding:5px 6px;margin:6px 0;line-height:16px;";
+        status.style.cssText = "border:1px solid " + (approved ? "#86EFAC" : "#FCA5A5") + ";background:" + (approved ? "var(--trellis-green-soft,#F0FDF4)" : "var(--trellis-red-soft,#FEF2F2)") + ";color:var(--trellis-surface-ink,#374151);border-radius:3px;padding:5px 6px;margin:6px 0;line-height:16px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         status.textContent = "Access " + (approved ? "approved" : "denied") + " (" + presetLabel(message.preset) + ").";
         if (message.note) status.textContent += " " + message.note;
         parent.appendChild(status);
@@ -4447,7 +4447,7 @@ Draw.loadPlugin(function (ui) {
             const responses = listAccessMessages(options);
             if (!requests.length && !responses.length && !referenceCount) { // CHANGE
                 const empty = document.createElement("div");
-                empty.style.cssText = "color:#6B7280;padding:8px 0;";
+                empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:8px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 empty.textContent = "No messages.";
                 list.appendChild(empty);
                 return;
@@ -4462,20 +4462,20 @@ Draw.loadPlugin(function (ui) {
                     const row = document.createElement("div");
                     row.className = "trellis-users-message-row";
                     row.setAttribute("data-trellis-users-request-id", request.id);
-                    row.style.cssText = "border-top:1px solid #E5E7EB;padding:10px 0;";
+                    row.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding:10px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     const head = document.createElement("div");
                     head.style.cssText = "font-weight:700;margin-bottom:4px;";
                     head.textContent = request.requesterName + " requested " + presetLabel(request.requestedPreset) + " access";
                     const scope = document.createElement("div");
-                    scope.style.cssText = "color:#374151;margin-bottom:4px;";
+                    scope.style.cssText = "color:var(--trellis-surface-ink,#374151);margin-bottom:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     scope.textContent = titleCaseScopeType(request.scopeType) + ": " + request.scopeLabel;
                     const note = document.createElement("div");
-                    note.style.cssText = "color:#6B7280;margin-bottom:6px;white-space:pre-wrap;";
+                    note.style.cssText = "color:var(--trellis-surface-muted,#6B7280);margin-bottom:6px;white-space:pre-wrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     note.textContent = request.note || "No note.";
                     const preset = makePresetSelect(request.requestedPreset, function () { });
                     const decisionNote = makeTextArea("Optional response note");
                     const status = document.createElement("div");
-                    status.style.cssText = "min-height:16px;color:#4B5563;margin-top:6px;";
+                    status.style.cssText = "min-height:16px;color:var(--trellis-surface-muted,#4B5563);margin-top:6px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     const actions = document.createElement("div");
                     actions.style.cssText = "display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:start;";
                     actions.appendChild(preset);
@@ -4508,18 +4508,18 @@ Draw.loadPlugin(function (ui) {
                     const row = document.createElement("div");
                     row.className = "trellis-users-response-message-row";
                     row.setAttribute("data-trellis-users-message-id", message.id);
-                    row.style.cssText = "border-top:1px solid #E5E7EB;padding:10px 0;";
+                    row.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding:10px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     const head = document.createElement("div");
                     head.style.cssText = "font-weight:700;margin-bottom:4px;";
                     head.textContent = "Access " + (message.decision === "denied" ? "denied" : "approved") + " for " + presetLabel(message.preset);
                     const scope = document.createElement("div");
-                    scope.style.cssText = "color:#374151;margin-bottom:4px;";
+                    scope.style.cssText = "color:var(--trellis-surface-ink,#374151);margin-bottom:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     scope.textContent = titleCaseScopeType(message.scopeType) + ": " + message.scopeLabel + (message.scopeMissing ? " (unavailable)" : "");
                     const reviewer = document.createElement("div");
-                    reviewer.style.cssText = "color:#6B7280;margin-bottom:4px;";
+                    reviewer.style.cssText = "color:var(--trellis-surface-muted,#6B7280);margin-bottom:4px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     reviewer.textContent = message.reviewerName ? "Reviewed by " + message.reviewerName + "." : "Reviewer unavailable.";
                     const note = document.createElement("div");
-                    note.style.cssText = "color:#6B7280;margin-bottom:6px;white-space:pre-wrap;";
+                    note.style.cssText = "color:var(--trellis-surface-muted,#6B7280);margin-bottom:6px;white-space:pre-wrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     note.textContent = message.note || "No response note.";
                     const actions = document.createElement("div");
                     actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
@@ -4555,14 +4555,14 @@ Draw.loadPlugin(function (ui) {
         const cell = selectedCell();
         if (!cell || cell === model.getRoot()) {
             const empty = document.createElement("div");
-            empty.style.cssText = "border-top:1px solid #E5E7EB;padding-top:8px;color:#6B7280;";
+            empty.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;color:var(--trellis-surface-muted,#6B7280);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             empty.textContent = "Select a module, garden bed, or task board to manage access.";
             parent.appendChild(empty);
             return;
         }
         const summary = getAccessSummary(cell);
         const box = document.createElement("div");
-        box.style.cssText = "border-top:1px solid #E5E7EB;padding-top:8px;margin-top:8px;";
+        box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;margin-top:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         box.dataset.trellisSurface = 'section'; box.style.borderTop = ''; // NEW: shared surface hierarchy.
         const title = document.createElement("div");
         title.textContent = "Selected access";
@@ -4573,7 +4573,7 @@ Draw.loadPlugin(function (ui) {
         appendScopeSummary(box, summaries);
         if (summaries.length > 1) {
             const multi = document.createElement("div");
-            multi.style.cssText = "color:#6B7280;margin:4px 0;";
+            multi.style.cssText = "color:var(--trellis-surface-muted,#6B7280);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             multi.textContent = "Access editor is hidden while multiple scopes are selected.";
             box.appendChild(multi);
             parent.appendChild(box);
@@ -4581,23 +4581,23 @@ Draw.loadPlugin(function (ui) {
         }
         const owner = userById(summary.ownerUserId);
         const ownerText = document.createElement("div");
-        ownerText.style.cssText = "color:#4B5563;margin:4px 0;";
+        ownerText.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         ownerText.textContent = "Owner: " + (owner ? owner.name : (summary.ownerUserId || "none"));
         box.appendChild(ownerText);
         if (!summary.canManageScopeGrants) {
             const caps = document.createElement("div");
-            caps.style.cssText = "color:#4B5563;margin:4px 0;";
+            caps.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             caps.textContent = "Your effective access: " + (hasEffectiveAccessForSummary(summary) ? effectiveAccessDisplayLabel(summary) : "None");
             box.appendChild(caps);
             if (summary.inheritedAccessSource) {
                 const inherited = document.createElement("div");
-                inherited.style.cssText = "color:#2563EB;margin:4px 0;";
+                inherited.style.cssText = "color:var(--trellis-blue,#2563EB);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 inherited.textContent = inheritedLabel(summary.inheritedAccessSource, summary.inheritedAccessGrant);
                 box.appendChild(inherited);
             }
             const decisionStatusVisible = appendRequesterAccessDecisionStatus(box, cell);
             const denied = document.createElement("div");
-            denied.style.color = "#6B7280";
+            denied.style.color = "var(--trellis-surface-muted,#6B7280)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             denied.textContent = selectedAccessDetailText(summary);
             box.appendChild(denied);
             if (!summary.canEdit) {
@@ -4627,7 +4627,7 @@ Draw.loadPlugin(function (ui) {
         }
         if (isRoleCard(cell)) {
             const roleLink = document.createElement("div");
-            roleLink.style.cssText = "border:1px solid #E5E7EB;border-radius:4px;padding:6px;margin:6px 0;";
+            roleLink.style.cssText = "border:1px solid var(--trellis-surface-border,#E5E7EB);border-radius:4px;padding:6px;margin:6px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const label = document.createElement("div");
             label.textContent = "Linked Trellis user";
             label.style.cssText = "font-weight:700;margin-bottom:4px;";
@@ -4660,7 +4660,7 @@ Draw.loadPlugin(function (ui) {
                 const primary = parentOf(cell); // NEW
                 teams.forEach(function (teamCell) { // NEW
                     const label = document.createElement("label"); // NEW
-                    label.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;color:" + (teamCell === primary ? "#6B7280" : "#111827") + ";"; // NEW
+                    label.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;color:" + (teamCell === primary ? "var(--trellis-surface-muted,#6B7280)" : "var(--trellis-surface-ink,#111827)") + ";"; // NEW
                     const input = document.createElement("input"); // NEW
                     input.type = "checkbox"; // NEW
                     input.checked = teamCell === primary || (hasLink(cell, cellId(teamCell)) && hasLink(teamCell, cellId(cell))); // NEW
@@ -4674,12 +4674,12 @@ Draw.loadPlugin(function (ui) {
             box.appendChild(roleLink);
         }
         const caps = document.createElement("div");
-        caps.style.cssText = "color:#4B5563;margin:4px 0;";
+        caps.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         caps.textContent = "Your effective access: " + effectiveAccessLabel(summary.effectiveCapabilities);
         box.appendChild(caps);
         if (summary.inheritedAccessSource) {
             const inherited = document.createElement("div");
-            inherited.style.cssText = "color:#2563EB;margin:4px 0;";
+            inherited.style.cssText = "color:var(--trellis-blue,#2563EB);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             inherited.textContent = inheritedLabel(summary.inheritedAccessSource, summary.inheritedAccessGrant);
             box.appendChild(inherited);
         }
@@ -4688,13 +4688,13 @@ Draw.loadPlugin(function (ui) {
         const hiddenGrantCount = grantUsers.filter(function (user) { return summary.directUserIds.indexOf(user.id) >= 0 && !userMatchesPeopleFilter(user); }).length;
         if (hiddenGrantCount) {
             const hidden = document.createElement("div");
-            hidden.style.cssText = "color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:3px;padding:4px 6px;margin:6px 0;";
+            hidden.style.cssText = "color:var(--trellis-warning,#92400E);background:var(--trellis-warning-soft,#FFFBEB);border:1px solid #FDE68A;border-radius:3px;padding:4px 6px;margin:6px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             hidden.textContent = hiddenGrantCount + " granted " + (hiddenGrantCount === 1 ? "user is" : "users are") + " hidden by the current filter.";
             box.appendChild(hidden);
         }
         if (!visibleGrantUsers.length) {
             const empty = document.createElement("div");
-            empty.style.cssText = "color:#6B7280;padding:6px 0;border-top:1px solid #F3F4F6;";
+            empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:6px 0;border-top:1px solid var(--trellis-surface-border,#F3F4F6);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             empty.textContent = "No access rows match the current filter.";
             box.appendChild(empty);
         }
@@ -4706,7 +4706,7 @@ Draw.loadPlugin(function (ui) {
             const row = document.createElement("div");
             row.className = "trellis-users-access-row";
             row.setAttribute("data-trellis-users-user-id", user.id);
-            row.style.cssText = "border-top:1px solid #F3F4F6;padding:6px 0;";
+            row.style.cssText = "border-top:1px solid var(--trellis-surface-border,#F3F4F6);padding:6px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const head = document.createElement("div");
             head.style.cssText = "display:grid;grid-template-columns:minmax(70px,1fr) 130px auto;gap:6px;align-items:center;";
             const name = document.createElement("div");
@@ -4999,12 +4999,12 @@ Draw.loadPlugin(function (ui) {
         const box = document.createElement("div"); // NEW
         box.className = "trellis-team-permission-subject-picker"; // NEW
         box.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-        box.style.cssText = "border-bottom:1px solid #E5E7EB;padding-bottom:8px;margin-bottom:8px;"; // NEW
+        box.style.cssText = "border-bottom:1px solid var(--trellis-surface-border,#E5E7EB);padding-bottom:8px;margin-bottom:8px;"; // NEW
         const title = document.createElement("div"); // NEW
         title.textContent = "Subjects"; // NEW
         title.style.cssText = "font-weight:700;margin-bottom:4px;"; // NEW
         box.appendChild(title); // NEW
-        if (!subjects.length) { const empty = document.createElement("div"); empty.textContent = "No teams or role cards in this team module."; empty.style.color = "#6B7280"; box.appendChild(empty); } // NEW
+        if (!subjects.length) { const empty = document.createElement("div"); empty.textContent = "No teams or role cards in this team module."; empty.style.color = "var(--trellis-surface-muted,#6B7280)"; box.appendChild(empty); } // NEW
         subjects.forEach(function (subject) { // NEW
             const label = document.createElement("label"); // NEW
             label.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;"; // NEW
@@ -5029,7 +5029,7 @@ Draw.loadPlugin(function (ui) {
         const popover = document.createElement("div"); // NEW
         popover.className = "trellis-team-permission-tree-popover"; // NEW
         popover.setAttribute("role", "dialog"); // NEW
-        popover.style.cssText = "display:block;margin-top:6px;max-height:320px;overflow:auto;border:1px solid #CBD5E1;border-radius:4px;background:#fff;padding:6px;"; // NEW
+        popover.style.cssText = "display:block;margin-top:6px;max-height:320px;overflow:auto;border:1px solid var(--trellis-surface-border,#CBD5E1);border-radius:4px;background:var(--trellis-surface-base,#fff);padding:6px;"; // NEW
         const search = makeInput("search", "Search scopes"); // NEW
         search.className = "trellis-team-permission-search"; // NEW
         search.style.cssText = "box-sizing:border-box;width:100%;margin-bottom:6px;padding:4px 6px;font:12px Arial,sans-serif;"; // NEW
@@ -5039,7 +5039,7 @@ Draw.loadPlugin(function (ui) {
         function draw() { // NEW
             clearNode(list); // NEW
             const query = String(search.value || "").trim().toLowerCase(); // NEW
-            if (!groups.length) { const empty = document.createElement("div"); empty.textContent = "No linked neighbor modules. Link this team module to garden, task, or roadmap modules first."; empty.style.color = "#6B7280"; list.appendChild(empty); return; } // NEW
+            if (!groups.length) { const empty = document.createElement("div"); empty.textContent = "No linked neighbor modules. Link this team module to garden, task, or roadmap modules first."; empty.style.color = "var(--trellis-surface-muted,#6B7280)"; list.appendChild(empty); return; } // NEW
             groups.forEach(function (group) { // NEW
                 const key = cellId(group.moduleCell); // NEW
                 const visibleScopes = group.scopes.filter(function (scope) { return !query || cellDisplayLabel(scope, eligibleScopeType(scope)).toLowerCase().indexOf(query) >= 0; }); // NEW
@@ -5049,7 +5049,7 @@ Draw.loadPlugin(function (ui) {
                 header.textContent = (teamPermissionCollapsed.has(key) ? "> " : "v ") + cellDisplayLabel(group.moduleCell, "Module") + " (" + visibleScopes.length + ")"; // NEW
                 header.setAttribute("aria-expanded", teamPermissionCollapsed.has(key) ? "false" : "true"); // NEW
                 header.title = (teamPermissionCollapsed.has(key) ? "Expand permission scopes for " : "Collapse permission scopes for ") + cellDisplayLabel(group.moduleCell, "Module"); // CHANGE
-                header.style.cssText = "display:block;width:100%;text-align:left;border:0;background:#F8FAFC;color:#111827;font-weight:700;padding:4px 6px;margin-top:4px;"; // NEW
+                header.style.cssText = "display:block;width:100%;text-align:left;border:0;background:var(--trellis-surface-inset,#F8FAFC);color:var(--trellis-surface-ink,#111827);font-weight:700;padding:4px 6px;margin-top:4px;"; // NEW
                 header.addEventListener("click", function () { if (teamPermissionCollapsed.has(key)) teamPermissionCollapsed.delete(key); else teamPermissionCollapsed.add(key); draw(); }); // NEW
                 list.appendChild(header); // NEW
                 if (teamPermissionCollapsed.has(key) && !query) return; // NEW
@@ -5057,7 +5057,7 @@ Draw.loadPlugin(function (ui) {
                     const row = document.createElement("div"); // NEW
                     row.className = "trellis-team-permission-scope-row"; // NEW
                     row.setAttribute("data-scope-id", cellId(scope)); // NEW
-                    row.style.cssText = "display:grid;grid-template-columns:auto minmax(120px,1fr) auto;gap:8px;align-items:center;border-top:1px solid #F3F4F6;padding:5px 2px 5px " + (scope === group.moduleCell ? "6px" : "18px") + ";"; // CHANGE
+                    row.style.cssText = "display:grid;grid-template-columns:auto minmax(120px,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--trellis-surface-border,#F3F4F6);padding:5px 2px 5px " + (scope === group.moduleCell ? "6px" : "18px") + ";"; // CHANGE
                     const check = document.createElement("input"); // NEW
                     check.type = "checkbox"; // NEW
                     check.checked = !!(teamPermissionMode && teamPermissionMode.scopeIds && teamPermissionMode.scopeIds.has(cellId(scope))); // NEW
@@ -5109,12 +5109,12 @@ Draw.loadPlugin(function (ui) {
                 const badge = document.createElement("div"); // NEW
                 badge.className = "trellis-team-permission-badge"; // NEW
                 badge.setAttribute("data-scope-id", cellId(scope)); // NEW
-                badge.style.cssText = "position:absolute;left:" + Math.round(rect.left + 6) + "px;top:" + Math.round(rect.top + 6) + "px;pointer-events:auto;background:#FFFFFF;border:1px solid #2563EB;color:#1D4ED8;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.16);padding:3px 5px;font:11px Arial,sans-serif;"; // NEW
+                badge.style.cssText = "position:absolute;left:" + Math.round(rect.left + 6) + "px;top:" + Math.round(rect.top + 6) + "px;pointer-events:auto;background:var(--trellis-surface-base,#FFFFFF);border:1px solid var(--trellis-blue-border,#2563EB);color:var(--trellis-blue,#1D4ED8);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.16);padding:3px 5px;font:11px Arial,sans-serif;"; // NEW
                 badge.title = titleCaseScopeType(eligibleScopeType(scope)) + " - Access: " + subjectPresetDisplay(scope, subjects); // CHANGE
                 badge.addEventListener("click", function (evt) { if (evt) evt.stopPropagation(); if (!eventInPermissionBadgeControls(evt)) selectPermissionScope(scope); }); // CHANGE
                 const typeLabel = document.createElement("div"); // NEW
                 typeLabel.textContent = titleCaseScopeType(eligibleScopeType(scope)); // NEW
-                typeLabel.style.cssText = "font-weight:700;color:#111827;"; // NEW
+                typeLabel.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#111827);"; // NEW
                 badge.appendChild(typeLabel); // NEW
                 const label = document.createElement("div"); // NEW
                 label.textContent = "Access: " + subjectPresetDisplay(scope, subjects); // CHANGE
@@ -5138,7 +5138,7 @@ Draw.loadPlugin(function (ui) {
             teamPermissionOverlay = document.createElement("div"); // NEW
             teamPermissionOverlay.className = "trellis-team-permission-overlay"; // NEW
             teamPermissionOverlay.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
-            teamPermissionOverlay.style.cssText = "position:fixed;right:16px;top:72px;z-index:" + USERS_UI_LAYER_Z + ";width:440px;max-width:calc(100vw - 32px);max-height:calc(100vh - 96px);overflow:auto;background:#fff;border:1px solid #111;border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:10px;box-sizing:border-box;font:12px Arial,sans-serif;"; // NEW
+            teamPermissionOverlay.style.cssText = "position:fixed;right:16px;top:72px;z-index:" + USERS_UI_LAYER_Z + ";width:440px;max-width:calc(100vw - 32px);max-height:calc(100vh - 96px);overflow:auto;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:10px;box-sizing:border-box;font:12px Arial,sans-serif;"; // NEW
             (document.body || graph.container).appendChild(teamPermissionOverlay); // NEW
         } // NEW
         clearNode(teamPermissionOverlay); // NEW

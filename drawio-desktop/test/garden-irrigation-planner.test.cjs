@@ -380,8 +380,8 @@ function assertTableHeadersLeftAligned(root, selector, expectedPadding, borderKi
         assert.equal(th.style.textAlign, "left"); // NEW
         assert.equal(th.style.verticalAlign, "top"); // NEW
         assert.equal(th.style.padding, expectedPadding); // NEW
-        if (borderKind === "full") { assert.equal(th.style.borderTopWidth, "1px"); assert.equal(th.style.borderTopStyle, "solid"); } // NEW
-        if (borderKind === "bottom") { assert.equal(th.style.borderBottomWidth, "1px"); assert.equal(th.style.borderBottomStyle, "solid"); } // NEW
+        if (borderKind === "full") assert.match(th.style.border, /^1px solid /); // CHANGE: jsdom retains var() border shorthands without expanding their longhands.
+        if (borderKind === "bottom") assert.match(th.style.borderBottom, /^1px solid /); // CHANGE
     }); // NEW
 } // NEW
 
@@ -2242,8 +2242,8 @@ test("Add Part groups global options and creates one undoable unconnected assemb
     assert.match(graph.container.textContent, /Add Part/);
     const header = irrigationHeader(graph.container);
     assert.deepEqual(buttonTexts(header), ["Build", "Analysis", "BOM", "Catalog", "Exit"]); // CHANGE
-    assert.match(buttonByText(header, "BOM").getAttribute("style"), /border:\s*1px solid (?:#2563eb|rgb\(37,\s*99,\s*235\))/);
-    assert.match(buttonByText(header, "Catalog").getAttribute("style"), /border:\s*1px solid (?:#2563eb|rgb\(37,\s*99,\s*235\))/);
+    assert.match(buttonByText(header, "BOM").getAttribute("style"), /border:\s*1px solid (?:var\(--trellis-(?:button-border|blue-border),#2563eb\)|#2563eb|rgb\(37,\s*99,\s*235\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
+    assert.match(buttonByText(header, "Catalog").getAttribute("style"), /border:\s*1px solid (?:var\(--trellis-(?:button-border|blue-border),#2563eb\)|#2563eb|rgb\(37,\s*99,\s*235\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
     assert.equal(hudSectionTitles(graph.container).includes("Tools"), false);
     graph.fireMouseMove(360, 220);
     model.completedEdits = []; // NEW
@@ -2305,7 +2305,7 @@ test("selected inner assembly parts expose contextual bottom delete action", () 
     graph.setSelectionCell(assembly);
     assert.equal(buttonTexts(graph.container).includes("Delete Part"), false);
     assert.equal(dangerButton(graph.container).textContent.trim(), "Delete Assembly");
-    assert.match(dangerButton(graph.container).getAttribute("style") || "", /background:\s*(?:#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
+    assert.match(dangerButton(graph.container).getAttribute("style") || "", /background:\s*(?:var\(--trellis-(?:button-border|button-background|red-border),#b91c1c\)|#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
     graph.setSelectionCell(partCell);
     const buttons = buttonTexts(graph.container);
     assert.equal(buttons.includes("Delete Part"), true);
@@ -4256,9 +4256,9 @@ test("bed assemblies sync to linked beds, apply templates, and assembly reports 
     const zoneSection = Array.from(graph.container.querySelectorAll(".trellis-irrigation-hud-section")).find(section => (section.querySelector(".trellis-irrigation-hud-section-title") || {}).textContent === "Zone");
     assert.ok(zoneSection, "Missing Zone section");
     assert.deepEqual(buttonTexts(zoneSection), ["Edit Zones", "Reset Zone"]);
-    assert.match(Array.from(zoneSection.querySelectorAll("button")).find(button => button.textContent === "Edit Zones").getAttribute("style") || "", /border:\s*1px solid (?:#2563eb|rgb\(37,\s*99,\s*235\))/);
-    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /border:\s*1px solid (?:#b91c1c|rgb\(185,\s*28,\s*28\))/);
-    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /background:\s*(?:#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
+    assert.match(Array.from(zoneSection.querySelectorAll("button")).find(button => button.textContent === "Edit Zones").getAttribute("style") || "", /border:\s*1px solid (?:var\(--trellis-(?:button-border|blue-border),#2563eb\)|#2563eb|rgb\(37,\s*99,\s*235\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
+    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /border:\s*1px solid (?:var\(--trellis-(?:button-border|button-background|red-border),#b91c1c\)|#b91c1c|rgb\(185,\s*28,\s*28\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
+    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /background:\s*(?:var\(--trellis-(?:button-border|button-background|red-border),#b91c1c\)|#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
     assert.equal(Array.from(zoneSection.querySelectorAll(".trellis-irrigation-hud-section-title")).some(node => node.textContent === "Manage"), false);
     assert.equal(graph.container.querySelectorAll(".trellis-irrigation-connection-row").length, 0);
     const bedLabels = Array.from(graph.container.querySelectorAll("label")).map(label => label.textContent);

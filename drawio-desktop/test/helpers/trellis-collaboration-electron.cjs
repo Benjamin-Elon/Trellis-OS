@@ -7,7 +7,7 @@ app.setPath('userData', fs.mkdtempSync(path.join(require('node:os').tmpdir(), 't
 const project = path.resolve(__dirname, '../..'), output = path.join(project, '.test-artifacts', 'collaboration'); // NEW
 fs.mkdirSync(output, { recursive: true }); // NEW
 async function click(win, label) { // NEW
-    const point = await win.webContents.executeJavaScript(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}); if (!b) throw new Error('Missing button: ' + ${JSON.stringify(label)} + '; available: ' + [...document.querySelectorAll('button')].map(button=>button.textContent).join(', ')); const r = b.getBoundingClientRect(); return {x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2)}; })()`); // CHANGE: report the actual missing status control when native assertions fail.
+    const point = await win.webContents.executeJavaScript(`(() => { const b = [...document.querySelectorAll('button,summary')].find(b => b.textContent === ${JSON.stringify(label)}); if (!b) throw new Error('Missing control: ' + ${JSON.stringify(label)} + '; available: ' + [...document.querySelectorAll('button,summary')].map(button=>button.textContent).join(', ')); const r = b.getBoundingClientRect(); return {x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2)}; })()`); // CHANGE: exercise native disclosure activation as well as button actions.
     win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point }); // NEW
     await new Promise(resolve => setTimeout(resolve, 50)); // NEW
 } // NEW
@@ -25,10 +25,10 @@ app.whenReady().then(async () => { // NEW
             window.calls = []; window.editorEvents = 0;
             const xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
             const info = { managed: true, ok: true, protocolVersion: window.TrellisSyncContract.garden, shareId: 'garden', diagramId: 'diagram', diagramPath: 'C:/test/Garden.drawio', folderLabel: 'Community garden', deviceId: 'local' }; // CHANGE: exercise the supported production protocol.
-            const state = { ...info, state: 'upToDate', connectedCollaborators: 1, collaborators: [{id:'alice', name:'Alice'}], collaboration: { holds:[{key:JSON.stringify(['','planting']), userId:'alice', name:'Alice', sessionId:'remote', expiresAt:Date.now()+300000}], presence:[], recoveries:[] } };
+            const state = { ...info, state: 'upToDate', connectedCollaborators: 1, collaborators: [{id:'alice', name:'Alice'}], collaboration: { sessions:[{userId:'alice',sessionId:'remote',deviceId:'peer',online:true}], holds:[{key:JSON.stringify(['','planting']), userId:'alice', name:'Alice', sessionId:'remote', expiresAt:Date.now()+300000}], presence:[], recoveries:[] } }; // CHANGE: the people list follows live sessions even when a person has an editing hold.
             const file = { data:xml, fileObject:{path:info.diagramPath}, getTitle:()=> 'Community garden.drawio', isModified:()=>false, setModified(){}, save(_r,done){done();}, fileSaved(_x,_d,done){done();} };
             const graph = {container:document.getElementById('graph'), getDefaultParent:()=>({getAttribute:()=> 'diagram'}), getModel:()=>({getCell:id=>id==='planting'? {id,label:'Planting A',getAttribute:k=>k==='label'?'Planting A':null}:null}), view:{getState:()=>({x:50,y:50,width:240,height:160})}, getSelectionCells:()=>[], refresh(){}};
-            window.Trellis={users:{getCurrentUser:()=>({id:'admin'}), isAdmin:()=>true, listUsers:()=>[{id:'alice',name:'Alice',email:'alice@example.org'}]},history:{getDiagramId:()=> 'diagram'}};
+            window.Trellis={users:{getCurrentUser:()=>({id:'admin',name:'Benny'}), isAdmin:()=>true, listUsers:()=>[{id:'alice',name:'Alice',email:'alice@example.org'}]},history:{getDiagramId:()=> 'diagram'}}; // CHANGE
             window.trellisShare={setContext:async()=>{}, getStatus:async()=>({canvases:[state]}),getSyncthingShareInfo:async()=>info,importHistory:async()=>({entries:[]}), onStatus:callback=>{window.fireStatus=callback;}, listRequests:async()=>({members:[],requests:[]}), createDeviceInvite:async()=>({block:'INVITATION',email:'alice@example.org'}), collaborationAction:async payload=>{window.calls.push(payload);if(payload.kind==='archive-page')return {ok:true,epoch:'current',periods:[{epoch:'current',deviceId:'local',current:true}],records:payload.before?[]:[{id:'<img src=x onerror=alert(1)>',kind:'save',userId:'alice',deviceId:'author-device',acceptedAt:1000}],next:payload.before?null:1,...(payload.before?{unavailable:1}:{}),collaboration:state.collaboration};return {ok:true,xml,collaboration:state.collaboration};}}; // CHANGE: explicit archive pages include an inert hostile label and an unavailable record.
             window.ui={editor:{graph,setStatus(){},addListener(){}},getCurrentFile:()=>file,getFileData:()=>xml,watchFile:async()=>{},menus:{get:()=>null},actions:{addAction:()=>({})}};
             window.Draw={loadPlugin:fn=>fn(window.ui)};
@@ -38,15 +38,16 @@ app.whenReady().then(async () => { // NEW
             window.Trellis.sharing.showSharingDialog(); return null; } catch (error) { return error.stack; } })()
         `); if (setupResult) throw new Error(setupResult); // NEW
         await new Promise(resolve => setTimeout(resolve, 120)); // NEW
-        assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').getAttribute('aria-label')"), 'Canvas collaboration'); // NEW
+        assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').getAttribute('aria-label')"), 'Garden project collaboration'); // CHANGE
+        assert.deepEqual(await win.webContents.executeJavaScript("({count:document.querySelector('[data-canvas-people-count]').textContent,names:[...document.querySelectorAll('[data-canvas-people] li')].map(row=>row.textContent),management:document.querySelector('[data-sync-management]').open,advanced:document.querySelector('[data-sync-advanced]').open})"), { count: '2 people in this canvas', names: ['Benny (you)', 'Alice'], management: false, advanced: false }); // CHANGE
         fs.writeFileSync(path.join(output, 'overview.png'), (await win.webContents.capturePage()).toPNG()); // NEW
-        assert.equal(await win.webContents.executeJavaScript("calls.some(call=>call.kind==='archive-page')"), false); await click(win, 'Browse collaboration archive'); // NEW
+        assert.equal(await win.webContents.executeJavaScript("calls.some(call=>call.kind==='archive-page')"), false); await click(win, 'Manage syncing'); await click(win, 'Advanced'); await click(win, 'Browse collaboration archive'); // CHANGE
         assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').getAttribute('aria-label')"), 'Collaboration archive'); // NEW
         assert.equal(await win.webContents.executeJavaScript("document.querySelectorAll('[role=dialog] img').length"), 0); assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').textContent.includes('<img src=x onerror=alert(1)>')"), true); // NEW
         await click(win, 'Older entries'); assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').textContent.includes('An archived entry is unavailable')"), true); // NEW
         assert.deepEqual(await win.webContents.executeJavaScript("calls.filter(call=>call.kind==='archive-page').map(call=>({limit:call.limit,before:call.before||null}))"), [{ limit: 30, before: null }, { limit: 30, before: 1 }]); // NEW
         fs.writeFileSync(path.join(output, 'archive.png'), (await win.webContents.capturePage()).toPNG()); await click(win, 'Back'); // NEW
-        await click(win, 'Approve a computer'); // NEW
+        await click(win, 'Manage syncing'); await click(win, 'Approve a computer'); // CHANGE
         await win.webContents.executeJavaScript("['mousedown','mouseup','click','keydown','keypress','keyup'].forEach(type=>document.addEventListener(type,e=>{window.editorEvents++;e.preventDefault();document.getElementById('graph').focus();})); document.querySelector('textarea').focus();"); // NEW
         win.webContents.focus(); // NEW: hidden native fixtures must explicitly focus their web contents before keyboard injection.
         for (const character of 'approval-reply') win.webContents.sendInputEvent({ type: 'char', keyCode: character }); // NEW
@@ -57,7 +58,8 @@ app.whenReady().then(async () => { // NEW
         win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await new Promise(resolve => setTimeout(resolve, 50)); // NEW
         assert.equal(await win.webContents.executeJavaScript("!!document.querySelector('.trellis-collaboration-dialog')"), false); // NEW
         const badgeStyle = await win.webContents.executeJavaScript("(()=>{const b=document.querySelector('[data-object-key]');b.dispatchEvent(new MouseEvent('mouseenter'));b.focus();const s=getComputedStyle(b);return{background:s.backgroundColor,opacity:s.opacity,color:s.color,border:s.borderTopColor,title:b.hasAttribute('title'),open:!!document.querySelector('[aria-label=\"Activity for Planting A\"]')}})()"); // CHANGE
-        assert.deepEqual(badgeStyle, { background: 'rgba(255, 255, 255, 0.5)', opacity: '1', color: 'rgb(29, 78, 216)', border: 'rgb(37, 99, 235)', title: false, open: false }); // CHANGE
+        assert.match(badgeStyle.background, /^(?:rgba\(255, 255, 255, 0\.5\)|color\(srgb 1 1 1 \/ 0\.5\))$/); // CHANGE: Chromium can serialize the same color-mix fill in either equivalent color notation.
+        assert.deepEqual({ ...badgeStyle, background: undefined }, { background: undefined, opacity: '1', color: 'rgb(29, 78, 216)', border: 'rgb(37, 99, 235)', title: false, open: false }); // CHANGE
         for (const keyCode of ['Enter', 'Space']) { // CHANGE: verify actual Chromium button activation, including Space's character event.
             win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); // CHANGE
             win.webContents.sendInputEvent({ type: 'char', keyCode: keyCode === 'Enter' ? '\r' : ' ' }); // CHANGE
@@ -69,6 +71,7 @@ app.whenReady().then(async () => { // NEW
         } // CHANGE
         await click(win, 'Alice · editing'); // CHANGE
         assert.equal(await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('[aria-label=\"Activity for Planting A\"]')).zIndex"), '10030', 'First badge click opens top-layer details'); // CHANGE
+        assert.match(await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('[aria-label=\"Activity for Planting A\"]')).backgroundColor"), /^rgb\(\d+, \d+, \d+\)$/, 'Object details retain an opaque theme surface'); // CHANGE: evaluate CSS variables in Chromium rather than JSDOM.
         await click(win, 'Alice · editing'); // CHANGE
         assert.equal(await win.webContents.executeJavaScript("!!document.querySelector('[aria-label=\"Activity for Planting A\"]')"), false, 'A second badge click closes details'); // CHANGE
         await click(win, 'Alice · editing'); // CHANGE

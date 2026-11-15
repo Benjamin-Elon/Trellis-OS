@@ -88,6 +88,94 @@ async function verifyWorkspaceHandleLayering(win, run, settle, mouse) { // NEW
     assert.deepEqual(await run('errors'), []); // NEW
 } // NEW
 
+/** Send native input to the existing control while an observed change refreshes the guide. */ // NEW
+async function verifyRefreshInput(win, run, mouse) { // CHANGE
+    const settleTimers = () => run('new Promise(resolve=>setTimeout(resolve,75))'); // NEW: an open native popup can pause animation frames.
+    const input = async (keyCode, modifiers = []) => { // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); // CHANGE
+        await settleTimers(); // CHANGE
+    }; // NEW
+    const refresh = "graph.container.style.opacity=graph.container.style.opacity==='0.99'?'1':'0.99'"; // NEW
+    const control = key => JSON.stringify('.trellis-quickstart-card [data-quickstart-focus="' + key + '"]'); // NEW
+    async function press(key) { // NEW
+        const point = await run(`(()=>{ // NEW
+            window.pressedControl=document.querySelector(${control(key)}); // NEW
+            const box=pressedControl.getBoundingClientRect(),x=Math.round(box.left+box.width/2),y=Math.round(box.top+box.height/2); // NEW
+            return {x,y,hit:document.elementFromPoint(x,y)?.closest('button,select')===pressedControl}; // NEW
+        })()`); // NEW
+        assert.equal(point.hit, true, key + ' must receive the press'); // NEW
+        mouse('mouseDown', point.x, point.y); await settleTimers(); // CHANGE
+        return point; // NEW
+    } // NEW
+    async function clickThroughRefresh(key, mutation = refresh) { // NEW
+        const { x, y } = await press(key); // NEW
+        await run("window.nativeClicks=0;pressedControl.addEventListener('click',event=>{if(event.isTrusted)nativeClicks++;},{once:true});" + mutation + ';void 0'); await settleTimers(); // CHANGE
+        const release = await run(`({connected:pressedControl.isConnected,hit:document.elementFromPoint(${x},${y})?.closest('button,select')===pressedControl})`); // NEW
+        mouse('mouseUp', x, y); await settleTimers(); // CHANGE
+        const clicks = await run('nativeClicks'); // NEW
+        assert.deepEqual({ ...release, clicks }, { connected: true, hit: true, clicks: 1 }, key + ' must receive the original click through refresh'); // CHANGE
+    } // NEW
+    async function selectThroughRefresh(label) { // CHANGE
+        console.log('Quickstart native dropdown: ' + label); // NEW
+        const { x, y } = await press('select:' + label); // NEW
+        mouse('mouseUp', x, y); await settleTimers(); // CHANGE
+        assert.equal(await run("document.activeElement===pressedControl&&pressedControl.matches(':open')"), true, label + ' opens from native input'); // CHANGE
+        await run("window.originalOption=pressedControl.options[1];window.selectionChanges=0;pressedControl.addEventListener('change',()=>selectionChanges++);" + refresh + ';void 0'); // NEW
+        await settleTimers(); // CHANGE
+        assert.equal(await run("pressedControl.isConnected&&document.activeElement===pressedControl&&pressedControl.options[1]===originalOption&&pressedControl.matches(':open')"), true, label + ' must keep its native popup open through refresh'); // CHANGE
+        await input('Down'); await input('Enter'); // NEW
+        assert.equal(await run("selectionChanges===1&&!pressedControl.matches(':open')"), true, label + ' commits one item from its open popup'); // CHANGE
+        await input('Down', ['alt']); // CHANGE: open the native picker with the Windows keyboard shortcut.
+        assert.equal(await run("pressedControl.matches(':open')"), true, label + ' opens from the keyboard'); // NEW
+        await input('Escape'); // NEW
+        assert.equal(await run("selectionChanges===1&&!pressedControl.matches(':open')"), true, label + ' Escape closes the popup without another change'); // CHANGE
+    } // NEW
+    async function collapseAndExpand() { // NEW
+        for (const collapsed of [true, false]) { // NEW
+            await clickThroughRefresh('button:Collapse'); // NEW: Expand uses the same header button.
+            assert.equal(await run('graph.__trellisQuickstart.getState().preferences.collapsed'), collapsed); // NEW
+        } // NEW
+    } // NEW
+    async function closeGuide() { // NEW
+        await clickThroughRefresh('button:Close'); // NEW
+        assert.equal(await run("document.querySelector('.trellis-quickstart-card')===null"), true); // NEW
+    } // NEW
+
+    const before = await run('snapshot()'); // NEW
+    console.log('Quickstart native refresh: startup offer'); // NEW
+    await collapseAndExpand(); // NEW
+    await closeGuide(); // NEW
+    await run("ui.editor.fireEvent(new mxEventObject('fileLoaded'))"); await settleTimers(); // NEW
+    await clickThroughRefresh('button:Start / Resume'); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getState().active'), true); // NEW
+    await selectThroughRefresh('Journey'); // CHANGE
+    assert.equal(await run('graph.__trellisQuickstart.getState().preferences.journey'), 'invitee'); // NEW
+    await input('Up'); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getState().preferences.journey'), 'creator'); // NEW
+    console.log('Quickstart native refresh: canvas actions'); // NEW
+    await clickThroughRefresh('plan'); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getState().progress.stage'), 'plan'); // NEW
+    await collapseAndExpand(); // CHANGE
+    await closeGuide(); // NEW
+    await run('graph.__trellisQuickstart.show()'); await settleTimers(); // NEW
+    await run(` // NEW
+        window.planDialog=document.createElement('section');planDialog.dataset.quickstartSurface='plan'; // NEW
+        planDialog.style.cssText='position:fixed;left:350px;top:70px;width:360px;height:450px;z-index:2000000000;background:white'; // NEW
+        graph.__trellisQuickstart.getState().preferences.workflowPositions.plan={x:-334,y:16}; // NEW
+        document.body.appendChild(planDialog);ui.dialog={container:planDialog};void 0; // NEW
+    `); await settleTimers(); // CHANGE
+    await selectThroughRefresh('Planning for'); // CHANGE
+    assert.equal(await run('graph.__trellisQuickstart.getState().progress.demand'), 'sales'); // NEW
+    await clickThroughRefresh('button:Next', "planDialog.dataset.quickstartCrop='new-crop'"); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getState().progress.positions.planGroup'), 'growing'); // NEW
+    await collapseAndExpand(); // CHANGE
+    const after = await run('snapshot()'); // NEW
+    assert.equal(after.xml, before.xml); assert.deepEqual(after.selection, before.selection); // NEW
+    await closeGuide(); // CHANGE
+    assert.deepEqual(await run('errors'), []); // NEW
+} // NEW
+
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Quickstart renderer: ' + event.message); }); // NEW: expose failures in the real workspace plugins.
@@ -116,10 +204,14 @@ app.whenReady().then(async () => { // NEW
         for (const name of ['js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
-        await run('graph.__trellisQuickstart.show()'); await settle(); // NEW
+        if (!process.argv.includes('--refresh-input')) await run('graph.__trellisQuickstart.show()'); // CHANGE: the input regression starts on the actual offer.
+        await settle(); // CHANGE
         if (process.argv.includes('--workspace-layering')) { // NEW: isolate pointer layering from independent narration and workflow checks.
             await verifyWorkspaceHandleLayering(win, run, settle, mouse); // NEW
             console.log('Native workspace handle layering checks passed'); // NEW
+        } else if (process.argv.includes('--refresh-input')) { // NEW
+            await verifyRefreshInput(win, run, mouse); // CHANGE
+            console.log('Native Quickstart refresh input checks passed'); // NEW
         } else { // NEW
         console.log('Quickstart native stage: canvas input'); // CHANGE
         const before = await run('snapshot()'); // NEW

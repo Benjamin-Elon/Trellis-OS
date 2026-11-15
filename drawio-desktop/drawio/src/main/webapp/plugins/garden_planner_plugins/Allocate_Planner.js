@@ -1606,7 +1606,7 @@ Draw.loadPlugin(function (ui) {
         function createHud(state) {
             const panel = document.createElement("div");
             panel.className = "trellis-allocate-hud trellis-surfaces"; // CHANGE: shared canvas and inset styling.
-            panel.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:" + HUD_Z + ";width:340px;max-width:calc(100vw - 36px);max-height:calc(100vh - 36px);overflow-y:auto;box-sizing:border-box;background:var(--trellis-surface-canvas,#fff);border:1px solid #c7c7cc;border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.18);font:12px Arial,sans-serif;color:#111827;padding:10px;display:flex;flex-direction:column;gap:8px;"; // CHANGE: additional readiness guidance cannot put Create outside a short viewport.
+            panel.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:" + HUD_Z + ";width:340px;max-width:calc(100vw - 36px);max-height:calc(100vh - 36px);overflow-y:auto;box-sizing:border-box;background:var(--trellis-surface-canvas,#fff);border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.18);font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);padding:10px;display:flex;flex-direction:column;gap:8px;"; // CHANGE: additional readiness guidance cannot put Create outside a short viewport.
             panel.dataset.trellisSurface = 'canvas'; // NEW: expose the neutral background between section surfaces.
             panel.innerHTML = "";
             (document.body || graph.container).appendChild(panel);
@@ -1720,7 +1720,7 @@ Draw.loadPlugin(function (ui) {
             panel.appendChild(header);
 
             const status = document.createElement("div");
-            status.style.cssText = "line-height:1.35;color:#374151;";
+            status.style.cssText = "line-height:1.35;color:var(--trellis-surface-ink,#374151);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             panel.appendChild(status);
 
             const openYearPlan = createButton("Open Year Plan", "open"); // CHANGE: keep navigation outside the hidden allocation controls.
@@ -1731,7 +1731,7 @@ Draw.loadPlugin(function (ui) {
             panel.appendChild(openYearPlan); // CHANGE
 
             const progress = document.createElement("div");
-            progress.style.cssText = "font-size:11px;line-height:1.3;color:#4b5563;";
+            progress.style.cssText = "font-size:11px;line-height:1.3;color:var(--trellis-surface-muted,#4b5563);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             panel.appendChild(progress);
 
             const weekRow = document.createElement("div");
@@ -1752,7 +1752,7 @@ Draw.loadPlugin(function (ui) {
             panel.appendChild(weekRow);
 
             const unresolvedBox = document.createElement("div");
-            unresolvedBox.style.cssText = "border:1px solid #fed7aa;border-radius:6px;background:#fff7ed;color:#92400e;padding:7px;display:flex;flex-direction:column;gap:3px;line-height:1.3;";
+            unresolvedBox.style.cssText = "border:1px solid #fed7aa;border-radius:6px;background:var(--trellis-surface-inset,#fff7ed);color:var(--trellis-warning,#92400e);padding:7px;display:flex;flex-direction:column;gap:3px;line-height:1.3;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             panel.appendChild(unresolvedBox);
 
             const cropSelect = document.createElement("select");
@@ -1771,7 +1771,7 @@ Draw.loadPlugin(function (ui) {
             panel.appendChild(cropSelect);
 
             const draftBox = document.createElement("div");
-            draftBox.style.cssText = "border:1px solid #e5e7eb;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;background:#f9fafb;";
+            draftBox.style.cssText = "border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;background:var(--trellis-surface-inset,#f9fafb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             draftBox.dataset.trellisSurface = 'inset'; draftBox.style.background = ''; draftBox.style.borderColor = ''; // NEW: shared surface hierarchy.
             panel.appendChild(draftBox);
 
@@ -2079,9 +2079,9 @@ Draw.loadPlugin(function (ui) {
             if (node.textContent !== modelValue.label) node.textContent = modelValue.label; // CHANGE
             node.title = modelValue.description || modelValue.label; node.setAttribute("aria-label", modelValue.label + ": " + (modelValue.description || "")); // CHANGE
             positionBedOverlayNode(state, node, bed);
-            node.style.border = modelValue.tone === "good" ? "1px solid #188038" : (modelValue.tone === "warn" ? "1px solid #d97706" : "1px solid #b91c1c");
-            node.style.background = modelValue.tone === "good" ? "#f0fff4" : (modelValue.tone === "warn" ? "#fffbeb" : "#fff7ed");
-            node.style.color = modelValue.tone === "good" ? "#166534" : "#92400e";
+            node.style.border = modelValue.tone === "good" ? "1px solid var(--trellis-green-border,#188038)" : (modelValue.tone === "warn" ? "1px solid #d97706" : "1px solid var(--trellis-red-border,#b91c1c)"); // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            node.style.background = modelValue.tone === "good" ? "var(--trellis-surface-inset,#f0fff4)" : (modelValue.tone === "warn" ? "var(--trellis-warning-soft,#fffbeb)" : "var(--trellis-surface-inset,#fff7ed)"); // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            node.style.color = modelValue.tone === "good" ? "var(--trellis-green,#166534)" : "var(--trellis-warning,#92400e)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         }
 
         function positionBedOverlayNode(state, node, bed) {

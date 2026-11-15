@@ -2727,8 +2727,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
     function renderBadge(label, text) {
         if (text == null || text === '') return '';
-        return '<span style="display:inline-block;margin:2px 4px 0 0;border:1px solid #000;padding:0 6px;border-radius:10px;font-size:11px;line-height:16px;vertical-align:middle;"><b>' +
-            mxUtils.htmlEntities(label) + ':</b> ' + mxUtils.htmlEntities(String(text)) + '</span>';
+        return '<span style="display:inline-block;margin:2px 4px 0 0;border:1px solid var(--trellis-surface-ink,#000);padding:0 6px;border-radius:10px;font-size:11px;line-height:16px;vertical-align:middle;"><b>' +
+            mxUtils.htmlEntities(label) + ':</b> ' + mxUtils.htmlEntities(String(text)) + '</span>'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
     }
     function renderScheduleTimeBadge(card, laneKey) {
         if (!isWeekDayLane(laneKey)) return '';
@@ -5569,7 +5569,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
 
         const error = document.createElement('div');
-        error.style.color = '#b91c1c';
+        error.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         error.style.minHeight = '18px';
         error.style.fontSize = '12px';
         error.style.marginBottom = '8px';
@@ -5579,7 +5579,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const collapsed = String(noteInput.value || '').replace(/\s+/g, ' ').trim();
             const length = Array.from(collapsed).length;
             noteFeedback.textContent = length + '/' + CARD_NOTE_MAX_LENGTH;
-            noteFeedback.style.color = length > CARD_NOTE_MAX_LENGTH ? '#b91c1c' : '#6b7280';
+            noteFeedback.style.color = length > CARD_NOTE_MAX_LENGTH ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         }
 
         function updateComputedEnd() {
@@ -5663,7 +5663,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Escape') ui.hideDialog();
         });
 
-        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, datesEditableAtOpen ? 310 : 230, true, true, { recovery: { id: 'task-card', fields: { note: noteInput, startDate: startInput, seedQuantity: seedQuantityInput }, groups: [['startDate', 'seedQuantity']] }, title: 'Task card', reopen: cell => showEditCardDialogImpl(cell, true), cells: [card], save: applyCardEdit }); // CHANGE
+        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, datesEditableAtOpen ? 310 : 230, true, true, {  title: 'Task card', cells: [card], save: applyCardEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -5834,9 +5834,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function showTaskManagerDialogImpl(node, width, height, modal, closable, editorSpec) {
-        node.classList.add('trellis-surfaces'); node.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+        node.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
-        const editor = editorSpec && graph.__trellisSharing?.registerObjectForm?.({ ...editorSpec, resume() {}, element: node, targets: editorSpec.cells.map(cell => JSON.stringify([pageId, String(cell.id)])), discard: () => ui.hideDialog() }); // CHANGE
+        const editor = editorSpec && graph.__trellisSharing?.registerObjectForm?.({ ...editorSpec, element: node, targets: editorSpec.cells.map(cell => JSON.stringify([pageId, String(cell.id)])), discard: () => ui.hideDialog() }); // CHANGE
         ui.showDialog(node, width, height, modal, closable, () => editor?.dispose(true));
         elevateTaskManagerDialogImpl(); return editor; // CHANGE
     }
@@ -5886,7 +5886,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
         function addHeaderRow(section) { // CHANGE: each hours group owns its rows.
             const header = document.createElement('div');
-            header.style.cssText = rowGridCss + 'font-weight:bold;color:#374151;margin:0 0 5px;border-bottom:1px solid #d1d5db;padding-bottom:4px;';
+            header.style.cssText = rowGridCss + 'font-weight:bold;color:var(--trellis-surface-ink,#374151);margin:0 0 5px;border-bottom:1px solid var(--trellis-surface-border,#d1d5db);padding-bottom:4px;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             ['Day', 'Closed', 'Start', 'End'].forEach(text => {
                 const cell = document.createElement('div');
                 cell.textContent = text;
@@ -5954,7 +5954,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         buttons.appendChild(cancel);
         buttons.appendChild(save);
         div.appendChild(buttons);
-        hoursEditor = taskDialogs.showTaskManagerDialog(div, 660, 600, true, true, { recovery: { id: 'board-hours', context: { weekStart }, fields: () => Object.fromEntries(rows.flatMap(row => [['closed_' + row.kind + row.index, row.closed], ['start_' + row.kind + row.index, row.start], ['end_' + row.kind + row.index, row.end]])), groups: rows.map(row => ['closed_' + row.kind + row.index, 'start_' + row.kind + row.index, 'end_' + row.kind + row.index]) }, title: 'Board work hours', reopen: cell => showEditHoursDialogImpl(cell, true), cells: [board], save: applyWeekHours }); // CHANGE
+        hoursEditor = taskDialogs.showTaskManagerDialog(div, 660, 600, true, true, {  title: 'Board work hours', cells: [board], save: applyWeekHours }); // CHANGE
     }
 
     function showEditDayHoursDialogImpl(board, laneKey, transitionResolved = false) {
@@ -6021,7 +6021,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         buttons.appendChild(cancel);
         buttons.appendChild(save);
         div.appendChild(buttons);
-        hoursEditor = taskDialogs.showTaskManagerDialog(div, 360, 210, true, true, { recovery: { id: 'day-hours', context: { laneKey, weekStart: editState.weekStart }, fields: { closed, start, end }, groups: [['closed', 'start', 'end']] }, title: 'Day work hours', reopen: cell => showEditDayHoursDialogImpl(cell, laneKey, true), cells: [board], save: applyDayHours }); // CHANGE
+        hoursEditor = taskDialogs.showTaskManagerDialog(div, 360, 210, true, true, {  title: 'Day work hours', cells: [board], save: applyDayHours }); // CHANGE
     }
 
     function saveBoardWeekWorkHours(board, weekStart, weeks, nextDefaults, nextWeek) {
@@ -6928,12 +6928,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         style.id = styleId;
         style.textContent = [
             '.trellis-task-lane-pager{position:absolute;display:flex;align-items:center;justify-content:center;gap:6px;pointer-events:auto;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';font:12px Arial,sans-serif;white-space:nowrap}',
-            '.trellis-task-lane-pager__button{box-sizing:border-box;width:28px;height:28px;min-width:28px;border:1px solid #D1D5DB;border-radius:999px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:#FFF;color:#2563EB;box-shadow:0 1px 2px rgba(0,0,0,.12);cursor:pointer}',
-            '.trellis-task-lane-pager__button:hover:not(:disabled){background:#EFF6FF;border-color:#93C5FD}',
-            '.trellis-task-lane-pager__button:focus-visible,.trellis-task-lane-pager__select:focus-visible{outline:2px solid #2563EB;outline-offset:2px}',
+            '.trellis-task-lane-pager__button{box-sizing:border-box;width:28px;height:28px;min-width:28px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:999px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:var(--trellis-surface-base,#FFF);color:var(--trellis-blue,#2563EB);box-shadow:0 1px 2px rgba(0,0,0,.12);cursor:pointer}',
+            '.trellis-task-lane-pager__button:hover:not(:disabled){background:var(--trellis-blue-soft,#EFF6FF);border-color:#93C5FD}',
+            '.trellis-task-lane-pager__button:focus-visible,.trellis-task-lane-pager__select:focus-visible{outline:2px solid var(--trellis-blue-border,#2563EB);outline-offset:2px}',
             '.trellis-task-lane-pager__button:disabled{opacity:.38;cursor:default}',
-            '.trellis-task-lane-pager__select{box-sizing:border-box;height:28px;max-width:100px;border:1px solid #D1D5DB;border-radius:4px;padding:0 22px 0 7px;background:#FFF;color:#111;font:12px Arial,sans-serif;cursor:pointer}'
-        ].join('');
+            '.trellis-task-lane-pager__select{box-sizing:border-box;height:28px;max-width:100px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:4px;padding:0 22px 0 7px;background:var(--trellis-surface-base,#FFF);color:var(--trellis-surface-ink,#111);font:12px Arial,sans-serif;cursor:pointer}'
+        ].join(''); // CHANGE: shared dialog colors retain original fallbacks outside panels.
         (document.head || document.body || document.documentElement).appendChild(style);
     }
 
@@ -7090,7 +7090,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         input.placeholder = 'Search staged tasks';
         input.setAttribute('aria-label', 'Search staged tasks');
         input.value = getStagedSearchQuery(lane);
-        input.style.cssText = 'box-sizing:border-box;width:100%;height:28px;border:1px solid #9CA3AF;border-radius:4px;padding:0 8px;background:#FFF;color:#111;font:12px Arial,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.12);';
+        input.style.cssText = 'box-sizing:border-box;width:100%;height:28px;border:1px solid var(--trellis-control-border,#9CA3AF);border-radius:4px;padding:0 8px;background:var(--trellis-surface-base,#FFF);color:var(--trellis-surface-ink,#111);font:12px Arial,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup', 'keydown', 'keypress', 'keyup'].forEach(type => input.addEventListener(type, stopDomPropagation));
         input.addEventListener('input', function () {
             setStagedSearchQuery(lane, input.value);
@@ -7200,7 +7200,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         button.className = 'trellis-task-assignee-avatar';
         button.setAttribute('aria-label', 'Go to ' + profile.name + ' — ' + profile.roleTitle);
         button.title = profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)');
-        button.style.cssText = 'box-sizing:border-box;width:' + size + 'px;height:' + size + 'px;min-width:' + size + 'px;border-radius:50%;border:' + (profile.eligible ? '1px solid #fff' : '2px solid #D97706') + ';padding:0;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;color:#fff;font:bold ' + Math.max(8, Math.round(size * 0.45)) + 'px Arial,sans-serif;line-height:1;background:' + roleAvatarColor(profile.id) + ';cursor:' + (profile.cell ? 'pointer' : 'default') + ';';
+        button.style.cssText = 'box-sizing:border-box;width:' + size + 'px;height:' + size + 'px;min-width:' + size + 'px;border-radius:50%;border:' + (profile.eligible ? '1px solid var(--trellis-surface-base,#fff)' : '2px solid #D97706') + ';padding:0;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;color:#fff;font:bold ' + Math.max(8, Math.round(size * 0.45)) + 'px Arial,sans-serif;line-height:1;background:' + roleAvatarColor(profile.id) + ';cursor:' + (profile.cell ? 'pointer' : 'default') + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         button.textContent = roleInitials(profile.name);
         if (profile.imageSource) {
             const image = document.createElement('img');
@@ -7220,7 +7220,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const row = document.createElement('div');
         row.className = 'trellis-task-assignee-pill';
         row.title = profile.name + ' - ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)');
-        row.style.cssText = 'box-sizing:border-box;width:100%;max-width:126px;height:22px;border:1px solid #D1D5DB;border-radius:11px;padding:2px 7px 2px 2px;background:#fff;color:#111;display:flex;align-items:center;gap:5px;font:11px Arial,sans-serif;line-height:1;overflow:hidden;';
+        row.style.cssText = 'box-sizing:border-box;width:100%;max-width:126px;height:22px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:11px;padding:2px 7px 2px 2px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111);display:flex;align-items:center;gap:5px;font:11px Arial,sans-serif;line-height:1;overflow:hidden;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         row.appendChild(makeRoleAvatarNode(profile, 16, onClick));
         const label = document.createElement('span');
         label.className = 'trellis-task-assignee-pill-label';
@@ -7262,9 +7262,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const popover = document.createElement('div');
         popover.className = 'trellis-task-assignee-names-popover';
+        popover.classList.add('trellis-surfaces'); // NEW: detached people picker inherits the personal dialog palette.
         popover.setAttribute('role', 'dialog');
         popover.setAttribute('aria-label', 'Assigned people');
-        popover.style.cssText = 'position:absolute;min-width:220px;max-width:320px;max-height:260px;overflow:auto;background:#fff;border:1px solid #111;border-radius:4px;padding:5px;box-shadow:0 3px 12px rgba(0,0,0,.22);pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';';
+        popover.style.cssText = 'position:absolute;min-width:220px;max-width:320px;max-height:260px;overflow:auto;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:5px;box-shadow:0 3px 12px rgba(0,0,0,.22);pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         profiles.forEach(profile => {
             const row = document.createElement('div');
             row.style.cssText = 'width:100%;display:flex;gap:7px;align-items:center;border:0;background:transparent;text-align:left;padding:4px;cursor:' + (profile.cell ? 'pointer' : 'default') + ';';
@@ -7310,7 +7311,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             collapse.className = 'trellis-task-assignee-collapse';
             collapse.textContent = '-';
             collapse.setAttribute('aria-label', 'Collapse assignees');
-            collapse.style.cssText = 'box-sizing:border-box;width:22px;height:18px;border:1px solid #6B7280;border-radius:9px;padding:0;background:#fff;color:#111;font:bold 12px Arial,sans-serif;line-height:16px;cursor:pointer;';
+            collapse.style.cssText = 'box-sizing:border-box;width:22px;height:18px;border:1px solid var(--trellis-control-border,#6B7280);border-radius:9px;padding:0;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111);font:bold 12px Arial,sans-serif;line-height:16px;cursor:pointer;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             collapse.addEventListener('mousedown', consumeDomEvent);
             collapse.addEventListener('click', function (evt) { consumeDomEvent(evt); collapseExpandedAssigneeCard(requestRefresh); });
             stack.appendChild(collapse);
@@ -7327,7 +7328,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const stack = document.createElement('div');
             stack.className = expanded ? 'trellis-task-assignee-stack trellis-task-assignee-stack-expanded' : 'trellis-task-assignee-stack';
             stack.title = profiles.map(profile => profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)')).join('\n');
-            stack.style.cssText = expanded ? 'position:absolute;display:flex;flex-direction:column;gap:3px;align-items:flex-end;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);box-sizing:border-box;padding:3px;background:#fff;border:1px solid #6B7280;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.18);z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';' : 'position:absolute;display:flex;align-items:center;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);';
+            stack.style.cssText = expanded ? 'position:absolute;display:flex;flex-direction:column;gap:3px;align-items:flex-end;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);box-sizing:border-box;padding:3px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#6B7280);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.18);z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';' : 'position:absolute;display:flex;align-items:center;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             profiles.slice(0, expanded ? profiles.length : 3).forEach((profile, index) => {
                 const avatar = expanded ? makeRoleAssigneePillNode(profile, navigateToRoleProfile) : makeRoleAvatarNode(profile, 16, navigateToRoleProfile);
                 if (!expanded && index) avatar.style.marginLeft = '-4px';
@@ -7341,7 +7342,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 more.className = 'trellis-task-assignee-overflow';
                 more.textContent = '+' + (profiles.length - 3);
                 more.setAttribute('aria-label', 'Show all ' + profiles.length + ' assigned people');
-                more.style.cssText = 'box-sizing:border-box;height:16px;min-width:20px;margin-left:2px;border:1px solid #6B7280;border-radius:8px;padding:0 3px;background:#fff;color:#111;font:bold 9px Arial,sans-serif;line-height:14px;cursor:pointer;';
+                more.style.cssText = 'box-sizing:border-box;height:16px;min-width:20px;margin-left:2px;border:1px solid var(--trellis-control-border,#6B7280);border-radius:8px;padding:0 3px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111);font:bold 9px Arial,sans-serif;line-height:14px;cursor:pointer;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 more.addEventListener('mousedown', consumeDomEvent);
                 more.addEventListener('click', function (evt) { consumeDomEvent(evt); expandedAssigneeCardId = cardId; requestRefresh(); });
                 stack.appendChild(more);
@@ -7415,7 +7416,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const bar = document.createElement('div');
         bar.className = 'trellis-task-board-header-controls';
-        bar.style.cssText = 'position:absolute;display:none;flex-direction:column;gap:4px;align-items:flex-start;background:#fff;border:1px solid #111;padding:4px;font:12px Arial,sans-serif;pointer-events:auto;';
+        bar.style.cssText = 'position:absolute;display:none;flex-direction:column;gap:4px;align-items:flex-start;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial,sans-serif;pointer-events:auto;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         bar.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
         host.appendChild(bar);
         registerTaskOverlayGestureElement(bar);
@@ -7425,7 +7426,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         bar.appendChild(nameSlot);
         const modeLabel = document.createElement('div');
         modeLabel.className = 'trellis-task-board-mode-label'; // NEW
-        modeLabel.style.cssText = 'font:12px Arial,sans-serif;font-weight:700;line-height:1.2;color:#111;';
+        modeLabel.style.cssText = 'font:12px Arial,sans-serif;font-weight:700;line-height:1.2;color:var(--trellis-surface-ink,#111);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         bar.appendChild(modeLabel);
         const dateInput = document.createElement('input');
         dateInput.type = 'date';
@@ -7618,7 +7619,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const overlay = document.createElement('div');
         overlay.className = 'trellis-task-week-time-scale';
-        overlay.style.cssText = 'position:absolute;display:none;pointer-events:none;font:11px Arial,sans-serif;color:#4B5563;z-index:' + GRAPH_OVERLAY_Z.ANNOTATION + ';';
+        overlay.style.cssText = 'position:absolute;display:none;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-muted,#4B5563);z-index:' + GRAPH_OVERLAY_Z.ANNOTATION + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         host.appendChild(overlay);
         let lastActiveBoard = null;
 
@@ -7655,7 +7656,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         function addHourMark(fragment, labelWidth, gridLeft, gridWidth, y, minute, isBoundary) {
             const line = document.createElement('div');
             line.className = 'trellis-task-week-time-grid-line';
-            line.style.cssText = 'position:absolute;left:' + Math.round(gridLeft) + 'px;top:' + Math.round(y) + 'px;width:' + Math.round(gridWidth) + 'px;border-top:1px solid ' + (isBoundary ? '#CBD5E1' : '#E5E7EB') + ';height:0;';
+            line.style.cssText = 'position:absolute;left:' + Math.round(gridLeft) + 'px;top:' + Math.round(y) + 'px;width:' + Math.round(gridWidth) + 'px;border-top:1px solid ' + (isBoundary ? 'var(--trellis-surface-border,#CBD5E1)' : 'var(--trellis-surface-border,#E5E7EB)') + ';height:0;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             fragment.appendChild(line);
             const label = document.createElement('div');
             label.className = 'trellis-task-week-time-label';
@@ -7763,7 +7764,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         dateCheck.disabled = !dateEditable.length;
 
         const error = document.createElement('div');
-        error.style.color = '#b91c1c';
+        error.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         error.style.minHeight = '18px';
         error.style.fontSize = '12px';
         error.style.marginBottom = '8px';
@@ -7773,7 +7774,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const collapsed = String(noteInput.value || '').replace(/\s+/g, ' ').trim();
             const length = Array.from(collapsed).length;
             noteFeedback.textContent = length + '/' + CARD_NOTE_MAX_LENGTH + ' - replaces existing notes when checked';
-            noteFeedback.style.color = length > CARD_NOTE_MAX_LENGTH ? '#b91c1c' : '#6b7280';
+            noteFeedback.style.color = length > CARD_NOTE_MAX_LENGTH ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         }
 
         noteInput.addEventListener('input', updateNoteFeedback);
@@ -7792,14 +7793,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const setStartDate = dateCheck.checked;
             if (!replaceNote && !setStartDate) { if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; }
             if (setStartDate && !parseTaskCalendarISO(startInput.value)) {
-                error.style.color = '#b91c1c';
+                error.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 error.textContent = 'Enter a valid start date.';
                 startInput.focus();
                 return false;
             }
             const result = taskCommands.applyBulkCardEdit(selected, { replaceNote, note: noteInput.value, setStartDate, startDate: startInput.value });
             if (setStartDate && result.dateSkipped > 0) {
-                error.style.color = '#374151';
+                error.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 error.textContent = 'Saved. Skipped ' + result.dateSkipped + ' card' + (result.dateSkipped === 1 ? '' : 's') + ' not eligible for date editing.';
                 return true;
             }
@@ -7818,7 +7819,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Enter') saveButton.click();
             if (evt.key === 'Escape') ui.hideDialog();
         });
-        bulkEditor = taskDialogs.showTaskManagerDialog(div, 460, dateEditable.length ? 260 : 230, true, true, { recovery: { id: 'bulk-tasks', context: { ids: selected.map(cell => String(cell.id)) }, fields: { replaceNote: noteCheck, note: noteInput, setStartDate: dateCheck, startDate: startInput }, groups: [['replaceNote', 'note'], ['setStartDate', 'startDate']] }, title: 'Selected tasks', reopen: () => showBulkEditCardsDialogImpl(selected.map(cell => model.getCell(cell.id)).filter(Boolean), true), cells: selected, save: applyBulkEdit }); // CHANGE
+        bulkEditor = taskDialogs.showTaskManagerDialog(div, 460, dateEditable.length ? 260 : 230, true, true, {  title: 'Selected tasks', cells: selected, save: applyBulkEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -7833,10 +7834,6 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
-    window.TrellisEditingHolds?.defineRecoveryAdapter('task-card', (_draft, cell) => showEditCardDialogImpl(cell, true)); // NEW
-    window.TrellisEditingHolds?.defineRecoveryAdapter('board-hours', (draft, cell) => { if (getSelectedWeekStart(cell) !== draft.recovery.context.weekStart) throw new Error('The selected week changed. Select the original week before recovering its hours.'); return showEditHoursDialogImpl(cell, true); }); // NEW
-    window.TrellisEditingHolds?.defineRecoveryAdapter('day-hours', (draft, cell) => { if (getSelectedWeekStart(cell) !== draft.recovery.context.weekStart) throw new Error('The selected week changed. Select the original week before recovering its hours.'); return showEditDayHoursDialogImpl(cell, draft.recovery.context.laneKey, true); }); // NEW
-    window.TrellisEditingHolds?.defineRecoveryAdapter('bulk-tasks', draft => showBulkEditCardsDialogImpl(draft.recovery.context.ids.map(id => model.getCell(id)).filter(Boolean), true)); // NEW
     const taskDialogs = createTaskDialogRuntime({
         ui,
         document,
@@ -7858,7 +7855,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const overlay = document.createElement('div');
         overlay.className = 'trellis-task-selected-day-lane-actions';
-        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:#fff;border:1px solid #111;padding:4px;font:12px Arial,sans-serif;pointer-events:auto;max-height:80vh;overflow:auto;box-sizing:border-box;'; // CHANGE
+        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial,sans-serif;pointer-events:auto;max-height:80vh;overflow:auto;box-sizing:border-box;'; // CHANGE
         overlay.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
         host.appendChild(overlay);
         registerTaskOverlayGestureElement(overlay);
@@ -7932,7 +7929,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const overlay = document.createElement('div');
         overlay.className = 'trellis-task-module-board-overlay';
-        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:#fff;border:1px solid #111;padding:4px;font:12px Arial,sans-serif;pointer-events:auto;';
+        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial,sans-serif;pointer-events:auto;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         overlay.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
         host.appendChild(overlay);
         registerTaskOverlayGestureElement(overlay);
@@ -7940,7 +7937,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         mxEvent.addListener(overlay, 'mouseup', evt => mxEvent.consume(evt));
         const labelControls = document.createElement('div');
         labelControls.className = 'trellis-task-module-label-controls';
-        labelControls.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:2px 2px 4px;border-bottom:1px solid #e5e7eb;';
+        labelControls.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:2px 2px 4px;border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         overlay.appendChild(labelControls);
         const addBoardBtn = document.createElement('button');
         addBoardBtn.title = "Create the main task board in the selected task module."; // CHANGE: explicit action tooltip.
@@ -8187,7 +8184,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const overlay = document.createElement('div');
         overlay.className = 'trellis-task-selected-card-actions';
-        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:#fff;border:1px solid #111;padding:4px;font:12px Arial,sans-serif;pointer-events:auto;';
+        overlay.style.cssText = 'position:absolute;display:none;flex-direction:column;align-items:stretch;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial,sans-serif;pointer-events:auto;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         overlay.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
         host.appendChild(overlay);
         registerTaskOverlayGestureElement(overlay);
@@ -8297,7 +8294,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             name.style.fontWeight = '700';
             const title = document.createElement('div');
             title.textContent = profile.roleTitle;
-            title.style.cssText = 'font-size:11px;color:#4B5563;';
+            title.style.cssText = 'font-size:11px;color:var(--trellis-surface-muted,#4B5563);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.appendChild(name); label.appendChild(title); row.appendChild(label);
             const controlHost = document.createElement('div');
             controlHost.style.cssText = 'display:flex;gap:12px;align-items:center;justify-content:flex-end;';
@@ -8333,7 +8330,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             picker.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             picker.setAttribute('role', 'dialog');
             picker.setAttribute('aria-label', 'Assign task cards');
-            picker.style.cssText = 'position:absolute;width:340px;max-width:calc(100vw - 16px);max-height:420px;display:flex;flex-direction:column;background:#fff;border:1px solid #111;border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.25);padding:6px;pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';';
+            picker.style.cssText = 'position:absolute;width:340px;max-width:calc(100vw - 16px);max-height:420px;display:flex;flex-direction:column;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.25);padding:6px;pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             picker.addEventListener('mousedown', consumeDomEvent);
             const search = document.createElement('input');
             search.type = 'search';
@@ -8365,7 +8362,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 section.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
                 const heading = document.createElement('div');
                 heading.textContent = group.label;
-                heading.style.cssText = 'margin-top:4px;padding:3px 2px;border-bottom:1px solid #D1D5DB;font-weight:700;color:' + (group.warning ? '#B45309' : '#111') + ';';
+                heading.style.cssText = 'margin-top:4px;padding:3px 2px;border-bottom:1px solid var(--trellis-surface-border,#D1D5DB);font-weight:700;color:' + (group.warning ? 'var(--trellis-warning,#B45309)' : 'var(--trellis-surface-ink,#111)') + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 section.appendChild(heading);
                 group.profiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)).forEach(profile => {
                     const assignedCards = context.cards.filter(card => getTaskAssigneeRoleIds(card).indexOf(profile.id) >= 0);
@@ -8409,7 +8406,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
             const emptySearch = document.createElement('div');
             emptySearch.textContent = 'No matching people';
-            emptySearch.style.cssText = 'display:none;padding:12px;text-align:center;color:#6B7280;';
+            emptySearch.style.cssText = 'display:none;padding:12px;text-align:center;color:var(--trellis-surface-muted,#6B7280);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             list.appendChild(emptySearch);
             search.addEventListener('input', function () {
                 const query = search.value.trim().toLowerCase();
@@ -8428,7 +8425,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             });
 
             const footer = document.createElement('div');
-            footer.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:6px;padding-top:5px;border-top:1px solid #D1D5DB;';
+            footer.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:6px;padding-top:5px;border-top:1px solid var(--trellis-surface-border,#D1D5DB);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel'; applyTaskButtonStyle(cancel, 'close', { compact: true }); // CHANGE: assignment cancellation uses the red outline.
             const apply = document.createElement('button'); apply.type = 'button'; apply.textContent = 'Apply'; applyTaskButtonStyle(apply, 'neutral', { compact: true });
             apply.title = "Apply the chosen role assignments to the selected task cards."; // CHANGE: explicit action tooltip.
@@ -8473,7 +8470,6 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         let planningSignature = '', planningCard = null, planningHold = null, planningTransition = false; // CHANGE // CHANGE
 
         /** Keep an open checkbox draft and keyboard focus during unrelated graph/view refreshes. */ // NEW
-        window.TrellisEditingHolds?.defineRecoveryAdapter('task-planning', (_draft, cell) => { planningHold = null; planningSignature = ''; renderPlanningControls(cell); graph.setSelectionCell(cell); }); // NEW
         function renderPlanningControls(card) { // CHANGE
             if (planningHold?.frozen?.()) return; // CHANGE: model updates must not replace a retained planning draft.
             if (!card || !graph.__trellisEquipment) { if (!planningHold?.dirty?.()) { planningHold?.dispose(true); planningHold = null; } planning.style.display = planningHold?.dirty?.() ? 'flex' : 'none'; planningSignature = ''; planningCard = null; return; } // CHANGE
@@ -8545,7 +8541,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             typeLabel.appendChild(typeSelect); planning.appendChild(typeLabel); // CHANGE
             const tools = document.createElement('details'); tools.className = 'trellis-task-equipment-dropdown'; // CHANGE
             tools.classList.add('trellis-surfaces'); tools.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-            const heading = document.createElement('summary'); heading.style.cssText = 'cursor:pointer;padding:4px;border:1px solid #aaa;border-radius:3px;'; // CHANGE
+            const heading = document.createElement('summary'); heading.style.cssText = 'cursor:pointer;padding:4px;border:1px solid var(--trellis-control-border,#aaa);border-radius:3px;'; // CHANGE
             const names = result.selected.map(item => item.equipment.name); // CHANGE
             heading.textContent = result.selection === null ? 'Suggested tools (' + result.available.length + ')' : 'Selected tools: ' + (names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '') : 'No tools'); // CHANGE
             tools.appendChild(heading); // CHANGE
@@ -8584,12 +8580,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             planning.appendChild(tools); // CHANGE
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
             planningHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
-                recovery: { id: 'task-planning', capture: () => ({ equipmentIds: [...draft] }) }, // NEW
+                 // NEW
                 kind: 'object-form', title: 'Task planning', element: planning, targets: [JSON.stringify([pageId, String(card.id)])], // CHANGE
                 capture: () => ({ pageId, objectId: String(card.id), equipmentIds: [...draft] }), // CHANGE
                 restore: baseline => { draft.clear(); for (const id of baseline?.equipmentIds || []) draft.add(id); planning.querySelectorAll('input[type="checkbox"]').forEach(field => { field.checked = draft.has(field.value); }); updateEstimate(); }, // CHANGE
                 save: () => { if (taskPlanningSeriesInfo(card).recurring) { chooseScope({ equipmentIds: [...draft] }, tools); message.textContent = 'Choose This occurrence or Series before leaving this edit.'; return false; } return save({ equipmentIds: [...draft] }, 'occurrence'); }, // CHANGE
-                resume() {}, reopen: cell => { planningHold = null; planningSignature = ''; renderPlanningControls(cell); graph.setSelectionCell(cell); }, // CHANGE
                 freeze() { planning.querySelectorAll('input,select,button').forEach(field => { field.disabled = true; }); }, discard() { planning.style.display = 'none'; }, // CHANGE
             }); // CHANGE
             planning.onchange = () => planningHold?.touch(); // CHANGE

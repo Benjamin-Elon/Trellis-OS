@@ -61,7 +61,9 @@
     Draw.loadPlugin(function (ui) {
         const graph = ui.editor && ui.editor.graph;
         if (!graph || graph.__trellisQuickstart) return;
-        let preferences, identity = '', active = false, offering = false, card = null, body = null, prompt = null;
+        let preferences, identity = '', active = false, offering = false, card = null, body = null; // CHANGE
+        let cardAnchor = null; // NEW: keep the companion mounted while its stacking anchor stays the same.
+        const sectionChildren = new WeakMap(), buttonActions = new WeakMap(), selectActions = new WeakMap(); // NEW
         let observer = null, scheduled = null, highlighted = [], highlightedCell = null, cellHighlight = null, surface = null, observedModel = null, generation = 0; // CHANGE: grouped instructions own several highlights.
         let collapseButton = null, utterance = null, speechKey = '', speechWarning = '', guidanceGeneration = 0; // NEW
         const focusedDemandLines = new Map(); // NEW: IDs only; planner renders replace their controls.
@@ -160,11 +162,56 @@
         function completeAll(values = completions()) { return stages().every(([key, , optional]) => values[key] || optional && progress().skipped[key]); } // NEW
 
         function element(tag, text, parent) { const node = document.createElement(tag); if (text != null) node.textContent = text; if (parent) parent.appendChild(node); return node; } // NEW
-        function button(label, action, parent = body) { // NEW
-            const node = element('button', label, parent); node.type = 'button'; node.className = 'geBtn'; node.dataset.quickstartFocus = 'button:' + label; // NEW
-            node.addEventListener('click', () => { notice = ''; try { const result = action(); if (result?.catch) result.catch(error => { notice = error.message; schedule(); }); } catch (error) { notice = error.message; } schedule(); });
+        function setText(node, text) { if (node.textContent !== text) node.textContent = text; } // NEW
+        function setAttribute(node, name, value) { if (node.getAttribute(name) !== value) node.setAttribute(name, value); } // NEW
+        function createButton(parent) { // CHANGE: the mounted control always reads its latest action.
+            const node = element('button', null, parent); node.type = 'button'; node.className = 'geBtn'; // CHANGE
+            node.addEventListener('click', () => { // CHANGE
+                if (!node.isConnected) return; // NEW
+                notice = ''; // CHANGE
+                try { // CHANGE
+                    const result = buttonActions.get(node)(); // CHANGE
+                    if (result?.catch) result.catch(error => { notice = error.message; schedule(); }); // CHANGE
+                } catch (error) { notice = error.message; } // CHANGE
+                schedule(); // CHANGE
+            }); // CHANGE
             return node;
         }
+        function updateButton(node, label, action, disabled = false, focusKey = 'button:' + label) { // NEW
+            setText(node, label); // NEW
+            setAttribute(node, 'data-quickstart-focus', focusKey); // NEW
+            if (node.disabled !== disabled) node.disabled = disabled; // NEW
+            buttonActions.set(node, action); // NEW
+            return node; // NEW
+        } // NEW
+        /** Reconcile a guide section by key, leaving surviving controls in place whenever their order is unchanged. */ // NEW
+        function updateSection(parent, describe) { // NEW
+            const previous = sectionChildren.get(parent) || new Map(), current = new Map(); // NEW
+            describe((key, create) => { // NEW
+                const node = previous.get(key) || create(); // NEW
+                current.set(key, node); // NEW
+                return node; // NEW
+            }); // NEW
+            for (const [key, node] of previous) if (!current.has(key)) node.remove(); // NEW
+            let next = parent.firstElementChild; // NEW
+            for (const node of current.values()) { // NEW
+                if (node !== next) parent.insertBefore(node, next); // NEW
+                next = node.nextElementSibling; // NEW
+            } // NEW
+            sectionChildren.set(parent, current); // NEW
+        } // NEW
+        function guideButton(use, key, label, action, disabled) { // NEW
+            return updateButton(use(key, createButton), label, action, disabled); // NEW
+        } // NEW
+        function guideText(use, key, tag, text, status = false) { // NEW
+            const node = use(key, () => { // NEW
+                const node = element(tag); // NEW
+                if (status) node.setAttribute('role', 'status'); // NEW
+                return node; // NEW
+            }); // NEW
+            setText(node, text); // NEW
+            return node; // NEW
+        } // NEW
         function target(name, parent = document) { return [...parent.querySelectorAll('[' + TARGET + '="' + name + '"]')].find(visible); } // NEW
         function clearHighlight() { // NEW
             for (const node of highlighted) node.classList.remove('trellis-quickstart-target'); highlighted = []; // CHANGE
@@ -184,7 +231,9 @@
             if (!card) return; // CHANGE: companion gestures use the same viewport bounds as canvas gestures.
             const width = card.getBoundingClientRect().width || 310, height = card.getBoundingClientRect().height || 180;
             const bounded = { x: Math.max(8, Math.min(position.x, root.innerWidth - width - 8)), y: Math.max(8, Math.min(position.y, root.innerHeight - height - 8)) }; // NEW
-            card.style.left = bounded.x + 'px'; card.style.top = bounded.y + 'px'; // NEW
+            const left = bounded.x + 'px', top = bounded.y + 'px'; // CHANGE
+            if (card.style.left !== left) card.style.left = left; // NEW
+            if (card.style.top !== top) card.style.top = top; // NEW
             return bounded; // NEW: save viewport coordinates rather than an out-of-bounds pointer position.
         }
         /** Save preferred offsets only for deliberate movement, never for automatic avoidance or resizing. */ // CHANGE
@@ -278,9 +327,11 @@
                 sizeObserver?.disconnect(); sizeObserver?.observe(card); if (frame) sizeObserver?.observe(frame); // CHANGE
             } // CHANGE
             const layer = owner && stackingPath(owner)[0]; // CHANGE
-            card.style.zIndex = layer ? String(Math.max(GRAPH_OVERLAY_Z.CONTROL, layer.z)) : ''; // CHANGE
+            const zIndex = layer ? String(Math.max(GRAPH_OVERLAY_Z.CONTROL, layer.z)) : ''; // CHANGE
+            if (card.style.zIndex !== zIndex) card.style.zIndex = zIndex; // NEW
             let anchor = layer?.node; while (anchor?.parentElement && anchor.parentElement !== document.body) anchor = anchor.parentElement; // CHANGE
-            if (anchor && card.previousSibling !== anchor) anchor.after(card); // CHANGE: equal-z DOM order puts this companion above its owner and below later modals.
+            if (anchor && (anchor !== cardAnchor || !(anchor.compareDocumentPosition(card) & root.Node.DOCUMENT_POSITION_FOLLOWING))) anchor.after(card); // CHANGE: keep the owner below the companion without detaching it on incidental sibling changes.
+            cardAnchor = anchor; // NEW
             if (!owner) clampCard(); // CHANGE
         } // CHANGE
         /** Focus traps may include only the companion owned by their workflow or enclosing dialog. */ // CHANGE
@@ -324,14 +375,14 @@
         function ensureCard() { // NEW
             if (card?.isConnected) return;
             finishDrag(true); // NEW: external removal must not leave document listeners pointing at a detached card.
-            surface = null; card = element('section'); card.className = 'trellis-quickstart-card'; card.style.position = 'fixed'; card.style.width = '310px'; card.setAttribute('aria-label', 'Trellis Quickstart'); // NEW
-            card.classList.add('trellis-surfaces'); card.style.setProperty('--trellis-surface-base', '#F5F0E6'); // NEW: shared surface hierarchy.
+            surface = cardAnchor = null; card = element('section'); card.className = 'trellis-quickstart-card'; card.style.position = 'fixed'; card.style.width = '310px'; card.setAttribute('aria-label', 'Trellis Quickstart'); // CHANGE
+            card.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             for (const event of ['mousedown', 'click', 'dblclick']) card.addEventListener(event, event => event.stopPropagation()); // NEW
             const header = element('header', null, card); dragHandle = createDragHandle(header); element('strong', 'Quickstart', header); // NEW
             header.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
-            collapseButton = button('Collapse', () => { preferences.collapsed = !preferences.collapsed; clearHighlight(); stopSpeech(); persist(); }, header); // CHANGE
+            collapseButton = updateButton(createButton(header), 'Collapse', () => { preferences.collapsed = !preferences.collapsed; clearHighlight(); stopSpeech(); persist(); }); // CHANGE
             collapseButton.setAttribute('aria-controls', 'trellis-quickstart-body'); // NEW
-            button('Close', close, header);
+            updateButton(createButton(header), 'Close', close); // CHANGE
             body = element('div', null, card); body.id = 'trellis-quickstart-body'; body.className = 'trellis-quickstart-body'; document.body.appendChild(card); sizeObserver?.observe(card); // CHANGE
             body.dataset.trellisSurface = 'entry'; // NEW: shared surface hierarchy.
             clampCard();
@@ -359,12 +410,28 @@
             else p.positions[key] = Math.max(0, (p.positions[key] || 0) + delta); // CHANGE
             persist(); // NEW
         } // CHANGE
-        function choose(label, values, value, change, parent = body) { // NEW
-            const wrapper = element('label', label + ' ', parent), input = element('select', null, wrapper);
-            input.setAttribute('aria-label', label); input.dataset.quickstartFocus = 'select:' + label; // NEW
-            for (const [key, text] of values) { const option = element('option', text, input); option.value = key; }
-            input.value = String(value); input.addEventListener('change', () => { finishDrag(true); change(input.value); persist(); schedule(); }); return input;
-        }
+        /** Keep stable native selects and option nodes so Chromium can retain an open menu. */ // NEW
+        function choose(use, label, values, value, change) { // CHANGE
+            const key = 'select:' + label; // NEW
+            const wrapper = use(key, () => { // NEW
+                const wrapper = element('label', label + ' '), input = element('select', null, wrapper); // CHANGE
+                input.setAttribute('aria-label', label); input.dataset.quickstartFocus = key; // CHANGE
+                input.addEventListener('change', () => { // CHANGE
+                    if (!input.isConnected) return; // NEW
+                    finishDrag(true); selectActions.get(input)(input.value); persist(); schedule(); // CHANGE
+                }); // CHANGE
+                return wrapper; // NEW
+            }); // NEW
+            const input = wrapper.firstElementChild; // NEW
+            selectActions.set(input, change); // NEW
+            const options = input.options; // NEW
+            if (options.length !== values.length || values.some(([key, text], index) => options[index].value !== key || options[index].textContent !== text)) { // NEW
+                input.replaceChildren(...values.map(([key, text]) => { // NEW
+                    const option = element('option', text); option.value = key; return option; // CHANGE
+                })); // NEW
+            } // NEW
+            if (input.value !== String(value)) input.value = String(value); // NEW
+        } // CHANGE
         async function openProjects(highlightName) { // NEW
             if (!root.TrellisGardenHome) { notice = 'Garden Projects is still loading. Use Open, or retry this step after the garden tools finish loading.'; return; }
             if (highlightName === 'community-sharing' && root.Trellis?.sharing?.ensureManaged) { // NEW: preparing transport does not require inviting a user or pairing a device.
@@ -517,7 +584,7 @@
             if (container && kind === 'projects') return { community: true, text: narration.text("chooseAddGardenInAnExistingCommunity"), node: target('community-sharing', container) }; // CHANGE: shared narration catalog.
             if (preferences.journey === 'invitee') {
                 const texts = { access: narration.text("joinSharedCanvasUsingYourInvitationFinish"), orientation: currentGarden() ? narration.text("selectYourGardenModuleToRevealIts") : narration.text('missingGarden'), 'view-plan': savedPlan(currentGarden()) ? narration.text("usePlanYearOrTheGardenDashboard") : narration.text('missingYearPlan'), 'view-plantings': completions().allocation ? narration.text("locateTheAllocatedPlantingsInsideTheGarden") : narration.text("noAllocatedPlantingsArePresentForThis") }; // CHANGE: shared narration catalog.
-                return { text: texts[key], cell: key === 'orientation' ? currentGarden() : null, node: key === 'view-plan' ? target('plan') : null, action: key === 'access' ? () => invoke('trellisJoinSharedCanvas') : null, label: 'Join Shared Canvas', orientation: key !== 'access' };
+                return { text: texts[key], cell: key === 'orientation' ? currentGarden() : null, node: key === 'view-plan' ? target('plan') : null, action: key === 'access' ? () => invoke('trellisJoinSharedCanvas') : null, label: 'Join a garden project', orientation: key !== 'access' }; // CHANGE: project terminology.
             }
             if (ui.dialog && !container) return { text: narration.text("finishOrCloseTheOpenDialogThen") }; // CHANGE: shared narration catalog.
             const pre = prerequisite(key); if (pre) return pre;
@@ -526,7 +593,70 @@
             if (key === 'allocation' && !completions().plan) return { text: narration.text("saveAYearPlanWithPositiveDemand"), action: () => selectStage('plan'), label: 'Guide year planning', node: target('plan') }; // CHANGE: shared narration catalog.
             return { text: entry[1] + (!node && key !== 'community' ? narration.text("ifTheControlIsHiddenSelectThe") : node?.disabled ? narration.text("thisControlIsDisabledCheckItsTooltip") : ''), node, action: key === 'community' ? () => openProjects('community-sharing') : key === 'people' ? () => invoke('trellisCanvasSync') : null, label: key === 'community' ? 'Open Garden Projects' : 'Add another device' }; // CHANGE: shared narration catalog.
         }
-        /** Idempotent rendering is important: mutation observers must not create a render loop. */ // NEW
+        /** The startup offer has its own controls until the walkthrough begins. */ // NEW
+        function renderOffer(use) { // NEW
+            guideText(use, 'offer-intro', 'p', 'Build your first garden plan, or find your way around a shared project.'); // CHANGE
+            guideButton(use, 'offer-resume', 'Start / Resume', () => { offering = false; active = true; preferences.collapsed = false; observe(); persist(); }); // CHANGE
+            guideButton(use, 'offer-suppress', 'Do not show again', () => { preferences.suppressed = true; if (persist()) close(); }); // CHANGE
+            if (storageWarning) guideText(use, 'offer-warning', 'p', storageWarning, true); // CHANGE
+        } // NEW
+        /** Canvas-only controls share the walkthrough body without replacing the dialog's guidance controls. */ // NEW
+        function renderChecklist(use, p, values, stageKey) { // NEW
+            choose(use, 'Journey', [['creator', 'Create a garden'], ['invitee', 'Join a project']], preferences.journey || 'creator', value => { preferences.journey = value; generation++; bindGarden(); }); // CHANGE
+            choose(use, 'Garden', [['', 'Choose a garden'], ...gardens().map((g, index) => [id(g), attr(g, 'garden_name') || attr(g, 'label') || 'Garden ' + (index + 1)])], p.gardenId, value => switchBinding(value, p.year)); // CHANGE
+            choose(use, 'Year', Array.from({ length: 11 }, (_, n) => [String(Number(p.year) - 5 + n), String(Number(p.year) - 5 + n)]), p.year, value => switchBinding(p.gardenId, value)); // CHANGE
+            const list = use('checklist', () => element('ol')); // CHANGE
+            updateSection(list, useRow => { // NEW
+                for (const [key, label, optional] of stages()) {
+                    const row = useRow(key, () => element('li')), done = values[key], skipped = optional && p.skipped[key]; // CHANGE
+                    const control = row.firstElementChild || createButton(row); // CHANGE
+                    updateButton(control, (done ? '✓ ' : skipped ? 'Skipped · ' : '') + label + (optional ? ' (optional)' : ''), () => selectStage(key), false, key); // CHANGE
+                    setAttribute(control, 'aria-current', String(stageKey === key)); // CHANGE
+                }
+            }); // NEW
+        } // NEW
+        function renderGuide(use, container, detail, promptKey) { // NEW
+            const p = progress(), garden = currentGarden(), values = completions(), [stageKey, , optional] = stage(); // CHANGE
+            guideText(use, 'context', 'div', (file()?.getTitle?.() || 'Current project') + ' · ' + (attr(garden, 'garden_name') || attr(garden, 'label') || (garden ? 'Unnamed garden' : 'Choose a garden')) + ' · ' + p.year); // CHANGE
+            if (!container && !ui.dialog) renderChecklist(use, p, values, stageKey); // CHANGE
+            if (stageKey === 'plan') choose(use, 'Planning for', [['self', 'Self-use'], ['sales', 'Sales']], p.demand || 'self', value => { p.demand = value; p.positions.planGroup = 'year-crops'; guidanceGeneration++; stopSpeech(); clearHighlight(); }); // CHANGE
+            const prompt = guideText(use, 'prompt', 'p', detail.text, true); // CHANGE
+            setAttribute(prompt, 'aria-live', 'polite'); // NEW
+            if (notice || storageWarning) guideText(use, 'notice', 'p', [notice, storageWarning].filter(Boolean).join(' '), true); // CHANGE
+            if (detail.action) guideButton(use, 'instruction:' + detail.label, detail.label, detail.action); // CHANGE
+            if (preferences.journey === 'invitee' && stageKey === 'access') guideButton(use, 'access-people', 'People & Access', () => invoke('trellisUsers')); // CHANGE
+            if (detail.community) { // CHANGE
+                guideButton(use, 'existing-community', 'Existing community', () => root.TrellisGardenHome.showProjects(ui, { highlight: 'community-sharing', diagramId: documentId(), communityPath: 'existing' })); // CHANGE
+                guideButton(use, 'create-community', 'Create a community', () => root.TrellisGardenHome.showProjects(ui, { highlight: 'community-sharing', diagramId: documentId(), communityPath: 'create' })); // CHANGE
+            } // CHANGE
+            if (detail.sequence) {
+                guideText(use, 'step-count', 'div', (detail.grouped ? 'Step ' : 'Field ') + (detail.index + 1) + ' of ' + detail.total); // CHANGE
+                guideButton(use, 'back-field', 'Back', () => advanceField(-1), detail.index === 0); // CHANGE
+                guideButton(use, 'next-field', 'Next', () => advanceField(1), detail.index === detail.total - 1); // CHANGE
+            } else if (detail.orientation) guideButton(use, 'next-orientation', 'Next', () => { p.viewed[stageKey] = true; const index = stages().findIndex(item => item[0] === stageKey); if (index + 1 < stages().length) p.stage = stages()[index + 1][0]; persist(); }); // CHANGE
+            guideButton(use, 'retry', 'Retry / Show next action', () => { lastPromptKey = ''; }); // CHANGE
+            if (optional) guideButton(use, 'skip', p.skipped[stageKey] ? 'Resume this step' : 'Skip for now', () => { p.skipped[stageKey] = !p.skipped[stageKey]; persist(); }); // CHANGE
+            if (values[stageKey] || p.skipped[stageKey]) { // CHANGE
+                guideText(use, 'milestone-status', 'p', values[stageKey] ? 'This milestone is complete. You can revisit its guidance.' : 'Skipped for now. You can return to it later.'); // CHANGE
+                guideButton(use, 'continue', 'Continue', () => { const next = stages().find(([key, , optional]) => !values[key] && !(optional && p.skipped[key])); if (next) selectStage(next[0]); }); // CHANGE
+            }
+            guideButton(use, 'finish', 'Finish', () => { if (!completeAll(values)) return; preferences.completed = true; if (persist()) close(); }, !completeAll(values)); // CHANGE
+            const speechLabel = use('speech-toggle', createSpeechToggle); // CHANGE
+            const speechToggle = speechLabel.firstElementChild; // NEW
+            if (speechToggle.checked !== !!preferences.readAloud) speechToggle.checked = !!preferences.readAloud; // CHANGE
+            const narrationKey = [identity, documentId(), pageId(), p.gardenId, p.year, stageKey, container?.dataset.quickstartSurface || 'canvas', container?.dataset.quickstartSession || '', detail.speechContext || promptKey].join(':'); // CHANGE
+            if (preferences.readAloud) guideButton(use, 'read-again', 'Read again', () => { speechWarning = ''; stopSpeech(); narrate(detail.text, narrationKey); }); // CHANGE
+            narrate(detail.text, narrationKey); // NEW
+            if (speechWarning) guideText(use, 'speech-warning', 'p', speechWarning, true); // CHANGE
+        } // NEW
+        function createSpeechToggle() { // NEW
+            const label = element('label'), input = element('input', null, label); // CHANGE
+            input.type = 'checkbox'; input.dataset.quickstartFocus = 'read-aloud'; // CHANGE
+            label.appendChild(document.createTextNode(' Read instructions aloud')); // CHANGE
+            input.addEventListener('change', () => { preferences.readAloud = input.checked; speechWarning = ''; stopSpeech(); persist(); schedule(); }); // CHANGE
+            return label; // NEW
+        } // NEW
+        /** Refresh guidance without interrupting native interactions on controls that still apply. */ // CHANGE
         function render() {
             scheduled = null; if (!active && !offering) return;
             if (userKey() !== identity) { resetIdentity(); return; }
@@ -536,60 +666,19 @@
             moveCard(activeOwner()); // CHANGE: keep one body-level card associated with the active workflow.
             if (dragging) return; // NEW: retain stable card dimensions until release; changing ownership above still cancels.
             const focus = document.activeElement, focusKey = card.contains(focus) && focus.dataset.quickstartFocus;
-            body.replaceChildren(); body.hidden = !!preferences.collapsed;
-            collapseButton.textContent = preferences.collapsed ? 'Expand' : 'Collapse'; collapseButton.setAttribute('aria-expanded', String(!preferences.collapsed)); // NEW
-            if (preferences.collapsed) { clearHighlight(); stopSpeech(); if (surface) placeCompanion([]); else clampCard(); return; } // NEW
-            if (offering) {
-                element('p', 'Build your first garden plan, or find your way around a shared project.', body);
-                button('Start / Resume', () => { offering = false; active = true; preferences.collapsed = false; observe(); persist(); });
-                button('Do not show again', () => { preferences.suppressed = true; if (persist()) close(); });
-                if (storageWarning) element('p', storageWarning, body).setAttribute('role', 'status'); // NEW
-                clampCard(); // CHANGE: offer height can change after its content is rendered.
-                return;
-            }
-            const p = progress(), garden = currentGarden(), values = completions();
-            element('div', (file()?.getTitle?.() || 'Current project') + ' · ' + (attr(garden, 'garden_name') || attr(garden, 'label') || (garden ? 'Unnamed garden' : 'Choose a garden')) + ' · ' + p.year, body);
-            if (!container && !ui.dialog) { // NEW: dialogs show a compact field guide, retaining the full checklist on the diagram.
-                choose('Journey', [['creator', 'Create a garden'], ['invitee', 'Join a project']], preferences.journey || 'creator', value => { preferences.journey = value; generation++; bindGarden(); });
-                choose('Garden', [['', 'Choose a garden'], ...gardens().map((g, index) => [id(g), attr(g, 'garden_name') || attr(g, 'label') || 'Garden ' + (index + 1)])], p.gardenId, value => switchBinding(value, p.year));
-                choose('Year', Array.from({ length: 11 }, (_, n) => [String(Number(p.year) - 5 + n), String(Number(p.year) - 5 + n)]), p.year, value => switchBinding(p.gardenId, value));
-                const list = element('ol', null, body);
-                for (const [key, label, optional] of stages()) {
-                    const row = element('li', null, list), done = values[key], skipped = optional && p.skipped[key];
-                    const control = button((done ? '✓ ' : skipped ? 'Skipped · ' : '') + label + (optional ? ' (optional)' : ''), () => selectStage(key), row);
-                    control.setAttribute('aria-current', String(stage()[0] === key)); control.dataset.quickstartFocus = key;
-                }
-            } // NEW
-            if (stage()[0] === 'plan') choose('Planning for', [['self', 'Self-use'], ['sales', 'Sales']], p.demand || 'self', value => { p.demand = value; p.positions.planGroup = 'year-crops'; guidanceGeneration++; stopSpeech(); clearHighlight(); }); // CHANGE
-            const detail = instruction() || { text: narration.text("reopenTheCurrentWorkflowThenChooseRetry") }; // CHANGE: shared narration catalog.
-            prompt = element('p', detail.text, body); prompt.setAttribute('role', 'status'); prompt.setAttribute('aria-live', 'polite');
-            if (notice || storageWarning) element('p', [notice, storageWarning].filter(Boolean).join(' '), body).setAttribute('role', 'status');
+            const collapsed = !!preferences.collapsed; // NEW
+            if (body.hidden !== collapsed) body.hidden = collapsed; // CHANGE
+            setText(collapseButton, collapsed ? 'Expand' : 'Collapse'); // CHANGE
+            setAttribute(collapseButton, 'aria-expanded', String(!collapsed)); // CHANGE
+            if (collapsed) { clearHighlight(); stopSpeech(); if (surface) placeCompanion([]); else clampCard(); return; } // CHANGE
+            if (offering) { updateSection(body, renderOffer); clampCard(); return; } // CHANGE
+            const detail = instruction() || { text: narration.text("reopenTheCurrentWorkflowThenChooseRetry") }; // CHANGE
+            const promptKey = stage()[0] + ':' + (detail.index || 0) + ':' + detail.text; // CHANGE
+            const targetKey = promptKey + ':' + (detail.speechContext || ''); // CHANGE
+            updateSection(body, use => renderGuide(use, container, detail, promptKey)); // NEW
             highlight(detail.nodes || detail.node, detail.cell); // CHANGE
-            const promptKey = stage()[0] + ':' + (detail.index || 0) + ':' + detail.text;
-            const targetKey = promptKey + ':' + (detail.speechContext || ''); // NEW
             if (detail.node && targetKey !== lastPromptKey) { detail.node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); lastPromptKey = targetKey; } // CHANGE
-            if (detail.action) button(detail.label, detail.action);
-            if (preferences.journey === 'invitee' && stage()[0] === 'access') button('People & Access', () => invoke('trellisUsers')); // NEW
-            if (detail.community) { button('Existing community', () => root.TrellisGardenHome.showProjects(ui, { highlight: 'community-sharing', diagramId: documentId(), communityPath: 'existing' })); button('Create a community', () => root.TrellisGardenHome.showProjects(ui, { highlight: 'community-sharing', diagramId: documentId(), communityPath: 'create' })); } // NEW
-            if (detail.sequence) {
-                element('div', (detail.grouped ? 'Step ' : 'Field ') + (detail.index + 1) + ' of ' + detail.total, body); // CHANGE
-                button('Back', () => advanceField(-1)).disabled = detail.index === 0;
-                button('Next', () => advanceField(1)).disabled = detail.index === detail.total - 1;
-            } else if (detail.orientation) button('Next', () => { p.viewed[stage()[0]] = true; const index = stages().findIndex(item => item[0] === stage()[0]); if (index + 1 < stages().length) p.stage = stages()[index + 1][0]; persist(); });
-            button('Retry / Show next action', () => { lastPromptKey = ''; });
-            if (stage()[2]) button(p.skipped[stage()[0]] ? 'Resume this step' : 'Skip for now', () => { p.skipped[stage()[0]] = !p.skipped[stage()[0]]; persist(); });
-            if (values[stage()[0]] || p.skipped[stage()[0]]) {
-                element('p', values[stage()[0]] ? 'This milestone is complete. You can revisit its guidance.' : 'Skipped for now. You can return to it later.', body);
-                button('Continue', () => { const next = stages().find(([key, , optional]) => !values[key] && !(optional && p.skipped[key])); if (next) selectStage(next[0]); });
-            }
-            button('Finish', () => { if (!completeAll(values)) return; preferences.completed = true; if (persist()) close(); }).disabled = !completeAll(values);
-            const speechLabel = element('label', null, body), speechToggle = element('input', null, speechLabel); speechToggle.type = 'checkbox'; speechToggle.checked = !!preferences.readAloud; speechToggle.dataset.quickstartFocus = 'read-aloud'; speechLabel.appendChild(document.createTextNode(' Read instructions aloud')); // NEW
-            speechToggle.addEventListener('change', () => { preferences.readAloud = speechToggle.checked; speechWarning = ''; stopSpeech(); persist(); schedule(); }); // NEW
-            const narrationKey = [identity, documentId(), pageId(), p.gardenId, p.year, stage()[0], container?.dataset.quickstartSurface || 'canvas', container?.dataset.quickstartSession || '', detail.speechContext || promptKey].join(':'); // NEW
-            if (preferences.readAloud) button('Read again', () => { speechWarning = ''; stopSpeech(); narrate(detail.text, narrationKey); }); // NEW
-            narrate(detail.text, narrationKey); // NEW
-            if (speechWarning) element('p', speechWarning, body).setAttribute('role', 'status'); // NEW
-            if (focusKey) [...card.querySelectorAll('[data-quickstart-focus]')].find(node => node.dataset.quickstartFocus === focusKey)?.focus({ preventScroll: true });
+            if (focusKey && !focus.isConnected) [...card.querySelectorAll('[data-quickstart-focus]')].find(node => node.dataset.quickstartFocus === focusKey)?.focus({ preventScroll: true }); // CHANGE
             if (surface) placeCompanion(detail.nodes || detail.node); else { clampCard(); avoidTarget(detail.node, targetKey); } // CHANGE
         }
         function schedule() { if ((active || offering) && scheduled == null) scheduled = root.setTimeout(render, 30); } // NEW
@@ -599,7 +688,7 @@
             observer = new MutationObserver(records => { if (records.some(event => !card?.contains(event.target) && event.target !== card && (event.type === 'attributes' || ![...event.addedNodes, ...event.removedNodes].every(node => node === card)))) schedule(); }); // NEW
             observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'hidden', 'disabled', 'open', TARGET, 'data-quickstart-crop', 'data-quickstart-year'] }); // CHANGE
         }
-        function close() { finishDrag(true); stopSpeech(); focusedDemandLines.clear(); guidanceGeneration++; speechWarning = ''; active = false; offering = false; observer?.disconnect(); observer = null; sizeObserver?.disconnect(); clearHighlight(); root.clearTimeout(scheduled); scheduled = null; card?.remove(); card = null; dragHandle = null; collapseButton = null; surface = null; ownerFrame = null; canvasPlacement = null; placementTarget = null; placementKey = ''; } // CHANGE
+        function close() { finishDrag(true); stopSpeech(); focusedDemandLines.clear(); guidanceGeneration++; speechWarning = ''; active = false; offering = false; observer?.disconnect(); observer = null; sizeObserver?.disconnect(); clearHighlight(); root.clearTimeout(scheduled); scheduled = null; card?.remove(); card = body = cardAnchor = null; dragHandle = null; collapseButton = null; surface = null; ownerFrame = null; canvasPlacement = null; placementTarget = null; placementKey = ''; } // CHANGE
         function show() { close(); preferences.collapsed = false; active = true; bindGarden(); observe(); render(); } // NEW
         function resetIdentity() { close(); generation++; identity = userKey(); preferences = readPreferences(); contextKey = ''; notice = ''; } // NEW
         function watchModel() { // NEW: files can replace the mxGraph model.
@@ -617,7 +706,7 @@
             schedule();
         }
 
-        const style = element('style'); style.textContent = '.trellis-quickstart-card{box-sizing:border-box;z-index:' + GRAPH_OVERLAY_Z.CONTROL + ';max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:10px;border:1px solid #94a3b8;border-radius:8px;background:#F5F0E6;color:#172033;box-shadow:0 4px 18px #0003;font:12px/1.45 Arial,sans-serif}.trellis-quickstart-card header{display:flex;align-items:center;gap:4px;flex:0 0 auto}.trellis-quickstart-body{min-height:0;overflow:auto;overflow-wrap:anywhere}.trellis-quickstart-card header strong{flex:1}.trellis-quickstart-card [data-trellis-quickstart-drag-handle]{flex:0 0 auto;width:18px;height:18px;padding:0;border:1px solid rgba(60,64,67,.35);border-radius:4px;background:rgba(255,255,255,.96);box-shadow:0 1px 4px rgba(0,0,0,.20);cursor:move;color:#3c4043;font:13px Arial,sans-serif;line-height:18px;text-align:center;pointer-events:auto;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}.trellis-quickstart-card [data-trellis-quickstart-drag-handle][hidden]{display:none}.trellis-quickstart-card [data-trellis-quickstart-drag-handle] img{width:16px;height:16px;display:block;pointer-events:none}.trellis-quickstart-dragging,.trellis-quickstart-dragging [data-trellis-quickstart-drag-handle]{cursor:grabbing;user-select:none}.trellis-quickstart-card label{display:block;margin:5px 0}.trellis-quickstart-card select{max-width:100%}.trellis-quickstart-card ol{padding-left:20px}.trellis-quickstart-card li .geBtn{border:0;text-align:left;white-space:normal;margin:1px;padding:3px}.trellis-quickstart-card [aria-current=true]{font-weight:bold;text-decoration:underline}.trellis-quickstart-target{outline:3px solid #2563eb!important;outline-offset:3px;scroll-margin:12px}'; document.head.appendChild(style); // CHANGE: use beige with dark text in every theme; floating cards share the Trellis control layer.
+        const style = element('style'); style.textContent = '.trellis-quickstart-card{box-sizing:border-box;z-index:' + GRAPH_OVERLAY_Z.CONTROL + ';max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;padding:10px;border:1px solid var(--trellis-control-border,#94a3b8);border-radius:8px;background:var(--trellis-surface-base,#F5F0E6);color:var(--trellis-surface-ink,#172033);box-shadow:0 4px 18px #0003;font:12px/1.45 Arial,sans-serif}.trellis-quickstart-card header{display:flex;align-items:center;gap:4px;flex:0 0 auto}.trellis-quickstart-body{min-height:0;overflow:auto;overflow-wrap:anywhere}.trellis-quickstart-card header strong{flex:1}.trellis-quickstart-card [data-trellis-quickstart-drag-handle]{flex:0 0 auto;width:18px;height:18px;padding:0;border:1px solid rgba(60,64,67,.35);border-radius:4px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent);box-shadow:0 1px 4px rgba(0,0,0,.20);cursor:move;color:var(--trellis-surface-ink,#3c4043);font:13px Arial,sans-serif;line-height:18px;text-align:center;pointer-events:auto;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}.trellis-quickstart-card [data-trellis-quickstart-drag-handle][hidden]{display:none}.trellis-quickstart-card [data-trellis-quickstart-drag-handle] img{width:16px;height:16px;display:block;pointer-events:none}.trellis-quickstart-dragging,.trellis-quickstart-dragging [data-trellis-quickstart-drag-handle]{cursor:grabbing;user-select:none}.trellis-quickstart-card label{display:block;margin:5px 0}.trellis-quickstart-card select{max-width:100%}.trellis-quickstart-card ol{padding-left:20px}.trellis-quickstart-card li .geBtn{border:0;text-align:left;white-space:normal;margin:1px;padding:3px}.trellis-quickstart-card [aria-current=true]{font-weight:bold;text-decoration:underline}.trellis-quickstart-target{outline:3px solid var(--trellis-blue-border,#2563eb)!important;outline-offset:3px;scroll-margin:12px}'; document.head.appendChild(style); // CHANGE: use beige with dark text in every theme; floating cards share the Trellis control layer.
         const api = { show, close, capture, record, recordPlanAction, getCompanion, refresh: schedule, getState: () => ({ active, offering, identity, preferences, progress: progress(), completion: completions() }) }; // CHANGE
         graph.__trellisQuickstart = api; root.Trellis = root.Trellis || {}; root.Trellis.quickstart = api;
         ui.actions.addAction('trellisQuickstart', show).label = 'Quickstart';

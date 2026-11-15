@@ -52,13 +52,10 @@ test('dead-session cleanup preserves a live local window and keeps recovery data
     a.journal.forget(2); // CHANGE: another live local window is retired explicitly before restart.
     const restarted = restart('A'); const opened = await restarted.journal.action(4, 'alice', { kind: 'open-view', explicitRefresh: true }); // NEW
     assert.equal(opened.collaboration.holds.some(hold => hold.userId === 'alice'), false); assert.equal(opened.collaboration.holds.some(hold => hold.userId === 'bob'), false); // CHANGE: remote activity lifetime is covered by the signed activity-service tests. // NEW
-    const recovered = await restarted.journal.action(4, 'alice', { kind: 'recover-holds', baseXml: canvas(), xml: canvas('Private', 'Retained'), targets: [key('a')], editorDrafts: [{ kind: 'year-planner', targets: [key('a')], year: 2026, plan: { incomplete: true } }] }); // NEW
-    assert.equal(objects(recovered.xml).get(key('b')).label, 'Retained'); assert.equal(JSON.parse(await fs.readFile(recovered.editorDataPath, 'utf8')).editors[0].year, 2026); // NEW
-    const copy = recovered.collaboration.recoveries.find(copy => copy.recoveryPath === recovered.recoveryPath); // NEW
-    assert.equal((await restarted.journal.action(4, 'alice', { kind: 'recovery-data', filename: copy.filename })).data.editors[0].kind, 'year-planner'); // NEW
-    await fs.writeFile(path.join(path.dirname(recovered.recoveryPath), 'index.json'), '[]'); // NEW: simulate interruption before the recovery index was committed.
-    const rediscovered = await restarted.journal.action(4, 'alice', { kind: 'get' }); assert.equal(rediscovered.collaboration.recoveries.find(item => item.filename === copy.filename).editorDataPath, recovered.editorDataPath); // NEW
-    await assert.rejects(restarted.journal.action(4, 'alice', { kind: 'recovery-data', filename: '../signing-key.json' }), /Unknown editor recovery/); // NEW
+    const discarded = await restarted.journal.action(4, 'alice', { kind: 'discard-holds', baseXml: canvas(), xml: canvas('Private', 'Retained'), targets: [key('a')] }); // CHANGE
+    assert.equal(objects(discarded.xml).get(key('a')).label, 'A'); assert.equal(objects(discarded.xml).get(key('b')).label, 'Retained'); // CHANGE
+    assert.equal(discarded.recoveryPath, undefined); assert.equal(discarded.editorDataPath, undefined); // CHANGE
+
 }); // NEW
 test('explicit views save independent local edits without displaying or reverting signed peer changes', async t => { // NEW
     const { a, b, transfer, restart } = await peers(t), initial = canvas();
@@ -169,7 +166,7 @@ async function peers(t, initialXml = canvas(), options = {}) { // CHANGE // NEW
     async function transfer(from, to) { assert.equal(from.entry.folderPath, to.entry.folderPath); await to.journal.refresh(); } // CHANGE: accepted coordinator state is already shared; clients refresh independently.
     await transfer(a, b); return { a, b, transfer, keys: { publicKey, privateKey }, restart: id => make(id), advance: ms => { time += ms; } }; // NEW
 } // NEW
-for (const mode of ['accepted', 'mine', 'non-conflicting', 'later']) test('signed conflict resolution: ' + mode + ' preserves complete groups and original recovery', async t => { // NEW
+for (const mode of ['accepted', 'mine', 'non-conflicting', 'later']) test('signed conflict resolution: ' + mode + ' preserves complete groups within the open session', async t => { // NEW
     const own = xml => xml.replace('trellis_owner_user_id="bob"', 'trellis_owner_user_id="alice"'), initial = own(canvas()), mine = own(canvas('My A', 'My B')); // NEW
     const { a, b, transfer } = await peers(t, initial); await a.journal.action(1, 'alice', { kind: 'open-view', explicitRefresh: true }); // NEW
     assert.equal((await b.journal.action(2, 'alice', { kind: 'save', baseXml: initial, xml: own(canvas('Peer A')) })).ok, true); await transfer(b, a); // NEW
@@ -179,7 +176,7 @@ for (const mode of ['accepted', 'mine', 'non-conflicting', 'later']) test('signe
     assert.equal(accepted.get(key('a')).label, mode === 'mine' ? 'My A' : 'Peer A'); // NEW
     assert.equal(accepted.get(key('b')).label, ['mine', 'non-conflicting'].includes(mode) ? 'My B' : 'B'); // NEW
     if (mode === 'later') assert.equal(result.resolution.remainingXml, mine); // NEW
-    else { const copies = await Promise.all(result.collaboration.recoveries.map(copy => fs.readFile(copy.recoveryPath, 'utf8'))); assert.ok(copies.includes(mine), 'The complete original proposal must remain recoverable.'); if (mode === 'non-conflicting') assert.deepEqual(result.resolution.remaining, [key('a')]); } // CHANGE
+    else if (mode === 'non-conflicting') assert.deepEqual(result.resolution.remaining, [key('a')]); // CHANGE: unresolved groups remain in this session only. // CHANGE
 }); // NEW
 test('resolution rechecks the accepted base on every race and current live editing access', async t => { // NEW
     let blocked = false; const initial = canvas(), mine = canvas('Mine'); // NEW
@@ -254,7 +251,8 @@ test('revoked explicit views receive live policy without receiving canvas conten
     const result = await a.journal.action(1, 'alice', { kind: 'get', explicitRefresh: true });
     assert.equal(result.ok, false); assert.equal(result.xml, undefined); assert.equal(result.collaboration.policy, undefined); assert.equal(result.collaboration.policyDelta.baseHash, opened.collaboration.policyHash); assert.equal(result.collaboration.policyDelta.store.users.find(user => user.id === 'alice').disabled, true); // CHANGE: current protocol sends authority changes against the exact installed policy.
     const rejected = await a.journal.action(1, 'alice', { kind: 'save', explicitRefresh: true, baseXml: disabled, xml: disabled.replace('label="A"', 'label="Unsubmitted draft"') }); // NEW
-    assert.equal(rejected.ok, false); assert.match(await fs.readFile(rejected.recoveryPath, 'utf8'), /Unsubmitted draft/);
+    assert.equal(rejected.ok, false); assert.equal(rejected.recoveryPath, undefined); // CHANGE
+
 });
 
 test('compressed multiple pages use page-specific cell identities and preserve independent edits', () => { // NEW
@@ -289,7 +287,8 @@ test('expired and replaced renderer generations preserve drafts instead of silen
     const claimIds = held.collaboration.holds.map(h => h.claimId); // CHANGE
     await a.journal.action(2, 'admin', { kind: 'request', targets: [key('a')] }); advance(HOLD_MS + HANDOFF_MS + 1); // NEW: test an expired hold explicitly under either supported lifetime policy.
     const stale = await a.journal.action(1, 'alice', { kind: 'save', baseXml: canvas(), xml: canvas('Delayed draft'), claimIds }); // NEW
-    assert.equal(stale.ok, false); assert.match(stale.reason, /expired/); assert.match(await fs.readFile(stale.recoveryPath, 'utf8'), /Delayed draft/); // NEW
+    assert.equal(stale.ok, false); assert.match(stale.reason, /expired/); assert.equal(stale.recoveryPath, undefined); // CHANGE
+     // NEW
     assert.equal(stale.collaboration.holds.length, 0); assert.equal(objects(stale.xml).get(key('a')).label, 'A'); // NEW
     advance(HANDOFF_MS); // NEW: preserve the next requester's opportunity before acquiring a new generation.
     const fresh = await a.journal.action(1, 'alice', { kind: 'claim', targets: [key('a')] }); // NEW
@@ -407,19 +406,22 @@ test('only adjacent queued refreshes coalesce; an intervening action retains its
 test('mixed permission failures preserve the complete draft without publishing an authorized subset', async t => { // NEW
     const initial = canvas(), { a } = await peers(t, initial), draft = canvas('Allowed A', 'Forbidden B'); // NEW
     const result = await a.journal.action(1, 'alice', { kind: 'save', baseXml: initial, xml: draft }); // NEW
-    assert.equal(result.ok, false); assert.equal(result.code, 'PERMISSION_DENIED'); assert.equal(await fs.readFile(result.recoveryPath, 'utf8'), draft); // NEW
+    assert.equal(result.ok, false); assert.equal(result.code, 'PERMISSION_DENIED'); assert.equal(result.recoveryPath, undefined); // CHANGE
+     // NEW
     const state = await a.journal.read(); assert.equal(state.xml, initial); assert.equal(state.records.filter(record => record.kind === 'edit').length, 0); // NEW
     const reviewed = await a.journal.action(1, 'alice', { kind: 'draft-review', baseXml: initial, xml: draft }); // NEW
     const resolved = await a.journal.action(1, 'alice', { kind: 'draft-resolve', baseXml: initial, xml: draft, token: reviewed.review.token, mode: 'mine' }); // NEW
     assert.equal(resolved.ok, false); assert.equal(resolved.code, 'PERMISSION_DENIED'); assert.equal((await a.journal.read()).xml, initial); // NEW
-    assert.equal(await fs.readFile(resolved.recoveryPath, 'utf8'), draft); // NEW
+    assert.equal(resolved.recoveryPath, undefined); // CHANGE
+     // NEW
 }); // NEW
 
 test('permission rejection precedes partial conflict handling and preserves the original complete proposal', async t => { // NEW
     const initial = canvas(), { a, b, transfer } = await peers(t, initial), draft = canvas('Conflicting A', 'Forbidden B'); // NEW
     const peer = await b.journal.action(2, 'admin', { kind: 'save', baseXml: initial, xml: canvas('Peer A') }); assert.equal(peer.ok, true); await transfer(b, a); // NEW
     const before = await a.journal.read(), result = await a.journal.action(1, 'alice', { kind: 'save', baseXml: initial, xml: draft }); // NEW
-    assert.equal(result.code, 'PERMISSION_DENIED'); assert.equal(await fs.readFile(result.recoveryPath, 'utf8'), draft); assert.equal((await a.journal.read()).xml, before.xml); // NEW
+    assert.equal(result.code, 'PERMISSION_DENIED'); assert.equal(result.recoveryPath, undefined); // CHANGE
+     assert.equal((await a.journal.read()).xml, before.xml); // NEW
 }); // NEW
 
 /** Watcher responses distinguish the app's verified projection from an externally modified file. */ // NEW

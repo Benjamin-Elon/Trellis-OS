@@ -11,7 +11,19 @@ app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW
     const run = code => win.webContents.executeJavaScript(code), settle = () => new Promise(resolve => setTimeout(resolve, 150)); // NEW
-    function key(keyCode) { win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); } // NEW
+    function key(keyCode) { win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); } // CHANGE: native Enter activation includes the character event supplied by Windows.
+    /** Inspect the real theme, hover, and keyboard focus rules of detached inventory navigation. */ // NEW
+    async function verifyInventoryMenu(name, surface, blue, hoverColor) { // NEW
+        const appearance = await run(`(()=>{const menu=document.querySelector('[role=menu]'),item=menu.firstElementChild,style=getComputedStyle(menu),button=getComputedStyle(item),anchor=document.getElementById(menu.id)&&document.querySelector('[aria-controls="'+menu.id+'"]');return {radius:style.borderRadius,padding:style.padding,surface:style.backgroundColor,blue:button.color,variant:item.dataset.trellisButtonVariant,gap:menu.getBoundingClientRect().top-anchor.getBoundingClientRect().bottom};})()`); // NEW
+        assert.equal(appearance.radius, '6px'); assert.equal(appearance.padding, '8px'); assert.equal(appearance.surface, surface); assert.equal(appearance.blue, blue); assert.equal(appearance.variant, 'open'); assert.ok(Math.abs(appearance.gap - 4) < 0.01, JSON.stringify(appearance)); // NEW: transformed library coordinates can contain subpixel rounding.
+        assert.ok(await run('(()=>{const menu=document.querySelector("[role=menu]"),r=menu.firstElementChild.getBoundingClientRect();return menu.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()'), 'The menu must be visible and clickable above its owning surface'); // NEW
+        await run('document.querySelector("[role=menu] button").style.transition="none";void 0;'); // NEW
+        win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('DOM.enable'); await win.webContents.debugger.sendCommand('CSS.enable'); // NEW
+        const tree = await win.webContents.debugger.sendCommand('DOM.getDocument'), item = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: tree.root.nodeId, selector: '[role=menu] button' }); // NEW
+        await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: item.nodeId, forcedPseudoClasses: ['hover', 'focus-visible'] }); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=menu] button")).backgroundColor'), hoverColor); // NEW
+        assert.ok(await run('parseFloat(getComputedStyle(document.querySelector("[role=menu] button")).outlineWidth)>0')); assert.equal(await run('getComputedStyle(document.querySelector("[role=menu] button")).outlineStyle'), 'solid'); await capture(name); win.webContents.debugger.detach(); // NEW: Chromium quantizes outline widths at the Windows display scale.
+    } // NEW
     async function capture(name) { // NEW
         await settle(); await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); fs.mkdirSync(output, { recursive: true }); // NEW
@@ -32,10 +44,16 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         await run('const style=document.createElement("style");style.textContent=' + JSON.stringify(fs.readFileSync(path.join(webapp, 'styles/trellis-splash.css'), 'utf8')) + ';document.head.append(style);void 0;'); // NEW
         for (const filename of ['plugins/garden_planner_plugins/Trellis_UI_Cleanup.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js', 'js/trellis-garden-home.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
-        await run('TrellisGardenHome.showProjects(ui);void 0;'); await settle(); // NEW
+        await run('Trellis.ui.dialogTheme.setNightMode(true);TrellisGardenHome.showProjects(ui);void 0;'); await settle(); // CHANGE: the library is opened over the active Midnight editor preference.
+        assert.equal(await run('getComputedStyle(ui.__trellisGardenHome.projectsRoot).color'), 'rgb(61, 53, 44)'); // NEW
+        assert.equal(await run('ui.dialog.container.dataset.trellisSurfaceTheme'), 'parchment'); // NEW
+        await run('document.querySelector(".trellis-projects-top button").click();void 0;'); await settle(); // NEW
+        await verifyInventoryMenu('inventory-library-parchment', 'rgb(255, 253, 250)', 'rgb(29, 78, 216)', 'rgb(239, 246, 255)'); // NEW
+        key('Escape'); await settle(); assert.equal(await run('!!document.querySelector("[role=menu]")'), false); // NEW
         await run('window.entry=document.querySelector(".trellis-projects-top .trellis-exchange-button");entry.previousElementSibling.focus();void 0;'); key('Tab'); await settle(); // NEW
         assert.equal(await run('document.activeElement===entry'), true); assert.equal(await run('entry.getAttribute("aria-disabled")'), 'true'); // NEW
-        assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(229, 231, 235)'); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // NEW
+        assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(236, 228, 215)'); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // CHANGE: disabled Exchange entries use the Parchment neutral surface.
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=tooltip]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: detached explanations carry the library scope.
         key('Return'); await settle(); assert.equal(await run('!!document.querySelector("[role=dialog]")'), false); await capture('home-unavailable'); // NEW
         key('Escape'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); assert.equal(await run('document.activeElement===entry'), true); // NEW
         await run('qualified=true;window.dispatchEvent(new Event("focus"));void 0;'); await settle(); assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(245, 220, 137)'); // NEW
@@ -46,19 +64,37 @@ app.whenReady().then(async () => { // NEW
         await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: hover.nodeId, forcedPseudoClasses: ['hover'] }); await settle(); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(239, 208, 114)'); win.webContents.debugger.detach(); await capture('home-gold'); // NEW
         key('Space'); await settle(); assert.equal(await run('document.querySelectorAll("[role=dialog]").length'), 1); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: a library Exchange opening is fixed Parchment.
         await run('[...document.querySelectorAll("[role=dialog] button")].find(button=>button.textContent==="Close").click();ui.hideDialog();void 0;'); // NEW
         await run(exchangeDashboardSource()); await run('window.toolbar=exchangeDashboard.mount();window.entry=toolbar.wrap.querySelector(".trellis-exchange-button");void 0;'); await settle(); // NEW
+        await run('exchangeDashboard.setGarden({id:"first"});toolbar.gardenPickerBtn.click();void 0;'); await settle(); // NEW
+        const inventoryClick = await run('(()=>{const r=toolbar.equipmentBtn.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()'); // NEW
+        for (let count = 0; count < 3; count++) { // NEW: native pointerdown and click must toggle once, without stacking or reopening.
+            for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...inventoryClick, ...(type === 'mouseMove' ? {} : { button: 'left', clickCount: 1 }) }); await settle(); // NEW
+            assert.equal(await run('document.querySelectorAll("[role=menu]").length'), count % 2 === 0 ? 1 : 0); assert.equal(await run('!!toolbar.gardenPickerPopover'), false); // NEW
+        } // NEW
+        await verifyInventoryMenu('inventory-midnight', 'rgb(42, 51, 53)', 'rgb(147, 197, 253)', 'rgb(38, 61, 88)'); // NEW
+        await run('Trellis.ui.dialogTheme.setNightMode(false);void 0;'); await verifyInventoryMenu('inventory-parchment', 'rgb(255, 253, 250)', 'rgb(29, 78, 216)', 'rgb(239, 246, 255)'); // NEW
+        key('Escape'); await settle(); assert.equal(await run('document.activeElement===toolbar.equipmentBtn'), true); // NEW
+        key('Space'); await settle(); assert.equal(await run('document.querySelectorAll("[role=menu]").length'), 1); // NEW
+        key('Escape'); key('Return'); await settle(); assert.equal(await run('document.querySelectorAll("[role=menu]").length'), 1); // NEW
+        key('Tab'); key('Tab'); await settle(); assert.equal(await run('!!document.querySelector("[role=menu]")'), false); // NEW
+        await run('Trellis.ui.dialogTheme.setNightMode(true);void 0;'); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(245, 220, 137)'); await capture('dashboard-gold'); // NEW
         await run('qualified=false;window.dispatchEvent(new Event("focus"));void 0;'); await settle(); // NEW
         const click = await run('(()=>{const r=entry.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()'); // NEW
         for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...click, ...(type === 'mouseMove' ? {} : { button: 'left', clickCount: 1 }) }); await settle(); // NEW
         assert.equal(await run('document.activeElement===entry'), true, 'Dashboard mouse presses preserve native button focus'); assert.equal(await run('!!document.querySelector("[role=dialog]")'), false); await capture('dashboard-unavailable'); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=tooltip]")).backgroundColor'), 'rgb(42, 51, 53)'); // NEW: subsequent editor explanations follow Midnight.
         await run('exchangeDashboard.hide();void 0;'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); // NEW
         win.setSize(420, 340); await settle(); // NEW
         await run('exchangeDashboard.mount();entry.style.position="fixed";entry.style.right="4px";entry.style.bottom="4px";entry.focus();entry.click();void 0;'); await settle(); // NEW
         const bounds = await run('(()=>{const r=document.querySelector("[role=tooltip]").getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight};})()'); // NEW
         assert.ok(bounds.left >= 8 && bounds.top >= 8 && bounds.right <= bounds.width - 8 && bounds.bottom <= bounds.height - 8, JSON.stringify(bounds)); await capture('compact-unavailable'); // NEW
         await run('exchangeDashboard.destroy();void 0;'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); // NEW
+        await run('TrellisInventories.openExchange({});void 0;'); await settle(); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(42, 51, 53)'); // NEW
+        assert.equal(await run('Trellis.ui.dialogTheme.getNightMode()'), true); // NEW: library visits never rewrite the saved appearance choice.
         console.log('EXCHANGE_BUTTON_RESULT:' + JSON.stringify({ bounds, screenshots: output })); win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); try { await capture('failure'); } catch (_) {} win.destroy(); app.exit(1); } // NEW
 }); // NEW

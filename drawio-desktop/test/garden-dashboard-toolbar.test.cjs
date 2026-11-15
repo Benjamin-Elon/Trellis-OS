@@ -10,6 +10,32 @@ const { exchangeDashboardSource } = require('./helpers/exchange-dashboard-harnes
 const PROJECT_ROOT = path.join(__dirname, "..");
 const DASHBOARD_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Dashboard.js");
 
+test('garden and inventory dropdowns coordinate toggles, focus, and owner lifecycles', async t => { // NEW
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div><input id="outside"></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW
+    const { window } = dom, document = window.document; // NEW
+    window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // NEW
+    window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
+    for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
+    window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), garden = { id: 'first' }; window.exchangeDashboard.setGarden(garden); // NEW
+    const picker = toolbar.gardenPickerBtn, inventory = toolbar.equipmentBtn, outside = document.querySelector('#outside'), settle = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
+    picker.click(); await settle(); assert.ok(toolbar.gardenPickerPopover); assert.equal(picker.getAttribute('aria-expanded'), 'true'); // NEW
+    inventory.click(); assert.equal(toolbar.gardenPickerPopover, null); assert.equal(document.querySelectorAll('[role=menu]').length, 1); // NEW
+    inventory.click(); assert.equal(document.querySelector('[role=menu]'), null); // NEW
+    inventory.click(); picker.click(); assert.equal(document.querySelector('[role=menu]'), null); assert.ok(toolbar.gardenPickerPopover); // NEW
+    const child = document.createElement('span'); picker.append(child); child.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); picker.focus(); assert.ok(toolbar.gardenPickerPopover); child.click(); // NEW
+    assert.equal(toolbar.gardenPickerPopover, null); assert.equal(picker.getAttribute('aria-expanded'), 'false'); await settle(); assert.equal(document.activeElement, picker); // NEW
+    picker.click(); await settle(); const oldSearch = document.activeElement; oldSearch.value = 'missing'; oldSearch.dispatchEvent(new window.Event('input', { bubbles: true })); await settle(); // NEW
+    assert.ok(toolbar.gardenPickerPopover.contains(document.activeElement)); outside.focus(); assert.equal(toolbar.gardenPickerPopover, null); assert.equal(document.activeElement, outside); // NEW
+    picker.click(); outside.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); outside.focus(); await settle(); assert.equal(toolbar.gardenPickerPopover, null); assert.equal(document.activeElement, outside); // NEW
+    picker.click(); await settle(); let escaped = false; const graphShortcut = () => { escaped = true; }; document.addEventListener('keydown', graphShortcut); // NEW
+    const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(escape); document.removeEventListener('keydown', graphShortcut); // NEW
+    assert.equal(escape.defaultPrevented, true); assert.equal(escaped, false); assert.equal(document.activeElement, picker); assert.equal(toolbar.gardenPickerPopover, null); // NEW
+    for (const close of [() => window.exchangeDashboard.navigate(), () => window.exchangeDashboard.refreshGarden({ id: 'next' }), () => window.exchangeDashboard.hide(), () => window.exchangeDashboard.destroy()]) { // NEW
+        window.exchangeDashboard.mount(); window.exchangeDashboard.setGarden(garden); inventory.click(); assert.ok(document.querySelector('[role=menu]')); close(); assert.equal(document.querySelector('[role=menu]'), null); // NEW
+        picker.click(); assert.ok(toolbar.gardenPickerPopover); close(); await settle(); assert.equal(toolbar.gardenPickerPopover, null); assert.equal(toolbar.gardenPickerCleanup, null); // NEW
+    } // NEW
+}); // NEW
+
 function source() {
     return fs.readFileSync(DASHBOARD_PATH, "utf8");
 }
@@ -84,6 +110,7 @@ function dashboardContextHarness() {
         renderViewportToolbar(moduleCell) { renders.push(moduleCell); },
         renderBlankViewportToolbar() { context.activeToolbarModule = null; renders.push(null); },
         hideViewportToolbar() { renders.push(null); },
+        closeDashboardDropdowns() {}, // NEW: this harness tests context resolution separately from DOM lifecycles.
         saveResolvedGardenSelection() {},
         toolbarRefreshTimer: null, lastToolbarContext: null, activeToolbarModule: null
     };
@@ -371,14 +398,14 @@ test("garden dashboard toolbar controls use module scoped plugin contracts", () 
 
 test("garden dashboard toolbar exposes share only for eligible selected scopes", () => {
     const text = viewportToolbarSource();
-    assert.match(text, /const shareBtn = createToolbarButton\("Share", "Share selected module\(s\), task board\(s\), or garden bed\(s\)", "open"\);/);
+    assert.match(text, /const shareBtn = createToolbarButton\("Share", "Invite someone to selected modules, task boards, or garden beds", "open"\);/); // CHANGE
     assert.match(text, /rightActions\.appendChild\(shareBtn\);/);
     assert.match(text, /shareBtn\.addEventListener\("click", function \(\) \{ openShareGardenCanvasDialog\(\); \}\);/);
     assert.match(text, /function shareSelectionState\(\)/);
     assert.match(text, /users\.getEligibleShareScopes\(selectedCellsForShare\(\)\)/);
-    assert.match(text, /setButtonDisabled\(entry\.shareBtn, gardenToolsDisabled \|\| !shareState\.ok, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : \(shareState\.ok \? "Share selected scope\(s\)" : shareState\.reason\)\);/);
+    assert.match(text, /setButtonDisabled\(entry\.shareBtn, gardenToolsDisabled \|\| !shareState\.ok, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : \(shareState\.ok \? "Invite someone to selected areas" : shareState\.reason\)\);/); // CHANGE
     assert.match(text, /function openEnableUsersForShareDialog\(\)/);
-    assert.match(text, /Create the first admin before sharing selected garden scopes\./);
+    assert.match(text, /Create the first admin before inviting people to selected areas\./); // CHANGE
     assert.match(text, /setTimeout\(openShareGardenCanvasDialog, 0\);/);
     assert.match(text, /Syncthing sharing is unavailable in this Trellis build\./);
 });
@@ -387,7 +414,8 @@ test("garden dashboard toolbar groups tools left and messages export share table
     const text = viewportToolbarSource();
     assert.match(text, /leftControls\.className = "trellis-garden-dashboard-toolbar-left"/);
     assert.match(text, /rightActions\.className = "trellis-garden-dashboard-toolbar-right"/);
-    assert.match(text, /leftControls\.appendChild\(gardenName\);[\s\S]*leftControls\.appendChild\(gardenPickerWrap\);[\s\S]*leftControls\.appendChild\(createGardenBtn\);[\s\S]*leftControls\.appendChild\(workspaceWrap\);[\s\S]*leftControls\.appendChild\(taskBoardSelect\);[\s\S]*leftControls\.appendChild\(prev\);[\s\S]*leftControls\.appendChild\(yearLabel\);[\s\S]*leftControls\.appendChild\(next\);[\s\S]*leftControls\.appendChild\(planBtn\);[\s\S]*leftControls\.appendChild\(allocateBtn\);[\s\S]*leftControls\.appendChild\(irrigationBtn\);[\s\S]*leftControls\.appendChild\(equipmentBtn\);/);
+    assert.match(text, /leftControls\.appendChild\(gardenPickerWrap\);[\s\S]*leftControls\.appendChild\(createGardenBtn\);[\s\S]*leftControls\.appendChild\(workspaceWrap\);[\s\S]*leftControls\.appendChild\(taskBoardSelect\);[\s\S]*leftControls\.appendChild\(prev\);[\s\S]*leftControls\.appendChild\(yearLabel\);[\s\S]*leftControls\.appendChild\(next\);[\s\S]*leftControls\.appendChild\(planBtn\);[\s\S]*leftControls\.appendChild\(allocateBtn\);[\s\S]*leftControls\.appendChild\(irrigationBtn\);[\s\S]*leftControls\.appendChild\(equipmentBtn\);/); // CHANGE: the garden selector is the first control, without a duplicate name label.
+    assert.doesNotMatch(text, /\bgardenName\b|trellis-garden-dashboard-active-garden/); // NEW
     assert.doesNotMatch(text, /leftControls\.appendChild\(roadmapBtn\)/); // NEW
     assert.match(text, /rightActions\.appendChild\(messagesBtn\);[\s\S]*rightActions\.appendChild\(exportBtn\);[\s\S]*rightActions\.appendChild\(shareBtn\);[\s\S]*rightActions\.appendChild\(tableBtn\);/);
     assert.match(text, /controls\.appendChild\(leftControls\);[\s\S]*controls\.appendChild\(rightActions\);/);
@@ -448,12 +476,12 @@ test("garden dashboard toolbar disables Allocate until the selected year has sav
 test("garden dashboard blank state keeps controls visible and exposes searchable garden picker", () => {
     const text = viewportToolbarSource();
     assert.match(text, /function renderBlankViewportToolbar\(context\)/);
-    assert.match(text, /entry\.gardenName\.textContent = "No active garden";/);
+    assert.match(text, /entry\.gardenPickerName\.textContent = "Select garden…";/); // CHANGE
     assert.match(text, /setGardenActionControlsDisabled\(entry, true\);/);
     assert.match(text, /entry\.workspaceWrap\.style\.display = "none";/);
     assert.match(text, /const gardenPickerWrap = document\.createElement\("div"\);/);
     assert.match(text, /gardenPickerWrap\.className = "trellis-garden-dashboard-picker";/);
-    assert.match(text, /const gardenPickerBtn = createToolbarButton\("Select garden\.\.\.", "Select a garden module", "open"\);/);
+    assert.match(text, /const gardenPickerBtn = createToolbarButton\("", "Select a garden or city", "open"\);/); // CHANGE
     assert.match(text, /const search = document\.createElement\("input"\);[\s\S]*search\.type = "search";[\s\S]*search\.className = "trellis-garden-dashboard-garden-search";/);
     assert.match(text, /search\.placeholder = "Search gardens or cities";/); // CHANGE
     assert.match(text, /search\.setAttribute\("aria-label", "Search gardens or cities"\);/); // NEW

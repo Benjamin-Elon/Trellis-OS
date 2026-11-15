@@ -25,7 +25,7 @@ app.whenReady().then(async () => { // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW
     try { // NEW
         const webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#eef3ef"><div id="graph" style="width:100%;height:100vh"></div></body>')); // NEW
+        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#eef3ef;overflow:hidden"><div id="graph" style="width:100%;height:100vh"></div></body>')); // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
         await run(String.raw`
@@ -65,6 +65,46 @@ app.whenReady().then(async () => { // NEW
         await run(`document.querySelector('.trellis-eq-overview').open=false;document.querySelector('.trellis-eq-crew-range').scrollIntoView({block:'center'});void 0;`); // CHANGE: inspect the grouped controls in the compact editing surface.
         const narrow = await run(`(()=>{const editor=document.querySelector('.trellis-eq-editor-panel'),box=editor.getBoundingClientRect();return {width:innerWidth,editorWidth:box.width,overflow:editor.scrollWidth>editor.clientWidth+1,fields:[...editor.querySelectorAll('input,select,textarea')].filter(node=>node.getBoundingClientRect().width>0).every(node=>{const r=node.getBoundingClientRect();return r.left>=box.left&&r.right<=box.right+1;})};})()`); // NEW
         await capture('equipment-narrow'); assert.equal(narrow.overflow, false, JSON.stringify(narrow)); assert.equal(narrow.fields, true, JSON.stringify(narrow)); // NEW
+        win.setSize(1440, 980); await delay(100); // CHANGE
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Planning settings').click();void 0;`); // CHANGE
+        assert.equal(await run(`document.querySelectorAll('[data-planning-tab]').length`), 4); // CHANGE
+        assert.equal(await run(`document.querySelectorAll('.trellis-eq-editor-tab').length`), 0); // CHANGE
+        assert.equal(await run(`document.querySelector('.trellis-eq-overview').open`), false); // CHANGE
+        await run(`document.querySelector('[data-planning-tab="efficiency"]').focus();void 0;`); // CHANGE
+        win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await delay(100); // CHANGE
+        assert.equal(await run(`document.activeElement.dataset.planningTab`), 'efficiency'); // CHANGE
+        await capture('planning-tool-time-rules'); // CHANGE
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Edit tool time rules').click();void 0;`); // CHANGE
+        assert.equal(await run(`document.querySelector('[data-section="effects"]').open`), true); // CHANGE
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Planning settings').click();document.querySelector('[data-planning-tab="taskTypes"]').click();void 0;`); // CHANGE
+        await run(`window.alert=message=>{window.lastEquipmentAlert=message;};window.savedTaskTypes=garden.value.getAttribute('task_type_registry_json');const rate=document.querySelector('[data-work-unit] input[type="number"]');rate.focus();rate.select();void 0;`); // CHANGE
+        await win.webContents.insertText('1e'); // CHANGE
+        assert.equal(await run(`document.querySelector('[data-work-unit] input[type="number"]').validity.badInput`), true); // CHANGE
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Save').click();void 0;`); await delay(100); // CHANGE
+        assert.equal(await run(`garden.value.getAttribute('task_type_registry_json')===savedTaskTypes`), true); // CHANGE
+        assert.match(await run(`document.querySelector('.trellis-eq-validation').textContent`), /valid numbers/); // CHANGE
+        await run(`const corrected=document.querySelector('[data-work-unit] input[type="number"]');corrected.focus();corrected.select();void 0;`); await win.webContents.insertText('10.8'); // CHANGE
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Save').click();void 0;`); await delay(100); // CHANGE
+        assert.equal(await run(`document.querySelector('.trellis-eq-validation').style.display`), 'none'); // CHANGE
+        await run(`document.querySelector('[data-work-unit="beds"] input[type="radio"]').focus();void 0;`); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' }); win.webContents.sendInputEvent({ type: 'char', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' }); await delay(100); // CHANGE
+        assert.equal(await run(`document.activeElement.closest('[data-work-unit]')?.dataset.workUnit`), 'beds'); // CHANGE
+        assert.equal(await run(`document.activeElement.checked`), true); // CHANGE
+        await run(`document.querySelector('[data-work-unit="m2"] input[type="radio"]').click();void 0;`); // CHANGE
+        for (const [width, height, label] of [[1440, 980, 'desktop'], [1100, 850, 'intermediate'], [540, 780, 'narrow']]) { // CHANGE
+            win.setSize(width, height); await delay(100); // CHANGE
+            for (const night of [false, true]) { // CHANGE
+                await run(`window.Trellis.ui.dialogTheme.setNightMode(${night});document.querySelector('.trellis-eq-editor-panel').scrollTop=0;document.querySelector('.trellis-eq-task-pane').scrollTop=0;void 0;`); // CHANGE
+                const layout = await run(`(()=>{const pane=document.querySelector('.trellis-eq-editor-panel'),box=pane.getBoundingClientRect(),footer=document.querySelector('.trellis-eq-footer').getBoundingClientRect();return {width:innerWidth,overflow:pane.scrollWidth>pane.clientWidth+1,fields:[...pane.querySelectorAll('input,select,textarea')].filter(node=>node.getBoundingClientRect().width>0).every(node=>{const r=node.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1;}),footerVisible:footer.bottom<=innerHeight&&footer.top>=0,listHeight:document.querySelector('.trellis-eq-registry-list .trellis-eq-table-wrap').clientHeight,tabs:[...document.querySelectorAll('[data-planning-tab]')].every(node=>{const r=node.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})};})()`); // CHANGE
+                assert.equal(layout.overflow, false, JSON.stringify(layout)); assert.equal(layout.fields, true, JSON.stringify(layout)); assert.equal(layout.footerVisible, true, JSON.stringify(layout)); assert.equal(layout.tabs, true, JSON.stringify(layout)); assert.ok(layout.listHeight>=100, JSON.stringify(layout)); // CHANGE
+                await capture('planning-' + label + (night ? '-midnight' : '-parchment')); // CHANGE
+                if (label === 'narrow' && !night) { // CHANGE
+                    await run(`document.querySelector('.trellis-eq-work-time').scrollIntoView({block:'start'});void 0;`); // CHANGE
+                    await capture('planning-narrow-work-time'); // CHANGE
+                } // CHANGE
+            } // CHANGE
+        } // CHANGE
+        await run(`window.Trellis.ui.dialogTheme.setNightMode(false);void 0;`); // CHANGE
         await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Save & Close').click();void 0;`); // NEW
         win.setSize(1100, 850); // NEW
         await run(`graph.setSelectionCell(card);graph.view.validate();void 0;`); await delay(200); // NEW

@@ -1,18 +1,79 @@
+/* Warm Parchment is available before plugin initialization. */ /* NEW */
+:root {
+    --trellis-parchment-surface-base:#fffdfa; /* NEW */
+    --trellis-parchment-surface-ink:#3d352c; /* NEW */
+    --trellis-parchment-surface-canvas:#f6f2ea; /* NEW */
+    --trellis-parchment-surface-header:#ece4d7; /* NEW */
+    --trellis-parchment-surface-inset:#f2ece2; /* NEW */
+    --trellis-parchment-surface-border:#d7cbba; /* NEW */
+    --trellis-parchment-surface-muted:#6b6054; /* NEW */
+    --trellis-parchment-control-border:#8c7a65; /* NEW */
+    --trellis-parchment-focus:#2563eb; /* NEW */
+    --trellis-parchment-blue:#1d4ed8; /* NEW */
+    --trellis-parchment-blue-border:#2563eb; /* NEW */
+    --trellis-parchment-blue-soft:#eff6ff; /* NEW */
+    --trellis-parchment-green:#166534; /* NEW */
+    --trellis-parchment-green-border:#188038; /* NEW */
+    --trellis-parchment-green-soft:#f0fdf4; /* NEW */
+    --trellis-parchment-red:#b91c1c; /* NEW */
+    --trellis-parchment-red-border:#b91c1c; /* NEW */
+    --trellis-parchment-red-soft:#fef2f2; /* NEW */
+    --trellis-parchment-warning:#854d0e; /* NEW */
+    --trellis-parchment-warning-border:#a16207; /* NEW */
+    --trellis-parchment-warning-soft:#fffbeb; /* NEW */
+    --trellis-parchment-teal:#155e75; /* NEW */
+    --trellis-parchment-teal-soft:#ecfeff; /* NEW */
+    --trellis-parchment-surface-shadow:0 1px 3px rgba(0,0,0,.12); /* NEW */
+}
+:where([data-trellis-surface-theme="parchment"],[data-trellis-surface-theme="parchment"] .trellis-surfaces,.geDialog:has([data-trellis-surface-theme="parchment"])) {
+    --trellis-surface-base:var(--trellis-parchment-surface-base); /* NEW */
+    --trellis-surface-ink:var(--trellis-parchment-surface-ink); /* NEW */
+    --trellis-surface-canvas:var(--trellis-parchment-surface-canvas); /* NEW */
+    --trellis-surface-header:var(--trellis-parchment-surface-header); /* NEW */
+    --trellis-surface-inset:var(--trellis-parchment-surface-inset); /* NEW */
+    --trellis-surface-border:var(--trellis-parchment-surface-border); /* NEW */
+    --trellis-surface-muted:var(--trellis-parchment-surface-muted); /* NEW */
+    --trellis-control-border:var(--trellis-parchment-control-border); /* NEW */
+    --trellis-focus:var(--trellis-parchment-focus); /* NEW */
+    --trellis-blue:var(--trellis-parchment-blue); /* NEW */
+    --trellis-blue-border:var(--trellis-parchment-blue-border); /* NEW */
+    --trellis-blue-soft:var(--trellis-parchment-blue-soft); /* NEW */
+    --trellis-green:var(--trellis-parchment-green); /* NEW */
+    --trellis-green-border:var(--trellis-parchment-green-border); /* NEW */
+    --trellis-green-soft:var(--trellis-parchment-green-soft); /* NEW */
+    --trellis-red:var(--trellis-parchment-red); /* NEW */
+    --trellis-red-border:var(--trellis-parchment-red-border); /* NEW */
+    --trellis-red-soft:var(--trellis-parchment-red-soft); /* NEW */
+    --trellis-warning:var(--trellis-parchment-warning); /* NEW */
+    --trellis-warning-border:var(--trellis-parchment-warning-border); /* NEW */
+    --trellis-warning-soft:var(--trellis-parchment-warning-soft); /* NEW */
+    --trellis-teal:var(--trellis-parchment-teal); /* NEW */
+    --trellis-teal-soft:var(--trellis-parchment-teal-soft); /* NEW */
+    --trellis-surface-shadow:var(--trellis-parchment-surface-shadow); /* NEW */
+    color-scheme:light; /* NEW */
+    color:var(--trellis-surface-ink); /* NEW */
+}
+html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),select,textarea) {
+    background-color:var(--trellis-surface-base);color:var(--trellis-surface-ink);border-color:var(--trellis-control-border); /* NEW */
+}
+[data-trellis-surface-theme="parchment"] ::placeholder {color:var(--trellis-surface-muted);opacity:1} /* NEW */
+[data-trellis-surface-theme="parchment"] :is(input,select,textarea,button,a,[tabindex]):focus-visible {outline:2px solid var(--trellis-focus);outline-offset:2px} /* NEW */
+
 /* Trellis OS startup presentation. */ /* CHANGE: Trellis OS branding. */
 .trellis-splash-project-launcher { overflow-y:auto;overflow-x:hidden; } /* NEW: one scroll owner includes the launch actions. */
 .trellis-splash-project-launcher .trellis-splash-center { flex:0 0 auto;overflow:visible; } /* NEW */
-.trellis-splash-login-status { color:#314437;font-weight:600;margin:12px 0; } /* NEW */
-.trellis-projects-dialog { background:#fbf8ed !important;border-radius:12px;overflow:hidden !important;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px); } /* NEW */
-.trellis-projects-root { box-sizing:border-box;height:100%;display:flex;flex-direction:column;overflow:hidden;padding:0;color:#253c2d;text-align:left; } /* CHANGE */
-.trellis-projects-header { flex:none;padding:16px 20px 10px;background:#fbf8ed;z-index:30;border-bottom:1px solid #d3dac8; } /* NEW */
+.trellis-splash-login-status { color:var(--trellis-surface-ink,#314437);font-weight:600;margin:12px 0; } /* NEW */ /* CHANGE: shared personal dialog colors. */
+.trellis-projects-dialog { background:var(--trellis-surface-canvas,#f6f2ea) !important;border-radius:12px;overflow:hidden !important;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px); } /* NEW */ /* CHANGE: shared personal dialog colors. */
+.trellis-projects-root { box-sizing:border-box;height:100%;display:flex;flex-direction:column;overflow:hidden;padding:0;color:var(--trellis-surface-ink,#253c2d);text-align:left; } /* CHANGE */
+.trellis-projects-header { flex:none;padding:16px 20px 10px;background:var(--trellis-surface-header,#ece4d7);z-index:30;border-bottom:1px solid var(--trellis-surface-border,#d3dac8); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-top { display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap; } /* NEW */
 .trellis-projects-account { margin-left:auto;max-width:100%; } /* NEW */
 .trellis-projects-body { min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 20px 16px;scrollbar-gutter:stable; } /* NEW */
 .trellis-projects-root h2 { margin:0 0 12px; } /* NEW */
-.trellis-projects-section { background:#fffdf6;border:1px solid #d3dac8;border-radius:10px;padding:12px;margin:12px 0; } /* NEW */
+.trellis-projects-section { background:var(--trellis-surface-base,#fffdf6);border:1px solid var(--trellis-surface-border,#d3dac8);border-radius:10px;padding:12px;margin:12px 0; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-section h3 { margin:0 0 10px; } /* NEW */
 .trellis-projects-heading { display:flex;align-items:center;gap:8px; } /* NEW: static heading text beside the independent fold button. */
-.trellis-projects-count { font-size:12px;font-weight:400;color:#59675b;overflow-wrap:anywhere; } /* NEW */
+.trellis-projects-count { font-size:12px;font-weight:400;color:var(--trellis-surface-muted,#59675b);overflow-wrap:anywhere; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-root .trellis-projects-heading .trellis-projects-toggle { margin-left:auto; } /* CHANGE: override the general library button margin. */
 .trellis-projects-title { min-width:0;overflow-wrap:anywhere; } /* NEW */
 .trellis-project-group { margin:10px 0;padding-left:10px; } /* NEW */
@@ -29,11 +90,11 @@
 .trellis-account-panel>div,.trellis-account-panel .trellis-home-form { display:flex;flex-direction:column;align-items:stretch;gap:6px; } /* NEW */
 .trellis-account-panel .trellis-home-field { flex-direction:column;align-items:stretch;margin:2px 0; } /* NEW */
 .trellis-account-panel input { width:100%;min-width:0; } /* NEW */
-.trellis-account-panel .trellis-account-logout { border-top:1px solid #d3dac8;margin-top:8px;padding-top:8px; } /* NEW */
-.trellis-account-device { display:flex;flex-direction:column;align-items:stretch;gap:4px;border-top:1px solid #d3dac8;padding-top:8px;overflow-wrap:anywhere; } /* NEW */
+.trellis-account-panel .trellis-account-logout { border-top:1px solid var(--trellis-surface-border,#d3dac8);margin-top:8px;padding-top:8px; } /* NEW */ /* CHANGE: shared personal dialog colors. */
+.trellis-account-device { display:flex;flex-direction:column;align-items:stretch;gap:4px;border-top:1px solid var(--trellis-surface-border,#d3dac8);padding-top:8px;overflow-wrap:anywhere; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-account-notices { max-width:300px;overflow-wrap:anywhere; } /* NEW */
 .trellis-account-notices:empty,.trellis-account-panel .trellis-home-muted:empty { display:none; } /* NEW */
-.trellis-city-popup { position:absolute;top:100%;left:0;z-index:25;width:440px;max-width:calc(100vw - 100px);box-sizing:border-box;padding:10px;background:#fffdf6;border:1px solid #c8d2c8;border-radius:6px;box-shadow:0 4px 12px #253c2d26; } /* NEW */
+.trellis-city-popup { position:absolute;top:100%;left:0;z-index:25;width:440px;max-width:calc(100vw - 100px);box-sizing:border-box;padding:10px;background:var(--trellis-surface-base,#fffdf6);border:1px solid var(--trellis-surface-border,#c8d2c8);border-radius:6px;box-shadow:0 4px 12px #253c2d26; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-city-popup .trellis-home-field { margin-top:0; } /* NEW */
 .trellis-city-popup input { width:100%; } /* NEW */
 .trellis-city-tree { max-height:min(300px,35vh);overflow:auto; } /* NEW */
@@ -42,55 +103,55 @@
 .trellis-projects-reference { display:flex;flex-wrap:wrap;align-items:center;gap:0 12px; } /* NEW */
 .trellis-projects-reference input[type=number] { width:110px; } /* NEW */
 .trellis-projects-root .trellis-projects-toggle { box-sizing:border-box;flex:0 0 26px;min-width:26px;width:26px;height:26px;padding:0;line-height:1;font-size:18px; } /* NEW: compact symbol control retains shared button and focus styling. */
-.trellis-projects-section h4 { margin:14px 0 6px;color:#59675b; } /* NEW */
+.trellis-projects-section h4 { margin:14px 0 6px;color:var(--trellis-surface-muted,#59675b); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-root .trellis-home-panel { margin:8px 0; } /* NEW */
 .trellis-projects-root .trellis-home-row { align-items:flex-start; } /* NEW */
 .trellis-projects-root .geBtn { margin:2px;max-width:100%;white-space:normal; } /* NEW */
 .trellis-projects-root summary { cursor:pointer;margin:5px 0; } /* NEW */
-.trellis-projects-root input:focus-visible,.trellis-projects-root select:focus-visible,.trellis-projects-root button:not(.trellis-button):focus-visible,.trellis-projects-root summary:not(.trellis-button):focus-visible { outline:2px solid #376b25;outline-offset:2px; } /* CHANGE: shared buttons own their focus treatment. */
+.trellis-projects-root input:focus-visible,.trellis-projects-root select:focus-visible,.trellis-projects-root button:not(.trellis-button):focus-visible,.trellis-projects-root summary:not(.trellis-button):focus-visible { outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px; } /* CHANGE: shared buttons own their focus treatment. */
 /* Identity and library controls remain below the existing license content. */ /* NEW */
-.trellis-home-panel { background:#fffdf6;border:1px solid #d3dac8;border-radius:10px;padding:12px;margin:12px 0;text-align:left; } /* NEW */
+.trellis-home-panel { background:var(--trellis-surface-base,#fffdf6);border:1px solid var(--trellis-surface-border,#d3dac8);border-radius:10px;padding:12px;margin:12px 0;text-align:left; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-home-row { display:flex;align-items:center;flex-wrap:wrap;gap:8px; } /* NEW */
 .trellis-home-field { display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0; } /* NEW */
-.trellis-home-field input:not([type=checkbox]),.trellis-home-field select { box-sizing:border-box;max-width:100%;padding:6px;border:1px solid #c8d2c8;border-radius:4px; } /* NEW */
+.trellis-home-field input:not([type=checkbox]),.trellis-home-field select { box-sizing:border-box;max-width:100%;padding:6px;border:1px solid var(--trellis-surface-border,#c8d2c8);border-radius:4px; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-home-list { max-height:270px;overflow:auto;margin-top:8px;overscroll-behavior:contain; } /* NEW */
-.trellis-home-garden { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;border-top:1px solid #d3dac8;padding:12px 0; } /* CHANGE */
+.trellis-home-garden { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;border-top:1px solid var(--trellis-surface-border,#d3dac8);padding:12px 0; } /* CHANGE */
 .trellis-project-controls { display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:flex-end; } /* NEW */
 .trellis-project-menu { position:relative; } /* NEW */
 .trellis-project-menu>summary { list-style:none;margin:2px; } /* CHANGE: keep native disclosure behavior and share button styling. */
-.trellis-project-menu>summary:not(.trellis-button) { border:1px solid #c8d2c8;border-radius:4px;padding:5px 12px;font-weight:700; } /* CHANGE: host styling remains the startup fallback. */
+.trellis-project-menu>summary:not(.trellis-button) { border:1px solid var(--trellis-surface-border,#c8d2c8);border-radius:4px;padding:5px 12px;font-weight:700; } /* CHANGE: host styling remains the startup fallback. */
 .trellis-project-menu>summary::-webkit-details-marker { display:none; } /* NEW */
-.trellis-project-menu-items { position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;align-items:stretch;min-width:190px;max-width:calc(100vw - 80px);padding:6px;background:#fffdf6;border:1px solid #c8d2c8;border-radius:6px;box-shadow:0 4px 12px #253c2d26; } /* CHANGE: expanding actions never shifts Open or changes row height. */
+.trellis-project-menu-items { position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;align-items:stretch;min-width:190px;max-width:calc(100vw - 80px);padding:6px;background:var(--trellis-surface-base,#fffdf6);border:1px solid var(--trellis-surface-border,#c8d2c8);border-radius:6px;box-shadow:0 4px 12px #253c2d26; } /* CHANGE: expanding actions never shifts Open or changes row height. */
 .trellis-project-menu-items .geBtn { text-align:left; } /* NEW */
-.trellis-project-confirmation-dialog { box-sizing:border-box;height:auto !important;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:24px !important;overflow:hidden !important;background:#fbf8ed !important;border-radius:12px; } /* CHANGE */
-.trellis-project-confirmation { box-sizing:border-box;max-height:calc(100vh - 76px);overflow:auto;color:#253c2d;text-align:left;overflow-wrap:anywhere; } /* CHANGE: fit short prompts to their content and scroll long prompts on small windows. */
+.trellis-project-confirmation-dialog { box-sizing:border-box;height:auto !important;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:24px !important;overflow:hidden !important;background:var(--trellis-surface-inset,#fbf8ed) !important;border-radius:12px; } /* CHANGE */
+.trellis-project-confirmation { box-sizing:border-box;max-height:calc(100vh - 76px);overflow:auto;color:var(--trellis-surface-ink,#253c2d);text-align:left;overflow-wrap:anywhere; } /* CHANGE: fit short prompts to their content and scroll long prompts on small windows. */
 .trellis-project-confirmation h3 { margin:0 0 12px; } /* CHANGE */
 .trellis-project-confirmation .trellis-home-row { justify-content:flex-end;gap:8px; } /* CHANGE */
 .trellis-project-confirmation .geBtn { margin:2px;max-width:100%;white-space:normal; } /* CHANGE */
-.trellis-project-action { border:1px solid #8c9c80;border-radius:8px;padding:12px;margin:12px 0;background:#fffdf6; } /* NEW */
+.trellis-project-action { border:1px solid var(--trellis-control-border,#8c9c80);border-radius:8px;padding:12px;margin:12px 0;background:var(--trellis-surface-base,#fffdf6); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-project-action h3 { margin:0 0 8px; } /* NEW */
 .trellis-projects-root [hidden] { display:none !important; } /* NEW */
 @media(max-width:520px) { .trellis-home-garden { grid-template-columns:minmax(0,1fr); } .trellis-project-controls { justify-content:flex-start; } } /* NEW */
 .trellis-home-garden>div:first-child { min-width:0;flex:1 1 220px;overflow-wrap:anywhere; } /* NEW */
-.trellis-home-muted { display:block;font-size:12px;color:#59675b;overflow-wrap:anywhere; } /* NEW */
+.trellis-home-muted { display:block;font-size:12px;color:var(--trellis-surface-muted,#59675b);overflow-wrap:anywhere; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-home-open { box-sizing:border-box;padding:12px;max-height:100%;overflow:auto; } /* NEW */
 .trellis-home-open .trellis-home-list { max-height:330px; } /* NEW */
-.trellis-garden-loading { position:fixed;inset:0;z-index:2000000001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(27,39,29,.4);box-sizing:border-box;font:14px Arial,sans-serif;color:#253c2d; } /* NEW */
+.trellis-garden-loading { position:fixed;inset:0;z-index:2000000001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(27,39,29,.4);box-sizing:border-box;font:14px Arial,sans-serif;color:var(--trellis-surface-ink,#253c2d); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-garden-loading[hidden] { display:none; } /* NEW */
 .trellis-garden-loading [hidden] { display:none!important; } /* NEW: shared button/progress display styles must honor starter and recovery visibility. */
-.trellis-garden-loading-starter { background:#fffdf6; } /* NEW: never expose an unfinished garden through the loading cover. */
+.trellis-garden-loading-starter { background:var(--trellis-surface-base,#fffdf6); } /* NEW: never expose an unfinished garden through the loading cover. */ /* CHANGE: shared personal dialog colors. */
 .trellis-garden-loading .trellis-home-panel { width:440px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.2); } /* NEW */
 .trellis-garden-loading h2 { margin:0 0 16px;font-size:20px; } /* NEW */
 .trellis-garden-loading ol { margin:0 0 16px;padding-left:24px;line-height:1.9; } /* NEW */
 .trellis-garden-loading li[data-state="active"] { font-weight:700;color:#1b5da5; } /* NEW */
 .trellis-garden-loading li[data-state="complete"] { color:#28733d; } /* NEW */
-.trellis-garden-loading li[data-state="skipped"] { color:#697169; } /* NEW */
+.trellis-garden-loading li[data-state="skipped"] { color:var(--trellis-surface-muted,#697169); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-garden-loading progress { display:block;width:100%;height:12px;margin:12px 0 16px;accent-color:#2867ab; } /* NEW */
-.trellis-garden-loading progress:not([value]) { appearance:none;border:0;border-radius:6px;background:linear-gradient(90deg,#dce7d9 0%,#2867ab 45%,#dce7d9 75%);background-size:200% 100%;animation:trellis-opening-progress 1.4s linear infinite; } /* NEW */
+.trellis-garden-loading progress:not([value]) { appearance:none;border:0;border-radius:6px;background:linear-gradient(90deg,var(--trellis-surface-header,#dce7d9) 0%,#2867ab 45%,var(--trellis-surface-header,#dce7d9) 75%);background-size:200% 100%;animation:trellis-opening-progress 1.4s linear infinite; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-garden-loading progress:not([value])::-webkit-progress-bar { background:transparent; } /* NEW */
 .trellis-garden-loading .trellis-home-muted:empty { display:none; } /* NEW */
 @keyframes trellis-opening-progress { from { background-position:100% 0; } to { background-position:-100% 0; } } /* NEW */
-@media (prefers-reduced-motion:reduce) { .trellis-garden-loading progress:not([value]) { animation:none;background:#dce7d9; } } /* NEW */
+@media (prefers-reduced-motion:reduce) { .trellis-garden-loading progress:not([value]) { animation:none;background:var(--trellis-surface-header,#dce7d9); } } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-home-form { display:flex;flex-direction:column;align-items:flex-start; } /* NEW */
 .geEditor.trellis-splash-active > .geMenubarContainer,
 .geEditor.trellis-splash-active > .geToolbarContainer {
@@ -144,11 +205,11 @@
 }
 
 .geDialog.trellis-splash-dialog {
-	background: #fbf8ed !important;
+	background: var(--trellis-surface-canvas,#f6f2ea) !important; /* CHANGE: shared personal dialog colors. */
 	border: 1px solid rgba(57, 82, 49, 0.24) !important;
 	border-radius: 18px;
 	box-shadow: 0 24px 70px rgba(34, 50, 29, 0.28) !important;
-	color: #253c2d !important;
+	color: var(--trellis-surface-ink,#253c2d) !important; /* CHANGE: shared personal dialog colors. */
 	color-scheme: light;
 	height: var(--trellis-splash-dialog-height, 690px) !important;
 	left: var(--trellis-workspace-center-x, 50%) !important;
@@ -159,7 +220,7 @@
 
 .geDialog.trellis-splash-dialog > .geButton {
 	background-image: none !important;
-	color: #264233;
+	color: var(--trellis-surface-ink,#264233); /* CHANGE: shared personal dialog colors. */
 	font-size: 30px;
 	height: 34px;
 	line-height: 30px;
@@ -219,7 +280,7 @@
 }
 
 .trellis-splash-title {
-	color: #203d2d !important;
+	color: var(--trellis-surface-ink,#203d2d) !important; /* CHANGE: shared personal dialog colors. */
 	font-size: 38px !important;
 	font-weight: 700 !important;
 	letter-spacing: 0;
@@ -237,7 +298,7 @@
 }
 
 .trellis-splash-state-intro {
-	color: #59675b !important;
+	color: var(--trellis-surface-muted,#59675b) !important; /* CHANGE: shared personal dialog colors. */
 	font-size: 13px;
 	line-height: 1.45;
 	margin-bottom: 16px !important;
@@ -252,14 +313,14 @@
 	border: 1px solid var(--trellis-surface-border, #d3dac8); /* CHANGE */
 	border-radius: 8px; /* CHANGE: shared main section radius. */
 	box-shadow: 0 3px 12px rgba(53, 72, 42, 0.05);
-	color: #314437;
+	color: var(--trellis-surface-ink,#314437); /* CHANGE: shared personal dialog colors. */
 	margin-bottom: 12px;
 	padding: 14px 16px !important;
 }
 
 .trellis-license-contact-panel {
 	box-sizing: border-box;
-	color: #314437;
+	color: var(--trellis-surface-ink,#314437); /* CHANGE: shared personal dialog colors. */
 	display: grid;
 	gap: 12px 14px;
 	grid-template-columns: minmax(0, 1.08fr) minmax(230px, 0.92fr);
@@ -274,7 +335,7 @@
 	border-radius: 8px; /* CHANGE: shared main section radius. */
 	box-shadow: 0 3px 12px rgba(53, 72, 42, 0.05);
 	box-sizing: border-box;
-	color: #314437;
+	color: var(--trellis-surface-ink,#314437); /* CHANGE: shared personal dialog colors. */
 	margin: 0;
 	min-height: 128px;
 	padding: 16px 18px !important;
@@ -307,7 +368,7 @@
 
 .trellis-contact-row {
 	align-items: center;
-	color: #15251c !important;
+	color: var(--trellis-surface-ink,#15251c) !important; /* CHANGE: shared personal dialog colors. */
 	display: grid !important;
 	font-size: 14px !important;
 	font-weight: 500;
@@ -371,7 +432,7 @@
 }
 
 .trellis-saved-license-card .trellis-license-icon {
-	border: 1px solid #bacaab;
+	border: 1px solid var(--trellis-surface-border,#bacaab); /* CHANGE: shared personal dialog colors. */
 	border-radius: 50%;
 	color: #4e8d2d;
 	grid-column: 1;
@@ -389,7 +450,7 @@
 
 .trellis-saved-license-card .trellis-avatar-control {
 	align-items: center;
-	background: #fbf8ed;
+	background: var(--trellis-surface-inset,#fbf8ed); /* CHANGE: shared personal dialog colors. */
 	box-sizing: border-box;
 	cursor: pointer;
 	display: flex;
@@ -433,12 +494,12 @@
 
 .trellis-avatar-remove {
 	align-items: center;
-	background: #fffdf6;
-	border: 1px solid #c9d4bf;
+	background: var(--trellis-surface-base,#fffdf6); /* CHANGE: shared personal dialog colors. */
+	border: 1px solid var(--trellis-surface-border,#c9d4bf); /* CHANGE: shared personal dialog colors. */
 	border-radius: 50%;
 	box-shadow: 0 2px 6px rgba(34, 50, 29, 0.18);
 	box-sizing: border-box;
-	color: #264233;
+	color: var(--trellis-surface-ink,#264233); /* CHANGE: shared personal dialog colors. */
 	cursor: pointer;
 	display: flex;
 	font-size: 16px;
@@ -453,7 +514,7 @@
 }
 
 .trellis-avatar-remove:hover {
-	background: #f5efe0;
+	background: var(--trellis-surface-header,#f5efe0); /* CHANGE: shared personal dialog colors. */
 	border-color: #9fb58d;
 }
 
@@ -508,10 +569,10 @@
 }
 
 .trellis-license-choice {
-	background: #fffdf6 !important;
-	border-color: #c9d4bf !important;
+	background: var(--trellis-surface-base,#fffdf6) !important; /* CHANGE: shared personal dialog colors. */
+	border-color: var(--trellis-surface-border,#c9d4bf) !important; /* CHANGE: shared personal dialog colors. */
 	border-radius: 10px !important;
-	color: #2f4736 !important;
+	color: var(--trellis-surface-ink,#2f4736) !important; /* CHANGE: shared personal dialog colors. */
 	transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
@@ -534,19 +595,19 @@
 
 .trellis-project-link,
 .trellis-support-links a {
-	color: #1d4ed8;
+	color: var(--trellis-blue,#1d4ed8); /* CHANGE: shared personal dialog colors. */
 	font-weight: 600;
 }
 
 .trellis-skip-oath-decoy {
-	background: #fff7ed !important;
+	background: var(--trellis-surface-inset,#fff7ed) !important; /* CHANGE: shared personal dialog colors. */
 	border: 1px solid #d6a15e !important;
 	color: #684019 !important;
 }
 
 .trellis-splash-center button:focus-visible {
-	box-shadow: 0 0 0 3px rgba(77, 132, 48, 0.32) !important;
-	outline: 2px solid #376b25 !important;
+	box-shadow: 0 0 0 3px color-mix(in srgb,var(--trellis-focus,#2563eb) 28%,transparent) !important; /* CHANGE */
+	outline: 2px solid var(--trellis-focus,#2563eb) !important; /* CHANGE */
 	outline-offset: 2px;
 }
 
@@ -588,7 +649,7 @@
 
 .trellis-splash-actions .trellis-primary-action {
 	background: #188038 !important;
-	border-color: #188038 !important;
+	border-color: var(--trellis-green-border,#188038) !important; /* CHANGE: shared personal dialog colors. */
 	color: #fff !important;
 }
 
@@ -608,19 +669,19 @@
 }
 
 .trellis-splash-actions .trellis-secondary-action {
-	background: #fff !important;
-	border: 1px solid #2563eb !important;
-	color: #1d4ed8 !important;
+	background: var(--trellis-surface-base,#fff) !important; /* CHANGE: shared personal dialog colors. */
+	border: 1px solid var(--trellis-blue-border,#2563eb) !important; /* CHANGE: shared personal dialog colors. */
+	color: var(--trellis-blue,#1d4ed8) !important; /* CHANGE: shared personal dialog colors. */
 }
 
 .trellis-splash-actions .trellis-secondary-action:hover {
-	background: #eff6ff !important;
+	background: var(--trellis-blue-soft,#eff6ff) !important; /* CHANGE: shared personal dialog colors. */
 }
 
 .trellis-license-status {
 	align-items: center;
-	background: #fbf8ed;
-	color: #4f6153 !important;
+	background: var(--trellis-surface-inset,#fbf8ed); /* CHANGE: shared personal dialog colors. */
+	color: var(--trellis-surface-muted,#4f6153) !important; /* CHANGE: shared personal dialog colors. */
 	display: flex;
 	font-size: 13px !important;
 	gap: 9px;
@@ -645,7 +706,7 @@
 }
 
 .trellis-license-status::after {
-	border-top: 1px solid #d8ddcf;
+	border-top: 1px solid var(--trellis-surface-border,#d8ddcf); /* CHANGE: shared personal dialog colors. */
 	content: '';
 	left: 50%;
 	position: absolute;
@@ -732,14 +793,14 @@
 		transition: none;
 	}
 }
-.trellis-projects-loading { font-size: 12px; font-weight: normal; color: #586653; margin-left: 8px; } /* NEW: section status remains visible when rows are folded. */
+.trellis-projects-loading { font-size: 12px; font-weight: normal; color: var(--trellis-surface-muted,#586653); margin-left: 8px; } /* NEW: section status remains visible when rows are folded. */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-loading.is-loading::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: trellis-projects-loading 0.8s linear infinite; } /* NEW */
 @keyframes trellis-projects-loading { to { transform: rotate(360deg); } } /* NEW */
 @media (prefers-reduced-motion: reduce) { .trellis-projects-loading.is-loading::before { animation: none; } } /* NEW */
 
 .trellis-projects-heading { flex-wrap: wrap; } /* CHANGE: section controls remain usable in narrow dialogs. */
-.trellis-projects-updated { font-size: 11px; font-weight: normal; color: #586653; } /* CHANGE: static snapshot boundary, with full date in accessible text. */
-.trellis-join-guide { margin: 12px 0; padding: 12px; border: 1px solid #cbd5c1; border-radius: 8px; overflow-wrap: anywhere; } /* NEW */
+.trellis-projects-updated { font-size: 11px; font-weight: normal; color: var(--trellis-surface-muted,#586653); } /* CHANGE: static snapshot boundary, with full date in accessible text. */
+.trellis-join-guide { margin: 12px 0; padding: 12px; border: 1px solid var(--trellis-surface-border,#cbd5c1); border-radius: 8px; overflow-wrap: anywhere; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-join-guide textarea { max-width: 100%; box-sizing: border-box; min-height: 80px; padding: 8px; font: inherit; } /* NEW */
 .trellis-join-guide h3, .trellis-join-guide h4 { margin: 12px 0 8px; } /* NEW */
 .trellis-join-guide .trellis-home-row { flex-wrap: wrap; } /* NEW */

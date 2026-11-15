@@ -82,10 +82,10 @@
         }
         button.setAttribute('data-trellis-button-variant', normalized);
         button.type = button.type || 'button';
-        button.style.border = normalized === 'mode' ? '0' : '1px solid ' + tokens.border; // CHANGE: joined mode buttons use their group's border.
+        button.style.border = normalized === 'mode' ? '0' : '1px solid var(--trellis-button-border,' + tokens.border + ')'; // CHANGE: dialog-scoped colors retain host-toolbar fallbacks.
         button.style.borderRadius = normalized === 'mode' ? '0' : opts.radius || '6px'; // CHANGE: keep segment edges joined.
-        button.style.background = active ? tokens.hoverBackground : (opts.filled && normalized === 'add' ? tokens.border : tokens.background); // CHANGE: use the selected variant's active fill.
-        button.style.color = active ? tokens.activeColor || '#1e3a8a' : (opts.filled && normalized === 'add' ? '#fff' : tokens.color); // CHANGE: mode selectors use the irrigation active text color.
+        button.style.background = 'var(--trellis-button-background,' + (active ? tokens.hoverBackground : (opts.filled && normalized === 'add' ? tokens.border : tokens.background)) + ')'; // CHANGE: CSS owns theme and hover colors without rebuilding controls.
+        button.style.color = 'var(--trellis-button-ink,' + (active ? tokens.activeColor || '#1e3a8a' : (opts.filled && normalized === 'add' ? '#fff' : tokens.color)) + ')'; // CHANGE
         button.style.cursor = button.disabled ? 'not-allowed' : 'pointer';
         button.style.font = opts.font || '12px Arial, sans-serif';
         button.style.fontWeight = active ? '700' : (opts.fontWeight || ''); // CHANGE: emphasize the selected view.
@@ -111,15 +111,94 @@
     window.Trellis.ui.classForVariant = window.Trellis.ui.classForVariant || classForVariant;
     window.Trellis.ui.ensureButtonStyles = window.Trellis.ui.ensureButtonStyles || ensureButtonStyles;
 
-    /** Shared, opt-in surfaces. A scope supplies its existing base/ink colors; roles never own layout or stacking. */ // NEW
+    /** Personal dialog appearance belongs to the local user, never to the diagram or its undo history. */ // NEW
+    function installDialogTheme() { // NEW
+        if (window.Trellis.ui.dialogTheme) return window.Trellis.ui.dialogTheme; // NEW: one controller and listener set per window.
+        const prefix = 'trellis.dialogNightMode.v1:', preferences = new Map(), documents = new Set(); // NEW
+        let appliedScope = '', appliedNightMode; // NEW
+
+        /** Match the existing workspace preference scope, including a separate signed-out choice. */ // NEW
+        function scopeKey() { // NEW
+            const user = window.Trellis.users?.getCurrentUser?.(); // NEW
+            return prefix + (user?.id ? 'user:' + user.id : 'shared'); // NEW
+        } // NEW
+        function readPreference(key) { // NEW
+            if (!preferences.has(key)) { // NEW
+                let value = false; // NEW
+                try { value = window.localStorage.getItem(key) === '1'; } catch (_) { /* Local storage can be unavailable. */ } // NEW
+                preferences.set(key, value); // NEW
+            } // NEW
+            return preferences.get(key); // NEW
+        } // NEW
+        /** Update CSS only: existing controls, drafts, focus, and layout stay mounted. */ // NEW
+        function refresh() { // NEW
+            const scope = scopeKey(), nightMode = readPreference(scope); // NEW
+            for (const doc of documents) { // NEW
+                if (doc.defaultView?.closed) { documents.delete(doc); continue; } // NEW
+                doc.documentElement?.setAttribute('data-trellis-dialog-theme', nightMode ? 'midnight' : 'parchment'); // NEW
+            } // NEW
+            if (scope === appliedScope && nightMode === appliedNightMode) return; // NEW
+            appliedScope = scope; appliedNightMode = nightMode; // NEW
+            if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisDialogThemeChanged', { detail: { nightMode } })); // NEW
+        } // NEW
+        const controller = Object.freeze({ // NEW
+            /** Return the active user's preference; new users default to Warm Parchment. */ // NEW
+            getNightMode() { return readPreference(scopeKey()); }, // NEW
+            /** Persist locally when possible; retain an independent in-memory value otherwise. */ // NEW
+            setNightMode(enabled) { // NEW
+                const key = scopeKey(), value = enabled === true; preferences.set(key, value); // NEW
+                try { window.localStorage.setItem(key, value ? '1' : '0'); } catch (_) { /* Keep the session preference. */ } // NEW
+                refresh(); // NEW
+            }, // NEW
+            /** Shared styles may also be installed in a separate owner document. */ // NEW
+            registerDocument(doc) { documents.add(doc); refresh(); } // NEW
+        }); // NEW
+        window.Trellis.ui.dialogTheme = controller; // NEW: publish before notifying consumers.
+        for (const event of ['trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'trellisGardenToolsReady']) window.addEventListener(event, refresh); // NEW
+        window.addEventListener('storage', event => { // NEW
+            if (event.key != null && !event.key.startsWith(prefix)) return; // NEW
+            if (event.key == null) preferences.clear(); else preferences.delete(event.key); // NEW
+            refresh(); // NEW
+        }); // NEW
+        controller.registerDocument(window.document); // NEW
+        return controller; // NEW
+    } // NEW
+    installDialogTheme(); // NEW: restore before installing the first dialog styles.
+
+    /** Shared, opt-in surfaces own colors only; roles never own layout or stacking. */ // CHANGE
     function ensureSurfaceStyles(doc) { // NEW
         const owner = doc || window.document; // NEW
-        if (!owner || owner.getElementById('trellis-shared-surface-styles')) return; // NEW
+        if (!owner) return; // CHANGE
+        window.Trellis.ui.dialogTheme.registerDocument(owner); // NEW
+        if (owner.getElementById('trellis-shared-surface-styles')) return; // CHANGE
         const style = owner.createElement('style'); // NEW
         style.id = 'trellis-shared-surface-styles'; // NEW
         style.textContent = `
-            .trellis-surfaces{--trellis-surface-base:#fff;--trellis-surface-ink:#172033;--trellis-surface-canvas:color-mix(in srgb,var(--trellis-surface-base) 94%,var(--trellis-surface-ink));--trellis-surface-header:color-mix(in srgb,var(--trellis-surface-base) 90%,var(--trellis-surface-ink));--trellis-surface-inset:color-mix(in srgb,var(--trellis-surface-base) 97%,var(--trellis-surface-ink));--trellis-surface-border:color-mix(in srgb,var(--trellis-surface-base) 76%,var(--trellis-surface-ink));--trellis-surface-shadow:0 1px 3px rgba(0,0,0,.12)} /* NEW */
-            .trellis-surfaces[data-trellis-surface-theme="editor"]{--trellis-surface-base:light-dark(#fff,var(--ge-dark-panel-color,#2a2a2a));--trellis-surface-ink:light-dark(var(--text-color,#172033),var(--dark-text-color,#e5e7eb))} /* NEW: only dialogs that already inherit the editor palette follow its color scheme. */
+            :is(.trellis-surfaces,.geDialog:has(.trellis-surfaces)){color-scheme:light;--trellis-surface-base:var(--trellis-parchment-surface-base,#fffdfa);--trellis-surface-ink:var(--trellis-parchment-surface-ink,#3d352c);--trellis-surface-canvas:var(--trellis-parchment-surface-canvas,#f6f2ea);--trellis-surface-header:var(--trellis-parchment-surface-header,#ece4d7);--trellis-surface-inset:var(--trellis-parchment-surface-inset,#f2ece2);--trellis-surface-border:var(--trellis-parchment-surface-border,#d7cbba);--trellis-surface-muted:var(--trellis-parchment-surface-muted,#6b6054);--trellis-control-border:var(--trellis-parchment-control-border,#8c7a65);--trellis-focus:var(--trellis-parchment-focus,#2563eb);--trellis-blue:var(--trellis-parchment-blue,#1d4ed8);--trellis-blue-border:var(--trellis-parchment-blue-border,#2563eb);--trellis-blue-soft:var(--trellis-parchment-blue-soft,#eff6ff);--trellis-green:var(--trellis-parchment-green,#166534);--trellis-green-border:var(--trellis-parchment-green-border,#188038);--trellis-green-soft:var(--trellis-parchment-green-soft,#f0fdf4);--trellis-red:var(--trellis-parchment-red,#b91c1c);--trellis-red-border:var(--trellis-parchment-red-border,#b91c1c);--trellis-red-soft:var(--trellis-parchment-red-soft,#fef2f2);--trellis-warning:var(--trellis-parchment-warning,#854d0e);--trellis-warning-border:var(--trellis-parchment-warning-border,#a16207);--trellis-warning-soft:var(--trellis-parchment-warning-soft,#fffbeb);--trellis-teal:var(--trellis-parchment-teal,#155e75);--trellis-teal-soft:var(--trellis-parchment-teal-soft,#ecfeff);--trellis-surface-shadow:var(--trellis-parchment-surface-shadow,0 1px 3px rgba(0,0,0,.12))} /* CHANGE: palette variables exist only inside owned UI. */
+            :root[data-trellis-dialog-theme="midnight"] :is(.trellis-surfaces,.geDialog:has(.trellis-surfaces)):not([data-trellis-surface-theme="parchment"]):not([data-trellis-surface-theme="parchment"] *):not(.geDialog:has([data-trellis-surface-theme="parchment"])){color-scheme:dark;--trellis-surface-base:#2a3335;--trellis-surface-ink:#edf3f1;--trellis-surface-canvas:#202729;--trellis-surface-header:#354244;--trellis-surface-inset:#253033;--trellis-surface-border:#506063;--trellis-surface-muted:#b9c6c3;--trellis-control-border:#7c9295;--trellis-focus:#60a5fa;--trellis-blue:#93c5fd;--trellis-blue-border:#60a5fa;--trellis-blue-soft:#263d58;--trellis-green:#86efac;--trellis-green-border:#4ade80;--trellis-green-soft:#244132;--trellis-red:#fca5a5;--trellis-red-border:#f87171;--trellis-red-soft:#492d32;--trellis-warning:#fde68a;--trellis-warning-border:#d8b44a;--trellis-warning-soft:#453d22;--trellis-teal:#67e8f9;--trellis-teal-soft:#16424a;--trellis-surface-shadow:0 1px 3px rgba(0,0,0,.35)} /* NEW */
+            .trellis-surfaces{color:var(--trellis-surface-ink);accent-color:var(--trellis-blue-border)} /* NEW */
+            html body .geDialog:has(.trellis-surfaces){background:var(--trellis-surface-canvas);color:var(--trellis-surface-ink);border-color:var(--trellis-surface-border)} /* NEW: only Trellis-hosting native shells participate, even in a dark editor. */
+            .trellis-surfaces :where(button:not([data-trellis-button-variant])),.trellis-surfaces .geBtn{background:var(--trellis-surface-base);color:var(--trellis-surface-ink);border-color:var(--trellis-control-border)} /* NEW */
+            .trellis-surfaces .gePrimaryBtn{background:var(--trellis-blue-soft);color:var(--trellis-blue);border-color:var(--trellis-blue-border)} /* NEW */
+            .trellis-surfaces :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),select,textarea){background-color:var(--trellis-surface-base);color:var(--trellis-surface-ink);border-color:var(--trellis-control-border)} /* NEW */
+            .trellis-surfaces :is(button,input,select,textarea){--trellis-surface-border:var(--trellis-control-border)} /* NEW: inline decorative-border fallbacks become stronger on essential controls. */
+            .trellis-surfaces ::placeholder{color:var(--trellis-surface-muted);opacity:1} /* NEW */
+            .trellis-surfaces :is(input,select,textarea,button,a,[tabindex]):focus-visible{outline:2px solid var(--trellis-focus);outline-offset:2px} /* NEW */
+            .trellis-surfaces a{color:var(--trellis-blue)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant]{--trellis-button-background:var(--trellis-surface-base);--trellis-button-ink:var(--trellis-surface-ink);--trellis-button-border:var(--trellis-control-border)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="open"]{--trellis-button-ink:var(--trellis-blue);--trellis-button-border:var(--trellis-blue-border)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="add"]{--trellis-button-ink:var(--trellis-green);--trellis-button-border:var(--trellis-green-border)} /* NEW */
+            .trellis-surfaces :is([data-trellis-button-variant="close"],[data-trellis-button-variant="danger"]){--trellis-button-ink:var(--trellis-red);--trellis-button-border:var(--trellis-red-border)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="open"]:is(:hover,.trellis-button-active){--trellis-button-background:var(--trellis-blue-soft)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="add"]:hover{--trellis-button-background:var(--trellis-green-soft)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="close"]:hover{--trellis-button-background:var(--trellis-red-soft)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="neutral"]:hover{--trellis-button-background:var(--trellis-surface-inset)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="mode"].trellis-button-active{--trellis-button-background:var(--trellis-teal-soft);--trellis-button-ink:var(--trellis-teal)} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="add"].trellis-button-filled{--trellis-button-background:#188038;--trellis-button-ink:#fff;--trellis-button-border:#188038} /* NEW: solid semantic actions keep white text in both palettes. */
+            .trellis-surfaces [data-trellis-button-variant="add"].trellis-button-filled:hover{--trellis-button-background:#166534;--trellis-button-border:#166534} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="danger"]{--trellis-button-background:#b91c1c;--trellis-button-ink:#fff;--trellis-button-border:#b91c1c} /* NEW */
+            .trellis-surfaces [data-trellis-button-variant="danger"]:hover{--trellis-button-background:#991b1b;--trellis-button-border:#991b1b} /* NEW */
+            .trellis-surfaces .trellis-button:focus-visible{outline-color:var(--trellis-focus);box-shadow:none} /* NEW */
             .trellis-surfaces[data-trellis-surface="canvas"],.trellis-surfaces [data-trellis-surface="canvas"]{background:var(--trellis-surface-canvas)} /* NEW */
             .trellis-surfaces[data-trellis-surface="section"],.trellis-surfaces [data-trellis-surface="section"]{box-sizing:border-box;background:var(--trellis-surface-base);border:1px solid var(--trellis-surface-border);border-radius:8px;box-shadow:var(--trellis-surface-shadow)} /* NEW */
             .trellis-surfaces[data-trellis-surface="header"],.trellis-surfaces [data-trellis-surface="header"]{background:var(--trellis-surface-header)} /* NEW */

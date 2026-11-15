@@ -64,6 +64,13 @@ unmapped plan.
   workload integration. Home uses the same editor with authenticated snapshots.
   Definition changes from Home become reference-review proposals; they are not
   accepted by the Equipment save operation.
+- The Inventories dropdown shares the garden picker's rounded shell and uses the <!-- NEW -->
+  shared blue opening style for Equipment and Seeds. Repeating its trigger toggles <!-- NEW -->
+  the menu closed; opening Select garden closes Inventories and vice versa. Outside <!-- NEW -->
+  clicks and focus departure dismiss either dropdown without moving focus. Escape <!-- NEW -->
+  dismisses it and returns focus to its launcher. Menus and their listeners are <!-- NEW -->
+  released when their owner hides, navigates, or closes. The shared inventory API <!-- NEW -->
+  exposes `closeMenu(anchor)` for owner-scoped dismissal. <!-- NEW -->
 - The Seeds editor uses one garden attribute, `trellis_seeds_json`. Balances use
   whole seed counts and accepted portable crop/variety identities. Grams and packets
   retain an estimated seeds-per-unit conversion. Negative balances remain visible.

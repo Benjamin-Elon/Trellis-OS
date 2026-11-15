@@ -396,7 +396,7 @@ Draw.loadPlugin(function (ui) {
         title.style.marginBottom = "10px";
         div.appendChild(title);
         const err = document.createElement("div");
-        err.style.color = "#b91c1c";
+        err.style.color = "var(--trellis-red,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         err.style.fontSize = "12px";
         err.style.marginBottom = "8px";
         err.style.display = "none";
@@ -449,6 +449,8 @@ Draw.loadPlugin(function (ui) {
         buttons.appendChild(cancel);
         buttons.appendChild(save);
         div.appendChild(buttons);
+        div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
+
         ui.showDialog(div, 320, 190, true, true); // NEW
     }
 
@@ -1276,9 +1278,9 @@ Draw.loadPlugin(function (ui) {
         const name = roleFieldDisplayValue(roleCard, "role_name", "Unnamed person");
         const title = roleFieldDisplayValue(roleCard, "role_title", "Unspecified role");
         return '<div style="box-sizing:border-box;width:100%;height:100%;padding:6px 8px 5px 0;text-align:left;font-family:Arial,sans-serif;overflow:hidden;line-height:1.15;">'
-            + '<div style="font-size:12px;font-weight:700;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + htmlEscape(name) + '</div>'
-            + '<div style="font-size:10px;color:#4B5563;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">' + htmlEscape(title) + '</div>'
-            + '</div>';
+            + '<div style="font-size:12px;font-weight:700;color:var(--trellis-surface-ink,#1F2937);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + htmlEscape(name) + '</div>'
+            + '<div style="font-size:10px;color:var(--trellis-surface-muted,#4B5563);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">' + htmlEscape(title) + '</div>'
+            + '</div>'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
     }
 
     function syncRoleCardSummary(roleCard) {
@@ -3185,10 +3187,10 @@ Draw.loadPlugin(function (ui) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = label;
-            btn.style.border = "1px solid #b8b8b8";
+            btn.style.border = "1px solid var(--trellis-control-border,#b8b8b8)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.borderRadius = "4px";
-            btn.style.background = "#fff";
-            btn.style.color = "#222";
+            btn.style.background = "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            btn.style.color = "var(--trellis-surface-ink,#222)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.cursor = "pointer";
             btn.style.font = "12px Arial, sans-serif";
             btn.style.padding = "5px 8px";
@@ -3215,8 +3217,8 @@ Draw.loadPlugin(function (ui) {
             overlay.style.flexDirection = "column";
             overlay.style.gap = "4px";
             overlay.style.padding = "4px";
-            overlay.style.background = "rgba(255,255,255,0.96)";
-            overlay.style.border = "1px solid #c7c7cc";
+            overlay.style.background = "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            overlay.style.border = "1px solid var(--trellis-surface-border,#c7c7cc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             overlay.style.borderRadius = "6px";
             overlay.style.boxShadow = "0 2px 8px rgba(0,0,0,0.16)";
             overlay.style.font = "12px Arial, sans-serif";
@@ -3548,10 +3550,10 @@ Draw.loadPlugin(function (ui) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = label;
-            btn.style.border = "1px solid #b8b8b8";
+            btn.style.border = "1px solid var(--trellis-control-border,#b8b8b8)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.borderRadius = "4px";
-            btn.style.background = "#fff";
-            btn.style.color = "#222";
+            btn.style.background = "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            btn.style.color = "var(--trellis-surface-ink,#222)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             btn.style.cursor = "pointer";
             btn.style.font = "12px Arial, sans-serif";
             btn.style.padding = "5px 8px";
@@ -3613,8 +3615,8 @@ Draw.loadPlugin(function (ui) {
             overlay.style.flexDirection = "column";
             overlay.style.gap = "4px";
             overlay.style.padding = "4px";
-            overlay.style.background = "rgba(255,255,255,0.96)";
-            overlay.style.border = "1px solid #c7c7cc";
+            overlay.style.background = "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            overlay.style.border = "1px solid var(--trellis-surface-border,#c7c7cc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             overlay.style.borderRadius = "6px";
             overlay.style.boxShadow = "0 2px 8px rgba(0,0,0,0.16)";
             overlay.style.font = "12px Arial, sans-serif";
@@ -3627,7 +3629,7 @@ Draw.loadPlugin(function (ui) {
             labelControls.style.flexDirection = "column";
             labelControls.style.gap = "4px";
             labelControls.style.padding = "2px 2px 4px";
-            labelControls.style.borderBottom = "1px solid #e5e7eb";
+            labelControls.style.borderBottom = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             overlay.appendChild(labelControls);
             addTeamButton = makeOverlayButton("Add Team", addTeamFromOverlay, "add", "Add a team to the selected team module."); // NEW
             addRoleButton = makeOverlayButton("Add New Role", addRoleCardFromOverlay, "add", "Add a role card to the selected team."); // NEW
@@ -3650,7 +3652,7 @@ Draw.loadPlugin(function (ui) {
             labelControls.innerHTML = ""; // NEW
             labelControls.style.display = "flex"; // NEW
             if (ctx.kind === "module" || ctx.kind === "team") labelControls.appendChild(makeModuleLabelInput(ctx.cell, "Name")); // CHANGE: team-section overlay now shares the module overlay name-field pattern.
-            else { const label = document.createElement("div"); label.textContent = (ctx.kind === "team" ? "Team: " : "Role: ") + getModuleLabel(ctx.cell); label.style.cssText = "font-weight:700;color:#374151;padding:3px 5px;"; labelControls.appendChild(label); } // NEW
+            else { const label = document.createElement("div"); label.textContent = (ctx.kind === "team" ? "Team: " : "Role: ") + getModuleLabel(ctx.cell); label.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#374151);padding:3px 5px;"; labelControls.appendChild(label); } // NEW
             if (addTeamButton) addTeamButton.style.display = ctx.kind === "module" ? "" : "none"; // CHANGE
             if (addRoleButton) addRoleButton.style.display = ctx.kind === "team" ? "" : "none"; // CHANGE
             if (permissionsButton) permissionsButton.textContent = "Set Permissions"; // CHANGE

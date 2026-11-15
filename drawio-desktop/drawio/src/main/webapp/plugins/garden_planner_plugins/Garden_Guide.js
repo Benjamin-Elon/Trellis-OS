@@ -95,7 +95,7 @@
             if (active) return; // CHANGE: a failed flush vetoes replacing the current dialog.
             const root = document.createElement('div');
             root.className = 'trellis-task-guide';
-            root.classList.add('trellis-surfaces'); root.dataset.trellisSurface = 'canvas'; root.dataset.trellisSurfaceTheme = 'editor'; // NEW: shared surface hierarchy.
+            root.classList.add('trellis-surfaces'); root.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
             root.style.cssText = 'box-sizing:border-box;padding:16px;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow:hidden;overflow-wrap:anywhere;'; // CHANGE: long names wrap and the footer remains accessible.
             const heading = document.createElement('h2'); heading.textContent = 'Guide — ' + (attr(card, 'title') || 'Task'); heading.style.margin = '0'; root.appendChild(heading);
             const crop = document.createElement('div'); crop.textContent = [attr(card, 'plant_name'), attr(card, 'variety_name'), attr(card, 'scheduler_method_id') || attr(card, 'method')].filter(Boolean).join(' · '); root.appendChild(crop);
@@ -137,7 +137,7 @@
                 write(value) { writing = true; try { commit(card, value); } finally { writing = false; } renderProvenance(); },
                 onState(state, error) {
                     status.textContent = state === 'pending' ? 'Saving…' : state === 'failed' ? error.message : !canEdit(card) ? 'Read only — you do not have permission to edit this task.' : attr(card, OVERRIDE) != null ? 'Saved to task' : 'Using inherited instructions'; // CHANGE
-                    status.style.color = state === 'failed' ? '#b91c1c' : '#555';
+                    status.style.color = state === 'failed' ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#555)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                     retry.style.display = discard.style.display = state === 'failed' ? '' : 'none';
                 }
             });

@@ -29,17 +29,36 @@ function fixture() { // NEW
     return { file, win, inputs, deletes, ui, replies, setXml: value => { xml = value; }, setFile: value => { current = value; }, fail: (value, action = null) => { failure = value; failureAction = action; }, retainDraft: () => { retainDraft = true; }, // CHANGE
         async request(phase, snapshotId) { await listeners.get('isModified')({ phase, snapshotId, uniqueId: String(replies.length) }); return replies.at(-1); } }; // NEW
 } // NEW
-test('close and legacy logout queries wait for private checkpoints and report failures', async () => { // NEW
-    for (const phase of ['prepare', undefined]) { // NEW
-        const f = fixture(); let complete, replied = false; f.file.__trellisCheckpoint = () => new Promise(resolve => { complete = resolve; }); // NEW
-        const pending = f.request(phase).then(reply => { replied = true; return reply; }); await Promise.resolve(); await Promise.resolve(); assert.equal(replied, false); complete(); assert.equal((await pending).error, undefined); // NEW
-        f.file.__trellisCheckpoint = async () => { throw new Error('Checkpoint disk full'); }; assert.equal((await f.request(phase)).error, 'Checkpoint disk full'); assert.equal(f.file.modified, true); // NEW
-    } // NEW
+test('garden close detects unapplied entries and only saves them on explicit approval', async () => { // CHANGE
+    const f = fixture(); f.file.__trellisDisableDrafts = true; f.file.modified = false; // CHANGE
+    let dirty = true, revision = 0, fail = true; // CHANGE
+    f.win.Trellis = { sharing: { hasUncommittedEditors: () => dirty, editorRevision: () => revision, async commitOpenEditors() { if (fail) throw new Error('Invalid editor input'); dirty = false; f.file.modified = true; } } }; // CHANGE
+    f.file.save = (_revision, done) => { f.file.modified = false; done(); }; // CHANGE
+    const prepared = await f.request('prepare'); assert.equal(prepared.garden, true); assert.equal(prepared.isModified, true); // CHANGE
+    assert.match((await f.request('save', prepared.snapshotId)).error, /Invalid editor input/); assert.equal(dirty, true); // CHANGE
+    revision++; assert.match((await f.request('save', prepared.snapshotId)).error, /garden changed/); // CHANGE
+    fail = false; const approved = await f.request('prepare'); const saved = await f.request('save', approved.snapshotId); // CHANGE
+    assert.equal(saved.error, undefined); assert.equal(saved.isModified, false); assert.equal(dirty, false); assert.equal(f.deletes.length, 0); // CHANGE
+}); // CHANGE
+test('identity locking stops when a window cannot check unsaved changes', async () => { // NEW
+    let locked = false; const lock = productionFunction('src/main/electron.js', 'lockIdentitySafely', { windowsRegistry: [{ isDestroyed: () => false }], closeRequestSequence: 0, ipcMain: {}, validateSender() {}, requestWindowReply: async () => ({ error: 'Editor check failed' }), getIdentityService: async () => ({ lock: async () => { locked = true; } }) }); // NEW
+    await assert.rejects(lock(), /Cannot check unsaved changes.*Editor check failed/); assert.equal(locked, false); // NEW
 }); // NEW
-test('identity locking stops before discarding or locking when checkpoint preservation fails', async () => { // NEW
-    let locked = false; const lock = productionFunction('src/main/electron.js', 'lockIdentitySafely', { windowsRegistry: [{ isDestroyed: () => false }], closeRequestSequence: 0, ipcMain: {}, validateSender() {}, requestWindowReply: async () => ({ error: 'Checkpoint disk full' }), getIdentityService: async () => ({ lock: async () => { locked = true; } }) }); // NEW
-    await assert.rejects(lock(), /Cannot preserve.*Checkpoint disk full/); assert.equal(locked, false); // NEW
-}); // NEW
+test('garden logout waits for approved saves and rejects an obsolete discard decision', async () => { // CHANGE
+    for (const mode of ['save', 'failed-save', 'changed']) { // CHANGE
+        const events = [], win = { isDestroyed: () => false, webContents: { send: name => events.push(name) } }; // CHANGE
+        const lock = productionFunction('src/main/electron.js', 'lockIdentitySafely', { // CHANGE
+            windowsRegistry: [win], closeRequestSequence: 0, ipcMain: {}, validateSender() {}, canNotifyWindow: () => true, // CHANGE
+            requestWindowReply: async () => ({ isModified: true, garden: true, snapshotId: 'original' }), // CHANGE
+            dialog: { showMessageBox: async (_win, { buttons }) => { assert.ok(buttons.includes('Save and Log Out')); return { response: mode === 'changed' ? 1 : 2 }; } }, // CHANGE
+            closeReply: async (_win, phase, approval) => { assert.equal(phase, 'save'); assert.equal(approval.snapshotId, 'original'); events.push('save'); return mode === 'failed-save' ? { error: 'Disk unavailable' } : { garden: true, snapshotId: 'saved' }; }, // CHANGE
+            validateWindowClose: async (_win, approval) => { events.push('seal'); return approval.snapshotId === 'saved'; }, // CHANGE
+            releaseWindowClose: () => events.push('release'), getIdentityService: async () => ({ lock: async () => events.push('lock') }) // CHANGE
+        }); // CHANGE
+        if (mode === 'save') { assert.equal((await lock()).ok, true); assert.deepEqual(events, ['save', 'seal', 'lock', 'trellisIdentityLocked', 'release']); } // CHANGE
+        else { await assert.rejects(lock(), mode === 'changed' ? /changed during logout/ : /Disk unavailable/); assert.equal(events.includes('lock'), false); } // CHANGE
+    } // CHANGE
+}); // CHANGE
 /** Run the desktop save methods themselves so native cancellation cannot leave navigation pending. */ // NEW
 function desktopSaveFixture(editable = true) { // NEW
     const source = fs.readFileSync(path.join(root, 'drawio/src/main/webapp/js/diagramly/ElectronApp.js'), 'utf8'), methods = new Map(); // NEW
@@ -157,12 +176,11 @@ test('reference draft flush failures stay blocking during seal and discard', asy
         assert.equal(reply.error, 'Reference drafts unavailable'); assert.equal(reply.draftCleanupWarning, undefined); assert.equal(f.deletes.length, 0); // NEW
     } // NEW
 }); // NEW
-test('private checkpoint cleanup failure returns a warning without claiming draft removal', async () => { // NEW
-    const f = fixture(), approval = await f.request('prepare'); // NEW
-    f.file.__trellisDiscardCheckpoint = async () => { throw new Error('Checkpoint cleanup unavailable'); }; // NEW
-    const reply = await f.request('discard', approval.snapshotId); // NEW
-    assert.equal(reply.error, undefined); assert.equal(reply.draftCleanupWarning, 'Checkpoint cleanup unavailable'); assert.equal(f.deletes.length, 0); // NEW
-}); // NEW
+test('garden discard leaves obsolete native and private drafts untouched', async () => { // CHANGE
+    const f = fixture(); f.file.__trellisDisableDrafts = true; f.file.__trellisDiscardCheckpoint = () => assert.fail('No checkpoint deletion'); // CHANGE
+    const prepared = await f.request('prepare'); const discarded = await f.request('discard', prepared.snapshotId); // CHANGE
+    assert.equal(discarded.draftCleanupWarning, undefined); assert.equal(f.deletes.length, 0); // CHANGE
+}); // CHANGE
 test('production close adapter logs cleanup warnings and completes window close and Quit', async () => { // NEW
     const { createLifecycleCoordinator } = await import('../src/main/trellis-lifecycle.js'); // NEW
     for (const action of ['close', 'quit']) { // NEW

@@ -1672,6 +1672,62 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Join a garden project using your invitation, finish its approval/access steps, and open the project. If it is already open with access, this step is complete.",
+      "file": "clip-0126.mp3",
+      "duration": 12.475,
+      "bytes": 150668,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Share to invite a user, or Garden project sync to add another computer. Finish preparing an invitation; approval can happen later.",
+      "file": "clip-0127.mp3",
+      "duration": 10.6,
+      "bytes": 128204,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Share to invite a user, or Garden project sync to add another computer. Finish preparing an invitation; approval can happen later. If the control is hidden, select the garden module again. Close another open dialog or mode, then retry.",
+      "file": "clip-0128.mp3",
+      "duration": 18.625958,
+      "bytes": 224684,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Share to invite a user, or Garden project sync to add another computer. Finish preparing an invitation; approval can happen later. This control is disabled. Check its tooltip and finish the displayed prerequisites.",
+      "file": "clip-0129.mp3",
+      "duration": 16,
+      "bytes": 193004,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

@@ -1744,30 +1744,56 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return !text || text.toLowerCase() === placeholder.toLowerCase() ? fallback : text;
     }
 
-    function readRoleProfile(roleCard, board) {
+    /** Resolve the roster source for a Kanban board in a valid garden cluster. */ // NEW
+    function boardRoleContext(board) { // NEW
+        const taskModule = board && model.getParent(board); // NEW
+        const inTaskModule = isTaskModule(taskModule) && findBoardAncestor(board) === board; // NEW
+        const gardenId = inTaskModule && getAttr(taskModule, 'trellis_garden_module_id'); // NEW
+        const garden = gardenId && model.getCell(gardenId); // NEW
+        const team = garden && taskModuleForGarden(garden) === taskModule // NEW
+            ? taskModulesApi()?.findExistingCompanionTeam?.(garden) : null; // NEW
+        return { boardId: cellId(board), directIds: getLinkSet(board), team }; // NEW
+    } // NEW
+
+    /** Accept legacy direct children and cards in active or Unassigned team sections. */ // NEW
+    function isInheritedBoardRole(roleCard, team) { // NEW
+        if (!team || getAttr(roleCard, 'trellis_role_inactive') === '1') return false; // NEW
+        const modules = taskModulesApi(); // NEW
+        let parent = model.getParent(roleCard); // NEW
+        while (parent && parent !== team && modules.isActiveTeamSection?.(parent)) parent = model.getParent(parent); // NEW
+        return parent === team; // NEW
+    } // NEW
+
+    function readRoleProfile(roleCard, context) { // CHANGE
         if (!isRoleCard(roleCard)) return null;
-        const id = String(roleCard.id || (roleCard.getId && roleCard.getId()) || '');
+        const id = cellId(roleCard); // CHANGE
         const name = roleFieldText(findRoleField(roleCard, 'role_name', 0), 'Name', 'Unnamed person');
         const roleTitle = roleFieldText(findRoleField(roleCard, 'role_title', 1), 'Role/Title', 'Unspecified role');
         const avatar = findRoleAvatar(roleCard);
-        const boardId = board && String(board.id || (board.getId && board.getId()) || '');
-        const eligible = !!(boardId && getLinkSet(board).has(id) && getLinkSet(roleCard).has(boardId));
+        const directlyLinked = context.directIds.has(id) && getLinkSet(roleCard).has(context.boardId); // CHANGE
+        const eligible = directlyLinked || isInheritedBoardRole(roleCard, context.team); // NEW
         return { id, cell: roleCard, name, roleTitle, cardTitle: getCellDisplayText(roleCard), imageSource: getStyleImageSource(avatar), eligible };
     }
 
-    function getBoardRoleRoster(board) { // NEW: only direct reciprocal links form the assignable roster
-        const profiles = [];
-        getLinkSet(board).forEach(id => {
-            const profile = readRoleProfile(model.getCell(id), board);
-            if (profile && profile.eligible) profiles.push(profile);
-        });
+    function getBoardRoleRoster(board) { // CHANGE
+        const context = boardRoleContext(board), candidateIds = new Set(context.directIds); // NEW
+        if (context.team) { // NEW
+            const sections = taskModulesApi().teamSectionsInModule(context.team); // NEW
+            for (const parent of [context.team, ...sections]) { // NEW
+                for (const role of immediateChildren(parent).filter(isRoleCard)) candidateIds.add(cellId(role)); // NEW
+            } // NEW
+        } // NEW
+        const profiles = Array.from(candidateIds, id => readRoleProfile(model.getCell(id), context)).filter(profile => profile?.eligible); // CHANGE
         return profiles.sort((left, right) => left.roleTitle.localeCompare(right.roleTitle, undefined, { sensitivity: 'base' })
             || left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }) || left.id.localeCompare(right.id));
     }
 
     function resolveCardAssigneeProfiles(card, board) {
-        return getTaskAssigneeRoleIds(card).map(id => {
-            const profile = readRoleProfile(model.getCell(id), board);
+        const ids = getTaskAssigneeRoleIds(card); // NEW
+        if (!ids.length) return []; // NEW: unassigned tasks need no companion lookup.
+        const context = boardRoleContext(board); // NEW
+        return ids.map(id => { // CHANGE
+            const profile = readRoleProfile(model.getCell(id), context); // CHANGE
             return profile || { id, cell: null, name: 'Deleted role', roleTitle: 'Unavailable', cardTitle: '', imageSource: '', eligible: false };
         }).sort((left, right) => (left.eligible === right.eligible ? 0 : (left.eligible ? 1 : -1)) // NEW: warnings remain visible in compact stacks
             || left.roleTitle.localeCompare(right.roleTitle, undefined, { sensitivity: 'base' })
@@ -6505,7 +6531,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!title || !parseTaskCalendarISO(o.startISO) || !parseTaskCalendarISO(o.endISO) || o.startISO > o.endISO) throw new Error('Enter a task name and valid inclusive task date range.'); // NEW
         if (!['TODO', 'DOING'].includes(o.workflowState)) throw new Error('Roadmap tasks must start in TODO or DOING.'); // NEW
         const eligibleRoles = new Set(getBoardRoleRoster(board).map(role => String(role.id))); // NEW
-        if (normalizeTaskAssigneeRoleIds(o.assigneeRoleIds || []).some(id => !eligibleRoles.has(id))) throw new Error('Task assignees must be directly and reciprocally linked to the destination board.'); // NEW
+        if (normalizeTaskAssigneeRoleIds(o.assigneeRoleIds || []).some(id => !eligibleRoles.has(id))) throw new Error('Task assignees must be available on the destination board.'); // CHANGE
         return taskTransactions.runModelUpdate(o, function () { // NEW
             ensureLanes(board); // NEW
             const lanes = lanesMap(board), lane = lanes[o.workflowState] || lanes.TODO_STAGED; // NEW
@@ -7800,7 +7826,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             }
             const result = taskCommands.applyBulkCardEdit(selected, { replaceNote, note: noteInput.value, setStartDate, startDate: startInput.value });
             if (setStartDate && result.dateSkipped > 0) {
-                error.style.color = 'var(--trellis-surface-ink,#374151)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                error.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: a partial save warns about skipped cards.
                 error.textContent = 'Saved. Skipped ' + result.dateSkipped + ' card' + (result.dateSkipped === 1 ? '' : 's') + ' not eligible for date editing.';
                 return true;
             }
@@ -8660,7 +8686,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 const hasEditableProfiles = assignmentContext.roster.length > 0 || assignedCount > 0;
                 assignBtn.disabled = !hasEditableProfiles;
                 assignBtn.textContent = hasEditableProfiles ? ('Assign to' + (assignedCount ? ' (' + assignedCount + ')' : '')) : 'Assign to — link role cards to this board';
-                assignBtn.title = hasEditableProfiles ? 'Assign linked role cards' : 'Directly link role cards to this board to assign them';
+                assignBtn.title = hasEditableProfiles ? 'Assign available role cards' : 'Directly link role cards to this board to assign them'; // CHANGE
             }
             todoBtn.style.display = showWorkflowButtons && (!single || state !== 'TODO') ? '' : 'none';
             doingBtn.style.display = showWorkflowButtons && (!single || state !== 'DOING') ? '' : 'none';

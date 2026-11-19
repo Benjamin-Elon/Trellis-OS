@@ -43,9 +43,32 @@ test('Quickstart view reveals grouped fields without modifying plan values or cr
     savePlan(h, 2026, plan => { plan.crops.push(makePlanCrop({ id: 'crop_two', plantId: 2 })); addDemand(plan); }); // NEW
     const session = await h.openModal(2026), card = h.document.querySelector('[data-quickstart-surface="plan"]'), view = card.__trellisQuickstartView; // NEW
     const original = JSON.stringify(session.plan), selected = card.dataset.quickstartCrop; assert.equal(selected, 'crop_1'); // NEW
-    for (const group of ['year-crops', 'growing', 'harvest', 'demand-setup', 'demand-values', 'review', 'save']) { view.showFields(group, 'sales', 'demand_1'); await h.settle(); assert.equal(JSON.stringify(session.plan), original); assert.equal(card.dataset.quickstartCrop, selected); } // NEW
+    for (const group of ['year-crops', 'growing', 'harvest', 'crop-packages', 'demand-setup', 'demand-values', 'review', 'save']) { view.showFields(group, 'sales', 'demand_1'); await h.settle(); assert.equal(JSON.stringify(session.plan), original); assert.equal(card.dataset.quickstartCrop, selected); } // NEW
     assert.equal(findStripDetails(h.document, 'demand').style.display, 'block'); assert.ok(h.document.querySelector('[data-trellis-quickstart="plan-review"]').matches('[data-year-plan-strip="plan-check"]')); // NEW
     h.setControlValue(h.document.querySelector('[data-trellis-quickstart="plan-year"]'), 2027, 'change'); await h.settle(); assert.equal(card.dataset.quickstartYear, '2027'); // NEW
+}); // NEW
+
+test('Quickstart reveals Add package before the self-use and sales transfer pickers', async t => { // NEW
+    for (const route of ['self', 'sales']) await t.test(route, async t => { // NEW
+        const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); // NEW
+        savePlan(h, 2026, plan => { // NEW
+            addDemand(plan); plan.demands = []; plan.crops[0].packages = []; // NEW
+        }); // NEW
+        const { plan } = await h.openModal(2026); // NEW
+        const card = h.document.querySelector('[data-quickstart-surface="plan"]'); // NEW
+        const view = card.__trellisQuickstartView; // NEW
+        view.showFields('crop-packages'); // NEW
+        const add = card.querySelector('[data-trellis-quickstart="plan-add-package"]'); // NEW
+        assert.ok(add); assert.deepEqual(Array.from(plan.crops[0].packages), []); // NEW
+        add.click(); await h.settle(); // NEW
+        const unit = card.querySelector('[data-year-plan-packages-section] [data-year-plan-field="unit"]'); // NEW
+        h.setControlValue(unit, 'Harvest bag', 'input'); await h.settle(); // NEW
+        view.showFields('demand-setup', route); await h.settle(); // NEW
+        const opener = card.querySelector('[data-trellis-quickstart="plan-demand-add-' + route + '"]'); // NEW
+        assert.ok(opener); await addFirstTransferPackage(h, opener); // NEW
+        const lines = route === 'self' ? plan.selfSufficiency.lines : plan.demands; // NEW
+        assert.equal(lines[0].unit, 'Harvest bag'); // NEW
+    }); // NEW
 }); // NEW
 
 test('Quickstart receives committed save notifications but never draft or failed-save notifications', async t => { // NEW

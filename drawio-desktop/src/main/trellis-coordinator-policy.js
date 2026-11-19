@@ -15,17 +15,16 @@ export function verifyBackupConsent(consent, canvas, xml) { // NEW
     if (typeof selected.publicKey !== 'string' || p.enabled !== true || a?.kind !== 'backup-acceptance' || a.version !== COORDINATION_VERSION || a.approvalHash !== digest(canonical(approval)) || a.enabled !== true && p.role === 'community-coordinator' || a.deviceId !== selected.deviceId || !verifyRecord(acceptance, selected.publicKey)) throw new Error('The selected community coordinator must consent to backup.'); // CHANGE
     return { deviceId: selected.deviceId, publicKey: selected.publicKey, communityId: p.communityId, generation: p.generation, rank: 1 }; // CHANGE
 } // NEW
-/** Owners and gardeners of any garden may attest project state, without acquiring broader editing rights. */ // NEW
+/** Eligibility uses accepted personal grants on whole gardens, independently of editing authority. */ // CHANGE
 export function coordinatorCandidates(canvas, xml, backupConsents = []) { // NEW
-    const parsed = inspectDiagram(xml), snapshot = permissionSnapshot(parsed), gardens = Object.values(snapshot.cells).filter(cell => cell.attributes.garden_module === '1'); // NEW
+    const parsed = inspectDiagram(xml), snapshot = permissionSnapshot(parsed), gardens = Object.values(snapshot.cells).filter(permissions.wholeGarden); // CHANGE
+    const appointed = new Set(gardens.flatMap(permissions.coordinationGrantees)); // CHANGE
     const candidates = []; // NEW
     for (const member of canvas.members) { // NEW
         const user = parsed.store.users?.find(user => user.id === member.userId && !user.disabled); if (!user) continue; // NEW
-        let rank = user.admin ? 4 : 0; // NEW
-        for (const garden of gardens) { // NEW
-            if (garden.attributes.trellis_owner_user_id === user.id) rank = Math.max(rank, 3); // NEW
-            else if (permissions.directCapabilities(snapshot, user.id, garden.key).some(capability => ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details'].includes(capability))) rank = Math.max(rank, 2); // NEW
-        } // NEW
+        let rank = appointed.has(user.id) ? 2 : 0; // CHANGE
+        if (gardens.some(garden => garden.attributes.trellis_owner_user_id === user.id)) rank = 3; // CHANGE
+        if (user.admin) rank = 4; // CHANGE
         if (rank) candidates.push({ ...member, rank }); // NEW
     } // NEW
     for (const consent of backupConsents) { if (consent.eligible === false) continue; try { const candidate = verifyBackupConsent(consent, canvas, xml); if (!candidates.some(item => item.deviceId === candidate.deviceId)) candidates.push(candidate); } catch (_) { /* Revoked administrator approval removes backup eligibility without blocking other candidates. */ } } // CHANGE

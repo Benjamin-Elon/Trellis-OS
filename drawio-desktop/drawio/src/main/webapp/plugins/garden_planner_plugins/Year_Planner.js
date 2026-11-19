@@ -4461,9 +4461,9 @@ Draw.loadPlugin(function (ui) {
                 getDemandLines: route => route === 'sales' ? plan.demands || [] : plan.selfSufficiency?.lines || [], // NEW
                 showFields(group, route, lineId) { // NEW
                     if (!SessionController.isActive(session)) return; // NEW
-                    if (['year-crops', 'growing', 'harvest'].includes(group)) { // NEW
+                    if (['year-crops', 'growing', 'harvest', 'crop-packages'].includes(group)) { // NEW
                         state.cropPlanExpanded = true; // NEW
-                        if (group !== 'year-crops') { state.activeTab = 'basics'; renderSelectedEditor(); } // NEW
+                        if (group !== 'year-crops') { state.activeTab = group === 'crop-packages' ? 'packages' : 'basics'; renderSelectedEditor(); } // NEW
                         renderCropPlan(true); // NEW
                     } else if (['demand-setup', 'demand-values'].includes(group)) { // NEW
                         if (route === 'sales') { // NEW
@@ -4583,7 +4583,7 @@ Draw.loadPlugin(function (ui) {
                 .yp-picker-meta{color:var(--yp-neutral-700);font-size:11px;white-space:nowrap} /* CHANGE */
                 .yp-picker-empty{padding:14px;text-align:center;color:var(--yp-neutral-700)} /* CHANGE */
                 .yp-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--yp-neutral-300);background:var(--trellis-surface-base,#fff)} /* CHANGE */
-                .yp-picker-warning{color:var(--yp-danger);font-weight:700} /* CHANGE */
+                .yp-picker-warning{color:var(--yp-warning);font-weight:700} /* CHANGE */
                 .yp-package-transfer-dialog{width:min(920px,96vw)} /* CHANGE */
                 .yp-package-transfer-summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;color:var(--yp-neutral-700);font-size:11px;font-weight:700} /* CHANGE */
                 .yp-package-transfer-panes{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start} /* CHANGE */
@@ -6648,7 +6648,8 @@ Draw.loadPlugin(function (ui) {
                 actions.className = "yp-row";
                 const cancel = mkBtn("Cancel", "close"); // CHANGE: picker cancellation uses the dismissal variant.
                 const apply = mkBtn("Apply changes", "add");
-                dialog.dataset.quickstartSurface = 'package-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); apply.setAttribute('data-trellis-quickstart', 'plan-package-apply'); // NEW
+                dialog.dataset.quickstartSurface = 'package-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); dialog.dataset.quickstartYear = String(currentYear); // CHANGE
+                apply.setAttribute('data-trellis-quickstart', 'plan-package-apply'); // NEW
                 actions.appendChild(cancel);
                 actions.appendChild(apply);
                 foot.appendChild(status);
@@ -6790,6 +6791,7 @@ Draw.loadPlugin(function (ui) {
                                 controls.appendChild(meta);
                             }
                             const action = mkBtn(side === "available" ? "Add" : "Remove", side === "available" ? "add" : "danger", side === 'available' ? 'Stage this package for addition; Apply changes to update the plan.' : 'Stage this package for removal; Apply changes to update the plan.'); // CHANGE: explicit action tooltip.
+                            if (side === "available") action.setAttribute("data-trellis-quickstart", "plan-package-add"); // NEW
                             action.addEventListener("click", () => setRowAction(entry, side));
                             controls.appendChild(action);
                             row.appendChild(labelEl);
@@ -6836,6 +6838,7 @@ Draw.loadPlugin(function (ui) {
                         edit.addEventListener("click", () => {
                             if (hasPendingChanges()) {
                                 editBlocked = true;
+                                warning.style.color = "var(--yp-danger)"; // CHANGE: pending edits block this action.
                                 warning.textContent = "Apply or cancel pending changes before editing packages.";
                                 return;
                             }
@@ -6877,6 +6880,7 @@ Draw.loadPlugin(function (ui) {
                     if (closed) return;
                     if (!force && hasPendingChanges() && !discardWarned) {
                         discardWarned = true;
+                        warning.style.color = ""; // CHANGE: discard confirmation is an advisory.
                         warning.textContent = "Pending changes will be lost. Close again to discard.";
                         return;
                     }
@@ -8979,6 +8983,7 @@ Draw.loadPlugin(function (ui) {
                 content.appendChild(rowsHost);
                 const add = mkBtn("Add package", "add", "Add a package unit and price for this crop."); // CHANGE: explicit action tooltip.
                 add.style.marginTop = "8px";
+                add.setAttribute('data-trellis-quickstart', 'plan-add-package'); // NEW
                 content.appendChild(add);
                 saveDefault.addEventListener("change", () => { crop.savePackagesAsDefault = saveDefault.checked; renderFooter(); });
 
@@ -9049,7 +9054,7 @@ Draw.loadPlugin(function (ui) {
                 content.style.padding = "12px";
                 for (const tab of [{ id: "basics", label: "Basics" }, { id: "packages", label: "Packages" }]) {
                     const button = mkBtn(tab.label, "neutral");
-                    if (tab.id === 'basics') button.setAttribute('data-trellis-quickstart', 'plan-basics'); // NEW
+                    button.setAttribute('data-trellis-quickstart', tab.id === 'basics' ? 'plan-basics' : 'plan-packages-tab'); // CHANGE
                     button.addEventListener("click", () => { state.activeTab = tab.id; renderSelectedEditor(); syncEditorDerived(); }); // CHANGE: internal navigation preserves the dirty draft and discard/recovery baselines.
                     tabs.appendChild(button);
                 }
@@ -9312,6 +9317,7 @@ Draw.loadPlugin(function (ui) {
             const save = mkBtn("Save", "add");
             const saveClose = mkBtn("Save & Close", "add");
             const close = mkBtn("Close", "close"); // CHANGE
+            close.setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
             const exportButton = mkBtn("Export", "neutral", "Export this year plan as JSON."); // CHANGE: explicit action tooltip.
             const reset = mkBtn(loadedExistingForCurrentYear ? "Reset" : "Clear", "danger");
             const promptSave = mkBtn("Save and Close", "add");
@@ -9753,7 +9759,7 @@ Draw.loadPlugin(function (ui) {
                 head.dataset.trellisSurface = "header"; // NEW: shared picker heading.
                 const title = document.createElement("div"); // CHANGE
                 title.className = "yp-picker-title"; // CHANGE
-                dialog.dataset.quickstartSurface = 'crop-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); // NEW
+                dialog.dataset.quickstartSurface = 'crop-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); dialog.dataset.quickstartYear = String(currentYear); // NEW
                 title.textContent = "Add/Remove crops"; // CHANGE
                 const close = mkBtn("Close", "close"); // CHANGE: picker dismissal uses the shared red outline.
                 head.appendChild(title); head.appendChild(close); // CHANGE
@@ -9971,6 +9977,7 @@ Draw.loadPlugin(function (ui) {
                             controls.appendChild(meta); // CHANGE
                         } // CHANGE
                         const add = mkBtn("Add", "add", "Stage this crop for addition; Apply changes to update the plan."); // CHANGE
+                        add.setAttribute("data-trellis-quickstart", "plan-crop-add"); // NEW
                         add.addEventListener("click", event => { event.stopPropagation(); stageAddLeaf(actionLeaf); }); // CHANGE
                         controls.appendChild(add); // CHANGE
                     } // CHANGE

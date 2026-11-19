@@ -29,3 +29,11 @@ test('native Quickstart controls stay usable through canvas and dialog refreshes
     assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
     assert.match(result.stdout, /Native Quickstart refresh input checks passed/); // NEW
 }); // NEW
+
+test('native Quickstart field groups retain keyboard edits at wide and narrow widths', { timeout: 95000 }, () => { // NEW
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/quickstart-drag-electron.cjs'), '--field-groups'], { env, windowsHide: true, encoding: 'utf8', timeout: 90000 }); // NEW
+    const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); // NEW
+    assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
+    assert.match(result.stdout, /Native Quickstart field group checks passed/); // NEW
+}); // NEW

@@ -1225,7 +1225,7 @@ Draw.loadPlugin(function (ui) {
             function updateWarning() {
                 warning.replaceChildren(); const missing = missingRoles(); warning.style.display = missing.length ? '' : 'none';
                 if (missing.length) {
-                    warning.appendChild(element('p', 'These assignees are not linked to the destination board: ' + missing.map(roleId => { const role = model.getCell(roleId); return role ? label(role) : 'Deleted role'; }).join(', ')));
+                    warning.appendChild(element('p', 'These assignees are unavailable on the destination board: ' + missing.map(roleId => { const role = model.getCell(roleId); return role ? label(role) : 'Deleted role'; }).join(', '))); // CHANGE
                     const row = element('label'); row.appendChild(linkChoice); row.appendChild(element('span', ' Link these assignees to the board. If unchecked, create the task without them.')); warning.appendChild(row);
                     const destination = model.getCell(chooser.value);
                     linkChoice.disabled = !!destination && !allowed(destination, 'canManageAccess'); if (linkChoice.disabled) { linkChoice.checked = false; warning.appendChild(element('p', 'You do not have permission to change membership on this board.')); }

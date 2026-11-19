@@ -35,6 +35,7 @@ function watchWindowReadiness(win) { // CHANGE
         initializedWindows.add(contentsId); cleanup(); process.stdout.write('LIFECYCLE_READY: ' + contentsId + '\n'); // CHANGE: machine-readable IDs must not acquire FORCE_COLOR numeric formatting.
         if (mode === 'draft-recovery') { verifyDraftRecovery(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
         else if (mode === 'single-window') { verifySingleWindow(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
+        else if (mode === 'invite-file') { verifyInvitationFile(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
         else if (mode !== 'hold' && !quitTimer) quitTimer = setTimeout(quit, mode === 'timeout' ? 30 : 0); // CHANGE: schedule Close/Quit only after the production close handshake is installed.
     }; // CHANGE
     const receive = event => { if (!win.isDestroyed() && event.sender.id === contentsId && event.senderFrame === contents.mainFrame) { appReady = true; finish(); } }; // CHANGE
@@ -101,6 +102,34 @@ async function verifySingleWindow(win) { // NEW
     app.emit('open-file', { preventDefault() {} }, path.join(profile, 'documents', 'Missing.drawio')); await until('singleErrors.length === 1'); // NEW
     assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), next); assert.equal(windows.length, 1); // NEW
     await run('singleUi.getCurrentFile().setModified(false)'); console.log('LIFECYCLE_SINGLE_WINDOW: passed'); // NEW
+} // NEW
+/** Drive both the initial command line and the running instance's native file handoff in a disposable editor. */ // NEW
+async function verifyInvitationFile(win) { // NEW
+    const assert = require('node:assert/strict'); // NEW
+    const run = code => win.webContents.executeJavaScript(code); // NEW
+    async function until(code) { // NEW
+        const deadline = Date.now() + 12000; // NEW
+        while (Date.now() < deadline) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 25)); } // NEW
+        throw new Error('Invitation check timed out: ' + code + '\n' + await run('inviteUi.dialog?.container?.textContent?.slice(0, 800)')); // NEW
+    } // NEW
+    const previewed = name => `document.querySelector('.trellis-join-guide')?.textContent.includes(${JSON.stringify(name)})`; // NEW
+    await run('new Promise(resolve => Draw.loadPlugin(ui => { window.inviteUi = ui; resolve(); }))'); // NEW
+    await until(previewed('Cold garden')); // NEW
+    assert.equal(await run('inviteUi.getCurrentFile() == null'), true); // NEW
+    assert.equal(await run(`[...document.querySelectorAll('.trellis-join-guide button')].find(button => button.textContent === 'Request to join').disabled`), true); // NEW
+    const diagram = path.join(profile, 'documents', 'Open garden.drawio'); // NEW
+    fs.writeFileSync(diagram, '<mxfile><diagram id="garden"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'); // NEW
+    await run('inviteUi.hideDialog(); void 0;'); // NEW
+    assert.equal(await run('TrellisGardenHome.openPath(inviteUi,' + JSON.stringify(diagram) + ')'), true); // NEW
+    await run(`window.openedDiagram = inviteUi.getCurrentFile(); const modal = document.createElement('div'); modal.id = 'held-invitation-modal'; inviteUi.showDialog(modal, 300, 100, true, true); void 0;`); // NEW
+    app.emit('second-instance', {}, [], profile, { args: ['Warm garden.trellis-invite'] }); // NEW
+    await until('inviteUi.__trellisGardenHome.nativeInvitations?.length === 1'); // NEW
+    assert.equal(await run(`!!inviteUi.dialog.container.querySelector('#held-invitation-modal')`), true); // NEW
+    await run('inviteUi.hideDialog(); void 0;'); // NEW
+    await until(previewed('Warm garden')); // NEW
+    assert.equal(await run('inviteUi.getCurrentFile() === openedDiagram'), true); assert.equal(windows.length, 1); // NEW
+    await run('inviteUi.hideDialog(); inviteUi.fileLoaded(null, true).then(() => true)'); // NEW: retire the disposable diagram before testing application shutdown.
+    console.log('LIFECYCLE_INVITATION_FILE: passed'); // NEW
 } // NEW
 app.on('browser-window-created', (_event, win) => { // CHANGE
     windows.push(win); win.hide(); win.webContents.setBackgroundThrottling(false); // CHANGE: hidden test windows must finish startup without background scheduling delays.

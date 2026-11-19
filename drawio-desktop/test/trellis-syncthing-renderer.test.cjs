@@ -443,6 +443,37 @@ test('manual save skips the countdown and an active save retains progress while 
     await new Promise((resolve, reject) => h.current.save(false, resolve, reject)); assert.equal(h.status(), ''); assert.equal(h.current.modified, false); await h.advance(5000); assert.equal(h.status(), ''); // NEW
 }); // NEW
 
+test('explicit revoke saves promote a waiting autosave and capture a second revoke after the active save', async t => { // NEW
+    const h = await countdownHarness(t), writes = []; // NEW
+    h.bridge.collaborationAction = input => new Promise(resolve => writes.push({ input, resolve })); // NEW
+    const save = () => new Promise((resolve, reject) => h.current.save(false, resolve, reject)); // NEW
+    h.setXml('Original draft edit'); // NEW
+    h.edit(); // NEW
+    h.current.isAutosaveNow(); // NEW: the next save is automatic and must wait for quiet.
+    const automatic = save(); // NEW
+    await settle(); // NEW
+    assert.equal(writes.length, 0); // NEW
+    h.setXml('Original draft edit and first revoke'); // NEW
+    h.edit(); // NEW
+    const first = save(); // NEW: the same explicit file save used by Revoke.
+    await settle(); // NEW
+    assert.deepEqual(writes.map(({ input }) => input.xml), ['Original draft edit and first revoke']); // NEW
+    h.setXml('Original draft edit and both revokes'); // NEW
+    h.edit(); // NEW
+    const second = save(); // NEW
+    await settle(); // NEW
+    assert.equal(writes.length, 1); // NEW
+    writes[0].resolve({ ok: true, xml: writes[0].input.xml, collaboration: observation(100) }); // NEW
+    await Promise.all([automatic, first]); // NEW
+    await settle(); // NEW
+    assert.deepEqual(writes.map(({ input }) => input.xml), [ // NEW
+        'Original draft edit and first revoke', 'Original draft edit and both revokes' // NEW
+    ]); // NEW
+    writes[1].resolve({ ok: true, xml: writes[1].input.xml, collaboration: observation(101) }); // NEW
+    await second; // NEW
+    assert.equal(h.current.modified, false); // NEW
+}); // NEW
+
 test('quiet expiry shows editing access until the automatic save can submit', async t => { // NEW
     const h = await countdownHarness(t); h.edit(); let release; const gate = new Promise(resolve => { release = resolve; }); // NEW
     h.current.__trellisNamingSync = gate; h.current.isAutosaveNow(); const saving = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); assert.match(h.status(), /20 seconds remaining$/); // NEW

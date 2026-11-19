@@ -7,12 +7,14 @@ function exchangeDashboardSource() { // NEW
     const statements = parse(source).program.body[0].expression.arguments[0].body.body; // NEW
     const names = ['createToolbarButton', 'createYearButton', 'createWorkspaceSegment', 'attachTaskWorkspaceBadge', 'createWorkspaceSwitcher', 'createTaskBoardSelect', 'isToolbarNativeControl', 'stopToolbarNativeControlEvent', 'ensureViewportToolbar', 'hideViewportToolbar', 'closeGardenPicker', 'closeDashboardDropdowns', 'renderGardenPickerPopover', 'groupedGardensForPicker', 'sortGardensForPicker', 'uniqueGardenList', 'refreshViewportToolbarForSelection', 'closeCanvasOptionsForNavigation']; // CHANGE: exercise real dropdown coordination and owner cleanup.
     names.push('cellId'); // NEW: the picker uses this callback even when its candidate list is empty.
+    names.push('cancelStaleShareAttempt', 'handleDashboardSessionChanged'); // NEW: navigation and cleanup also retire pending Share attempts.
     const functions = names.map(name => { const node = statements.find(node => node.type === 'FunctionDeclaration' && node.id.name === name); if (!node) throw new Error('Missing production toolbar function: ' + name); return source.slice(node.start, node.end); }); // NEW
     const destroyStart = source.indexOf('    const destroyDashboardGraph = graph.destroy;'), destroyEnd = source.indexOf('    window.addEventListener', destroyStart); // NEW
     if (destroyStart < 0 || destroyEnd < 0) throw new Error('Missing production dashboard disposal.'); // NEW
     return `(function () { // NEW
         const ui = window.ui, graph = ui.editor.graph, BTN_SIZE = 22, BTN_GAP = 6, GRAPH_OVERLAY_Z = { CONTROL: 10020, CONTROL_TOP: 10030 }; // CHANGE
         let viewportToolbar = null, activeToolbarModule = null, dashboardDisposed = false, toolbarRefreshTimer = null, canvasToolbarObserver = null, canvasViewControls = null; // NEW
+        let pendingShareAttempt = null; // NEW: mirror toolbar state shared with the extracted navigation handlers.
         let gardenPickerOpen = false, gardenPickerSearchText = '', gardenPickerPage = 0, lastToolbarContext = { candidates: [] }; const GARDEN_PICKER_NO_CITY = 'No city'; // NEW
         const ensureViewportToolbarHost = () => document.getElementById('dashboard-host') || document.body; // NEW
         function refreshSharingCount() {} function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // NEW

@@ -4,7 +4,7 @@
     const garden = 5, community = 2; // CHANGE: explicit re-registration is required for previous garden contracts.
     const supportedGardens = Object.freeze([5]); // CHANGE: one current garden engine; retained data is not silently converted.
     const capabilities = Object.freeze({ peerProposals: true, communities: true, takeover: true, backup: true, handoff: true }); // CHANGE: unpublished collaboration candidate; distribution requires the exact-source final acceptance gate.
-    const contractRevision = 1, submissionStatuses = Object.freeze(['preserved', 'awaiting', 'accepted', 'rejected', 'conflict']); // CHANGE
+    const contractRevision = 2, submissionStatuses = Object.freeze(['preserved', 'awaiting', 'accepted', 'rejected', 'conflict']); // CHANGE: new invitation and coordinator eligibility policies require matching builds.
     const compatibility = Object.freeze({ contractRevision, garden, community, features: Object.freeze(Object.keys(capabilities).sort()) }); // CHANGE: signed participant heads bind this complete contract independently of development flags.
     function gardenFolder(id, version = garden) { // CHANGE
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid sharing identity.'); // NEW

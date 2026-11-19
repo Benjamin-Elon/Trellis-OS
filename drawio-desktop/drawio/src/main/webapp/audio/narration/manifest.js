@@ -1728,6 +1728,1490 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Garden Settings sets the location, units, and layout defaults.",
+      "file": "clip-0130.mp3",
+      "duration": 4.944,
+      "bytes": 59661,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Year Planner, choose crops and plan how much to grow.",
+      "file": "clip-0131.mp3",
+      "duration": 4.44,
+      "bytes": 53613,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Irrigation, build and inspect a watering network.",
+      "file": "clip-0132.mp3",
+      "duration": 4.416,
+      "bytes": 53325,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Allocate, turn your year plan into plantings.",
+      "file": "clip-0133.mp3",
+      "duration": 3.96,
+      "bytes": 47853,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Garden Projects is where you create, join, and share projects.",
+      "file": "clip-0134.mp3",
+      "duration": 4.752,
+      "bytes": 57357,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use this picker to choose crops for the year plan.",
+      "file": "clip-0135.mp3",
+      "duration": 3.648,
+      "bytes": 44109,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use this picker to add existing crop packages to demand.",
+      "file": "clip-0136.mp3",
+      "duration": 4.632,
+      "bytes": 55917,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This window handles sharing and invitations for the project.",
+      "file": "clip-0137.mp3",
+      "duration": 4.608,
+      "bytes": 55629,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter a garden name and choose its city.",
+      "file": "clip-0138.mp3",
+      "duration": 3.504,
+      "bytes": 42381,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Units, then check the default bed width and length.",
+      "file": "clip-0139.mp3",
+      "duration": 4.392,
+      "bytes": 53037,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a sow or start week, then choose a crop.",
+      "file": "clip-0140.mp3",
+      "duration": 3.96,
+      "bytes": 47853,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select a bed or choose Find best bed. If required defaults are missing, use Edit plant defaults.",
+      "file": "clip-0141.mp3",
+      "duration": 7.824,
+      "bytes": 94221,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the planting preview and warnings, then choose Create planting.",
+      "file": "clip-0142.mp3",
+      "duration": 5.16,
+      "bytes": 62253,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Packages, keep a usable package or choose Add package. Enter its unit, quantity and base. Add a price if needed.",
+      "file": "clip-0143.mp3",
+      "duration": 9.288,
+      "bytes": 111789,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use Add/Remove crops first, then select the crop to set up its packages.",
+      "file": "clip-0144.mp3",
+      "duration": 6.432,
+      "bytes": 77517,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Go back to Demand setup and use Manage packages to add this crop to demand.",
+      "file": "clip-0145.mp3",
+      "duration": 5.976,
+      "bytes": 72045,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "If the package you need is missing, close this picker and add it on the crop’s Packages tab.",
+      "file": "clip-0146.mp3",
+      "duration": 6.792,
+      "bytes": 81837,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This stage is skipped. Close the current mode to continue.",
+      "file": "clip-0147.mp3",
+      "duration": 4.464,
+      "bytes": 53901,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This is the saved year plan. Review its crops and demand, then choose Close.",
+      "file": "clip-0148.mp3",
+      "duration": 5.76,
+      "bytes": 69453,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Apply changes to update the demand list.",
+      "file": "clip-0149.mp3",
+      "duration": 3.96,
+      "bytes": 47853,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This stage is complete. Close the current window to continue.",
+      "file": "clip-0150.mp3",
+      "duration": 4.824,
+      "bytes": 58221,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Analysis shows flow and pressure. Review the connection, then choose Exit.",
+      "file": "clip-0151.mp3",
+      "duration": 5.664,
+      "bytes": 68301,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Analysis shows flow and pressure. Choose Build to connect a bed.",
+      "file": "clip-0152.mp3",
+      "duration": 5.28,
+      "bytes": 63693,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Your bed is connected. Choose Exit to continue, or open Analysis to inspect the connection.",
+      "file": "clip-0153.mp3",
+      "duration": 7.056,
+      "bytes": 85005,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "You’ve reached the end of Quickstart. Choose Finish to close the guide.",
+      "file": "clip-0154.mp3",
+      "duration": 5.04,
+      "bytes": 60813,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Join a garden project to open the invitation form.",
+      "file": "clip-0155.mp3",
+      "duration": 4.848,
+      "bytes": 58509,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Paste the invitation email, or choose Open invitation file.",
+      "file": "clip-0156.mp3",
+      "duration": 5.136,
+      "bytes": 61965,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Continue to review the invitation.",
+      "file": "clip-0157.mp3",
+      "duration": 3.576,
+      "bytes": 43245,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Sign in or connect your identity to continue.",
+      "file": "clip-0158.mp3",
+      "duration": 4.008,
+      "bytes": 48429,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the invitation details, then choose Request to join.",
+      "file": "clip-0159.mp3",
+      "duration": 5.04,
+      "bytes": 60813,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Send the approval reply to the sender. You can return through Pending invitations.",
+      "file": "clip-0160.mp3",
+      "duration": 6.024,
+      "bytes": 72621,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The project is downloading. Return when it is ready to open.",
+      "file": "clip-0161.mp3",
+      "duration": 4.824,
+      "bytes": 58221,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Open project to finish setting up access.",
+      "file": "clip-0162.mp3",
+      "duration": 3.816,
+      "bytes": 46125,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Complete the requested access details, then choose Retry finishing join.",
+      "file": "clip-0163.mp3",
+      "duration": 5.76,
+      "bytes": 69453,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Ask the sender for a fresh invitation and open it here.",
+      "file": "clip-0164.mp3",
+      "duration": 4.488,
+      "bytes": 54189,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Ask the sender for a fresh invitation to restore access.",
+      "file": "clip-0165.mp3",
+      "duration": 4.512,
+      "bytes": 54477,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Finish confirming access to the invited project.",
+      "file": "clip-0166.mp3",
+      "duration": 3.936,
+      "bytes": 47565,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the garden to show Plan, or continue without opening the year plan.",
+      "file": "clip-0167.mp3",
+      "duration": 5.736,
+      "bytes": 69165,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Add another computer.",
+      "file": "clip-0168.mp3",
+      "duration": 2.76,
+      "bytes": 33453,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Manage syncing to find Add another computer.",
+      "file": "clip-0169.mp3",
+      "duration": 4.32,
+      "bytes": 52173,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This project does not offer computer invitations here. Close this window to return to Quickstart.",
+      "file": "clip-0170.mp3",
+      "duration": 7.296,
+      "bytes": 87885,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the person using the other computer, then choose Create invitation.",
+      "file": "clip-0171.mp3",
+      "duration": 5.616,
+      "bytes": 67725,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Copy the invitation or choose Open invitation email. Close when you’re done.",
+      "file": "clip-0172.mp3",
+      "duration": 5.976,
+      "bytes": 72045,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter the recipient email, choose an access role, and select Create invitation.",
+      "file": "clip-0173.mp3",
+      "duration": 6.192,
+      "bytes": 74637,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use the delivery options shown, then choose Done.",
+      "file": "clip-0174.mp3",
+      "duration": 4.08,
+      "bytes": 49293,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Start from, choose Local defaults or a garden template.",
+      "file": "clip-0175.mp3",
+      "duration": 4.92,
+      "bytes": 59373,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose OK to save Garden Settings.",
+      "file": "clip-0176.mp3",
+      "duration": 3.312,
+      "bytes": 40077,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Build, create or select a water source.",
+      "file": "clip-0177.mp3",
+      "duration": 3.624,
+      "bytes": 43821,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select a garden bed and create its irrigation assembly.",
+      "file": "clip-0178.mp3",
+      "duration": 4.704,
+      "bytes": 56781,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select a source output and a bed input. Use the connection control to join them.",
+      "file": "clip-0179.mp3",
+      "duration": 6.168,
+      "bytes": 74349,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Add a garden bed before allocating a planting.",
+      "file": "clip-0180.mp3",
+      "duration": 4.08,
+      "bytes": 49293,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the planning year. Choose Add/Remove crops, select a crop, then choose Apply changes.",
+      "file": "clip-0181.mp3",
+      "duration": 7.632,
+      "bytes": 91917,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the planting method and choose a variety if you need one.",
+      "file": "clip-0182.mp3",
+      "duration": 4.68,
+      "bytes": 56493,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a harvest window source. If you choose Manual dates, enter the start and end.",
+      "file": "clip-0183.mp3",
+      "duration": 6.312,
+      "bytes": 76077,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Sales demand, add a sales channel if needed. Use Manage packages, then Apply changes.",
+      "file": "clip-0184.mp3",
+      "duration": 7.488,
+      "bytes": 90189,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Self Sufficiency, enable self-use if needed. Use Manage packages, then Apply changes.",
+      "file": "clip-0185.mp3",
+      "duration": 7.704,
+      "bytes": 92781,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the package unit, then enter a positive quantity, frequency, and demand dates.",
+      "file": "clip-0186.mp3",
+      "duration": 6.384,
+      "bytes": 76941,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Add a matching demand line in Demand setup first.",
+      "file": "clip-0187.mp3",
+      "duration": 4.032,
+      "bytes": 48717,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Plan Check and resolve any issues that block saving.",
+      "file": "clip-0188.mp3",
+      "duration": 4.968,
+      "bytes": 59949,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Save or Save & Close when Plan Check allows it.",
+      "file": "clip-0189.mp3",
+      "duration": 4.392,
+      "bytes": 53037,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Show fields to open this section.",
+      "file": "clip-0190.mp3",
+      "duration": 3.24,
+      "bytes": 39213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Complete the previous action or reopen the relevant section.",
+      "file": "clip-0191.mp3",
+      "duration": 4.752,
+      "bytes": 57357,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the mode for required information.",
+      "file": "clip-0192.mp3",
+      "duration": 3.24,
+      "bytes": 39213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "There is no garden on this page yet. Choose Continue without a garden.",
+      "file": "clip-0193.mp3",
+      "duration": 5.424,
+      "bytes": 65421,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "There is no saved plan for this year. Choose Continue without a year plan.",
+      "file": "clip-0194.mp3",
+      "duration": 5.664,
+      "bytes": 68301,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Add beside a package, then Apply changes.",
+      "file": "clip-0195.mp3",
+      "duration": 4.32,
+      "bytes": 52173,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a crop, then select Apply changes.",
+      "file": "clip-0196.mp3",
+      "duration": 3.768,
+      "bytes": 45549,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Create New Private Garden Project and enter a name.",
+      "file": "clip-0197.mp3",
+      "duration": 4.776,
+      "bytes": 57645,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose an existing community or create one, then submit this project.",
+      "file": "clip-0198.mp3",
+      "duration": 5.52,
+      "bytes": 66573,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Join a garden project and open your invitation.",
+      "file": "clip-0199.mp3",
+      "duration": 4.824,
+      "bytes": 58221,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the highlighted garden to find its beds.",
+      "file": "clip-0200.mp3",
+      "duration": 3.84,
+      "bytes": 46413,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Plan to open the saved year plan.",
+      "file": "clip-0201.mp3",
+      "duration": 3.432,
+      "bytes": 41517,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Look for the allocated plantings inside the garden beds.",
+      "file": "clip-0202.mp3",
+      "duration": 4.584,
+      "bytes": 55341,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "There are no allocated plantings for this year. Choose Continue without plantings.",
+      "file": "clip-0203.mp3",
+      "duration": 6,
+      "bytes": 72333,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Finish or close this dialog to return to Quickstart.",
+      "file": "clip-0204.mp3",
+      "duration": 4.44,
+      "bytes": 53613,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Garden Settings.",
+      "file": "clip-0205.mp3",
+      "duration": 2.304,
+      "bytes": 27981,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Add Garden Bed to place a bed with your saved dimensions.",
+      "file": "clip-0206.mp3",
+      "duration": 5.328,
+      "bytes": 64269,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Irrigation to connect one bed.",
+      "file": "clip-0207.mp3",
+      "duration": 3.312,
+      "bytes": 40077,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Plan to start a sales plan.",
+      "file": "clip-0208.mp3",
+      "duration": 3.144,
+      "bytes": 38061,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Plan to start a self-use plan.",
+      "file": "clip-0209.mp3",
+      "duration": 3.24,
+      "bytes": 39213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Allocate to create a planting from the year plan.",
+      "file": "clip-0210.mp3",
+      "duration": 4.08,
+      "bytes": 49293,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Share to invite someone, or Garden project sync to add a computer.",
+      "file": "clip-0211.mp3",
+      "duration": 5.784,
+      "bytes": 69741,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Garden Projects to share with a community.",
+      "file": "clip-0212.mp3",
+      "duration": 3.888,
+      "bytes": 46989,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "If the control is hidden, select the garden module again. Close another open dialog or mode, then retry.",
+      "file": "clip-0213.mp3",
+      "duration": 8.808,
+      "bytes": 106029,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This control is disabled. Check its tooltip and finish the displayed prerequisites.",
+      "file": "clip-0214.mp3",
+      "duration": 6.288,
+      "bytes": 75789,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Name the source and check its connector and size.",
+      "file": "clip-0215.mp3",
+      "duration": 3.984,
+      "bytes": 48141,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter the source flow and static pressure, then choose Commit Source.",
+      "file": "clip-0216.mp3",
+      "duration": 4.992,
+      "bytes": 60237,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the source connector and size.",
+      "file": "clip-0217.mp3",
+      "duration": 2.904,
+      "bytes": 35181,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The connected source’s connector and size are locked. Choose Next to review its flow and pressure.",
+      "file": "clip-0218.mp3",
+      "duration": 6.792,
+      "bytes": 81837,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the source flow and static pressure, then choose Save Source.",
+      "file": "clip-0219.mp3",
+      "duration": 4.728,
+      "bytes": 57069,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check row orientation, row count, row spacing, and emitter spacing. Keep suitable defaults.",
+      "file": "clip-0220.mp3",
+      "duration": 7.176,
+      "bytes": 86445,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the inlet and row parts. Selections save when valid. Number edits save when you leave the field or press Enter.",
+      "file": "clip-0221.mp3",
+      "duration": 8.712,
+      "bytes": 104877,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Complete the highlighted required part or layout field and review the bed’s message.",
+      "file": "clip-0222.mp3",
+      "duration": 6.24,
+      "bytes": 75213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter the recipient’s email address.",
+      "file": "clip-0223.mp3",
+      "duration": 3.048,
+      "bytes": 36909,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose an access role and review any selected areas, then choose Create invitation.",
+      "file": "clip-0224.mp3",
+      "duration": 6.6,
+      "bytes": 79533,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose an access role and review the selected areas. Optionally allow this computer to coordinate collaboration, then choose Create invitation.",
+      "file": "clip-0225.mp3",
+      "duration": 10.92,
+      "bytes": 131373,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter the community name and, optionally, its description.",
+      "file": "clip-0226.mp3",
+      "duration": 4.296,
+      "bytes": 51885,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the garden project and add an optional garden description, then choose Create community.",
+      "file": "clip-0227.mp3",
+      "duration": 7.08,
+      "bytes": 85293,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter a name for the new garden and an optional garden description, then choose Create community.",
+      "file": "clip-0228.mp3",
+      "duration": 7.176,
+      "bytes": 86445,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the garden project and add an optional garden description, then choose Request admission.",
+      "file": "clip-0229.mp3",
+      "duration": 7.152,
+      "bytes": 86157,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose this walkthrough’s project to complete its community-sharing stage.",
+      "file": "clip-0230.mp3",
+      "duration": 5.136,
+      "bytes": 61965,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the project and invitation details, then check your display name.",
+      "file": "clip-0231.mp3",
+      "duration": 5.496,
+      "bytes": 66285,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the project and invitation details for this computer.",
+      "file": "clip-0232.mp3",
+      "duration": 4.704,
+      "bytes": 56781,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Optionally enter the sender’s email, then choose Request to join.",
+      "file": "clip-0233.mp3",
+      "duration": 5.088,
+      "bytes": 61389,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Copy the approval reply and send it to the person who invited you.",
+      "file": "clip-0234.mp3",
+      "duration": 5.184,
+      "bytes": 62541,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "To use email, enter the sender’s address and choose Open reply email. Review and send the draft in your mail app.",
+      "file": "clip-0235.mp3",
+      "duration": 8.28,
+      "bytes": 99693,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

@@ -82,6 +82,15 @@ test('production display policy preserves Unicode and formatting without live re
     assert.equal(w.TrellisContentPolicy.imageSource('data:image/png;base64,' + png.toString('base64')), 'data:image/png;base64,' + png.toString('base64')); assert.equal(source.includes('127.0.0.1'), true); // NEW
     const plugin = await fs.readFile(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8'), fn = plugin.slice(plugin.indexOf('    function getCellDisplayText(cell)'), plugin.indexOf('    function getCellRawLabel(cell)')); w.eval(fn); assert.equal(w.getCellDisplayText({ value: source }), 'Jalapeño 🌱 & soil'); // NEW
 }); // NEW
+test('imported diagram labels cannot embed audio or video', async t => { // NEW
+    const w = await browser(t), clip = 'file:///C:/Trellis/audio/narration/clip-0001.mp3'; // NEW
+    const label = `<b>Garden</b><audio src="${clip}"><source src="${clip}"></audio><video src="https://example.test/video.mp4"></video>`; // NEW
+    const diagram = model.replace('id="a" parent=', `id="a" value="${w.mxUtils.htmlEntities(label)}" style="html=1;" parent=`); // NEW
+    const document = w.mxUtils.parseXml(diagramDocument(diagram).serialize()); // NEW
+    const graphModel = new w.mxCodec(document).decode(document.documentElement); // NEW
+    assert.equal(graphModel.getCell('a').value, label); // NEW
+    assert.equal(w.Graph.sanitizeHtml(graphModel.getCell('a').value), '<b>Garden</b>'); // NEW
+}); // NEW
 test('native decoding rejects includes before loading and file replacement rejects before clearing the editor', async t => { // NEW
     const w = await browser(t); let loads = 0; w.mxUtils.load = () => { loads++; throw Error('network'); }; // NEW
     const bad = model.replace('vertex="1"/>', 'vertex="1"><include name="https://invalid.test/include"/></mxCell>'), doc = w.mxUtils.parseXml(bad); // NEW

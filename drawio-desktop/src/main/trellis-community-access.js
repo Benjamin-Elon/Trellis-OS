@@ -3,6 +3,7 @@ import { SYNC_PROTOCOL, canonical, digest, inspectDiagram, verifyRecord, safeId,
 import { COMMUNITY_PRESETS, communityHash, verifyGardenEvidence, evidenceSigner } from './trellis-community-protocol.js'; // NEW
 import { verifyCommunityEvidence } from './trellis-community-current-state.js'; // NEW
 import { diffObjects, objects } from './trellis-collaboration-protocol.js'; // NEW
+import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // CHANGE
 
 /** Reuse the same nearest-owner and access-manager rules for UI scopes and accepted decisions. */ // NEW
 export function managesCommunityScope(state, user, cell) { // NEW
@@ -34,8 +35,21 @@ export function applyCommunityAccess(previous, proposal, canvas) { // NEW
     safeId(r.data.workerId); if (typeof r.data.name !== 'string' || !r.data.name.trim() || r.data.name.length > 120 || state.store.users.some(user => user.id === r.data.workerId && user.portableIdentityId !== r.actorIdentityId)) throw new Error('Invalid requester account.'); // NEW
     for (const incoming of r.data.devices) { const bound = canvas.members.find(member => member.deviceId === incoming.deviceId), owner = state.store.users.find(user => user.id === bound?.userId); if (owner && !owner.disabled && owner.portableIdentityId !== r.actorIdentityId) throw new Error('The requester device belongs to another account.'); } // NEW
     let user = state.store.users.find(user => user.portableIdentityId === r.actorIdentityId && !user.disabled); // NEW
+    if (!user && state.store.invites?.some(invite => invite.status === 'pending' && invite.pendingUserId === r.data.workerId)) throw new Error('This account has a pending project invitation. Complete or revoke it first.'); // CHANGE
     if (!user) { user = { id: r.data.workerId, portableIdentityId: r.actorIdentityId, name: r.data.name, admin: false, disabled: false, pinSalt: '', pinHash: '', createdAt: proposal.at }; state.store.users.push(user); } // NEW
-    for (const cell of selected) { const grants = JSON.parse(cell.node.getAttribute('trellis_access_grants_json') || '[]').filter(grant => grant.userId !== user.id); grants.push({ subjectType: 'user', userId: user.id, preset: d.preset, capabilities: [...COMMUNITY_PRESETS[d.preset]] }); cell.node.setAttribute('trellis_access_grants_json', JSON.stringify(grants)); const ids = JSON.parse(cell.node.getAttribute('trellis_access_user_ids_json') || '[]'); if (!ids.includes(user.id)) ids.push(user.id); cell.node.setAttribute('trellis_access_user_ids_json', JSON.stringify(ids)); } // NEW
+    const policy = permissionSnapshot(state); // CHANGE: community requests can change personal garden grants too.
+    for (const [index, cell] of selected.entries()) { // CHANGE
+        const key = JSON.stringify([d.scopes[index].pageId || '', cell.id]); // CHANGE
+        const priorGrants = JSON.parse(cell.node.getAttribute('trellis_access_grants_json') || '[]'); // CHANGE
+        const prior = priorGrants.find(grant => grant.userId === user.id && grant.subjectType !== 'team' && !grant.derived); // CHANGE
+        const next = { subjectType: 'user', userId: user.id, preset: d.preset, capabilities: permissions.grantCapabilities(d.preset, prior?.capabilities?.filter(cap => cap === permissions.COORDINATE)) }; // CHANGE: a repeat Gardener approval preserves an explicit appointment.
+        if (permissions.wholeGarden(policy.cells[key]) && permissions.coordinatingGrant(prior) !== permissions.coordinatingGrant(next) && !permissions.canManageCoordination(policy, manager.id, key, proposal.at)) throw new Error('Only the garden owner or a project admin may change collaboration coordination.'); // CHANGE
+        const grants = priorGrants.filter(grant => grant.userId !== user.id); // CHANGE
+        grants.push(next); cell.node.setAttribute('trellis_access_grants_json', JSON.stringify(grants)); // CHANGE
+        const ids = JSON.parse(cell.node.getAttribute('trellis_access_user_ids_json') || '[]'); // CHANGE
+        if (!ids.includes(user.id)) ids.push(user.id); // CHANGE
+        cell.node.setAttribute('trellis_access_user_ids_json', JSON.stringify(ids)); // CHANGE
+    } // CHANGE
     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // NEW
     const xml = state.document.serialize(), delta = diffObjects(previous.xml, xml), index = objects(xml), attribution = { ...previous.attribution }, objectVersions = { ...previous.objectVersions }; // NEW
     if (previous.holds.some(hold => delta.targets.some(key => key === '*' || hold.key === '*' || key === hold.key))) throw Object.assign(new Error('Another editor is changing access policy.'), { code: 'EDITING_BUSY' }); // NEW

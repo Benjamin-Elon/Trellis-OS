@@ -1,5 +1,11 @@
 # Project dialog performance <!-- NEW -->
 
+## Persistent-cache revision, November 18, 2026 <!-- NEW -->
+
+The current library restores identity-scoped communities and project rows across restarts and refreshes on every newly mounted library visit. Pending work is shared across close/reopen, and idle time, tabs, duplicate show calls, and transport status notifications still perform no library metadata work. The earlier measurements and no-refresh-on-reopen assertions below describe the October revision and are retained as historical observations. Cache restoration uses the lightweight session lookup without waiting for the full identity registry. Deterministic tests delay live reads to verify immediate cached rows, independent opening, storage fallback, identity isolation, and confirmed revocation handling; no new elapsed-time guarantee is implied. <!-- NEW -->
+
+The renderer suite passed 159 checks, five selected service checks passed, and the isolated Chromium cache/layout check passed real localStorage restoration, opening during a delayed listing, and forced return after revocation. The broader 337-check run passed 333 and skipped two; its community timing failure passed in isolation at a 726 ms average, while the roster fixture failure reproduced with the unchanged library service. The full production loading smoke launched outside the sandbox but timed out waiting for its native recovery prompt, so it does not establish an end-to-end pass. Logs are under `.test-artifacts/library-cache-*.log`; the Chromium cache screenshot is under `.test-artifacts/garden-dialog/10808/cached-updating.png`. <!-- NEW -->
+
 Measurements were taken on the development Windows machine using isolated identity and transport fixtures on October 21, 2026. They are observations, not hardware-independent latency guarantees. The reliable acceptance checks are independent section publication, on-demand snapshot behavior, and the absence of listing writes or collaboration-history replay. <!-- NEW -->
 
 | One-garden listing | Before | After | File reads before / after | Writes before / after |

@@ -2,7 +2,7 @@
 
 Home offers **Join a garden project** beside Create and Open. It opens the join guide inside Garden Projects. The **Join a garden project** commands use the same guide when the desktop join bridge is available; their legacy dialog remains the fallback. <!-- CHANGE -->
 
-Paste the complete plain-text invitation email or its Trellis invitation block. Preview validates exactly one current v2 invitation, including conventional email quoting, before creating any transport registration. It displays the claimed project name, recipient email, expiration, and whether the invitation adds a new collaborator or another computer for an existing member. Preview alone does not establish project access. <!-- NEW -->
+Open an invitation attachment or paste the complete plain-text invitation email. A Windows installation can open `.trellis-invite` from File Explorer or an email client. All desktop versions have **Open invitation file** in the Join guide. Preview validates exactly one current v2 invitation, including conventional email quoting, before creating any transport registration. It displays the claimed project name, recipient email, expiration, and whether the invitation adds a new collaborator or another computer for an existing member. Click **Request to join** after reviewing it. <!-- CHANGE -->
 
 The recipient signs into or creates/connects a Trellis identity using the existing browser account controls, confirms their display name, and submits the request. The selected identity owns the transport explicitly; the currently open project cannot select the joining identity. The sender still approves the computer through the existing signed reply workflow. Preparing an invitation releases the sender's saved, unpinned editing holds so the recipient can complete acceptance; active pinned editors retain their holds. Copying a reply and opening an email draft remain separate actions; an email handoff never means the message was sent. <!-- NEW -->
 
@@ -15,6 +15,16 @@ New collaborators accept and link their identity in the same Users store mutatio
 `trellisGardenJoin` exposes `preview`, `start`, `list`, `resume`, `prepare`, and `complete`. Authenticated operations accept the expected identity and session generation. `prepare` supplies invitation completion inputs only to the window watching the verified ready project. `complete` verifies saved account linkage, reuses library import, and acknowledges completion idempotently. Public listings contain neither invitation codes nor encrypted credentials. <!-- NEW -->
 
 `TrellisGardenHome.showProjects(ui, { focus: 'join' })` opens the guide, and `Trellis.users.finishIdentityJoin(...)` reuses existing invitation validation, PIN proof, and portable login. The sharing service's internal `resumeJoin` rebuilds the same approval reply from saved invitation metadata; it does not grant approval or create duplicate registrations. New invitation blocks add optional sender-email metadata without a protocol-version change. <!-- NEW -->
+
+## Gmail invitation delivery <!-- NEW -->
+
+Use **Connect Gmail** in **Deliver garden invitation**. If Trellis is locked, choose **Sign in to use Gmail** in the same dialog first. Approve access in the system browser, then review the From address, recipient, and attachment in Trellis. Click **Send invitation** to send. Trellis remembers one Gmail connection per identity on this device. The email includes the invitation block, the matching file attachment, and a link to the newest published GitHub release. <!-- CHANGE -->
+
+**Open email draft** and **Copy Invitation** support manual delivery, including in builds without Gmail configuration. If a send result is unknown, check Gmail Sent before trying again. **Disconnect Gmail** removes the local connection and attempts to revoke it with Google. <!-- CHANGE -->
+
+For a pilot, enable the Gmail API in the Google Cloud project, register a Desktop app OAuth client, and add the pilot accounts as OAuth test users. Set `TRELLIS_GOOGLE_DESKTOP_CLIENT_ID` and, if required by that desktop client, `TRELLIS_GOOGLE_DESKTOP_CLIENT_SECRET` in the process environment before running `yarn start`. Use those accounts to verify consent, restart, disconnect, and receipt of the attachment. An external app in Google's Testing mode needs reconnection after seven days. <!-- CHANGE -->
+
+After Google approves the production client's send scope, set the GitHub Actions repository variable `TRELLIS_GOOGLE_DESKTOP_CLIENT_ID` and, if needed, the repository secret `TRELLIS_GOOGLE_DESKTOP_CLIENT_SECRET`. The release workflow injects these desktop-client values into the packaged `trellisGmailOAuth` metadata. Desktop client settings are distributable app metadata. Before publishing, install the draft Windows build on a clean machine or VM with no pilot environment variables. Send a real invitation with an approved account, restart and verify the remembered connection, then open the received attachment with Trellis closed and running. Confirm the published latest release includes invitation import. <!-- CHANGE -->
 
 ## Recovery and compatibility <!-- NEW -->
 

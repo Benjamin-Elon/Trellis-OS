@@ -312,17 +312,17 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         const actions = document.createElement('div'); root.appendChild(actions); // NEW
         const resolve = async mode => { // NEW
-            if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { message.textContent = 'Your draft changed. Close this review and reopen it.'; return; } // NEW
+            if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { dialogFeedback(message, 'Your draft changed. Close this review and reopen it.', 'error'); return; } // NEW
             const groups = [...selected].filter(([, check]) => check.checked).map(([id]) => id); // NEW
-            if (!groups.length) { message.textContent = 'Select at least one complete change group.'; return; } // NEW
+            if (!groups.length) { dialogFeedback(message, 'Select at least one complete change group.', 'error'); return; } // NEW
             submitting = true; overlay.__submitting = true; for (const control of root.querySelectorAll('button,input')) control.disabled = true; // CHANGE
             try { // NEW
                 // NEW
                 const applied = await coordinate({ kind: 'draft-resolve', baseXml, xml, token: result.review.token, groups, mode }); // NEW
-                if (!applied?.ok) { message.textContent = applied?.reason || 'Resolution failed. Your changes remain open.'; return; } // NEW
-                if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { message.textContent = 'The document changed. Reopen the review before applying changes.'; return; } // NEW
+                if (!applied?.ok) { dialogFeedback(message, applied?.reason || 'Resolution failed. Your changes remain open.', 'error'); return; } // NEW
+                if (file() !== current || generation !== contextGeneration || revision !== modelRevision) { dialogFeedback(message, 'The document changed. Reopen the review before applying changes.', 'error'); return; } // NEW
                 applyDraftResolution(applied.resolution, current); notifyManagedSave(current, generation, context().userId); overlay.__submitting = false; closeDialog(); conflictDialog = null; // CHANGE
-            } catch (error) { message.textContent = error.message; } // NEW
+            } catch (error) { dialogFeedback(message, error.message, 'error'); } // NEW
             finally { submitting = false; overlay.__submitting = false; for (const control of root.querySelectorAll('button,input')) control.disabled = false; updatePartial(); } // CHANGE
         }; // NEW
         for (const [label, mode, variant] of [['Keep accepted version', 'accepted', 'neutral'], ['Apply my version', 'mine', 'add']]) { const control = button(label, () => resolve(mode), actions, variant); control.disabled = !result.review.groups.length; control.dataset.keepDisabled = String(control.disabled); } // CHANGE // NEW
@@ -332,7 +332,7 @@ Draw.loadPlugin(function (ui) {
         conflictDialog = root; // CHANGE
     } // NEW
     function announce() {
-        window.dispatchEvent(new window.CustomEvent('trellisSharingStatusChanged', { detail: { info, status: lastStatus } }));
+        window.dispatchEvent(new window.CustomEvent('trellisSharingStatusChanged', { detail: { info, status: lastStatus, file: file() } })); // CHANGE: navigation observers can reject notifications belonging to an obsolete document.
         if (updateDialog) updateDialog(); renderBadges(); // NEW: update status only; never rebuild active forms.
     }
     /** Progress belongs to one file and must never block a save if an observer fails. */ // NEW
@@ -709,6 +709,11 @@ Draw.loadPlugin(function (ui) {
         if (state === 'failed') return { text: 'Local save failed. Your changes are still pending.', action: 'save', label: 'Retry save' }; // CHANGE
         return { text: current?.isModified() ? 'Changes are waiting to be saved locally.' : 'Local changes are saved.' }; // CHANGE
     } // CHANGE
+    /** Set the tone with the message, including when a dialog recovers. */ // NEW
+    function dialogFeedback(node, text, tone) { // NEW
+        node.style.color = tone === 'error' ? 'var(--trellis-red,#b91c1c)' : tone === 'warning' ? 'var(--trellis-warning,#92400e)' : ''; // NEW
+        node.textContent = text; // NEW
+    } // NEW
     function note(panel, text) { const p = document.createElement('p'); p.textContent = text; p.style.cssText = 'line-height:1.5;color:var(--trellis-surface-muted,#4b5563);margin:10px 0;'; panel.appendChild(p); return p; } // NEW
     function button(label, handler, parent, variant = 'open') { // CHANGE: every action uses the existing semantic style contract.
         const element = document.createElement('button'); element.type = 'button'; element.textContent = label; // CHANGE
@@ -717,7 +722,7 @@ Draw.loadPlugin(function (ui) {
         element.style.margin = '4px 6px 4px 0'; // NEW
         element.addEventListener('click', async () => { // CHANGE
             if (element.disabled) return; const panel = element.closest('[role="dialog"]'), restoreActivityFocus = element.hasAttribute('data-activity-action') && document.activeElement === element; element.disabled = true; // CHANGE: native Chromium drops focus when an activity control becomes disabled.
-            try { await handler(); } catch (err) { const target = panel && panel.querySelector('[data-status]'); if (target && panel.isConnected) { target.textContent = err.message; target.setAttribute('role', 'alert'); } else status(err.message); } // CHANGE
+            try { await handler(); } catch (err) { const target = panel && panel.querySelector('[data-status]'); if (target && panel.isConnected) { dialogFeedback(target, err.message, 'error'); target.setAttribute('role', 'alert'); } else status(err.message); } // CHANGE
             finally { if (element.isConnected && element.dataset.keepDisabled !== 'true') element.disabled = false; if (restoreActivityFocus && panel?.isConnected && document.activeElement === document.body) (element.isConnected && !element.hidden && !element.disabled ? element : panel.querySelector('[data-activity-close]'))?.focus(); } // CHANGE: restore activity focus after completion unless the user moved it elsewhere.
         }); // CHANGE
         parent.appendChild(element); return element; // CHANGE
@@ -753,7 +758,7 @@ Draw.loadPlugin(function (ui) {
     function details(panel, title) { const d = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = title; d.appendChild(summary); d.dataset.trellisSurface = 'inset'; summary.dataset.trellisSurface = 'header'; d.style.cssText = 'margin:16px 0;padding-top:12px;'; panel.appendChild(d); return d; } // CHANGE: shared inset surfaces keep native disclosure behavior.
     function copyBlock(panel, label, value) { // NEW
         const block = field(panel, label, true); block.value = value; block.readOnly = true; // NEW
-        button('Copy', async () => { try { await window.navigator.clipboard.writeText(value); panel.querySelector('[data-status]').textContent = 'Copied.'; } catch (_) { block.focus(); block.select(); throw new Error('Copy was unavailable. The complete text is selected; use your copy shortcut.'); } }, panel, 'add'); return block; // NEW
+        button('Copy', async () => { try { await window.navigator.clipboard.writeText(value); dialogFeedback(panel.querySelector('[data-status]'), 'Copied.'); } catch (_) { block.focus(); block.select(); throw new Error('Copy was unavailable. The complete text is selected; use your copy shortcut.'); } }, panel, 'add'); return block; // NEW
     } // NEW
     function showJoinDialog(back) { // CHANGE
         if (window.trellisGardenJoin && window.TrellisGardenHome) return window.TrellisGardenHome.showProjects(ui, { focus: 'join' }); // NEW: all desktop join entry points share the identity guide.
@@ -764,7 +769,7 @@ Draw.loadPlugin(function (ui) {
             const result = await bridge.joinCanvas({ block: invite.value.trim(), senderEmail: sender.value.trim() }); // CHANGE
             if (!panel.isConnected) return; invite.readOnly = true; join.dataset.keepDisabled = 'true'; // NEW
             copyBlock(panel, 'Approval reply — send this back to the sender', result.reply); // NEW
-            panel.querySelector('[data-status]').textContent = 'Waiting for approval. Send the reply below; joining alone does not approve this computer.' + (result.startup && !result.startup.ok ? ' ' + result.startup.reason : ''); // CHANGE
+            dialogFeedback(panel.querySelector('[data-status]'), 'Waiting for approval. Send the reply below; joining alone does not approve this computer.' + (result.startup && !result.startup.ok ? ' ' + result.startup.reason : ''), result.startup && !result.startup.ok ? 'error' : undefined); // CHANGE
             const email = button('Open reply email', async () => { const draft = await bridge.openEmailDraft({ ...result.emailDraft, to: sender.value.trim() }); if (!draft.ok) throw new Error(draft.reason); }, panel); // CHANGE
             const updateEmail = () => { email.disabled = !sender.value.trim() || !sender.checkValidity(); }; sender.addEventListener('input', updateEmail); updateEmail(); // NEW
             const open = button('Open garden project', async () => { try { await window.fsBridge.readText(result.diagramPath); } catch (_) { throw new Error('The garden project has not arrived yet. Wait for approval and download, then try again.'); } if (ui.loadArgs) ui.loadArgs({ args: [result.diagramPath] }); }, panel); open.disabled = true; // CHANGE: project terminology.
@@ -775,13 +780,13 @@ Draw.loadPlugin(function (ui) {
                     const state = (await bridge.getStatus()).canvases.find(canvas => canvas.diagramPath === result.diagramPath); // NEW
                     if (!panel.isConnected) return; open.disabled = true; // NEW
                     const message = panel.querySelector('[data-status]'); // NEW
-                    if (!state || state.pending || state.state === 'awaitingApproval') { message.textContent = 'Waiting for approval. Copy the approval reply and return it to the sender.'; return; } // NEW
-                    if (state.state === 'revoked') { message.textContent = 'This computer was not approved or its access was removed. Ask the sender for a new invitation.'; return; } // NEW
-                    try { await window.fsBridge.readText(result.diagramPath); } catch (_) { message.textContent = 'Computer approved, but the garden project has not arrived yet. Wait for the download to finish.'; return; } // CHANGE: project terminology.
-                    if (panel.isConnected) { open.disabled = false; message.textContent = 'Computer approved and garden project downloaded. You can open it now.'; } // CHANGE: project terminology.
+                    if (!state || state.pending || state.state === 'awaitingApproval') { dialogFeedback(message, 'Waiting for approval. Copy the approval reply and return it to the sender.'); return; } // NEW
+                    if (state.state === 'revoked') { dialogFeedback(message, 'This computer was not approved or its access was removed. Ask the sender for a new invitation.', 'error'); return; } // NEW
+                    try { await window.fsBridge.readText(result.diagramPath); } catch (_) { dialogFeedback(message, 'Computer approved, but the garden project has not arrived yet. Wait for the download to finish.'); return; } // CHANGE: project terminology.
+                    if (panel.isConnected) { open.disabled = false; dialogFeedback(message, 'Computer approved and garden project downloaded. You can open it now.'); } // CHANGE: project terminology.
                 } finally { checkingDownload = false; } // NEW
             }; // NEW
-            updateDialog = () => checkDownload().catch(err => { if (panel.isConnected) panel.querySelector('[data-status]').textContent = err.message; }); // NEW
+            updateDialog = () => checkDownload().catch(err => { if (panel.isConnected) dialogFeedback(panel.querySelector('[data-status]'), err.message, 'error'); }); // NEW
             button('Check download', checkDownload, panel, 'neutral'); await checkDownload(); // NEW
         }, panel, 'add'); // CHANGE
         join.disabled = true; invite.addEventListener('input', () => { join.disabled = !invite.value.trim(); }); invite.focus(); // NEW
@@ -789,8 +794,11 @@ Draw.loadPlugin(function (ui) {
     async function showAddComputer() { // NEW
         const quickstartToken = graph.__trellisQuickstart?.capture(); // NEW
         const panel = showDialog('Add another computer', showSharingDialog); // NEW
+        panel.dataset.quickstartSurface = 'share'; panel.dataset.quickstartSession = 'device'; // NEW
+        panel.querySelector('[data-activity-close]').setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
         note(panel, 'For someone who already has garden project access. Create an invitation here, use Join a garden project on their other computer, then return its approval reply to an admin. To invite a new person, use Share on the garden toolbar.'); // CHANGE: project terminology.
         const select = document.createElement('select'), wrapper = document.createElement('label'); wrapper.textContent = 'Person using the other computer'; select.style.cssText = 'display:block;width:100%;margin:8px 0;padding:8px;'; wrapper.appendChild(select); panel.appendChild(wrapper); // NEW
+        select.setAttribute('data-trellis-quickstart', 'share-create'); // NEW
         const membership = await bridge.listRequests({ shareId: info.shareId }); if (!panel.isConnected) return; // NEW
         const eligible = membership.eligibleUsers || (users() ? users().listUsers().filter(u => !u.disabled && u.email) : []); // NEW: use the main process's existing canvas access policy.
         for (const user of eligible) { const option = document.createElement('option'); option.value = user.id; option.textContent = user.name + ' (' + user.email + ')'; select.appendChild(option); } // NEW
@@ -801,7 +809,7 @@ Draw.loadPlugin(function (ui) {
             graph.__trellisQuickstart?.record('people', quickstartToken); // NEW
             create.dataset.keepDisabled = 'true'; select.disabled = true; copyBlock(panel, 'Invitation — send to the person above', result.block); // NEW
             note(panel, 'This invitation is valid for 14 days. After they join, use Approve a computer to paste their returned reply.'); // NEW
-            button('Open invitation email', async () => { const draft = await bridge.openEmailDraft({ to: result.email, subject: 'Trellis additional computer', body: 'On your other computer, choose Join a garden project and paste the invitation below. Send the generated approval reply back to an admin.\n\n' + result.block }); if (!draft.ok) throw new Error(draft.reason); }, panel); // CHANGE: project terminology.
+            button('Open invitation email', async () => { const draft = await bridge.openEmailDraft({ to: result.email, subject: 'Trellis additional computer', body: 'On your other computer, choose Join a garden project and paste the invitation below. Send the generated approval reply back to an admin.\n\n' + result.block }); if (!draft.ok) throw new Error(draft.reason); }, panel).setAttribute('data-trellis-quickstart', 'share-device-email'); // CHANGE
         }, panel, 'add'); create.disabled = !eligible.length; // NEW
     } // NEW
     function showApproveComputer() { // NEW
@@ -809,17 +817,19 @@ Draw.loadPlugin(function (ui) {
         const reply = field(panel, 'Returned approval reply', true); let requestId = null, checking = false; // NEW
         const approve = button('Submit approval', async () => { // NEW
             await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'approve', reply: reply.value.trim() }); // NEW
-            if (!panel.isConnected) return; requestId = result.requestId; approve.dataset.keepDisabled = 'true'; reply.readOnly = true; panel.querySelector('[data-status]').textContent = 'Approval pending.'; await check(); // NEW
+            if (!panel.isConnected) return; requestId = result.requestId; approve.dataset.keepDisabled = 'true'; reply.readOnly = true; dialogFeedback(panel.querySelector('[data-status]'), 'Approval pending.'); await check(); // NEW
         }, panel, 'add'); approve.disabled = true; reply.addEventListener('input', () => { approve.disabled = !reply.value.trim(); }); // NEW
         async function check() { // NEW
             if (!requestId || checking || !panel.isConnected) return; checking = true; // NEW
-            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') message.textContent = 'Computer approved. It can now download and open this garden project.'; else if (item?.status === 'rejected' || item?.status === 'conflict') { message.textContent = (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason; requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else message.textContent = 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page. // CHANGE: project terminology.
+            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') dialogFeedback(message, 'Computer approved. It can now download and open this garden project.'); else if (item?.status === 'rejected' || item?.status === 'conflict') { dialogFeedback(message, (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason, 'error'); requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else dialogFeedback(message, 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''), lastStatus?.coordinatorConnected === false ? 'warning' : undefined); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page. // CHANGE: project terminology.
         } // NEW
-        updateDialog = () => check().catch(err => { if (panel.isConnected) panel.querySelector('[data-status]').textContent = err.message; }); // NEW
+        updateDialog = () => check().catch(err => { if (panel.isConnected) dialogFeedback(panel.querySelector('[data-status]'), err.message, 'error'); }); // NEW
         button('Check approval', check, panel, 'neutral'); // NEW
     } // NEW
     async function showSharingDialog() { // CHANGE
         await refresh(); const panel = showDialog('Garden project collaboration'); // CHANGE: project terminology.
+        panel.dataset.quickstartSurface = 'share'; panel.dataset.quickstartSession = 'sync'; // NEW
+        panel.querySelector('[data-activity-close]').setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
         panel.__activityContext = { file: file(), generation: contextGeneration, actor: context().userId, shareId: info?.shareId }; // CHANGE: reuse the existing guarded save/review action lifecycle.
         const canvasTitle = document.createElement('h3'); canvasTitle.textContent = info?.folderLabel || file()?.getTitle?.() || 'Current garden project'; panel.appendChild(canvasTitle); // CHANGE: project terminology.
         const health = document.createElement('div'); health.style.cssText = 'padding:14px;background:var(--trellis-surface-inset,#f9fafb);border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;line-height:1.6;'; health.setAttribute('aria-live', 'polite'); panel.appendChild(health); // NEW
@@ -836,7 +846,8 @@ Draw.loadPlugin(function (ui) {
             const unavailable = lastStatus?.state === 'unavailable' && !lastStatus.pending && !lastStatus.localOnly && !info?.localOnly; // CHANGE: keep transport failure distinct from healthy local work in this view.
             const explanation = info?.localOnly ? info.reason : !info?.managed ? 'This garden project is not shared. Use Share on the garden toolbar to invite someone.' : lastStatus?.pending || lastStatus?.state === 'awaitingApproval' ? 'This computer is waiting for approval.' : lastStatus?.state === 'revoked' ? 'This computer’s access was removed.' : ''; // CHANGE: project terminology.
             syncStatus.textContent = [unavailable ? 'Unavailable' : describeStatus(), explanation, lastStatus?.reason, collaboration?.pending ? 'Waiting for missing change records.' : ''].filter(Boolean).join(' '); // CHANGE
-            const local = canvasSaveStatus(); saveStatus.textContent = local.text; // CHANGE
+            syncStatus.style.color = unavailable || lastStatus?.state === 'revoked' ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#4b5563)'; // CHANGE
+            const local = canvasSaveStatus(); saveStatus.style.color = local.action ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#4b5563)'; saveStatus.textContent = local.text; // CHANGE
             const focused = document.activeElement === saveAction; saveAction.hidden = !local.action || !context().userId || !info?.managed; saveAction.dataset.action = local.action || ''; saveAction.textContent = local.label || ''; // CHANGE
             saveAction.disabled = !!panel.__activityBusy; saveAction.dataset.keepDisabled = String(!!panel.__activityBusy); // CHANGE
             if (focused && saveAction.hidden) panel.querySelector('[data-activity-close]')?.focus(); // CHANGE
@@ -851,12 +862,13 @@ Draw.loadPlugin(function (ui) {
         const management = details(panel, 'Manage syncing'); management.dataset.syncManagement = ''; // CHANGE
         pause = button(lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing', async () => { await bridge.setPaused({ shareId: info.shareId, paused: lastStatus?.state !== 'paused' }); await refresh(); if (panel.isConnected) update(); }, management, 'neutral'); // CHANGE
         if (users()?.isAdmin()) { // NEW
-            button('Add another computer', showAddComputer, management); button('Approve a computer', showApproveComputer, management); // CHANGE
+            management.firstElementChild.setAttribute('data-trellis-quickstart', 'share-manage-sync'); // NEW
+            button('Add another computer', showAddComputer, management).setAttribute('data-trellis-quickstart', 'share-add-device'); button('Approve a computer', showApproveComputer, management); // CHANGE
         } // NEW
         button('Review local changes', showDraftConflicts, management, 'open'); // CHANGE
         if (users()?.isAdmin()) { // CHANGE
             const computers = details(management, 'Approved computers'); // CHANGE
-            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!computers.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); panel.querySelector('[data-status]').textContent = 'Removal pending: ' + result.requestId; } }, row, 'danger'); computers.appendChild(row); } }).catch(err => note(computers, err.message)); // CHANGE: preserve membership actions under management, independently of presence.
+            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!computers.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); dialogFeedback(panel.querySelector('[data-status]'), 'Removal pending: ' + result.requestId); } }, row, 'danger'); computers.appendChild(row); } }).catch(err => note(computers, err.message)); // CHANGE: preserve membership actions under management, independently of presence.
         } // CHANGE
         const advanced = details(management, 'Advanced'); advanced.dataset.syncAdvanced = ''; // CHANGE
         note(advanced, 'Sharing ID: ' + info.shareId + '\nLocal file: ' + info.diagramPath); // CHANGE
@@ -875,7 +887,7 @@ Draw.loadPlugin(function (ui) {
         const older = button('Older entries', () => load(next), panel, 'neutral'); older.hidden = true; // NEW
         button('Latest entries', () => load(), panel, 'neutral'); // NEW
         async function load(before) { // NEW
-            const active = ++generation; message.textContent = 'Loading archived entries…'; if (before === undefined) { next = null; older.hidden = true; } // CHANGE
+            const active = ++generation; message.style.color = 'var(--trellis-surface-muted,#4b5563)'; message.textContent = 'Loading archived entries…'; if (before === undefined) { next = null; older.hidden = true; } // CHANGE
             try { // NEW
                 const page = await coordinate({ kind: 'archive-page', epoch, before, limit: 30 }); if (!panel.isConnected || active !== generation) return; // NEW
                 if (!page?.ok) throw new Error(page?.reason || 'The collaboration archive is unavailable.'); // NEW
@@ -886,7 +898,7 @@ Draw.loadPlugin(function (ui) {
                 if (page.unavailable !== undefined) note(rows, 'An archived entry is unavailable on this computer.'); // CHANGE
                 else if (!page.records?.length && before === undefined) note(rows, 'No archived entries in this period.'); // NEW
                 older.hidden = next == null; message.textContent = next == null ? 'End of this period.' : 'More archived entries are available.'; // NEW
-            } catch (error) { if (panel.isConnected && active === generation) message.textContent = error.message; } // NEW
+            } catch (error) { if (panel.isConnected && active === generation) dialogFeedback(message, error.message, 'error'); } // NEW
         } // NEW
         period.addEventListener('change', () => { epoch = period.value; void load(); }); await load(); // NEW
     } // NEW
@@ -1310,7 +1322,7 @@ Draw.loadPlugin(function (ui) {
         const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
         const id = binding?.dataset.collaborationObjectId || binding?.dataset.spacingRowCell; const targets = id ? [logicalObjectKey(JSON.stringify([page, id]))] : selectedObjectKeys(); if (!targets.length) return; // CHANGE
         editingForm = form || binding; formTargets = targets; window.clearTimeout(formActivityTimer); // CHANGE
-        formActivityTimer = window.setTimeout(() => coordinate({ kind: 'claim', targets }).then(result => { if (!result) return; if (!result.ok && editingForm?.isConnected) { if (explicitMode) { discardLostHolds(targets, result.reason).catch(() => {}); return; } let message = editingForm.querySelector('[data-collaboration-notice]'); if (!message) { message = note(editingForm, ''); message.dataset.collaborationNotice = ''; message.setAttribute('role', 'status'); } message.textContent = result.reason + ' Your form entries remain here. Request release before applying them.'; } }).catch(err => status(err.message)), 250); // CHANGE
+        formActivityTimer = window.setTimeout(() => coordinate({ kind: 'claim', targets }).then(result => { if (!result) return; if (!result.ok && editingForm?.isConnected) { if (explicitMode) { discardLostHolds(targets, result.reason).catch(() => {}); return; } let message = editingForm.querySelector('[data-collaboration-notice]'); if (!message) { message = note(editingForm, ''); message.dataset.collaborationNotice = ''; message.setAttribute('role', 'status'); } dialogFeedback(message, result.reason + ' Your form entries remain here. Request release before applying them.', 'error'); } }).catch(err => status(err.message)), 250); // CHANGE
     }, true); // NEW
     let badgeLayer = null, badgeFingerprint = '', popover = null, popoverKey = null; // CHANGE: activity details open only through deliberate activation.
     /** Resolve the current badge after live updates replace its original DOM node. */ // CHANGE
@@ -1373,9 +1385,9 @@ Draw.loadPlugin(function (ui) {
     async function runActivityAction(panel, operation) { // CHANGE
         const owner = panel.__activityContext, valid = () => panel.isConnected && file() === owner.file && contextGeneration === owner.generation && context().userId === owner.actor && info?.shareId === owner.shareId; // CHANGE
         if (panel.__activityBusy || !valid()) return; panel.__activityBusy = true; // CHANGE
-        const error = panel.querySelector('[data-status]'); if (error) error.textContent = ''; // CHANGE
+        const error = panel.querySelector('[data-status]'); if (error) dialogFeedback(error, ''); // CHANGE
         for (const control of panel.querySelectorAll('[data-activity-action]')) { control.disabled = true; control.dataset.keepDisabled = 'true'; } // CHANGE
-        try { await operation(); } catch (failure) { if (valid() && error) { error.textContent = failure.message; error.setAttribute('role', 'alert'); } } // CHANGE
+        try { await operation(); } catch (failure) { if (valid() && error) { dialogFeedback(error, failure.message, 'error'); error.setAttribute('role', 'alert'); } } // CHANGE
         finally { panel.__activityBusy = false; if (valid()) { announce(); for (const control of panel.querySelectorAll('[data-activity-action]')) { control.disabled = false; control.dataset.keepDisabled = 'false'; } } } // CHANGE
     } // CHANGE
     /** Keyed rows keep focused controls mounted while heartbeats update their descriptions. */ // CHANGE

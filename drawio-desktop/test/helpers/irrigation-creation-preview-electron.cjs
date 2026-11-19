@@ -1,0 +1,113 @@
+const assert = require("node:assert/strict"); // NEW
+const fs = require("node:fs"); // NEW
+const path = require("node:path"); // NEW
+const { app, BrowserWindow } = require("electron"); // NEW
+const webapp = path.resolve(__dirname, "../../drawio/src/main/webapp"); // NEW
+app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "trellis-irrigation-preview-"))); // NEW
+app.disableHardwareAcceleration(); app.commandLine.appendSwitch("in-process-gpu"); // NEW
+
+/** Compare rendered bounds with tolerance for SVG stroke and integer overlay positioning. */ // NEW
+function assertBounds(actual, expected, label) { // NEW
+    for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(actual[key] - expected[key]) <= 1.1, label + " " + key + ": " + JSON.stringify({ actual, expected })); // NEW
+} // NEW
+
+app.whenReady().then(async () => { // NEW
+    const win = new BrowserWindow({ show: false, width: 1600, height: 1100, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }); // NEW
+    try { // NEW
+        await win.loadURL("data:text/html," + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:auto;background:#fff"></div></body>')); // NEW
+        const run = script => win.webContents.executeJavaScript(script).catch(error => { throw new Error(error.message + "\nRenderer script:\n" + script, { cause: error }); }); // NEW
+        await run("window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={grid:'0'};window.DOM_PURIFY_CONFIG={};window.Editor=function(){};window.EditorUi=function(){};void 0;"); // NEW
+        for (const file of ["mxgraph/mxClient.js", "js/sanitizer/purify.min.js", "js/grapheditor/Graph.js"]) await run(fs.readFileSync(path.join(webapp, file), "utf8") + "\n;void 0;"); // NEW
+        const temporaryGraphFactory = fs.readFileSync(path.join(webapp, "js/grapheditor/EditorUi.js"), "utf8").match(/EditorUi\.prototype\.createTemporaryGraph = function\(stylesheet\)[\s\S]*?\n};/)[0]; // NEW
+        await run(temporaryGraphFactory + "\n;void 0;"); // NEW
+        const stylesheet = fs.readFileSync(path.join(webapp, "styles/default.xml"), "utf8"); // NEW
+        await run(` // NEW
+            window.graph=new Graph(document.getElementById('graph'));graph.setHtmlLabels(true);graph.setGridEnabled(false); // NEW
+            new mxCodec().decode(mxUtils.parseXml(${JSON.stringify(stylesheet)}).documentElement,graph.getStylesheet()); // NEW
+            graph.isSpecialColor=()=>-1;graph.getCompositeParent=cell=>cell; // NEW
+            window.nativeErrors=[];window.addEventListener('error',event=>nativeErrors.push(event.message)); // NEW
+            window.actions=new Map();window.previewGraphs=[]; // NEW
+            window.ui={editor:{graph},actions:{get:id=>actions.get(id),addAction(id,fn){const action={funct:fn};actions.set(id,action);return action;}}, // NEW
+                createTemporaryGraph(stylesheet){const preview=EditorUi.prototype.createTemporaryGraph.call(this,stylesheet);previewGraphs.push(preview);return preview;}}; // NEW
+            window.Draw={loadPlugin:callback=>callback(ui)}; // NEW
+            window.frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // NEW
+            window.xml=attrs=>{const value=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,text])=>value.setAttribute(key,String(text)));return value;}; // NEW
+            window.click=(label,root=graph.container)=>{const button=[...root.querySelectorAll('button')].find(node=>node.textContent.trim()===label);if(!button)throw Error('Missing '+label);button.click();}; // NEW
+            window.bounds=node=>{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}; // NEW
+            window.serialized=()=>mxUtils.getXml(new mxCodec().encode(graph.model)); // NEW
+            window.edits=[];graph.model.addListener(mxEvent.UNDO,(_sender,event)=>edits.push(event.getProperty('edit'))); // NEW
+            void 0; // NEW
+        `); // NEW
+        await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js"), "utf8") + "\n;void 0;"); // NEW
+        await run(` // NEW
+            window.api=graph.__trellisIrrigationPlanner; // NEW
+            window.garden=graph.insertVertex(null,'garden',xml({garden_module:'1',label:'Garden'}),80,60,1300,1000,'fillColor=#b9dda5;strokeColor=#333333;'); // NEW
+            api.writeCatalog(garden,{items:[{id:'valve',name:'Orchard valve with two independently controlled outlets',category:'valve',stockState:'in_stock',cost:30,specs:{pressureLossPsi:1,maxFlowGpm:8}, // NEW
+                connectors:{inputs:1,outputs:2,input:{type:'barb',nominalSize:'3/4'},output:{type:'barb',nominalSize:'3/4'}}}]}); // NEW
+            void 0; // NEW
+        `); // NEW
+        for (const scale of [0.5, 1, 1.95, 3]) { // NEW
+            for (const mode of ["source", "part"]) { // NEW
+                const before = await run(` // NEW
+                    api.closeIrrigationMode();graph.setSelectionCell(garden);graph.view.scaleAndTranslate(${scale},17,23); // NEW
+                    window.session=api.openIrrigationMode(garden,{preserveViewport:true,creationModelPoint:{x:300,y:210}}); // NEW
+                    window.before=serialized();window.editsBefore=edits.length; // NEW
+                    click(${JSON.stringify(mode === "source" ? "Create Source" : "Add Part")}); // NEW
+                    ${mode === "source" ? `{const field=graph.container.querySelector('[data-trellis-quickstart="source-label"]');field.value='Orchard well serving the long northern growing beds';field.dispatchEvent(new Event('input',{bubbles:true}));}` : `{const shell=graph.container.querySelector('.trellis-irrigation-creation-preview-part');if(shell.textContent.trim()!=='Assembly')throw Error('Empty shell contains a placeholder row');const picker=graph.container.querySelector('.trellis-irrigation-add-part-picker');picker.value='valve';picker.dispatchEvent(new Event('change',{bubbles:true}));}`} // NEW
+                    frames().then(()=>{ // NEW
+                        const ghost=graph.container.querySelector('.trellis-irrigation-creation-preview'); // NEW
+                        const preview=session.creationPreviewGraph,cells=preview.getDefaultParent().children; // NEW
+                        window.previewAssembly=cells[0];window.previewRow=previewAssembly.children[0]; // NEW
+                        const a=preview.view.getState(previewAssembly),r=preview.view.getState(previewRow); // NEW
+                        window.ghostBounds=bounds(ghost); // NEW
+                        window.badgeBounds=[...ghost.querySelectorAll('.trellis-irrigation-creation-preview-port')].map(bounds); // NEW
+                        window.previewDrawing=ghost.querySelector('.trellis-irrigation-creation-preview-drawing'); // NEW
+                        return {unchanged:serialized()===before,edits:edits.length-editsBefore,renderers:document.querySelectorAll('.trellis-irrigation-preview-renderer').length, // NEW
+                            lane:{x:a.x,y:a.y,width:a.width,height:a.height},row:{x:r.x,y:r.y,width:r.width,height:r.height}, // NEW
+                            ghost:ghostBounds,badges:badgeBounds,opacity:getComputedStyle(ghost).opacity, // NEW
+                            shapeCount:previewDrawing.querySelectorAll('svg path,svg rect').length,htmlLabels:previewDrawing.querySelectorAll('foreignObject').length, // NEW
+                            intercepts:[...ghost.querySelectorAll('*')].some(element=>getComputedStyle(element).pointerEvents!=='none')}; // NEW
+                    }); // NEW
+                `); // NEW
+                assert.equal(before.unchanged, true); assert.equal(before.edits, 0); assert.equal(before.renderers, 1); // NEW
+                assert.equal(before.opacity, "0.7"); assert.equal(before.intercepts, false); // NEW
+                assert.ok(before.shapeCount >= 2); assert.ok(before.htmlLabels >= 2); // NEW
+                assert.equal(before.badges.length, mode === "source" ? 1 : 3); // NEW
+                if (scale === 1.95) { // NEW
+                    const folder = path.resolve(__dirname, "../../.test-artifacts/irrigation-preview"); // NEW
+                    fs.mkdirSync(folder, { recursive: true }); // NEW
+                    await run("new Promise(resolve=>setTimeout(resolve,150))"); // NEW: let the hidden window's compositor present the inspected frame.
+                    fs.writeFileSync(path.join(folder, mode + "-ghost.png"), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); // NEW
+                } // NEW
+                const committed = await run(` // NEW
+                    ${mode === "source" ? "click('Commit Source');" : "click('Add Part',graph.container.querySelector('.trellis-irrigation-add-assembly-form'));"} // NEW
+                    frames().then(()=>{ // NEW
+                        const assembly=graph.getSelectionCell(),row=api.__test.firstAssemblyPart(assembly); // NEW
+                        const a=graph.view.getState(assembly),r=graph.view.getState(row); // NEW
+                        const container=graph.container.getBoundingClientRect(); // NEW
+                        return {lane:{x:a.x,y:a.y,width:a.width,height:a.height},row:{x:r.x-a.x,y:r.y-a.y,width:r.width,height:r.height}, // NEW
+                            screen:{x:container.x+a.x-graph.container.scrollLeft,y:container.y+a.y-graph.container.scrollTop,width:a.width,height:a.height}, // NEW
+                            badges:[...graph.container.querySelectorAll('.trellis-irrigation-port-badge')].map(bounds), // NEW
+                            renderers:document.querySelectorAll('.trellis-irrigation-preview-renderer').length,ghosts:graph.container.querySelectorAll('.trellis-irrigation-creation-preview').length,edits:edits.length-editsBefore}; // NEW
+                    }); // NEW
+                `); // NEW
+                assertBounds(committed.row, before.row, mode + " row at " + scale); // NEW
+                assertBounds({ x: 0, y: 0, width: committed.lane.width, height: committed.lane.height }, before.lane, mode + " lane at " + scale); // NEW
+                assertBounds(committed.screen, before.ghost, mode + " placement at " + scale); // NEW
+                assert.equal(committed.badges.length, before.badges.length); // NEW
+                committed.badges.forEach((badge, index) => assertBounds(badge, before.badges[index], mode + " badge " + index + " at " + scale)); // NEW
+                assert.equal(committed.renderers, 0); assert.equal(committed.ghosts, 0); assert.equal(committed.edits, 1); // NEW
+                if (scale === 1.95) { // NEW
+                    await run("new Promise(resolve=>setTimeout(resolve,150))"); // NEW
+                    const image = (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG(); // NEW
+                    const folder = path.resolve(__dirname, "../../.test-artifacts/irrigation-preview"); // NEW
+                    assert.equal(image.equals(fs.readFileSync(path.join(folder, mode + "-ghost.png"))), false, "Review capture must show the committed frame"); // NEW
+                    fs.writeFileSync(path.join(folder, mode + "-committed.png"), image); // NEW
+                } // NEW
+                await run("api.closeIrrigationMode();graph.removeCells(garden.children || []);void 0;"); // NEW
+            } // NEW
+        } // NEW
+        assert.deepEqual(await run("nativeErrors"), []); // NEW
+        console.log("Native irrigation creation preview checks passed"); // NEW
+    } finally { win.destroy(); } // NEW
+}).then(() => app.quit()).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW

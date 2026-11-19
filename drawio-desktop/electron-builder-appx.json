@@ -37,6 +37,13 @@
   },
   "afterPack": "build/fuses.cjs",
   "fileAssociations": [
+    {
+      "ext": "trellis-invite",
+      "name": "Trellis Garden Invitation",
+      "description": "Trellis Garden Invitation",
+      "mimeType": "application/vnd.trellis.invitation",
+      "role": "Viewer"
+    },
 	  {
 	  	"ext": "drawio",
       "name": "Trellis OS Diagram",

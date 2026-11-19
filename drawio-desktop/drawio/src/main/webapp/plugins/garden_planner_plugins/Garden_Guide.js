@@ -158,7 +158,7 @@
                     commands.commitCardPatch(card, { [OVERRIDE]: null }, { reflow: false });
                     if (attr(card, OVERRIDE) != null) throw new Error('Instructions could not be reset.');
                     textarea.value = autosave.reload(); editingStarted = false; renderProvenance();
-                } catch (error) { status.textContent = error.message; } finally { writing = false; }
+                } catch (error) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } finally { writing = false; } // CHANGE
             }, 'neutral').disabled = !canEdit(card);
 
             function recipeReason() {
@@ -234,13 +234,14 @@
                 if (inherited == null) inherited = attr(card, 'notes') || ''; // CHANGE
                 if (!editingStarted && attr(card, OVERRIDE) == null) textarea.value = autosave.reload(); // CHANGE: switching linked plantings cannot retain another group's fallback text.
                 const api = window.USL && window.USL.scheduler && window.USL.scheduler.taskGuide;
+                contextNotice.style.color = ''; // CHANGE: restore the ordinary tone while refreshing.
                 if (!group) { contextNotice.textContent = links.length ? 'Choose a linked planting for recipe and crop references.' : 'This task has no linked planting. You can still customize its instructions.'; return; }
-                if (!api) { contextNotice.textContent = 'The scheduler is unavailable. Saved instructions remain available.'; return; }
+                if (!api) { contextNotice.style.color = 'var(--trellis-warning,#92400e)'; contextNotice.textContent = 'The scheduler is unavailable. Saved instructions remain available.'; return; } // CHANGE
                 contextNotice.textContent = 'Loading crop and recipe references…';
                 try {
                     const result = await api.resolveContext(group, card);
                     if (disposed || token !== requestId || !exists(card)) return;
-                    context = result; contextNotice.textContent = (result.warnings || []).join(' ');
+                    context = result; contextNotice.style.color = result.warnings?.length ? 'var(--trellis-warning,#92400e)' : ''; contextNotice.textContent = (result.warnings || []).join(' '); // CHANGE
                     if (attr(card, 'task_instructions') == null && result.rule && typeof result.rule.instructions === 'string') {
                         inherited = result.rule.instructions; provenance = result.rule.instructionProvenance && typeof result.rule.instructionProvenance === 'object' ? result.rule.instructionProvenance : {}; // CHANGE
                         if (!editingStarted && attr(card, OVERRIDE) == null) textarea.value = autosave.reload();
@@ -252,7 +253,7 @@
                         const line = document.createElement('div'); line.textContent = key.replace(/_/g, ' ') + ': ' + String(value); references.appendChild(line);
                     });
                     renderProvenance(); refreshRecipeActions();
-                } catch (error) { if (!disposed && token === requestId) contextNotice.textContent = 'References unavailable: ' + error.message; }
+                } catch (error) { if (!disposed && token === requestId) { contextNotice.style.color = 'var(--trellis-red,#b91c1c)'; contextNotice.textContent = 'References unavailable: ' + error.message; } } // CHANGE
             }
             plantingSelect.addEventListener('change', loadContext);
             function historyChanged() { if (disposed) return; editingStarted = false; textarea.value = autosave.reload(); renderProvenance(); recipePanel.style.display = 'none'; void loadContext(); }

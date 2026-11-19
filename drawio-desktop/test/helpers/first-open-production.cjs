@@ -38,6 +38,14 @@ module.exports = async function firstOpen({ window, until }) { // NEW
         await run(`while(smokeUi.dialogs?.length)smokeUi.hideDialog();new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,()=>resolve(true),reject))`); // NEW
         await run(`smokeUi.fileLoaded(null,true).then(()=>TrellisGardenHome.openPath(smokeUi,${JSON.stringify(state.path)})).then(()=>Trellis.sharing.whenDocumentReady()).then(()=>Trellis.history.refresh()).then(()=>true)`); // NEW
         assert.deepEqual(await run(`['garden_module','team_module','task_module','roadmap_module'].map(flag=>Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.(flag)==='1').length)`), [1, 1, 1, 1]); // NEW
+        const reopenedRoster = await run(`(() => { // NEW
+            const graph = smokeUi.editor.graph, cells = Object.values(graph.model.cells); // NEW
+            const [role, ...duplicates] = cells.filter(cell => /(?:^|;)role_card=1(?:;|$)/.test(cell.style || '')); // NEW
+            const main = cells.find(cell => cell.getAttribute?.('board_role') === 'main'); // NEW
+            return { duplicates: duplicates.length, linkedToAdmin: role?.getAttribute('trellis_role_user_id') === Trellis.users.getCurrentUser().id, // NEW
+                roster: graph.__trellisTaskManager.getBoardRoleRoster(main).map(({ name, roleTitle }) => ({ name, roleTitle })) }; // NEW
+        })()`); // NEW
+        assert.deepEqual(reopenedRoster, { duplicates: 0, linkedToAdmin: true, roster: [{ name: 'First Open', roleTitle: 'Project Admin' }] }); // NEW
         if (mode === 'delayed') { // NEW: exercise the real watcher and status event delegation against this fixture's saved file.
             const accepted = fs.readFileSync(state.path, 'utf8'); fs.writeFileSync(state.path, accepted + '\n<!-- External test edit -->'); // NEW
             await wait(`!!smokeUi.statusContainer.querySelector('[data-action="statusFunction"] button')`, 'external modification recovery notice'); // NEW

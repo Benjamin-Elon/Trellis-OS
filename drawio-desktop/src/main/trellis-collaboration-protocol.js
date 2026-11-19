@@ -155,9 +155,18 @@ export function invitationAcceptance(beforeXml, afterXml, actor, at) { // CHANGE
     return permissions.invitationAcceptance(permissionSnapshot(inspectDiagram(beforeXml)), permissionSnapshot(inspectDiagram(afterXml)), actor, at); // CHANGE
 } // CHANGE
 
+/** Invitation cleanup borrows hold authority only for the exact affected objects. */ // CHANGE
+export function invitationPolicyAction(beforeXml, afterXml, actor, at, targets) { // CHANGE
+    const before = permissionSnapshot(inspectDiagram(beforeXml)), after = permissionSnapshot(inspectDiagram(afterXml)); // CHANGE
+    if (permissions.invitationAcceptance(before, after, actor, at)) return true; // CHANGE
+    if (!permissions.invitationCleanupAllowed(before, after, actor, at)) return false; // CHANGE
+    const affected = new Set(diffObjects(beforeXml, afterXml).targets); // CHANGE
+    return !!targets?.length && targets.every(key => affected.has(key)); // CHANGE
+} // CHANGE
+
 function claimAuthorityFor(xml, claim, key, resolveAuthority) { // CHANGE
     const rank = resolveAuthority(xml, key, claim.userId); if (rank || !claim.usersPolicyAction || !claim.policyChanges) return rank; // CHANGE
-    try { return invitationAcceptance(xml, applyChanges(xml, claim.policyChanges), claim.userId, claim.at) ? 1 : 0; } catch (_) { return 0; } // NEW: an accepted/revoked invite cannot keep granting bootstrap authority.
+    try { return invitationPolicyAction(xml, applyChanges(xml, claim.policyChanges), claim.userId, claim.at, [key]) ? 1 : 0; } catch (_) { return 0; } // CHANGE
 } // NEW
 /** Apply one all-or-nothing proposal; base mismatches never overwrite a newer object. */ // NEW
 export function applyChanges(xml, changes) { // NEW
@@ -240,7 +249,7 @@ function replayOnce(genesisXml, records, time, eligibleEdits) { // NEW
         authorityAt = r.at; // NEW: historical permission decisions use the signed record time.
         if (r.kind === 'claim') claimRanks.set(r.id, new Map((r.targets || []).map(key => [key, claimAuthority(contextXml, r, key)]))); // NEW
         if (r.kind === 'request' && r.claimIds?.some(id => claims.get(id)?.targets.some(key => resolveAuthority(contextXml, key, r.userId) > 0))) allowedRequests.add(r.id); // CHANGE: authority is checked when the request was made, preserving its deadline after later revocation.
-        if (r.kind === 'edit' && eligibleEdits.has(r.id)) try { const next = applyChanges(contextXml, r.changes); if (!validatePermissionChanges(contextXml, next, r.userId, r.at).allowed) continue; const setup = r.claimIds?.some(id => claims.get(id)?.usersPolicyAction) && invitationAcceptance(contextXml, next, r.userId, r.at); if ((setup || r.targets?.every(key => resolveAuthority(contextXml, key, r.userId) > 0)) && rosterChangeAllowed(inspectDiagram(contextXml).store, inspectDiagram(next).store, r.userId, contextXml, r.at)) contextXml = next; } catch (_) {} // CHANGE: derive authority only from accepted policy, never from rejected proposals or claimed ranks.
+        if (r.kind === 'edit' && eligibleEdits.has(r.id)) try { const next = applyChanges(contextXml, r.changes); if (!validatePermissionChanges(contextXml, next, r.userId, r.at).allowed) continue; const setup = r.claimIds?.some(id => claims.get(id)?.usersPolicyAction) && invitationPolicyAction(contextXml, next, r.userId, r.at, r.targets); if ((setup || r.targets?.every(key => resolveAuthority(contextXml, key, r.userId) > 0)) && rosterChangeAllowed(inspectDiagram(contextXml).store, inspectDiagram(next).store, r.userId, contextXml, r.at)) contextXml = next; } catch (_) {} // CHANGE: derive authority only from accepted policy, never from rejected proposals or claimed ranks.
     } // NEW
     const rank = (claim, key) => claimRanks.get(claim.id)?.get(key) || 0; // NEW
     const activeUntil = new Map([...claims.values()].map(c => [c.id, c.holdPolicy === 'request' ? Infinity : c.at + HOLD_MS])), stoppedAt = new Map([...claims.values()].filter(c => c.retiredAt).map(c => [c.id, c.retiredAt])); // NEW
@@ -295,7 +304,7 @@ function replayOnce(genesisXml, records, time, eligibleEdits) { // NEW
         if (r.kind === 'edit') { // NEW
             try { // NEW
                 const proposed = applyChanges(xml, r.changes); // NEW
-                const accountSetup = r.claimIds?.some(id => claims.get(id)?.usersPolicyAction) && invitationAcceptance(xml, proposed, r.userId, r.at); // NEW
+                const accountSetup = r.claimIds?.some(id => claims.get(id)?.usersPolicyAction) && invitationPolicyAction(xml, proposed, r.userId, r.at, r.targets); // NEW
                 if (!Array.isArray(r.targets) || !r.targets.length || r.targets.some(key => !holds.has(key) || !sameActor(holds.get(key), r) || !r.claimIds?.includes(holds.get(key)?.claimId) || !accountSetup && resolveAuthority(xml, key, r.userId) < 1)) throw new Error('The editing hold expired or another editor has priority.'); // CHANGE
                 const required = diffObjects(xml, proposed).targets; // NEW
                 if (required.some(key => !r.targets.includes(key))) throw new Error('The group edit did not acquire every dependent object.'); // NEW

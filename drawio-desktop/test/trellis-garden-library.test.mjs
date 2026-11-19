@@ -51,6 +51,28 @@ test('selected garden preparation coalesces verification, reports failures, and 
     await f.identities.lock(); assert.equal((await f.library.prepareOpen({ path: path.join(f.root, 'standalone.drawio') })).ok, true); // CHANGE
 }); // NEW
 
+test('cached managed selections resolve the current path by ID and never fall through to standalone opening', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Cached filename' }), renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'Current filename' }); // NEW
+    const prepared = await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: path.join(f.root, 'unrelated.drawio') }); // NEW
+    assert.equal(prepared.ok, true); assert.equal(prepared.path, renamed.path); assert.equal(prepared.diagramId, created.entry.diagramId); assert.equal(prepared.managed, true); // NEW
+    await assert.rejects(f.library.prepareOpen({ diagramId: 'missing-project', path: renamed.path }), /no longer available/); // NEW
+    await f.identities.lock(); await assert.rejects(f.library.prepareOpen({ diagramId: created.entry.diagramId, path: renamed.path }), /Log in/); // NEW
+    assert.equal((await f.library.prepareOpen({ path: path.join(f.root, 'standalone.drawio') })).ok, true); // NEW
+}); // NEW
+
+test('confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Access changed' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const list = daemon.listCanvases, prepare = daemon.prepareCanvas; let revoked = false, fail = false, preparations = 0; // NEW
+    daemon.listCanvases = async () => (await list()).map(row => ({ ...row, revoked, state: 'syncing' })); // NEW
+    daemon.prepareCanvas = async input => { preparations++; if (fail) throw new Error('Storage unavailable'); return prepare(input); }; // NEW
+    revoked = true; const result = await f.library.list(); assert.equal(result.gardens.length, 0); assert.deepEqual(result.accessRemovedDiagramIds, [created.entry.diagramId]); // NEW
+    assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).code, 'PROJECT_ACCESS_REMOVED'); assert.equal(preparations, 0); // NEW
+    revoked = false; fail = true; await assert.rejects(f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path }), /Storage unavailable/); // NEW
+    assert.deepEqual((await f.library.list()).accessRemovedDiagramIds, []); // NEW
+    daemon.prepareCanvas = async () => { revoked = true; throw new Error('Garden verification was canceled.'); }; // NEW
+    assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).code, 'PROJECT_ACCESS_REMOVED'); // NEW
+}); // NEW
+
 /** Preserve the historical on-disk registration and ordinary XML while seeding an isolated profile. */ // CHANGE
 async function seedOldLibrary({ identityId, profilePath, canvasesRoot }, options = {}) { // CHANGE
     const shareId = options.shareId || 'old-share', diagramId = options.diagramId || 'old-diagram', workerId = 'old-worker', folderPath = path.join(canvasesRoot, shareId); // CHANGE
@@ -224,10 +246,12 @@ test('coordinator replacement retains the identity library worker and follows th
     const service = await f.identities.transport(f.identities.session().identityId); // NEW
     service.setContext(10, { diagramPath: created.path, diagramId: created.entry.diagramId, userId: created.entry.workerId }); // NEW
     const replacement = await service.recovery(10, { shareId: created.entry.shareId }); // CHANGE
+    assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).path, replacement.diagramPath); // NEW: opening follows the replacement before background catalog adoption.
     await f.library.processDownloads(f.identities.session().identityId); // CHANGE: replacement adoption is background maintenance.
     const row = (await f.library.list()).gardens.find(g => g.diagramId === created.entry.diagramId); // NEW
     assert.equal(row.path, replacement.diagramPath); assert.equal(row.workerId, created.entry.workerId); assert.equal(row.name, 'Community'); // NEW
     assert.equal((await f.library.getEntry(created.entry.diagramId)).shareId, replacement.shareId); // NEW
+    assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).path, replacement.diagramPath); // NEW: a cached stable ID must follow coordinator replacement as well as a rename.
 }); // NEW
 test('creation, rename, duplication and local deletion retain stable catalog identities', async t => {
     const f = await fixture(t), created = await f.library.create({ name: 'Kitchen garden' });
@@ -333,7 +357,8 @@ test('signed location snapshots survive a missing city catalog and revoked proje
     await saveProject(f, created, parsed.document.serialize()); await f.library.setReferenceCity({ cityId: 'city' }); assert.equal((await f.library.list()).gardens[0].distanceKm, 0); // NEW
     catalog = []; const cached = (await f.library.list()).gardens[0]; assert.equal(cached.moduleCities[0].name, 'Known city'); assert.equal(cached.metadataStale, true); assert.equal(cached.distanceKm, 0); // NEW
     parsed.store.users[0].disabled = true; parsed.store.users.push({ id: 'replacement-admin', admin: true }); document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
-    assert.equal((await f.library.list()).gardens.length, 0); // NEW
+    const removed = await f.library.list(); assert.equal(removed.gardens.length, 0); assert.deepEqual(removed.accessRemovedDiagramIds, [created.entry.diagramId]); // CHANGE
+    assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).code, 'PROJECT_ACCESS_REMOVED'); // NEW
 }); // NEW
 
 test('starter completion survives later empty saves and verifies the registered saved project', async t => { // NEW

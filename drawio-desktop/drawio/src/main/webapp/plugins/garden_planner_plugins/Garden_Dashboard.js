@@ -4,10 +4,8 @@
  * Features:
  * - Viewport toolbar uses the sole garden by default, or resolves a garden from selection // CHANGE
  * - Garden picker searches words across garden names and cities while retaining city groups // NEW
- * - Dashboard table is an expandable viewport overlay section, collapsed by default
+ * - File > Export Garden Data downloads a crop summary for the selected garden year // CHANGE
  * - Prev/Next year buttons + current year label are stored on the garden module
- * - Metrics are computed from tiler groups under that module
- * - Only includes crops that begin in selected year (season_start_year == selected year)
  */
 Draw.loadPlugin(function (ui) {
     const graph = ui.editor && ui.editor.graph;
@@ -530,17 +528,9 @@ Draw.loadPlugin(function (ui) {
 
             totalTargetKg,
             totalExpectedKg,
-            irrigation: readIrrigationDashboardSummary(moduleCell),
             rows
         };
     }
-
-    function readIrrigationDashboardSummary(moduleCell) {
-        const raw = getCellAttr(moduleCell, "irrigation_dashboard_summary_json", "");
-        if (!raw) return null;
-        try { return JSON.parse(raw); } catch (_) { return null; }
-    }
-
 
     // -------------------- year Filtering Helpers --------------------
 
@@ -669,121 +659,6 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-    // -------------------- Overlay HTML (not persisted) --------------------
-    function formatOverlayTableHtml(metrics, year) {
-        const fmt1 = (n) => (Number.isFinite(n) ? n.toFixed(1) : "0.0");
-        const fmt0 = (n) => (Number.isFinite(n) ? Math.round(n).toString() : "0");
-        const esc = (v) => mxUtils.htmlEntities(String(v ?? ""));
-        const fmtPct = (n) => (Number.isFinite(n) ? (n * 100).toFixed(0) + "%" : "");
-        const irrigation = metrics.irrigation || null;
-        const fmtPctWhole = (n) => Number.isFinite(Number(n)) ? Math.round(Number(n)) + "%" : "0%";
-        const fmtMoney = (n) => "$" + (Number.isFinite(Number(n)) ? Number(n).toFixed(Number(n) % 1 === 0 ? 0 : 2) : "0");
-        const fmtMargin = (n) => Number.isFinite(Number(n)) ? Number(n).toFixed(1) + " psi" : "n/a";
-        const irrigationRows = irrigation ? ` 
-      <tr class="trellis-irrigation-dashboard-summary" title="Open Irrigation Planner" style="cursor:pointer;">
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Irrigation</td>
-        <td colspan="8" style="border:1px solid var(--trellis-control-border,#999); padding:4px; pointer-events:auto;">
-          ${esc(fmtPctWhole(irrigation.percentIrrigated))} irrigated | ${esc(fmtMoney(irrigation.purchaseNeededCost))} needed | ${esc(irrigation.zoneCount || 0)} zones | ${esc(fmtPctWhole(irrigation.completeness))} complete | ${esc(fmtMargin(irrigation.worstHydraulicMarginPsi))} worst margin | ${esc(irrigation.purchaseNeededCount || 0)} purchase parts | ${esc(irrigation.criticalWarningCount || 0)} critical warnings
-        </td>
-      </tr>` : `
-      <tr class="trellis-irrigation-dashboard-summary" title="Open Irrigation Planner" style="cursor:pointer;">
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Irrigation</td>
-        <td colspan="8" style="border:1px solid var(--trellis-control-border,#999); padding:4px; pointer-events:auto;">Not planned</td>
-      </tr>`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-
-        const cropRows = (metrics.rows || []).map((r) => `
-        <tr>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:left; white-space:nowrap;">${esc(r.crop)}</td>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt1(r.area_m2)}</td>
-      
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt0(r.plan_plants)}</td>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt0(r.actual_plants)}</td>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt0((r.actual_plants || 0) - (r.plan_plants || 0))}</td>
-      
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmtPct(r.germ_rate)}</td>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt0(r.plan_seeds_adj)}</td>
-      
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt1(r.target_kg)}</td>
-          <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${fmt1(r.expected_kg)}</td>
-        </tr>
-      `).join(""); // CHANGE: shared dialog colors retain original fallbacks outside panels.
-
-
-        return `
-<div style="font-family: Arial; font-size: 12px; line-height: 1.25;">
-  <table style="width:100%; border-collapse:collapse;">
-    <tbody>
-      <tr>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700; width:34%;">Garden module</td>
-        <td colspan="4" style="border:1px solid var(--trellis-control-border,#999); padding:4px;">${esc(metrics.moduleName)}</td>
-      </tr>
-      <tr>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Location (city)</td>
-        <td colspan="4" style="border:1px solid var(--trellis-control-border,#999); padding:4px;">${esc(metrics.city)}</td>
-      </tr>
-      <tr>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Selected year</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px;">${esc(year)}</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Total planting groups</td> <!-- CHANGE: canonical planting terminology. -->
-        <td style="border:1px solid #999; padding:4px; text-align:right;">${esc(metrics.tilerGroupsTotal)}</td>
-      </tr>
-      <tr>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">Tiler groups in year</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; text-align:right;">${esc(metrics.tilerGroupsInYear)}</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px; font-weight:700;">(Filter)</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:4px;">perennial OR season_start_year == ${esc(year)} OR harvest overlaps ${esc(year)}</td>
-      </tr>
-      ${irrigationRows}
-
-      <tr>
-
-
-    <tr>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:left;">Crop</th>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Area (m²)</th>
-
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Plan plants</th>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Actual plants</th>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Δ</th>
-
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Germ</th>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Plan seeds</th>
-
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Target (kg)</th>
-    <th style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right;">Expected (kg)</th>
-    </tr>
-
-
-      ${cropRows || `
-      <tr>
-        <td colspan="9" style="border:1px solid var(--trellis-control-border,#999); padding:8px; text-align:left;">
-          No crops found for ${esc(year)}.
-        </td>
-      </tr>
-      `}
-    </tbody>
-
-    <tfoot>
-    <tr>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; font-weight:700;">Total</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt1(metrics.totalAreaM2)}</td>
-
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt0(metrics.totalPlanPlants)}</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt0(metrics.totalActualPlants)}</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt0((metrics.totalActualPlants || 0) - (metrics.totalPlanPlants || 0))}</td>
-
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;"></td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt0(metrics.totalPlanSeedsAdj)}</td>
-
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt1(metrics.totalTargetKg)}</td>
-        <td style="border:1px solid var(--trellis-control-border,#999); padding:6px; text-align:right; font-weight:700;">${fmt1(metrics.totalExpectedKg)}</td>
-    </tr>
-    </tfoot>
-
-  </table>
-</div>`.trim(); // CHANGE: shared dialog colors retain original fallbacks outside panels.
-    }
-
     // -------------------- CSV helpers --------------------
     function csvEscape(s) {
         const str = String(s ?? "");
@@ -856,7 +731,6 @@ Draw.loadPlugin(function (ui) {
     }
 
     // -------------------- Viewport toolbar (active dashboard UI) --------------------
-    const toolbarExpandedByModuleId = new Map();
     const taskBoardSelectionByPreferenceKey = new Map(); // CHANGE: board memory is keyed by user/shared local preference
     const lastGardenSelectionByPreferenceKey = new Map(); // NEW: cache local startup garden memory by diagram/page/user key.
     let viewportToolbar = null;
@@ -1073,7 +947,11 @@ Draw.loadPlugin(function (ui) {
         });
     }
 
-    graph.__trellisGardenDashboard = Object.assign(graph.__trellisGardenDashboard || {}, { resolveContext: resolveDashboardToolbarContext }); // NEW: one authoritative garden resolver for reference tools.
+    graph.__trellisGardenDashboard = Object.assign(graph.__trellisGardenDashboard || {}, { // CHANGE: expose garden data export to the File menu.
+        resolveContext: resolveDashboardToolbarContext,
+        canExportGardenData: () => !!resolveGardenDataExportModule(), // NEW
+        exportGardenData // NEW
+    });
     function resolveDashboardToolbarContext() {
         const allGardens = sortGardensForPicker(collectGardenModules());
         if (allGardens.length === 1) return { moduleCell: allGardens[0], candidates: allGardens, allGardens, reason: "sole" }; // NEW: the current page's only garden needs no selection.
@@ -1097,6 +975,24 @@ Draw.loadPlugin(function (ui) {
         const unique = uniqueGardenList(resolved);
         if (unique.length === 1) return { moduleCell: unique[0], candidates: allGardens, allGardens, reason: "selected" };
         return { moduleCell: null, candidates: allGardens, allGardens, reason: "mixed" };
+    }
+
+    /** Resolve fresh scope for File menu rendering and activation. */ // NEW
+    function resolveGardenDataExportModule() { // NEW
+        if (dashboardDisposed || !dashboardDiagramIsOpen()) return null;
+        const { moduleCell } = resolveDashboardToolbarContext();
+        if (!moduleCell) return null;
+        const workspace = getActiveWorkspaceForSelection(moduleCell);
+        return !workspace || workspace === "garden" ? moduleCell : null;
+    }
+
+    function exportGardenData() { // NEW
+        const moduleCell = resolveGardenDataExportModule();
+        if (!moduleCell) return;
+        const year = getToolbarYear(moduleCell);
+        const metrics = computeModuleMetrics(moduleCell, year);
+        const safeName = String(metrics.moduleName || "garden").replace(/[^\w\-]+/g, "_").slice(0, 60);
+        downloadCsv(`${safeName}_${year}_dashboard.csv`, buildDashboardCsvSingleTable(metrics, year));
     }
 
     function selectedGardenModuleForToolbar() {
@@ -1847,23 +1743,31 @@ Draw.loadPlugin(function (ui) {
 
     function closeShareDialog(dialog, returnFocus = true) { // CHANGE: delivery takes focus itself; cancellation restores the opener.
         if (!dialog) return; // CHANGE
+        dialog.__trellisSharePreview?.dispose(); // CHANGE: release canvas preview before restoring focus.
+        if (graph.__trellisShareInvitation === dialog) delete graph.__trellisShareInvitation; // CHANGE
         document.removeEventListener('focusin', dialog.__trellisContainFocus); // CHANGE
         if (dialog.parentNode) dialog.parentNode.removeChild(dialog); // CHANGE
         if (returnFocus && dialog.__trellisReturnFocus?.isConnected) dialog.__trellisReturnFocus.focus(); // CHANGE
     }
 
     /** Keep native form gestures inside the dialog and focus after editor restoration. */ // NEW
-    function mountShareDialog(overlay, initialField) { // NEW
+    function mountShareDialog(overlay, initialField, docked = false) { // CHANGE
         overlay.className = "trellis-garden-share-dialog"; // NEW
         overlay.classList.add('trellis-surfaces'); // NEW
         overlay.__trellisReturnFocus = document.activeElement; // CHANGE
         const box = overlay.firstElementChild; // CHANGE
-        overlay.style.padding = 'min(80px, 5vh) 16px 16px'; // CHANGE: bounded dialog fits short windows.
-        box.style.maxHeight = 'calc(100vh - min(80px, 5vh) - 16px)'; box.style.overflowY = 'auto'; box.style.overflowWrap = 'anywhere'; // CHANGE
+        if (!docked) { // CHANGE: setup still uses the centered, scrollable dialog.
+            overlay.style.padding = 'min(80px, 5vh) 16px 16px'; // CHANGE
+            box.style.maxHeight = 'calc(100vh - min(80px, 5vh) - 16px)'; box.style.overflowY = 'auto'; // CHANGE
+        } // CHANGE
+        box.style.overflowWrap = 'anywhere'; // CHANGE
         box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); // CHANGE
         box.setAttribute('aria-label', box.firstElementChild.textContent); // CHANGE
         overlay.__trellisContainFocus = function (evt) { // CHANGE: saved-invitation recovery disables its fields, so focus the remaining action.
-            if (!overlay.contains(evt.target) && overlay.isConnected) (initialField.matches(':disabled') ? box.querySelector('button:not(:disabled)') : initialField)?.focus(); // CHANGE
+            if (!overlay.contains(evt.target) && !graph.__trellisQuickstart?.getCompanion(box)?.contains(evt.target) && overlay.isConnected) { // CHANGE
+                const target = initialField.matches(':disabled') ? Array.from(box.querySelectorAll('button:not(:disabled)')).find(button => !button.closest('[hidden]')) : initialField; // CHANGE
+                target?.focus(); // CHANGE
+            } // CHANGE
         }; // CHANGE
         document.addEventListener('focusin', overlay.__trellisContainFocus); // CHANGE
         ["mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend", "click", "dblclick", "keypress", "keyup"].forEach(function (type) { // NEW
@@ -1873,7 +1777,7 @@ Draw.loadPlugin(function (ui) {
             stopToolbarNativeControlEvent(evt); // NEW: typing and editing shortcuts must not reach graph handlers.
             if (evt.key === "Escape") closeShareDialog(overlay); // NEW
             if (evt.key === 'Tab') { // CHANGE: wrap the native tab order without intercepting radio arrow keys.
-                const fields = Array.from(box.querySelectorAll('input, select, textarea, button, [tabindex="0"]')).filter(field => !field.matches(':disabled') && (field.type !== 'radio' || field.checked)); // CHANGE
+                const fields = Array.from(box.querySelectorAll('input, select, textarea, button, [tabindex="0"]')).filter(field => !field.matches(':disabled') && !field.closest('[hidden]') && (field.type !== 'radio' || field.checked)); // CHANGE
                 const destination = evt.shiftKey && document.activeElement === fields[0] ? fields[fields.length - 1] : !evt.shiftKey && document.activeElement === fields[fields.length - 1] ? fields[0] : null; // CHANGE
                 if (destination) { evt.preventDefault(); destination.focus(); } // CHANGE
             } // CHANGE
@@ -1884,31 +1788,159 @@ Draw.loadPlugin(function (ui) {
         }, 0); // NEW
     } // NEW
 
+    /** Dock inside the graph viewport and return the remaining area in canvas pixels. */ // NEW
+    function layoutShareInvitation(box, canvas) { // NEW
+        const rect = canvas.getBoundingClientRect(); // NEW
+        const width = canvas.clientWidth, height = canvas.clientHeight; // NEW
+        const stacked = width < 720; // NEW
+        const panelWidth = stacked ? width : 360, panelHeight = stacked ? Math.floor(height / 2) : height; // NEW
+        Object.assign(box.style, { // NEW
+            left: rect.left + canvas.clientLeft + width - panelWidth + 'px', // NEW
+            top: rect.top + canvas.clientTop + height - panelHeight + 'px', // NEW
+            width: panelWidth + 'px', height: panelHeight + 'px', // NEW
+            borderRadius: stacked ? '8px 8px 0 0' : '8px 0 0 8px' // NEW
+        }); // NEW
+        return { width: stacked ? width : width - panelWidth, height: stacked ? height - panelHeight : height }; // NEW
+    } // NEW
+
+    /** Fit the captured bounds inside the visible part of the canvas without changing selection. */ // NEW
+    function frameShareScopes(canvas, view, bounds, available) { // NEW
+        const padding = Math.min(24, available.width / 4, available.height / 4); // NEW
+        const scale = Math.min(1, (available.width - 2 * padding) / bounds.width, (available.height - 2 * padding) / bounds.height); // NEW
+        if (!(scale > 0)) return false; // NEW
+        const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2; // NEW
+        if (mxUtils.hasScrollbars(canvas)) { // NEW: draw.io owns the translation when scrollbars are enabled.
+            view.setScale(scale); // NEW
+            canvas.scrollLeft = (x + view.translate.x) * scale - available.width / 2; // NEW
+            canvas.scrollTop = (y + view.translate.y) * scale - available.height / 2; // NEW
+        } else { // NEW
+            view.scaleAndTranslate(scale, (canvas.scrollLeft + available.width / 2) / scale - x, (canvas.scrollTop + available.height / 2) / scale - y); // NEW
+        } // NEW
+        return true; // NEW
+    } // NEW
+
+    /** Present the invitation's captured areas using temporary graph view state. */ // NEW
+    function createShareScopePreview(box, scopes, currentFile) { // NEW
+        const canvas = graph.container, view = graph.view, graphModel = graph.getModel(); // NEW
+        const page = ui.currentPage, root = view.currentRoot; // NEW
+        const original = { scale: view.scale, x: view.translate.x, y: view.translate.y, left: canvas.scrollLeft, top: canvas.scrollTop }; // NEW
+        const matchesContext = () => ui.getCurrentFile?.() === currentFile && ui.currentPage === page && view.currentRoot === root; // NEW
+        const section = document.createElement('div'), heading = document.createElement('strong'), list = document.createElement('ul'); // NEW
+        section.hidden = true; section.style.marginBottom = '12px'; heading.textContent = 'Applies to'; // NEW
+        list.style.cssText = 'list-style:none;padding:0;margin:6px 0;display:grid;gap:6px;'; // NEW
+        section.append(heading, list); // NEW
+        let frameId = null, focusedId = null, movedViewport = false; // NEW
+        const highlights = new Map(); // NEW
+        const entries = scopes.map(scope => { // NEW
+            const row = document.createElement('li'), title = 'Focus ' + scope.label + ' on canvas'; // NEW
+            const button = createToolbarButton(scope.label, title), unavailable = document.createElement('span'); // NEW
+            button.setAttribute('aria-label', title); // NEW
+            button.style.cssText += ';max-width:100%;min-height:24px;height:auto;white-space:normal;text-align:left;'; // NEW
+            unavailable.textContent = scope.label + ' · Unavailable in this view'; unavailable.hidden = true; // NEW
+            button.addEventListener('click', () => { focusedId = scope.id; render(); }); // NEW
+            row.append(button, unavailable); list.appendChild(row); // NEW
+            return { id: scope.id, button, unavailable }; // NEW
+        }); // NEW
+        const showAll = entries.length > 1 ? createToolbarButton('Show all', 'Show all affected areas on canvas') : null; // NEW
+        if (showAll) { // NEW
+            showAll.addEventListener('click', () => { focusedId = null; render(); }); // NEW
+            section.appendChild(showAll); // NEW
+        } // NEW
+
+        function restore() { // NEW
+            for (const highlight of highlights.values()) highlight.destroy(); // NEW
+            highlights.clear(); // NEW
+            if (movedViewport && matchesContext()) { // NEW
+                view.scaleAndTranslate(original.scale, original.x, original.y); // NEW
+                // Preserve the same model-space origin if draw.io recalculates page padding after a resize. // NEW
+                canvas.scrollLeft = original.left + (view.translate.x - original.x) * original.scale; // NEW
+                canvas.scrollTop = original.top + (view.translate.y - original.y) * original.scale; // NEW
+            } // NEW
+            movedViewport = false; // NEW
+        } // NEW
+
+        function render() { // NEW
+            if (!box.isConnected || !matchesContext()) return; // NEW
+            const available = layoutShareInvitation(box, canvas); // NEW
+            if (section.hidden) return; // NEW
+            const visible = new Map(); // NEW
+            for (const { id, button, unavailable } of entries) { // NEW
+                const cell = graphModel.getCell(id), state = cell && view.getState(cell); // NEW
+                const bounds = state && cellBoundsInModel(cell); // NEW
+                const canFocus = bounds && bounds.width > 0 && bounds.height > 0; // NEW
+                if (canFocus) visible.set(id, { cell, bounds }); // NEW
+                else if (button === document.activeElement) (showAll || box.querySelector('input[type=radio]:checked'))?.focus({ preventScroll: true }); // NEW
+                button.hidden = !canFocus; unavailable.hidden = !!canFocus; // NEW
+            } // NEW
+            if (focusedId != null && !visible.has(focusedId)) focusedId = null; // NEW
+            for (const { id, button } of entries) button.setAttribute('aria-pressed', String(focusedId === id)); // NEW
+            showAll?.setAttribute('aria-pressed', String(focusedId == null)); // NEW
+            if (!visible.size) { restore(); return; } // NEW
+
+            const framed = focusedId == null ? Array.from(visible.values()) : [visible.get(focusedId)]; // NEW
+            const { x, y, width, height } = framed[0].bounds; // NEW
+            const bounds = new mxRectangle(x, y, width, height); // NEW
+            for (const area of framed.slice(1)) bounds.add(area.bounds); // NEW
+            if (frameShareScopes(canvas, view, bounds, available)) movedViewport = true; // NEW
+
+            for (const [id, highlight] of highlights) { // NEW
+                if (!visible.has(id)) { highlight.destroy(); highlights.delete(id); } // NEW
+            } // NEW
+            for (const [id, { cell }] of visible) { // NEW
+                if (!highlights.has(id)) highlights.set(id, new mxCellHighlight(graph, '#2563eb', 4)); // NEW
+                highlights.get(id).highlight(view.getState(cell)); // NEW
+            } // NEW
+        } // NEW
+
+        function scheduleRender() { // NEW
+            if (frameId != null) return; // NEW
+            frameId = window.requestAnimationFrame(() => { frameId = null; render(); }); // NEW
+        } // NEW
+        const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(scheduleRender) : null; // NEW
+        observer?.observe(canvas); // NEW
+        window.addEventListener('resize', scheduleRender); // NEW
+        graphModel.addListener('change', scheduleRender); // NEW: update rows if remote changes remove or hide areas.
+        return { // NEW
+            section, matchesContext, render, // NEW
+            show(enabled) { // NEW
+                section.hidden = !enabled; focusedId = null; // NEW
+                if (enabled) render(); else restore(); // NEW
+            }, // NEW
+            dispose() { // NEW
+                observer?.disconnect(); window.removeEventListener('resize', scheduleRender); graphModel.removeListener(scheduleRender); // NEW
+                if (frameId != null) window.cancelAnimationFrame(frameId); // NEW
+                restore(); // NEW
+            } // NEW
+        }; // NEW
+    } // NEW
+
     /** Invite to the captured selected areas; Users derives and revalidates the chosen role's grant. */ // CHANGE
-    function openShareInviteDialog(scopes, shareInfo) {
+    function openShareInviteDialog(scopes, shareInfo, choices) { // CHANGE
         const users = trellisUsersApi();
         const overlay = document.createElement("div");
-        overlay.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:" + TRELLIS_DIALOG_Z + ";background:rgba(0,0,0,.24);display:flex;align-items:flex-start;justify-content:center;padding-top:80px;box-sizing:border-box;";
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:' + TRELLIS_DIALOG_Z + ';background:rgba(0,0,0,.12);'; // CHANGE: block canvas input while keeping the preview visible.
         const box = document.createElement("div");
-        box.style.cssText = "width:420px;max-width:calc(100vw - 32px);background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.28);padding:14px;font:13px Arial,sans-serif;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        box.style.cssText = 'position:absolute;display:flex;flex-direction:column;overflow:hidden;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111);border:1px solid var(--trellis-surface-border,#D1D5DB);box-shadow:0 6px 24px rgba(0,0,0,.22);font:13px Arial,sans-serif;box-sizing:border-box;'; // CHANGE
         const title = document.createElement("div");
         title.textContent = "Invite to garden project"; // CHANGE
-        title.style.cssText = "font-weight:700;font-size:15px;margin-bottom:8px;";
-        const scopeText = document.createElement("div");
-        scopeText.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;line-height:18px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        scopeText.textContent = "Selected areas: " + scopes.map(function (scope) { return scope.label; }).join(", "); // CHANGE
+        box.dataset.quickstartSurface = "share"; box.dataset.quickstartForm = "share-invite"; // CHANGE
+        title.style.cssText = 'flex:none;font-weight:700;font-size:15px;padding:12px 14px 4px;'; // CHANGE
+        const body = document.createElement('div'); // NEW
+        body.className = 'trellis-invitation-body'; // NEW
+        body.style.cssText = 'flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 14px 0;'; // NEW
         const projectText = document.createElement('div'); // CHANGE
         const currentFile = ui.getCurrentFile?.(); // CHANGE
+        const preview = createShareScopePreview(box, scopes, currentFile); // NEW
+        overlay.__trellisSharePreview = preview; // NEW
+        preview.section.setAttribute('data-trellis-quickstart', 'share-areas'); // NEW
         projectText.textContent = 'Garden project: ' + (currentFile?.__trellisDisplayName || currentFile?.getTitle?.() || currentFile?.fileObject?.name || 'Untitled garden project'); // CHANGE
         projectText.style.cssText = 'font-weight:700;margin-bottom:6px;line-height:18px;'; // CHANGE
-        const visibility = document.createElement('p'); // CHANGE
-        visibility.textContent = 'Approved devices receive the whole garden project, including its saved history and referenced files. Editing permissions apply to the selected areas.'; // CHANGE
-        visibility.style.cssText = 'line-height:18px;margin:8px 0 12px;color:var(--trellis-surface-muted,#4B5563);'; // CHANGE
         const emailLabel = document.createElement('label'); // CHANGE
         emailLabel.textContent = 'Recipient email'; emailLabel.style.cssText = 'display:block;font-weight:700;'; // CHANGE
         const email = document.createElement("input");
         email.type = "email";
         email.placeholder = "Recipient email";
+        email.setAttribute("data-trellis-quickstart", "share-create"); // NEW
         email.style.cssText = "box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:4px;font:13px Arial,sans-serif;margin-bottom:10px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         emailLabel.appendChild(email); // CHANGE: implicit native label avoids global input IDs.
         const roles = document.createElement('fieldset'); // CHANGE
@@ -1919,49 +1951,91 @@ Draw.loadPlugin(function (ui) {
             ['visitor', 'Visitor', 'View the garden project.'], // CHANGE
             ['gardener', 'Gardener', 'Create plantings and manage your own plantings and tasks in the selected areas.'], // CHANGE
             ['coordinator', 'Coordinator', 'Manage content and access in the selected areas.'] // CHANGE
-        ].forEach(function ([value, name, description]) { // CHANGE
+        ].filter(([value]) => choices.roles.includes(value)).forEach(function ([value, name, description]) { // CHANGE
             const card = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span'), heading = document.createElement('strong'), detail = document.createElement('span'); // CHANGE
             card.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:8px;margin-bottom:6px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:4px;cursor:pointer;line-height:18px;'; // CHANGE
             input.type = 'radio'; input.name = 'trellis-invite-role'; input.value = value; input.checked = value === 'visitor'; input.style.flexShrink = '0'; // CHANGE
             heading.textContent = name; heading.style.display = 'block'; detail.textContent = description; detail.style.display = 'block'; // CHANGE
             text.appendChild(heading); text.appendChild(detail); card.appendChild(input); card.appendChild(text); roles.appendChild(card); // CHANGE
         }); // CHANGE
+        roles.setAttribute('data-trellis-quickstart', 'share-role'); // NEW
+        const coordination = document.createElement('div'); // CHANGE
+        coordination.style.cssText = 'margin:4px 0 12px;line-height:18px;'; // CHANGE
+        const optIn = document.createElement('input'), optInLabel = document.createElement('label'); // CHANGE
+        optIn.type = 'checkbox'; // CHANGE
+        optIn.setAttribute('data-trellis-quickstart', 'share-coordination'); // NEW
+        optInLabel.append(optIn, document.createTextNode(' Allow this person’s computer to coordinate collaboration')); // CHANGE
+        const coordinationNote = document.createElement('span'); // CHANGE
+        coordinationNote.setAttribute('role', 'status'); // CHANGE
+        coordination.append(optInLabel, coordinationNote); // CHANGE
+        function updateCoordinationNotice(event) { // CHANGE
+            if (event?.target === optIn) return; // CHANGE: keep the Gardener choice when the checkbox event bubbles.
+            const role = roles.querySelector('input[type=radio]:checked')?.value; // CHANGE
+            const coordinatesAutomatically = role === 'coordinator' && choices.wholeGarden; // CHANGE
+            const offersOptIn = role === 'gardener' && choices.allowCoordination; // CHANGE
+            optInLabel.style.display = coordinatesAutomatically || offersOptIn ? 'block' : 'none'; // CHANGE
+            optIn.disabled = !offersOptIn; // CHANGE
+            optIn.checked = coordinatesAutomatically; // CHANGE
+            coordination.hidden = role !== 'coordinator' && !offersOptIn; // CHANGE
+            coordinationNote.textContent = choices.wholeGarden // CHANGE
+                ? 'An approved computer can coordinate the whole garden project if Trellis selects it during handoff or takeover.' // CHANGE
+                : 'This role manages the selected areas. Collaboration coordination requires a grant on a whole garden.'; // CHANGE
+        } // CHANGE
+        roles.addEventListener('change', updateCoordinationNotice); // CHANGE
+        roles.addEventListener('change', event => { // NEW
+            if (event.target.type === 'radio') preview.show(event.target.value !== 'visitor'); // NEW
+        }); // NEW
+        updateCoordinationNotice(); // CHANGE
+        roles.appendChild(coordination); // CHANGE
         const nextStep = document.createElement('p'); // CHANGE
         nextStep.textContent = 'Next, Trellis prepares an email draft for you to review and send.'; nextStep.style.cssText = 'line-height:18px;margin:8px 0;'; // CHANGE
         const status = document.createElement("div");
         status.setAttribute('role', 'status'); // CHANGE: announce validation and recovery messages.
-        status.style.cssText = "min-height:18px;color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        status.style.cssText = "min-height:18px;color:var(--trellis-red,#b91c1c);margin-bottom:8px;"; // CHANGE: this status only reports failures.
         const buttons = document.createElement("div");
-        buttons.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
+        buttons.style.cssText = 'flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:10px 14px;border-top:1px solid var(--trellis-surface-border,#D1D5DB);'; // CHANGE
         const cancel = createToolbarButton("Cancel", "Close share dialog", "close"); // CHANGE: share cancellation uses the red outline.
+        cancel.setAttribute("data-trellis-quickstart", "mode-close"); // NEW
         const send = createToolbarButton("Create invitation", "Create an invitation and prepare an email draft for review", "open"); // CHANGE
         cancel.addEventListener("click", function () { closeShareDialog(overlay); });
+        send.setAttribute("data-trellis-quickstart", "share-submit"); status.setAttribute("data-trellis-quickstart", "share-status"); // NEW
         send.addEventListener("click", function () { // CHANGE: hand the saved invite to the shared, retained delivery view.
             if (send.disabled) return; // NEW
             send.disabled = true; // NEW: prevent duplicate invitation creation.
             const quickstartToken = graph.__trellisQuickstart?.capture(); // NEW
             let result; // CHANGE
-            try { result = users.createPendingInvite({ email: email.value, scopeCellIds: scopes.map(function (scope) { return scope.id; }), preset: roles.querySelector('input:checked').value, shareInfo }); } // CHANGE: canonical role only; never duplicate backend capability policy.
-            catch (error) { status.textContent = error.message || 'The invitation could not be created. Try again.'; send.disabled = false; return; } // CHANGE
-            if (!result.ok) { status.textContent = result.reason; send.disabled = false; return; } // CHANGE
+            try { // CHANGE
+                if (!preview.matchesContext()) throw new Error('The open garden project or page changed. Reopen Share to select its areas.'); // CHANGE
+                const request = { email: email.value, scopeCellIds: scopes.map(scope => scope.id), preset: roles.querySelector('input[type=radio]:checked').value, shareInfo }; // CHANGE
+                if (!optIn.disabled && optIn.checked) request.coordinateCollaboration = true; // CHANGE
+                result = users.createPendingInvite(request); // CHANGE
+            } // CHANGE
+            catch (error) { result = { ok: false, reason: error.message || 'The invitation could not be created. Try again.' }; } // CHANGE
+            if (!result.ok) { status.textContent = result.reason; status.scrollIntoView?.({ block: 'nearest' }); send.disabled = false; return; } // CHANGE
             let delivery; // CHANGE
             try { delivery = users.openInviteDelivery?.(result); } catch (error) { delivery = { ok: false, reason: error.message }; } // CHANGE: a delivery error must retain the already saved invitation.
             if (delivery?.ok) { graph.__trellisQuickstart?.record('people', quickstartToken); closeShareDialog(overlay, false); } // CHANGE: delivery owns focus after the handoff.
-            else { email.disabled = true; roles.disabled = true; status.textContent = 'Invitation saved. ' + (delivery?.reason || 'Delivery is unavailable.') + ' Use Resend in People & Access to try again.'; cancel.focus(); } // CHANGE: retain the saved invitation without creating duplicates.
+            else { // CHANGE: retain the saved invitation without creating duplicates.
+                email.disabled = true; roles.disabled = true; preview.show(false); // CHANGE
+                status.textContent = 'Invitation saved. ' + (delivery?.reason || 'Delivery is unavailable.') + ' Use Resend in People & Access to try again.'; // CHANGE
+                status.scrollIntoView?.({ block: 'nearest' }); cancel.focus({ preventScroll: true }); // CHANGE
+            } // CHANGE
         });
         buttons.appendChild(cancel);
         buttons.appendChild(send);
-        box.appendChild(title);
-        box.appendChild(projectText); // CHANGE
-        box.appendChild(scopeText);
-        box.appendChild(visibility); // CHANGE
-        box.appendChild(emailLabel); // CHANGE
-        box.appendChild(roles); // CHANGE
-        box.appendChild(nextStep); // CHANGE
-        box.appendChild(status);
-        box.appendChild(buttons);
+        body.append(projectText, emailLabel, roles, preview.section, nextStep, status); // CHANGE
+        box.append(title, body, buttons); // CHANGE
         overlay.appendChild(box);
-        mountShareDialog(overlay, email); // CHANGE: preserve native recipient input focus and events.
+        overlay.addEventListener('pointerdown', event => { // NEW
+            if (!box.contains(event.target)) event.preventDefault(); // NEW: a click on the preview must leave the form focused.
+        }); // NEW
+        overlay.addEventListener('wheel', event => { // NEW
+            event.stopPropagation(); // NEW
+            if (!box.contains(event.target)) event.preventDefault(); // NEW
+        }, { passive: false }); // NEW
+        graph.__trellisShareInvitation = overlay; // NEW: one docked invitation per editor.
+        mountShareDialog(overlay, email, true); // CHANGE: preserve native recipient input focus and events.
+        preview.render(); // NEW
     }
 
     function openEnableUsersForShareDialog() {
@@ -1984,7 +2058,7 @@ Draw.loadPlugin(function (ui) {
         pin.placeholder = "PIN";
         [name, pin].forEach(function (input) { input.style.cssText = "box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:4px;font:13px Arial,sans-serif;margin-bottom:8px;"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const status = document.createElement("div");
-        status.style.cssText = "min-height:18px;color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        status.style.cssText = "min-height:18px;color:var(--trellis-red,#b91c1c);margin-bottom:8px;"; // CHANGE: this status only reports failures.
         const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
         const cancel = createToolbarButton("Cancel", "Close", "close"); // CHANGE: enable-users cancellation uses the red outline.
@@ -2008,7 +2082,14 @@ Draw.loadPlugin(function (ui) {
         mountShareDialog(overlay, name); // CHANGE: apply the same focus isolation to first-admin setup.
     }
 
+    let pendingShareAttempt = null; // NEW: one invitation flow per active editor context.
+
+    function cancelStaleShareAttempt() { // NEW
+        if (pendingShareAttempt && !pendingShareAttempt()) pendingShareAttempt = null; // NEW: navigating away and back must not revive a pending invitation.
+    } // NEW
+
     async function openShareGardenCanvasDialog() {
+        if (dashboardDisposed || graph.__trellisShareInvitation || pendingShareAttempt?.()) return; // CHANGE
         const users = trellisUsersApi();
         const state = shareSelectionState();
         if (!state.ok) { alertShareStatus(state.reason); return; }
@@ -2017,19 +2098,45 @@ Draw.loadPlugin(function (ui) {
             return;
         }
         if (!users.isLoggedIn || !users.isLoggedIn()) { alertShareStatus("Log in before sharing this garden project."); return; } // CHANGE: project terminology.
-        const permission = users.canInviteScopes(state.cells || selectedCellsForShare());
-        if (!permission.ok) { alertShareStatus(permission.reason); return; }
         const bridge = window.trellisShare;
         if (!bridge || typeof bridge.getSyncthingShareInfo !== "function" || typeof bridge.openEmailDraft !== "function") {
             alertShareStatus("Syncthing sharing is unavailable in this Trellis build.");
             return;
         }
-        let shareInfo;
-        const sharing = window.Trellis && window.Trellis.sharing; // NEW
-        try { shareInfo = sharing ? await sharing.ensureManaged() : await bridge.getSyncthingShareInfo({ diagramPath: ui.getCurrentFile && ui.getCurrentFile() && ui.getCurrentFile().fileObject && ui.getCurrentFile().fileObject.path }); } catch (err) { shareInfo = { ok: false, reason: err && err.message ? err.message : String(err) }; } // CHANGE
-        if (!shareInfo || shareInfo.ok === false) { alertShareStatus((shareInfo && shareInfo.reason) || "Syncthing sharing is unavailable."); return; }
-        if (shareInfo.managed === false) { alertShareStatus(shareInfo.reason || "Move this diagram into a Trellis-managed Syncthing folder before sharing."); return; }
-        openShareInviteDialog(permission.scopes || state.scopes, shareInfo);
+        const sharing = window.Trellis && window.Trellis.sharing; // CHANGE
+        const current = ui.getCurrentFile?.(); // CHANGE
+        if (!current) { alertShareStatus("Open a garden project before sharing."); return; } // NEW
+        const selectedIds = state.scopes.map(scope => String(scope.id)); // NEW: resolve these IDs again after the save or setup replaces live cells.
+        const pageId = ui.currentPage?.getId?.(), userId = users.getCurrentUser()?.id; // NEW
+        const matchesContext = () => ui.getCurrentFile?.() === current && ui.currentPage?.getId?.() === pageId && users.getCurrentUser()?.id === userId; // NEW
+        pendingShareAttempt = matchesContext; // NEW
+        const isCurrent = () => pendingShareAttempt === matchesContext && matchesContext(); // NEW
+        try { // CHANGE
+            const diagramPath = current.fileObject?.path; // CHANGE
+            const context = diagramPath ? await bridge.getSyncthingShareInfo({ diagramPath }) : null; // CHANGE: classify the open file before granting access to the first-share path.
+            if (!isCurrent()) return; // CHANGE
+            if (context?.ok === false) throw new Error(context.reason || "Syncthing sharing is unavailable."); // NEW
+            if (context?.managed && current.isModified()) { // NEW
+                if (!sharing?.settleObjectEdits) throw new Error("Saving this garden before sharing is unavailable."); // NEW
+                await sharing.whenDocumentReady(); // NEW: wait for managed save hooks and accepted policy to initialize.
+                if (!isCurrent()) return; // NEW
+                await sharing.settleObjectEdits(); // NEW: flush the save queue so invitation permissions can see newly created areas.
+                if (!isCurrent()) return; // NEW
+            } // NEW
+            const permission = users.canInviteScopes(selectedIds, { firstShare: !context?.managed }); // CHANGE
+            if (!permission.ok) { alertShareStatus(permission.reason); return; } // CHANGE
+            const shareInfo = sharing ? await sharing.ensureManaged() : context; // CHANGE
+            if (!isCurrent()) return; // CHANGE
+            if (!shareInfo || shareInfo.ok === false) { alertShareStatus(shareInfo?.reason || "Syncthing sharing is unavailable."); return; } // CHANGE
+            if (shareInfo.managed === false) { alertShareStatus(shareInfo.reason || "Move this diagram into a Trellis-managed Syncthing folder before sharing."); return; } // CHANGE
+            const choices = users.canInviteScopes(selectedIds); // CHANGE: setup may have refreshed the accepted policy.
+            if (!choices.ok) { alertShareStatus(choices.reason); return; } // CHANGE
+            openShareInviteDialog(choices.scopes, shareInfo, choices); // CHANGE
+        } catch (error) { // CHANGE
+            if (isCurrent()) alertShareStatus(error?.message || String(error)); // CHANGE
+        } finally { // NEW
+            if (pendingShareAttempt === matchesContext) pendingShareAttempt = null; // NEW: an earlier attempt cannot unlock a later one.
+        } // NEW
     }
     if (ui.actions && typeof ui.actions.addAction === 'function') ui.actions.addAction('trellisShareGardenProject', openShareGardenCanvasDialog).label = 'Invite users to garden project'; // NEW: reuse the same scoped invitation UI after starter creation.
 
@@ -2229,22 +2336,10 @@ Draw.loadPlugin(function (ui) {
         const allocateBtn = createToolbarButton("Allocate", "Allocate the current plan", "add");
         const taskBoardSelect = createTaskBoardSelect();
         const messagesBtn = createToolbarButton("Messages", "Review access requests", "open");
-        const exportBtn = createToolbarButton("Export", "Export dashboard CSV", "neutral");
         const shareBtn = createToolbarButton("Share", "Invite someone to selected modules, task boards, or garden beds", "open"); // CHANGE
         const syncBtn = createToolbarButton("Sync: Checking", "Garden project synchronization and collaboration", "neutral"); // CHANGE: project terminology.
         syncBtn.style.minWidth = "175px"; // NEW: connection updates do not shift toolbar controls.
         syncBtn.addEventListener("click", function () { const sharing = window.Trellis && window.Trellis.sharing; if (sharing) sharing.showSharingDialog(); }); // NEW
-        const tableBtn = createToolbarButton("Table", "Show dashboard table", "open");
-
-        const table = document.createElement("div");
-        table.className = "trellis-garden-dashboard-table";
-        table.style.display = "none";
-        table.style.overflow = "auto";
-        table.style.maxHeight = "45vh";
-        table.style.borderTop = "1px solid var(--trellis-surface-border,#ddd)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        table.style.paddingTop = "8px";
-        table.style.boxSizing = "border-box";
-
         leftControls.appendChild(gardenPickerWrap); // CHANGE: one control identifies and selects the active garden.
         leftControls.appendChild(createGardenBtn);
         leftControls.appendChild(workspaceWrap);
@@ -2258,22 +2353,19 @@ Draw.loadPlugin(function (ui) {
         leftControls.appendChild(equipmentBtn);
         const exchangeBtn = createToolbarButton("The Grand Exchange", "Open community seed trading and CSA", "neutral"); exchangeBtn.disabled = true; leftControls.appendChild(exchangeBtn); // CHANGE: the shared availability controller owns activation.
         rightActions.appendChild(messagesBtn);
-        rightActions.appendChild(exportBtn);
         rightActions.appendChild(shareBtn);
         rightActions.appendChild(syncBtn); // NEW
-        rightActions.appendChild(tableBtn);
         controls.appendChild(leftControls);
         controls.appendChild(rightActions);
         panel.appendChild(controls);
-        panel.appendChild(table);
         wrap.appendChild(panel);
         host.appendChild(wrap);
 
         for (const [key, node] of Object.entries({ 'create-garden': createGardenBtn, plan: planBtn, irrigation: irrigationBtn, allocation: allocateBtn, share: shareBtn, sync: syncBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
-        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, allocateBtn, taskBoardSelect, messagesBtn, exportBtn, shareBtn, syncBtn, tableBtn, table }; // CHANGE: the picker owns the garden name instead of a separate toolbar label.
+        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
         viewportToolbar.exchangeControl = window.TrellisInventories?.bindExchangeButton(exchangeBtn, () => ({ ui, garden: activeToolbarModule })); // CHANGE: read the active garden when opening, rather than capturing the initial selection.
         refreshSharingCount(); // NEW
-        [prev, next, planBtn, equipmentBtn, irrigationBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, messagesBtn, exportBtn, shareBtn, tableBtn, gardenPickerBtn, createGardenBtn].forEach(function (button) { // CHANGE
+        [prev, next, planBtn, equipmentBtn, irrigationBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, messagesBtn, shareBtn, gardenPickerBtn, createGardenBtn].forEach(function (button) { // CHANGE
             button.__trellisDashboardDefaultTitle = button.title || "";
         });
 
@@ -2322,22 +2414,8 @@ Draw.loadPlugin(function (ui) {
             renderGardenPickerPopover(viewportToolbar, lastToolbarContext || resolveDashboardToolbarContext());
         });
         createGardenBtn.addEventListener("click", function () { createGardenFromDashboard(); });
-        exportBtn.addEventListener("click", function () {
-            if (!activeToolbarModule) return;
-            const year = getToolbarYear(activeToolbarModule);
-            const metrics = computeModuleMetrics(activeToolbarModule, year);
-            const safeName = String(metrics.moduleName || "garden").replace(/[^\w\-]+/g, "_").slice(0, 60);
-            downloadCsv(`${safeName}_${year}_dashboard.csv`, buildDashboardCsvSingleTable(metrics, year));
-        });
         messagesBtn.addEventListener("click", function () { openToolbarMessagesDialog(activeToolbarModule); });
         shareBtn.addEventListener("click", function () { openShareGardenCanvasDialog(); });
-        tableBtn.addEventListener("click", function () {
-            if (!activeToolbarModule) return;
-            const key = cellId(activeToolbarModule);
-            toolbarExpandedByModuleId.set(key, toolbarExpandedByModuleId.get(key) !== true);
-            renderViewportToolbar(activeToolbarModule);
-        });
-
         return viewportToolbar;
     }
 
@@ -2352,11 +2430,11 @@ Draw.loadPlugin(function (ui) {
 
     function setGardenActionControlsDisabled(entry, disabled, title) {
         if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // NEW: a disabled launcher cannot own stale inventory options.
-        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.exportBtn, entry.shareBtn, entry.tableBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
+        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
             setButtonDisabled(button, disabled, disabled ? "Select a garden module first." : (button.__trellisDashboardDefaultTitle || ""));
         });
         if (disabled && title) {
-            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.exportBtn, entry.shareBtn, entry.tableBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
+            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
         }
         entry.taskBoardSelect.disabled = true;
         entry.taskBoardSelect.style.opacity = disabled ? "0.45" : "1";
@@ -2382,10 +2460,6 @@ Draw.loadPlugin(function (ui) {
         entry.taskBoardSelect.style.display = "none"; // NEW: no board chooser without an active garden
         entry.workspaceWrap.style.display = "none"; // NEW: no switcher until there is an active garden
         entry.messagesBtn.textContent = "Messages";
-        entry.tableBtn.textContent = "Table";
-        entry.tableBtn.title = "Select a garden module first.";
-        entry.table.style.display = "none";
-        entry.table.innerHTML = "";
         applyToolbarActiveButtonState(entry.irrigationBtn, false);
         setGardenActionControlsDisabled(entry, true);
         setYearActionControlsDisabled(entry, true);
@@ -2417,7 +2491,6 @@ Draw.loadPlugin(function (ui) {
         const yearControlsDisabled = activeWorkspace === "team" || activeWorkspace === "roadmap"; // CHANGE: linked Task workspace can still drive the garden year
         setGardenActionControlsDisabled(entry, gardenToolsDisabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : "");
         setYearActionControlsDisabled(entry, yearControlsDisabled, yearControlsDisabled ? WORKSPACE_DISABLED_TITLE : "");
-        const expanded = toolbarExpandedByModuleId.get(cellId(moduleCell)) === true;
         const taskApi = taskManagerApi();
         if (taskApi && typeof taskApi.setActiveDashboardContext === "function") taskApi.setActiveDashboardContext(moduleCell, year);
         const taskBoards = taskApi && typeof taskApi.listBoardsForGarden === "function" ? (taskApi.listBoardsForGarden(moduleCell) || []) : [];
@@ -2447,27 +2520,11 @@ Draw.loadPlugin(function (ui) {
         entry.taskBoardSelect.title = "Task Boards"; // CHANGE
         entry.messagesBtn.textContent = messagesButtonLabel(moduleCell);
         entry.messagesBtn.title = gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : "Review access requests"; // CHANGE
-        entry.tableBtn.textContent = expanded ? "Hide Table" : "Table";
-        entry.tableBtn.title = gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : (expanded ? "Hide dashboard table" : "Show dashboard table"); // CHANGE
         applyToolbarActiveButtonState(entry.irrigationBtn, activeIrrigationModuleMatches(moduleCell));
         const allocateStatus = allocationPlanStatus(moduleCell, year); // CHANGE: gate Allocate from the selected year's saved crop plan.
         setButtonDisabled(entry.allocateBtn, gardenToolsDisabled || !allocateStatus.enabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : allocateStatus.title); // CHANGE
         const shareState = shareSelectionState();
         setButtonDisabled(entry.shareBtn, gardenToolsDisabled || !shareState.ok, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : (shareState.ok ? "Invite someone to selected areas" : shareState.reason)); // CHANGE
-        entry.table.style.display = expanded ? "block" : "none";
-        if (expanded) {
-            entry.table.innerHTML = formatOverlayTableHtml(computeModuleMetrics(moduleCell, year), year);
-            const irrigationSummary = entry.table.querySelector(".trellis-irrigation-dashboard-summary");
-            if (irrigationSummary) {
-                irrigationSummary.addEventListener("click", function (ev) {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    openIrrigationPlannerForModule(moduleCell);
-                });
-            }
-        } else {
-            entry.table.innerHTML = "";
-        }
         entry.wrap.style.display = "block";
         positionViewportToolbar(entry);
         const moduleId = cellId(moduleCell); // CHANGE: consume queued module-specific flashes only while rendering an active module.
@@ -2561,20 +2618,27 @@ Draw.loadPlugin(function (ui) {
     }
     window.addEventListener("resize", scheduleViewportToolbarRefresh);
     window.addEventListener("trellisUsersStoreChanged", scheduleViewportToolbarRefresh);
-    window.addEventListener("trellisUsersSessionChanged", scheduleViewportToolbarRefresh); // NEW: switch both personal checkbox values with the signed-in user.
+    function handleDashboardSessionChanged() { cancelStaleShareAttempt(); scheduleViewportToolbarRefresh(); } // NEW: switch personal controls and retire invitations from the previous user.
+    window.addEventListener("trellisUsersSessionChanged", handleDashboardSessionChanged); // CHANGE
     window.addEventListener("trellisPlantGrowthReady", scheduleViewportToolbarRefresh); // NEW
     function handleCanvasPreferenceStorage(event) { if (event.key == null || event.key.startsWith('trellis.harvestSize.v1:') || event.key.startsWith('trellis.showLinks.v1:') || event.key.startsWith('trellis.structureSideLengths.v1:') || event.key.startsWith('trellis.objectAttribution:')) scheduleViewportToolbarRefresh(); } // CHANGE: include authorship changes from another editor window.
     window.addEventListener('storage', handleCanvasPreferenceStorage); // NEW
     graph.addListener('trellisPlantingLinkingReady', scheduleViewportToolbarRefresh); // NEW: plugin loading order must not leave Show links disabled.
     for (const event of ['trellisStructuresReady', 'trellisGardenScaleReady', 'trellisStructureLengthsChanged', 'trellisObjectAttributionChanged']) graph.addListener(event, scheduleViewportToolbarRefresh); // CHANGE
-    function closeCanvasOptionsForNavigation() { closeCanvasViewOptions(); closeDashboardDropdowns(); scheduleViewportToolbarRefresh(); } // CHANGE: page/file navigation releases detached dropdowns too.
+    function closeCanvasOptionsForNavigation() { // CHANGE: page/file navigation releases detached dropdowns and stale invitations.
+        cancelStaleShareAttempt(); // CHANGE
+        const invitation = graph.__trellisShareInvitation; // NEW
+        if (invitation && !invitation.__trellisSharePreview.matchesContext()) closeShareDialog(invitation, false); // NEW
+        closeCanvasViewOptions(); closeDashboardDropdowns(); scheduleViewportToolbarRefresh(); // CHANGE
+    } // CHANGE
     for (const event of ['fileLoaded', 'pageSelected']) ui.editor?.addListener?.(event, closeCanvasOptionsForNavigation); // NEW
     const destroyDashboardGraph = graph.destroy; // NEW
     graph.destroy = function () { // NEW
         closeDashboardDropdowns(); // NEW
+        if (graph.__trellisShareInvitation) closeShareDialog(graph.__trellisShareInvitation, false); // NEW
         viewportToolbar?.exchangeControl?.dispose(); // CHANGE: release Exchange listeners and reject late availability results.
-        dashboardDisposed = true; clearTimeout(toolbarRefreshTimer); canvasToolbarObserver?.disconnect(); canvasViewControls?.dispose(); // CHANGE: dispose the detached popover and document listeners too.
-        window.removeEventListener('trellisUsersSessionChanged', scheduleViewportToolbarRefresh); window.removeEventListener('trellisPlantGrowthReady', scheduleViewportToolbarRefresh); // NEW
+        dashboardDisposed = true; pendingShareAttempt = null; clearTimeout(toolbarRefreshTimer); canvasToolbarObserver?.disconnect(); canvasViewControls?.dispose(); // CHANGE: dispose the detached popover and document listeners too.
+        window.removeEventListener('trellisUsersSessionChanged', handleDashboardSessionChanged); window.removeEventListener('trellisPlantGrowthReady', scheduleViewportToolbarRefresh); // CHANGE
         window.removeEventListener('storage', handleCanvasPreferenceStorage); // NEW
         graph.removeListener(scheduleViewportToolbarRefresh); ui.editor?.removeListener?.(closeCanvasOptionsForNavigation); // NEW
         return destroyDashboardGraph.apply(this, arguments); // NEW

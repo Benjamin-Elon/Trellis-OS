@@ -203,4 +203,19 @@ jobs:
 
       - name: Build and publish assets
         working-directory: drawio-desktop
-        run: ${{ matrix.command }}
+        shell: bash # CHANGE: pass optional package metadata arguments identically on each runner.
+        env:
+          TRELLIS_RELEASE_GOOGLE_CLIENT_ID: ${{ vars.TRELLIS_GOOGLE_DESKTOP_CLIENT_ID }} # NEW: configure only for the verified production client.
+          TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET: ${{ secrets.TRELLIS_GOOGLE_DESKTOP_CLIENT_SECRET }} # NEW: optional desktop-client value becomes distributable app metadata.
+        run: |
+          metadata=() # NEW: development and unconfigured builds keep manual delivery.
+          if [[ -n "$TRELLIS_RELEASE_GOOGLE_CLIENT_ID" ]]; then # NEW
+            metadata+=("--config.extraMetadata.trellisGmailOAuth.clientId=$TRELLIS_RELEASE_GOOGLE_CLIENT_ID") # CHANGE
+            if [[ -n "$TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET" ]]; then # NEW
+              metadata+=("--config.extraMetadata.trellisGmailOAuth.clientSecret=$TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET") # CHANGE
+            fi # NEW
+          elif [[ -n "$TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET" ]]; then # NEW
+            echo 'Set the TRELLIS_GOOGLE_DESKTOP_CLIENT_ID repository variable for Gmail release packaging.' >&2 # NEW
+            exit 1 # NEW
+          fi # NEW
+          ${{ matrix.command }} "${metadata[@]}" # CHANGE: inject OAuth settings before signing or publishing installers.

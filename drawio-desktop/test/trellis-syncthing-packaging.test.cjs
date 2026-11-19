@@ -106,7 +106,7 @@ test('a native menu failure disposes the partial tray and its status subscriptio
     assert.equal(destroyed, true); assert.equal(unsubscribed, true); // NEW
 }); // NEW
 
-test('Electron file filter allows managed images only and always blocks private files', async () => { // NEW: execute the production callback rather than duplicating its decision logic.
+test('Electron file filter admits bundled media and managed images and blocks private files', async () => { // CHANGE: execute the production callback rather than duplicating its decision logic.
     const source = await fs.readFile(path.join(__dirname, '../src/main/electron.js'), 'utf8');
     const ast = require('@babel/parser').parse(source, { sourceType: 'module' });
     let callback;
@@ -114,7 +114,9 @@ test('Electron file filter allows managed images only and always blocks private 
     assert.ok(callback);
     const calls = [];
     const uri = relative => pathToFileURL(path.join(os.tmpdir(), relative)).href; // NEW
-    const filter = vm.runInNewContext(source.slice(callback.start, callback.end), { console: { log() {} }, path, fileURLToPath, app: { getPath: () => os.tmpdir() }, codeUrl: uri('app') + '/', pluginsCodeUrl: uri('plugins') + '/', isPluginsEnabled: () => true, assetBroker: { authorize: (caller, url, type) => caller === 7 && type === 'image' && url === 'trellis-asset://token/assets/managed.png' }, assertSharingFileAccess: async filename => { if (filename.endsWith('secret')) throw new Error('Private'); }, identityTransports: new Map(), sharingService: { isManagedAssetRequest: async (caller, url) => { calls.push([caller, url]); return url.endsWith('managed.png'); } } }); // CHANGE: the production callback now consults identity transports too.
+    const codeDir = path.join(os.tmpdir(), 'app'); // NEW
+    const fsProm = { realpath: async filename => filename.endsWith('clip-0002.mp3') ? path.join(os.tmpdir(), 'outside', 'clip-0002.mp3') : filename }; // NEW
+    const filter = vm.runInNewContext(source.slice(callback.start, callback.end), { console: { log() {} }, path, fileURLToPath, fsProm, app: { getPath: () => os.tmpdir() }, codeDir, codeUrl: uri('app') + '/', pluginsCodeUrl: uri('plugins') + '/', isPluginsEnabled: () => true, assetBroker: { authorize: (caller, url, type) => caller === 7 && type === 'image' && url === 'trellis-asset://token/assets/managed.png' }, assertSharingFileAccess: async filename => { if (filename.endsWith('secret')) throw new Error('Private'); }, identityTransports: new Map(), sharingService: { isManagedAssetRequest: async (caller, url) => { calls.push([caller, url]); return url.endsWith('managed.png'); } } }); // CHANGE
     const check = async (url, type = 'image') => { let result; await filter({ url, resourceType: type, webContentsId: 7 }, value => { result = value; }); return !!result.cancel; };
     assert.equal(await check(uri('shared/managed.png')), true); // CHANGE: raw file serving is no longer an asset exception.
     assert.equal(await check('https://example.test/image.png'), true); // NEW
@@ -126,6 +128,14 @@ test('Electron file filter allows managed images only and always blocks private 
     assert.equal(await check(uri('outside/other.png')), true);
     assert.equal(await check(uri('plugins/secret')), true);
     assert.equal(await check(uri('app/image.png')), false);
+    assert.equal(await check(uri('app/audio/narration/clip-0001.mp3'), 'media'), false); // NEW
+    for (const candidate of [ // NEW
+        uri('app/audio/narration/clip-0002.mp3'), uri('app/audio/narration/sub/clip-0001.mp3'), // NEW
+        uri('app/audio/narration/clip-abc.mp3'), uri('app/audio/clip-0001.mp3'), // NEW
+        uri('plugins/clip-0001.mp3'), uri('outside/clip-0001.mp3'), // NEW
+        'http://127.0.0.1/clip-0001.mp3', 'https://example.test/clip-0001.mp3', // NEW
+        'data:audio/mpeg,clip', 'blob:null/clip', 'trellis-asset://token/assets/managed.png' // NEW
+    ]) assert.equal(await check(candidate, 'media'), true, candidate); // NEW
     assert.equal(calls.every(call => call[0] === 7), true);
 });
 

@@ -9,10 +9,10 @@ const helper = path.join(__dirname, 'helpers/trellis-lifecycle-electron.cjs'); /
 const profileRuns = new Map(); // NEW: profile teardown awaits every child even after an assertion fails.
 
 /** Parent deadline requests normal Quit, then kills only its own recorded process tree. */ // NEW
-function launch(profile, mode = 'quit', forceColor) { // CHANGE: scope color overrides to the children exercising readiness reporting.
+function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: scope startup file arguments and color overrides to the child.
     const env = { ...process.env, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     if (forceColor !== undefined) env.FORCE_COLOR = forceColor; // CHANGE: exercise both console formats without changing the parent environment.
-    const child = spawn(require('electron'), [helper, '--no-sandbox'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: only test children disable Chromium's inner sandbox; the trailing switch is not forwarded as an input file.
+    const child = spawn(require('electron'), [helper, ...files, '--no-sandbox'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: forward the input before the test-only Chromium switch.
     let output = '', stderr = '', closed = false, forceTimer, forced = false; // CHANGE
     const readyWindows = new Set(), readinessWaiters = new Set(); // CHANGE: readiness and relaunch acknowledgements are independent signals.
     function settleReadiness() { // CHANGE: scanning complete lines also handles markers split across stdout chunks.
@@ -84,6 +84,15 @@ test('opening a document with a retained draft offers production recovery', { ti
 test('native opening, New, cancellation, retry and busy rejection reuse the production editor', { timeout: 90000 }, async t => { // NEW
     const directory = await profile(t), run = launch(directory, 'single-window'); t.after(run.terminate); // NEW
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_SINGLE_WINDOW: passed\r?$/m); // NEW
+}); // NEW
+test('cold and running production editors review invitation files without replacing documents', { timeout: 90000 }, async t => { // NEW
+    const directory = await profile(t), filename = path.join(directory, 'Cold garden.trellis-invite'); // NEW
+    const { SYNC_PROTOCOL, encodeBlock } = await import('../src/main/trellis-share-protocol.js'); // NEW
+    const invite = { protocolVersion: SYNC_PROTOCOL.garden, shareId: 'share', diagramId: 'diagram', deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'key', folderId: SYNC_PROTOCOL.gardenFolder('share', SYNC_PROTOCOL.garden), filename: 'Garden.drawio', label: 'Cold garden', inviteId: 'cold-invite', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, code: 'test-invite-code' }; // CHANGE
+    await fs.writeFile(filename, encodeBlock('INVITE', invite)); // NEW
+    await fs.writeFile(path.join(directory, 'Warm garden.trellis-invite'), encodeBlock('INVITE', { ...invite, label: 'Warm garden', inviteId: 'warm-invite' })); // NEW
+    const run = launch(directory, 'invite-file', undefined, [filename]); // NEW
+    const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_INVITATION_FILE: passed\r?$/m); // NEW
 }); // NEW
 for (const forceColor of ['0', '1']) { // CHANGE: the owner must remain reachable with numeric console coloring disabled or enabled.
     test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 120000 }, async t => { // CHANGE

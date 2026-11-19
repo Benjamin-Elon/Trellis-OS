@@ -7632,7 +7632,7 @@ App.prototype.updateHeader = function()
 			mxEvent.preventDefault(toggleElement);
 			
 			// Enable compact mode for small screens except for Firefox where the height is wrong
-			if (!mxClient.IS_FF && screen.height <= 740 && typeof toggleElement.click !== 'undefined')
+			if (!EditorUi.isElectronApp && !mxClient.IS_FF && screen.height <= 740 && typeof toggleElement.click !== 'undefined') // CHANGE: Trellis desktop applies compact mode during UI cleanup.
 			{
 				window.setTimeout(mxUtils.bind(this, function()
 				{

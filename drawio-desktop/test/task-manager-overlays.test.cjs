@@ -240,11 +240,13 @@ function addRoleFixture(h, options = {}) {
         const avatar = new TestCell(`${id}-avatar`, "", new TestGeometry(5, 5, 70, 70), `shape=image;image=${options.image};role_avatar=1;`);
         h.addCell(imageRow, avatar);
     }
-    h.addCell(h.root, role);
-    const boardLinks = new Set(String(attr(h.board, "linkedTo") || "").split(",").filter(Boolean));
-    boardLinks.add(id);
-    setAttr(h.board, "linkedTo", Array.from(boardLinks).join(","));
-    if (options.reciprocal !== false) setAttr(role, "linkedTo", h.board.id);
+    h.addCell(options.parent || h.root, role); // CHANGE
+    if (options.link !== false) { // NEW: inherited fixtures can start without board links.
+        const boardLinks = new Set(String(attr(h.board, "linkedTo") || "").split(",").filter(Boolean)); // CHANGE
+        boardLinks.add(id); // CHANGE
+        setAttr(h.board, "linkedTo", Array.from(boardLinks).join(",")); // CHANGE
+        if (options.reciprocal !== false) setAttr(role, "linkedTo", h.board.id); // CHANGE
+    } // NEW
     return { role, imageRow, nameRow, titleRow };
 }
 
@@ -3750,6 +3752,66 @@ test("task manager assignment picker groups linked roles, searches, and applies 
     await nextTick();
     assert.equal(h.document.querySelectorAll(".trellis-task-assignee-stack").length, 1);
 });
+
+test('garden Task boards inherit eligible roles from their companion Team module', async t => { // NEW
+    const h = makeHarness(); // NEW
+    t.after(() => h.window.close()); // NEW
+    const { garden, taskModule } = attachCompanionTaskFixture(h); // NEW
+    const addFixtureCell = (parent, id, attrs) => { // NEW
+        const cell = new TestCell(id, makeValue(h.document, attrs), new TestGeometry(0, 0, 240, 160)); // NEW
+        h.addCell(parent, cell); // NEW
+        return cell; // NEW
+    }; // NEW
+    const team = addFixtureCell(h.root, 'team', { team_module: '1', trellis_garden_module_id: garden.id }); // NEW
+    const otherTeam = addFixtureCell(h.root, 'other-team', { team_module: '1', trellis_garden_module_id: 'other-garden' }); // NEW
+    const named = addFixtureCell(team, 'named', { trellis_team_section: '1' }); // NEW
+    const unassigned = addFixtureCell(team, 'unassigned', { trellis_team_section: '1', trellis_team_unassigned: '1' }); // NEW
+    const archived = addFixtureCell(team, 'archived', { trellis_team_section: '1', trellis_team_archived: '1' }); // NEW
+    Object.assign(h.graph.__trellisModules, { // NEW
+        findExistingCompanionTeam: cell => cell === garden ? team : null, // NEW
+        isActiveTeamSection: cell => attr(cell, 'trellis_team_section') === '1' && attr(cell, 'trellis_team_archived') !== '1', // NEW
+        teamSectionsInModule: cell => cell.children.filter(child => attr(child, 'trellis_team_section') === '1' && attr(child, 'trellis_team_archived') !== '1') // NEW
+    }); // NEW
+    const { role: admin } = addRoleFixture(h, { id: 'admin', name: 'Alice', parent: named }); // NEW
+    addRoleFixture(h, { id: 'unassigned-role', parent: unassigned, link: false }); // NEW
+    addRoleFixture(h, { id: 'legacy-role', parent: team, link: false }); // NEW
+    addRoleFixture(h, { id: 'archived-role', parent: archived, link: false }); // NEW
+    const { role: inactive } = addRoleFixture(h, { id: 'inactive-role', parent: named, link: false }); // NEW
+    setAttr(inactive, 'trellis_role_inactive', '1'); // NEW
+    const { role: outside } = addRoleFixture(h, { id: 'outside-role', parent: otherTeam }); // NEW
+
+    const tasks = h.graph.__trellisTaskManager; // NEW
+    const rosterIds = board => Array.from(tasks.getBoardRoleRoster(board), profile => profile.id).sort(); // NEW
+    assert.deepEqual(rosterIds(h.board), [admin.id, outside.id]); // NEW: direct links still work on standalone boards.
+    h.addCell(taskModule, h.board); // NEW
+    assert.deepEqual(rosterIds(h.board), [admin.id, 'legacy-role', outside.id, 'unassigned-role']); // NEW: a role with both kinds of eligibility appears once.
+    setAttr(h.board, 'linkedTo', outside.id); // NEW
+    assert.deepEqual(rosterIds(h.board), [admin.id, 'legacy-role', outside.id, 'unassigned-role']); // NEW: inheritance survives individual board unlink.
+    const secondaryBoard = tasks.createSecondaryBoardInTaskModule(taskModule); // NEW: a board added later needs no saved role links.
+    assert.deepEqual(rosterIds(secondaryBoard), [admin.id, 'legacy-role', 'unassigned-role']); // NEW
+
+    h.setState(h.stagedCard, { x: 30, y: 60, width: 120, height: 60 }); // NEW
+    h.graph.setSelectionCell(h.stagedCard); // NEW
+    await nextTick(); // NEW
+    const assign = buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to'); // NEW
+    assert.equal(assign.disabled, false); // NEW
+    assign.click(); // NEW
+    const picker = h.document.querySelector('.trellis-task-assignee-picker'); // NEW
+    const alice = Array.from(picker.querySelectorAll('.trellis-task-assignee-picker-row')).find(row => row.textContent.includes('Alice')); // NEW
+    changeCheckbox(h.document, alice.querySelector('input[type="checkbox"]'), true); // NEW
+    buttonByText(picker, 'Apply').click(); // NEW
+    assert.deepEqual(JSON.parse(attr(h.stagedCard, 'task_assignee_role_ids_json')), [admin.id]); // NEW
+    assert.deepEqual(Array.from(tasks.validPlanningAssigneeIds(h.stagedCard)), [admin.id]); // NEW
+
+    const task = { title: 'Roadmap task', startISO: '2026-07-15', endISO: '2026-07-15', workflowState: 'TODO' }; // NEW
+    assert.throws(() => tasks.createRoadmapTaskInBoard(secondaryBoard, { ...task, assigneeRoleIds: [outside.id] }), /available on the destination board/); // NEW
+    const created = tasks.createRoadmapTaskInBoard(secondaryBoard, { ...task, assigneeRoleIds: [admin.id] }); // NEW
+    assert.deepEqual(Array.from(tasks.validPlanningAssigneeIds(created)), [admin.id]); // NEW
+
+    setAttr(taskModule, 'trellis_garden_module_id', 'other-garden'); // NEW
+    assert.deepEqual(rosterIds(h.board), [outside.id]); // NEW: mismatched companions fall back to direct links.
+    assert.deepEqual(Array.from(tasks.validPlanningAssigneeIds(created)), []); // NEW
+}); // NEW
 
 test("task manager bulk assignment uses reversible Existing and All cards controls", async () => {
     const h = makeHarness();

@@ -8,6 +8,14 @@ const { JSDOM } = require("jsdom");
 const projectRoot = path.resolve(__dirname, "..");
 const pluginPath = path.join(projectRoot, "drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js");
 
+const HEADER_ICONS = { // NEW: mirror draw.io's anchor icons independently of localized tooltips.
+    fullscreenImage: "fullscreen.svg", // NEW
+    fullscreenExitImage: "fullscreen-exit.svg", // NEW
+    chevronUpImage: "chevron-up.svg", // NEW
+    chevronDownImage: "chevron-down.svg", // NEW
+    rightPanelOpenImage: "format.svg" // NEW
+}; // NEW
+
 const ACTION_LABELS = {
     synchronize: "Synchronize",
     pageSetup: "Page Setup",
@@ -83,7 +91,7 @@ class TestMenu {
         this.div.appendChild(this.table);
     }
 
-    addItem(title, image, funct, parent) {
+    addItem(title, image, funct, parent, iconCls, enabled) { // CHANGE: model activation for enabled popup items.
         const owner = parent || this;
         if (!owner.tbody) owner.tbody = this.document.createElement("tbody");
 
@@ -91,6 +99,8 @@ class TestMenu {
         const icon = this.document.createElement("td");
         const label = this.document.createElement("td");
         label.textContent = title;
+        if (enabled === false) label.className = "mxDisabled"; // NEW
+        else if (funct) row.addEventListener("click", funct); // NEW
         row.appendChild(icon);
         row.appendChild(label);
         owner.tbody.appendChild(row);
@@ -145,7 +155,7 @@ function makeSubmenuEntry(label, childLabels = []) {
     };
 }
 
-function createHarness(withCanvasControls = false) { // CHANGE
+function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"]) { // CHANGE
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
     const document = dom.window.document;
     const calls = [];
@@ -169,11 +179,16 @@ function createHarness(withCanvasControls = false) { // CHANGE
 
     const toolbarEnd = document.createElement("div");
     toolbarEnd.className = "geToolbarEnd";
-    ["Fullscreen", "Format", "Compact"].forEach(label => {
-        const node = document.createElement("button");
-        node.textContent = label;
-        toolbarEnd.appendChild(node);
-    });
+    const nativeClick = () => calls.push(["nativeHeaderClick"]); // NEW
+    const headerButtons = headerIcons.map(icon => { // CHANGE
+        const node = document.createElement("a"); // CHANGE
+        node.className = "geButton"; // CHANGE
+        node.textContent = icon; // CHANGE
+        node.style.backgroundImage = `url("${HEADER_ICONS[icon] || `${icon}.svg`}")`; // CHANGE
+        node.addEventListener("click", nativeClick); // NEW
+        toolbarEnd.appendChild(node); // CHANGE
+        return node; // NEW
+    }); // CHANGE
     toolbarContainer.appendChild(toolbarEnd);
 
     const menuEntries = {
@@ -187,6 +202,8 @@ function createHarness(withCanvasControls = false) { // CHANGE
                 openLibrary.tbody = document.createElement("tbody");
                 menu.addItem("Page Setup", null, null, parent);
                 menu.addItem("Save", null, null, parent);
+                const exportAs = menu.addItem("Exporter en", null, null, parent); // NEW: exercise the localized native anchor.
+                menu.addItem("PNG", null, null, exportAs); // NEW
                 menu.addItem("Close", null, null, parent);
                 menu.addItem("Exit", null, null, parent);
             }
@@ -264,6 +281,9 @@ function createHarness(withCanvasControls = false) { // CHANGE
         window: dom.window,
         document,
         console,
+        Editor: HEADER_ICONS, // NEW
+        mxEvent: { removeAllListeners: node => node.removeEventListener("click", nativeClick) }, // NEW
+        mxResources: { get: name => name === "exportAs" ? "Exporter en" : name }, // NEW
         Draw: {
             loadPlugin(callback) {
                 callback(ui);
@@ -272,7 +292,7 @@ function createHarness(withCanvasControls = false) { // CHANGE
     };
 
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
-    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd };
+    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons }; // CHANGE
 }
 
 test("startup collapses header row, sidebars, and prunes toolbar controls", () => {
@@ -285,8 +305,16 @@ test("startup collapses header row, sidebars, and prunes toolbar controls", () =
     ]);
     assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ["View", "Zoom"]);
     assert.ok(mainToolbar.children[1].classList.contains("geZoomInput"));
-    assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["Format", "Compact"]);
+    assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["rightPanelOpenImage"]); // CHANGE
 });
+
+test("header cleanup removes the compact chevron and native fullscreen in any order", () => { // NEW
+    const { toolbarEnd, headerButtons, calls } = createHarness(false, // NEW
+        ["Profile", "chevronDownImage", "rightPanelOpenImage", "History", "fullscreenExitImage"]); // NEW
+    assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["Profile", "rightPanelOpenImage", "History"]); // NEW
+    headerButtons[1].click(); // NEW: the short-screen callback can still reach the detached chevron.
+    assert.equal(calls.some(([kind]) => kind === "nativeHeaderClick"), false); // NEW
+}); // NEW
 
 test('startup cleanup preserves the canvas controls beside zoom', () => { // NEW
     const { mainToolbar } = createHarness(true); // NEW
@@ -352,7 +380,7 @@ test("File keeps normal entries and moves only named editor entries to overflow"
 
     menuEntries.file.funct(menu, null);
 
-    assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "More editor file options"]); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "More editor file options"]); // CHANGE
     assert.deepEqual(menu.getSubmenuLabels("More editor file options"), [ // CHANGE
         "Synchronize",
         "New Library",
@@ -361,6 +389,28 @@ test("File keeps normal entries and moves only named editor entries to overflow"
         "Close",
         "Exit"
     ]);
+});
+
+test("File places Export Garden Data below the native export submenu", () => { // NEW
+    const { document, ui, menuEntries } = createHarness();
+    let available = false;
+    let downloads = 0;
+    ui.editor = { graph: { __trellisGardenDashboard: {
+        canExportGardenData: () => available,
+        exportGardenData: () => { downloads++; }
+    } } };
+
+    for (const enabled of [false, true]) {
+        available = enabled;
+        const menu = new TestMenu(document);
+        menuEntries.file.funct(menu, null);
+        assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "Export Garden Data", "More editor file options"]);
+        assert.deepEqual(menu.getSubmenuLabels("Exporter en"), ["PNG"]);
+        const row = menu.getSubmenu("Export Garden Data");
+        assert.equal(!!row.querySelector(".mxDisabled"), !enabled);
+        row.click();
+        assert.equal(downloads, Number(enabled));
+    }
 });
 
 test("Edit and Arrange expose a single escape-hatch submenu", () => {
@@ -388,6 +438,7 @@ test("View top level contains only Grid, Guides, and overflow", () => {
     assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
     assert.ok(menu.getSubmenuLabels("More editor view options").includes("Format")); // CHANGE
     assert.ok(menu.getSubmenuLabels("More editor view options").includes("Zoom In")); // CHANGE
+    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Fullscreen")); // NEW
 });
 
 test("Extras keeps Plugins and Trellis database restore at top level", () => {

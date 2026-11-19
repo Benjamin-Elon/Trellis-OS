@@ -225,12 +225,21 @@ contextBridge.exposeInMainWorld('trellisIdentity', { // NEW
 });
 contextBridge.exposeInMainWorld('trellisGardenJoin', { // NEW
 	preview: payload => identityRequest('trellisGardenJoin', 'preview', payload), // NEW
+	openFile: () => identityRequest('trellisGardenJoin', 'openFile'), // NEW
 	start: payload => identityRequest('trellisGardenJoin', 'start', payload), // NEW
 	list: payload => identityRequest('trellisGardenJoin', 'list', payload), // NEW
 	resume: payload => identityRequest('trellisGardenJoin', 'resume', payload), // NEW
 	prepareOpen: payload => identityRequest('trellisGardenJoin', 'prepareOpen', payload), // NEW
 	prepare: payload => identityRequest('trellisGardenJoin', 'prepare', payload), // NEW
 	complete: payload => identityRequest('trellisGardenJoin', 'complete', payload) // NEW
+}); // NEW
+contextBridge.exposeInMainWorld('trellisInviteMail', { // NEW
+	status: () => identityRequest('trellisInviteMail', 'status'), // NEW
+	connect: payload => identityRequest('trellisInviteMail', 'connect', payload), // NEW
+	disconnect: payload => identityRequest('trellisInviteMail', 'disconnect', payload), // NEW
+	prepare: payload => identityRequest('trellisInviteMail', 'prepare', payload), // NEW
+	send: payload => identityRequest('trellisInviteMail', 'send', payload), // NEW
+	clear: () => identityRequest('trellisInviteMail', 'clear') // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenCommunities', { // NEW
 	list: payload => identityRequest('trellisGardenCommunities', 'list', payload), // CHANGE: narrow optional browsing scope.

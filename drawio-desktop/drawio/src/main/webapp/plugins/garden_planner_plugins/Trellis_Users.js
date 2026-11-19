@@ -48,12 +48,6 @@ Draw.loadPlugin(function (ui) {
     const CAP_EDIT_TASK_DETAILS = "edit_task_details";
     const CAP_MANAGE_SCOPE_CONTENT = "manage_scope_content";
     const CAP_MANAGE_ACCESS = "manage_access";
-    const DOMAIN_CAPABILITIES = [CAP_CREATE_PLANTINGS, CAP_MANAGE_OWN_PLANTINGS, CAP_MOVE_TASKS, CAP_EDIT_TASK_DETAILS, CAP_MANAGE_SCOPE_CONTENT, CAP_MANAGE_ACCESS, "manage_seed_exchange", "manage_csa"]; // CHANGE: separately delegated Exchange capabilities.
-    const PRESET_CAPABILITIES = {
-        visitor: [],
-        gardener: [CAP_CREATE_PLANTINGS, CAP_MANAGE_OWN_PLANTINGS, CAP_MOVE_TASKS, CAP_EDIT_TASK_DETAILS],
-        coordinator: [CAP_CREATE_PLANTINGS, CAP_MANAGE_OWN_PLANTINGS, CAP_MOVE_TASKS, CAP_EDIT_TASK_DETAILS, CAP_MANAGE_SCOPE_CONTENT, CAP_MANAGE_ACCESS]
-    };
     const TASK_DETAIL_ATTRS = new Set(["label", "title", "notes", "card_note", "task_instruction_override", "trellis_details_html", "trellis_comments_json", "start", "end", "due", "assigned_day", "task_estimated_hours", "task_type_id", "task_equipment_ids", "task_planning_override_json", "task_quantity_basis", "task_quantity_value", "task_equipment_estimate_note", "scheduler_dates_locked"]); // CHANGE: discussion uses the existing task-detail capability, with additional lifecycle authorization.
     const TASK_ASSIGNMENT_ATTRS = new Set(["task_assignee_role_ids_json"]);
     const SCOPE_GRANT_ATTRS = new Set([ATTR_ACCESS_USERS, ATTR_ACCESS_GRANTS, ATTR_ACCESS_OPEN]);
@@ -93,16 +87,17 @@ Draw.loadPlugin(function (ui) {
     let pendingIdentityJoin = null; // NEW: retain proven invitation authentication while its atomic account save awaits the native policy update.
     let panel = null;
     let statusNode = null;
+    let inviteRevocationStatus = null; // NEW: track the revoke message through save, undo, and discard.
+    const inviteRevocationChanges = new WeakMap(); // NEW: identify revokes in the existing native edit journal.
+    let panelRefreshQueued = false; // NEW: coalesce model and policy notifications.
     let peopleFilterNode = null;
     let peopleSearchInput = null;
-    let peopleTypeFilterSelect = null;
     let loginNameInput = null;
     let loginPinInput = null;
     let rosterNode = null;
     let accessNode = null;
     let resetPinUserId = "";
     let peopleSearchText = "";
-    let peopleTypeFilter = "all";
     let openGardenAccessUserId = "";
     let gardenAccessSearchText = "";
     let gardenAccessOutsideHandler = null;
@@ -176,9 +171,13 @@ Draw.loadPlugin(function (ui) {
         this.cell.value = next;
     };
 
-    function sharedPolicy() { // NEW: never use a previous document's policy during native file-loaded listener dispatch.
+    function diagramSharedPolicy() { // NEW: match policy to this document even while composing a draft write.
         const cell = metadataCell(), id = cell?.getAttribute?.(ATTR_HISTORY_ID) || cell?.getAttribute?.(ATTR_REMEMBER_DIAGRAM_ID);
-        return !graph[INTERNAL_FLAG] && graph.__trellisSharedPolicy?.diagramId === id ? graph.__trellisSharedPolicy : null;
+        return id && graph.__trellisSharedPolicy?.diagramId === id ? graph.__trellisSharedPolicy : null; // CHANGE
+    }
+
+    function sharedPolicy() { // CHANGE: internal reads still use the native model.
+        return graph[INTERNAL_FLAG] ? null : diagramSharedPolicy(); // CHANGE
     }
     function getAttr(cell, key) {
         if (PROTECTED_ATTRS.has(key) && key !== ATTR_STORE && sharedPolicy()) { // CHANGE
@@ -317,9 +316,47 @@ Draw.loadPlugin(function (ui) {
         return { schemaVersion: 1, usersEnabled: source.usersEnabled === true || source.usersEnabled === "1", users, pendingUsers, invites, accessRequests, accessMessages };
     }
 
+    function readLocalStore() { // NEW: inspect the actual contents of the native draft.
+        return normalizeStore(parseJson(getAttr(metadataCell(), ATTR_STORE), null)); // CHANGE
+    }
+
     function readStore() {
-        if (sharedPolicy()) return normalizeStore(sharedPolicy().store); // CHANGE
-        return normalizeStore(parseJson(getAttr(metadataCell(), ATTR_STORE), null));
+        const policy = sharedPolicy(); // CHANGE
+        return policy ? normalizeStore(policy.store) : readLocalStore(); // CHANGE
+    }
+
+    function invitationVersion(invite) { // NEW: ignore status when comparing the exact version submitted for revocation.
+        return JSON.stringify({ ...invite, status: "pending" }); // NEW
+    }
+
+    function applyDraftRevocations(store) { // NEW: preserve the active native revokes over the accepted snapshot.
+        const policy = diagramSharedPolicy(); // NEW
+        if (!policy) return store; // NEW
+        const revocations = pendingPermissionChanges().map(change => inviteRevocationChanges.get(change))
+            .filter(revocation => revocation?.diagramId === policy.diagramId); // NEW
+        if (!revocations.length) return store; // NEW
+        const accepted = normalizeStore(policy.store), draft = readLocalStore(); // NEW
+        const removedUsers = new Set(); // NEW
+        for (const { id, version } of revocations) { // NEW
+            const original = accepted.invites.find(invite => invite.id === id); // NEW
+            const local = draft.invites.find(invite => invite.id === id); // NEW
+            if (original?.status !== "pending" || local?.status !== "revoked" ||
+                invitationVersion(original) !== version || invitationVersion(local) !== version) continue; // NEW: ignore stale journal entries and concurrent invitation changes.
+            const invite = store.invites.find(entry => entry.id === id); // NEW
+            if (invite?.status !== "pending" || invitationVersion(invite) !== version) continue; // NEW
+            invite.status = "revoked"; // NEW
+            removedUsers.add(invite.pendingUserId); // NEW
+        }
+        if (removedUsers.size) store.pendingUsers = store.pendingUsers.filter(user => !removedUsers.has(user.id)); // NEW
+        return store; // NEW
+    }
+
+    function readInvitationStore() { // NEW: invitation commands and the pending list see the draft revocations.
+        return applyDraftRevocations(readStore()); // NEW
+    }
+
+    function writeStoreAttribute(store) { // NEW: preserve draft revokes when any command rewrites the users attribute.
+        setAttr(metadataCell(), ATTR_STORE, JSON.stringify(applyDraftRevocations(normalizeStore(store)))); // NEW
     }
 
     function writeStore(store) {
@@ -327,8 +364,7 @@ Draw.loadPlugin(function (ui) {
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try {
-            const normalized = normalizeStore(store);
-            setAttr(metadataCell(), ATTR_STORE, JSON.stringify(normalized));
+            writeStoreAttribute(store); // CHANGE
         } finally {
             model.endUpdate();
             graph[INTERNAL_FLAG] = previousInternal; // CHANGE
@@ -478,25 +514,8 @@ Draw.loadPlugin(function (ui) {
         return ACCESS_PRESETS.indexOf(preset) >= 0 ? preset : "visitor";
     }
 
-    function expandImpliedCapabilities(capabilities) {
-        const caps = new Set((Array.isArray(capabilities) ? capabilities : []).map(String));
-        if (caps.has(CAP_MANAGE_SCOPE_CONTENT)) {
-            caps.add(CAP_CREATE_PLANTINGS);
-            caps.add(CAP_MANAGE_OWN_PLANTINGS);
-            caps.add(CAP_MOVE_TASKS);
-            caps.add(CAP_EDIT_TASK_DETAILS);
-        }
-        return Array.from(caps);
-    }
-
-    function normalizeCapabilityList(capabilities) {
-        const base = Array.isArray(capabilities) ? capabilities : [];
-        const allowed = new Set(DOMAIN_CAPABILITIES);
-        return Array.from(new Set(expandImpliedCapabilities(base || []).filter(function (capability) { return allowed.has(capability); }))).sort();
-    }
-
     function normalizeCapabilities(capabilities, preset) {
-        return normalizeCapabilityList([...PRESET_CAPABILITIES[normalizePreset(preset)], ...(Array.isArray(capabilities) ? capabilities : []).filter(value => ['manage_seed_exchange', 'manage_csa'].includes(value))]); // CHANGE: preserve independently delegated Exchange authority.
+        return window.TrellisPermissionCore.grantCapabilities(preset, capabilities); // CHANGE: the shared policy defines stored role permissions.
     }
 
     function presetRank(preset) {
@@ -570,7 +589,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function listPendingInvites(at = nowMs()) { // CHANGE: optional evaluation time preserves the existing API.
-        const store = readStore(); // CHANGE: listing never persists expiry or changes grants.
+        const store = readInvitationStore(); // CHANGE: listing never persists expiry or changes grants.
         return store.invites.filter(function (invite) { return window.TrellisPermissionCore.invitationStatus(invite, at) === "pending" && canManageInvite(invite); }).map(invite => publicInvite(invite, at)); // CHANGE: filtering and projection use the same evaluation time.
     }
 
@@ -777,7 +796,7 @@ Draw.loadPlugin(function (ui) {
         const expired = source.invites.filter(invite => window.TrellisPermissionCore.invitationStatus(invite, at) === 'expired' && invite.status === 'pending' && canManageInvite(invite)); // CHANGE
         if (!expired.length) return source; // CHANGE
         const previousInternal = graph[INTERNAL_FLAG]; graph[INTERNAL_FLAG] = true; model.beginUpdate(); // NEW
-        try { for (const invite of expired) { invite.status = 'expired'; removeGrantsForUser(invite.pendingUserId, invite.scopeCellIds); } writeStore(source); } finally { model.endUpdate(); graph[INTERNAL_FLAG] = previousInternal; } // CHANGE
+        try { for (const invite of expired) { invite.status = 'expired'; source.pendingUsers = source.pendingUsers.filter(entry => entry.id !== invite.pendingUserId); removeGrantsForUser(invite.pendingUserId, invite.scopeCellIds); } writeStore(source); } finally { model.endUpdate(); graph[INTERNAL_FLAG] = previousInternal; } // CHANGE
         return source; // CHANGE
     } // CHANGE
 
@@ -1367,7 +1386,7 @@ Draw.loadPlugin(function (ui) {
         });
     }
 
-    function fillGardenRoleCard(roleCard, user, gardenCell, teamCell, grant) {
+    function fillGardenRoleCard(roleCard, user, gardenCell, teamCell, title) { // CHANGE
         if (!roleCard || !user) return;
         setAttr(roleCard, ATTR_ROLE_USER, user.id);
         setAttr(roleCard, ATTR_ROLE_ARCHIVED_USER, "");
@@ -1376,9 +1395,18 @@ Draw.loadPlugin(function (ui) {
         setAttr(roleCard, ATTR_ROLE_TEAM_MODULE, cellId(teamCell));
         clearRoleCardInactiveMarker(roleCard);
         setRoleFieldDefault(roleCard, "role_name", user.name || "");
-        setRoleFieldDefault(roleCard, "role_title", roleTitleForGrant(grant));
+        setRoleFieldDefault(roleCard, "role_title", title); // CHANGE
         setRoleFieldDefault(roleCard, "role_contact", user.email || "");
     }
+
+    /** Bind the new project's first card within the caller's garden creation transaction. */ // NEW
+    function seedStarterAdminRole(roleCard, gardenCell, teamCell, adminId) { // NEW
+        const admin = currentUser(); // NEW
+        if (!isRoleCard(roleCard) || !admin?.admin || admin.id !== adminId) { // NEW
+            throw new Error('The project admin’s role card could not be initialized. Retry garden setup.'); // NEW
+        } // NEW
+        fillGardenRoleCard(roleCard, admin, gardenCell, teamCell, "Project Admin"); // NEW
+    } // NEW
 
     function taskBoardsInGarden(gardenCell) {
         const boards = [];
@@ -1421,7 +1449,7 @@ Draw.loadPlugin(function (ui) {
         if (!roleCard) roleCard = inactiveGardenRoleCardsForArchivedUser(gardenCell, user.id)[0] || null;
         if (!roleCard) roleCard = createGardenRoleCard(gardenCell, team);
         if (!roleCard) return null;
-        fillGardenRoleCard(roleCard, user, gardenCell, team, grant);
+        fillGardenRoleCard(roleCard, user, gardenCell, team, roleTitleForGrant(grant)); // CHANGE
         addReciprocalLink(gardenCell, team);
         linkRoleCardToGardenBoards(roleCard, gardenCell);
         resizeTeamModuleForGardenRole(team);
@@ -1612,11 +1640,13 @@ Draw.loadPlugin(function (ui) {
         (scopeCellIds || []).forEach(function (cellId) {
             const cell = model.getCell && model.getCell(cellId);
             if (!cell) return;
-            setScopeGrantInternal(cell, { userId, preset: source.preset || "visitor", capabilities: source.capabilities });
+            const capabilities = (source.capabilities || []).filter(cap => cap !== window.TrellisPermissionCore.COORDINATE || getAttr(cell, 'garden_module') === '1'); // CHANGE: opt-in is never attached to a bed or board.
+            setScopeGrantInternal(cell, { userId, preset: source.preset || "visitor", capabilities }); // CHANGE
         });
     }
 
     function removeGrantsForUser(userId, scopeCellIds) {
+        const previousInternal = graph[INTERNAL_FLAG]; // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try {
@@ -1627,7 +1657,7 @@ Draw.loadPlugin(function (ui) {
             });
         } finally {
             model.endUpdate();
-            graph[INTERNAL_FLAG] = false;
+            graph[INTERNAL_FLAG] = previousInternal; // CHANGE
         }
     }
 
@@ -1636,7 +1666,7 @@ Draw.loadPlugin(function (ui) {
         model.beginUpdate();
         try {
             grantUserToScopes(userId, scopeCellIds, grantOptions);
-            setAttr(metadataCell(), ATTR_STORE, JSON.stringify(normalizeStore(store)));
+            writeStoreAttribute(store); // CHANGE
         } finally {
             model.endUpdate();
             graph[INTERNAL_FLAG] = false;
@@ -1674,6 +1704,9 @@ Draw.loadPlugin(function (ui) {
         const normalized = normalizeGrant(grant);
         if (!normalized || !storedOrPendingUserById(normalized.userId)) return { ok: false, reason: "Unknown user." };
         const previousGrants = grantsFromAttr(cell);
+        const prior = previousGrants.find(entry => entry.subjectType === 'user' && entry.userId === normalized.userId && !entry.derived); // CHANGE
+        const coordination = coordinationGrantDecision(cell, prior, normalized); // CHANGE
+        if (!coordination.ok) return coordination; // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try { setScopeGrantInternal(cell, normalized); syncGardenRoleCardsForGrantChange(cell, previousGrants, grantsFromAttr(cell)); syncCompanionAccessIfGarden(cell); syncTeamDerivedGrants(); } finally { model.endUpdate(); graph[INTERNAL_FLAG] = false; } // CHANGE
@@ -1684,6 +1717,8 @@ Draw.loadPlugin(function (ui) {
     function removeScopeGrant(cell, userId) {
         if (!cell || !canManageScopeGrants(cell)) return { ok: false, reason: "Select a module, garden bed, or task board to manage access." };
         const previousGrants = grantsFromAttr(cell);
+        const coordination = coordinationGrantDecision(cell, previousGrants.find(entry => entry.subjectType === 'user' && entry.userId === userId && !entry.derived)); // CHANGE
+        if (!coordination.ok) return coordination; // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try { setGrantsAttr(cell, grantsFromAttr(cell).filter(function (grant) { return !(grant.subjectType === "user" && grant.userId === userId); })); syncGardenRoleCardsForGrantChange(cell, previousGrants, grantsFromAttr(cell)); syncCompanionAccessIfGarden(cell); syncTeamDerivedGrants(); } finally { model.endUpdate(); graph[INTERNAL_FLAG] = false; } // CHANGE
@@ -1903,7 +1938,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     function getEligibleShareScopes(cells) {
-        const resolved = normalizeScopeCells(cells || selectedCells());
+        const requested = cells || selectedCells(), resolved = normalizeScopeCells(requested); // CHANGE
+        if (resolved.length !== requested.length) return { ok: false, reason: 'One or more selected areas are no longer available.', scopes: [] }; // CHANGE
         const seen = new Set();
         const scopes = [];
         for (let i = 0; i < resolved.length; i++) {
@@ -1919,16 +1955,32 @@ Draw.loadPlugin(function (ui) {
         return { ok: true, scopes, cells: scopes.map(function (scope) { return scope.cell; }) };
     }
 
-    function canInviteScopes(cells) {
+    /** Invitation UI and commands use accepted authority across the complete selection. */ // CHANGE
+    function canInviteScopes(cells, { firstShare = false } = {}) { // CHANGE
         if (!isEnabled()) return { ok: false, reason: "Enable users before sharing this garden project." }; // CHANGE: project terminology.
         if (!isLoggedIn()) return { ok: false, reason: "Log in before sharing this garden project." }; // CHANGE: project terminology.
         const eligible = getEligibleShareScopes(cells);
         if (!eligible.ok) return eligible;
-        for (let i = 0; i < eligible.cells.length; i++) {
-            if (!canManageAccess(eligible.cells[i])) return { ok: false, reason: "You can only invite people to areas you own or administer.", scopes: eligible.scopes }; // CHANGE
-        }
-        return eligible;
+        if (eligible.cells.some(cell => { for (let parent = cell; parent; parent = parentOf(parent)) if (graph.__trellisReferenceUnavailable?.[parent.id]) return true; return false; })) return { ...eligible, ok: false, reason: 'One or more selected areas are no longer available.' }; // CHANGE
+        if (firstShare && !eligible.cells.every(canManageAccess)) return { ...eligible, ok: false, reason: 'Only someone who manages access to all selected areas can set up sharing.' }; // CHANGE
+        const snapshot = acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)); // CHANGE
+        const choices = window.TrellisPermissionCore.invitationOptions(snapshot, currentUser().id, eligible.cells.map(permissionCellKey), nowMs()); // CHANGE
+        return { ...eligible, ...choices, ok: choices.roles.length > 0 }; // CHANGE
     }
+
+    function canManageGardenCoordination(cell) { // CHANGE
+        if (getAttr(cell, 'garden_module') !== '1') return false; // CHANGE
+        const snapshot = acceptedPermissionSnapshot(() => permissionQuerySnapshot(cell)); // CHANGE
+        return window.TrellisPermissionCore.canManageCoordination(snapshot, currentUser()?.id, permissionCellKey(cell), nowMs()); // CHANGE
+    } // CHANGE
+
+    /** Check changes to personal device eligibility before mutating a garden grant. */ // CHANGE
+    function coordinationGrantDecision(cell, prior, next) { // CHANGE
+        const core = window.TrellisPermissionCore; // CHANGE
+        if (getAttr(cell, 'garden_module') !== '1') return next?.capabilities?.includes(core.COORDINATE) ? { ok: false, reason: 'Collaboration coordination requires a whole garden.' } : { ok: true }; // CHANGE
+        if (core.coordinatingGrant(prior) !== core.coordinatingGrant(next) && !canManageGardenCoordination(cell)) return { ok: false, reason: 'Only the garden owner or a project admin may change collaboration coordination.' }; // CHANGE
+        return { ok: true }; // CHANGE
+    } // CHANGE
 
     function nearestAccessRequestScope(cell) {
         return nearestAncestorMatching(cell, function (candidate) { return !!eligibleScopeType(candidate); });
@@ -2154,6 +2206,9 @@ Draw.loadPlugin(function (ui) {
             return { ok: true, alreadyGranted: true };
         }
         const previousGrants = grantsFromAttr(scopeCell);
+        const prior = previousGrants.find(entry => entry.subjectType === 'user' && entry.userId === requester.id && !entry.derived); // CHANGE
+        const coordination = coordinationGrantDecision(scopeCell, prior, { userId: requester.id, preset }); // CHANGE
+        if (!coordination.ok) return coordination; // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try {
@@ -2161,7 +2216,7 @@ Draw.loadPlugin(function (ui) {
             syncGardenRoleCardsForGrantChange(scopeCell, previousGrants, grantsFromAttr(scopeCell));
             addAccessDecisionMessage(store, request, "approved", preset, source.decisionNote, actor);
             removeAccessRequestFromStore(store, request.id);
-            setAttr(metadataCell(), ATTR_STORE, JSON.stringify(normalizeStore(store)));
+            writeStoreAttribute(store); // CHANGE
         } finally {
             model.endUpdate();
             graph[INTERNAL_FLAG] = false;
@@ -2302,11 +2357,19 @@ Draw.loadPlugin(function (ui) {
         if (!cell || !canManageScopeGrants(cell)) return { ok: false, reason: "Select a module, garden bed, or task board to manage access." };
         const source = options || {};
         const previousGrants = grantsFromAttr(cell);
+        const grants = (source.userIds || []).filter(id => !!userById(id)).map(userId => normalizeGrant({ userId, preset: source.preset || 'visitor', capabilities: source.capabilities })); // CHANGE: pending access belongs to its invitation.
+        const invited = new Set(readStore().invites.filter(invite => invite.status === 'pending').map(invite => invite.pendingUserId)); // CHANGE
+        grants.push(...previousGrants.filter(grant => grant.subjectType === 'user' && !grant.derived && invited.has(grant.userId))); // CHANGE: bulk access changes leave pending invitations intact.
+        const personIds = new Set([...previousGrants, ...grants].filter(grant => grant.subjectType === 'user' && !grant.derived).map(grant => grant.userId)); // CHANGE
+        for (const id of personIds) { // CHANGE
+            const direct = grant => grant.subjectType === 'user' && !grant.derived && grant.userId === id; // CHANGE
+            const coordination = coordinationGrantDecision(cell, previousGrants.find(direct), grants.find(direct)); // CHANGE
+            if (!coordination.ok) return coordination; // CHANGE
+        } // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try {
             setAttr(cell, ATTR_ACCESS_OPEN, "");
-            const grants = (source.userIds || []).filter(function (id) { return !!storedOrPendingUserById(id); }).map(function (userId) { return normalizeGrant({ userId, preset: source.preset || "visitor", capabilities: source.capabilities }); });
             setGrantsAttr(cell, grants);
             syncGardenRoleCardsForGrantChange(cell, previousGrants, grantsFromAttr(cell));
             syncCompanionAccessIfGarden(cell);
@@ -2405,7 +2468,7 @@ Draw.loadPlugin(function (ui) {
         const source = options || {};
         const email = normalizeEmail(source.email);
         if (!validEmail(email)) return { ok: false, reason: "Enter a complete recipient email address." };
-        const store = expireInvites(readStore());
+        const store = expireInvites(readInvitationStore()); // CHANGE
         if (!store.usersEnabled) return { ok: false, reason: "Enable users before sharing this garden project." }; // CHANGE: project terminology.
         const actor = currentUser();
         if (!actor) return { ok: false, reason: "Log in before sharing this garden project." }; // CHANGE: project terminology.
@@ -2413,7 +2476,9 @@ Draw.loadPlugin(function (ui) {
         const scopeCheck = canInviteScopes(source.scopeCellIds || source.cells || []);
         if (!scopeCheck.ok) return { ok: false, reason: scopeCheck.reason };
         const preset = normalizePreset(source.preset || "visitor");
-        const capabilities = normalizeCapabilities(source.capabilities, preset);
+        if (!scopeCheck.roles.includes(preset)) return { ok: false, reason: 'You can no longer grant this role to all selected areas.' }; // CHANGE
+        if (source.coordinateCollaboration === true && (preset !== 'gardener' || !scopeCheck.allowCoordination)) return { ok: false, reason: 'Only the garden owner or a project admin may grant collaboration coordination.' }; // CHANGE
+        const capabilities = normalizeCapabilities(source.coordinateCollaboration === true ? [window.TrellisPermissionCore.COORDINATE] : [], preset); // CHANGE
         const code = makeInviteCode();
         const codeSalt = makeId(INVITE_CODE_SALT_PREFIX);
         const pendingUser = { id: makeId(USER_ID_PREFIX), email, invitedBy: actor.id, invitedAt: nowMs(), disabled: false };
@@ -2435,6 +2500,7 @@ Draw.loadPlugin(function (ui) {
         store.pendingUsers.push(pendingUser);
         store.invites.push(invite);
         writeStoreAndGrant(store, pendingUser.id, invite.scopeCellIds, { preset, capabilities });
+        if (!parseJson(getAttr(metadataCell(), ATTR_STORE), {})?.invites?.some(entry => entry.id === invite.id)) return { ok: false, reason: 'The invitation could not be saved. Check your access to the selected areas and try again.' }; // CHANGE
         const emailDraft = composeInviteEmail(invite, code, source.shareInfo || {});
         showStatus("Invite created for " + email + ". Review and send the email draft.");
         return { ok: true, invite: publicInvite(invite), code, emailDraft };
@@ -2447,11 +2513,13 @@ Draw.loadPlugin(function (ui) {
         const pin = String(source.pin || "");
         const code = String(source.code || "").trim().toUpperCase();
         if (!validEmail(email) || !code || !name || !pin) return { ok: false, reason: "Enter email, invite code, display name, and PIN." };
-        const store = expireInvites(readStore());
+        const store = expireInvites(readInvitationStore()); // CHANGE
         const invite = store.invites.find(function (entry) { return entry.status === "pending" && normalizeEmail(entry.email) === email; });
         if (!invite) return { ok: false, reason: "No active invite matches that email." };
         if (nowMs() >= invite.expiresAt) return { ok: false, reason: "That invite has expired." };
         if (invite.codeHash !== hashInviteCode(code, invite.codeSalt)) return { ok: false, reason: "Invite code is incorrect." };
+        const validation = window.TrellisPermissionCore.validatePendingInvitation(acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)), invite, nowMs()); // CHANGE
+        if (!validation.allowed) return { ok: false, reason: validation.reason }; // CHANGE
         if (store.users.some(function (user) { return user.name.toLowerCase() === name.toLowerCase(); })) return { ok: false, reason: "A user with that name already exists." };
         const pending = store.pendingUsers.find(function (entry) { return entry.id === invite.pendingUserId; });
         if (!pending) return { ok: false, reason: "Invite user record is missing." };
@@ -2501,32 +2569,71 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     function canManageInvite(invite) {
         const actor = currentUser();
-        if (!actor || !invite) return false;
-        if (actor.admin) return true;
-        return (invite.scopeCellIds || []).every(function (cellId) {
-            const cell = model.getCell && model.getCell(cellId);
-            return !!cell && canManageAccess(cell);
-        });
+        if (!actor || !invite) return false; // CHANGE
+        if (actor.admin || invite.createdBy === actor.id) return true; // CHANGE: the sender can clean up an invitation after losing grant authority.
+        const snapshot = acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)); // CHANGE
+        return window.TrellisPermissionCore.canManageInvitation(snapshot, actor.id, invite, nowMs()); // CHANGE
+    }
+
+    function saveInviteRevocation(file, revocation) { // NEW: submit through the current file's normal explicit save queue.
+        if (!file?.fileObject?.path || typeof file.save !== "function" ||
+            file.isEditable?.() === false || ui.getCurrentFile?.() !== file) return; // NEW
+        function reportFailure(error) { // NEW
+            if (ui.getCurrentFile?.() !== file || inviteRevocationStatus !== revocation) return; // NEW: ignore feedback from a superseded action or file.
+            const reason = typeof error === "string" ? error : error?.message; // NEW
+            const message = reason ? "Save failed. " + reason : "Could not save the invite revocation."; // NEW
+            if (revocation.diagramId && statusNode) { // NEW: preserve the editor's shared conflict and recovery controls.
+                revocation.saveError = message; // NEW
+                refreshInviteRevocationStatus(); // NEW
+            } else ui.editor?.setStatus?.(message); // NEW
+        }
+        try { // NEW
+            file.save(false, null, reportFailure, undefined, undefined, () => reportFailure("Save was cancelled.")); // NEW
+        } catch (error) { // NEW
+            reportFailure(error); // NEW
+        }
     }
 
     function revokeInvite(inviteId) {
-        const store = expireInvites(readStore());
+        const file = ui.getCurrentFile?.(); // NEW: keep the save bound to the document where the action began.
+        const store = expireInvites(readInvitationStore()); // CHANGE
         const invite = store.invites.find(function (entry) { return entry.id === inviteId; });
         if (!invite || invite.status !== "pending") return { ok: false, reason: "No pending invite was found." };
         if (!canManageInvite(invite)) return { ok: false, reason: "You cannot revoke this invite." };
-        invite.status = "revoked";
-        store.pendingUsers = store.pendingUsers.filter(function (entry) { return entry.id !== invite.pendingUserId; });
-        removeGrantsForUser(invite.pendingUserId, invite.scopeCellIds);
-        writeStore(store);
-        showStatus("Invite revoked for " + invite.email + ".");
+        const revocation = { id: invite.id, email: invite.email, version: invitationVersion(invite), diagramId: diagramSharedPolicy()?.diagramId }; // NEW
+        const previousInternal = graph[INTERNAL_FLAG]; // CHANGE
+        graph[INTERNAL_FLAG] = true; // CHANGE
+        model.beginUpdate(); // CHANGE
+        const edit = activeModelEdit(); // NEW
+        try { // CHANGE
+            invite.status = 'revoked'; // CHANGE
+            store.pendingUsers = store.pendingUsers.filter(entry => entry.id !== invite.pendingUserId); // CHANGE
+            removeGrantsForUser(invite.pendingUserId, invite.scopeCellIds); // CHANGE
+            writeStoreAttribute(store); // CHANGE: publish after the outer edit has passed validation.
+            const change = edit?.changes.at(-1); // NEW: the store attribute is the final native value change.
+            if (change?.cell === metadataCell()) inviteRevocationChanges.set(change, revocation); // NEW
+        } finally { model.endUpdate(); graph[INTERNAL_FLAG] = previousInternal; } // CHANGE
+        const saved = readLocalStore().invites.find(entry => entry.id === inviteId); // NEW
+        if (edit?.__trellisUsersRejected || saved?.status !== "revoked" || invitationVersion(saved) !== revocation.version) { // NEW
+            refreshPanel(); // NEW
+            return { ok: false, reason: edit?.__trellisUsersRejectedReason || "The invitation could not be revoked." }; // NEW
+        }
+        showStatus(revocation.diagramId ? "Invite revoked locally. Awaiting save." : "Invite revoked for " + invite.email + "."); // CHANGE
+        inviteRevocationStatus = revocation; // NEW
+        updateToolbarButton(); // CHANGE
+        refreshPanel(); // CHANGE
+        dispatchUsersStoreChanged(); // CHANGE
+        saveInviteRevocation(file, revocation); // NEW: only a validated edit may trigger persistence.
         return { ok: true };
     }
 
     function resendInvite(inviteId, shareInfo) {
-        const store = expireInvites(readStore());
+        const store = expireInvites(readInvitationStore()); // CHANGE
         const invite = store.invites.find(function (entry) { return entry.id === inviteId; });
         if (!invite || invite.status !== "pending") return { ok: false, reason: "No pending invite was found." };
         if (!canManageInvite(invite)) return { ok: false, reason: "You cannot resend this invite." };
+        const validation = window.TrellisPermissionCore.validatePendingInvitation(acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)), invite, nowMs()); // CHANGE
+        if (!validation.allowed) return { ok: false, reason: validation.reason }; // CHANGE
         const code = makeInviteCode();
         invite.codeSalt = makeId(INVITE_CODE_SALT_PREFIX);
         invite.codeHash = hashInviteCode(code, invite.codeSalt);
@@ -3104,35 +3211,15 @@ Draw.loadPlugin(function (ui) {
         return String(peopleSearchText || "").trim().toLowerCase();
     }
 
-    function activePeopleTypeFilter() {
-        return ["networked", "local"].indexOf(peopleTypeFilter) >= 0 ? peopleTypeFilter : "all";
-    }
-
-    function userIsNetworked(user) {
-        return !!normalizeEmail(user && user.email);
-    }
-
     function userMatchesPeopleSearch(user) {
         const query = activePeopleSearch();
         if (!query) return true;
         return String(user && user.name || "").toLowerCase().indexOf(query) >= 0 || normalizeEmail(user && user.email).indexOf(query) >= 0;
     }
 
-    function userMatchesPeopleFilter(user) {
-        const type = activePeopleTypeFilter();
-        if (type === "networked" && !userIsNetworked(user)) return false;
-        if (type === "local" && userIsNetworked(user)) return false;
-        return userMatchesPeopleSearch(user);
-    }
-
-    function inviteMatchesPeopleFilter(invite) {
-        if (activePeopleTypeFilter() === "local") return false;
+    function inviteMatchesPeopleSearch(invite) { // CHANGE: search invitations by email.
         const query = activePeopleSearch();
         return !query || normalizeEmail(invite && invite.email).indexOf(query) >= 0;
-    }
-
-    function filteredEmptyText(label) {
-        return activePeopleSearch() || activePeopleTypeFilter() !== "all" ? "No " + label.toLowerCase() + " match the current filter." : "None";
     }
 
     function titleCaseScopeType(type) {
@@ -3190,8 +3277,25 @@ Draw.loadPlugin(function (ui) {
     }
 
     function showStatus(message) {
+        inviteRevocationStatus = null; // NEW: other messages supersede the tracked revoke notice.
         if (statusNode) statusNode.textContent = String(message || "");
         else if (ui && typeof ui.alert === "function") ui.alert(String(message || ""));
+    }
+
+    function refreshInviteRevocationStatus() { // NEW: distinguish a saved revoke from one still in the draft.
+        if (!inviteRevocationStatus || !statusNode) return; // NEW
+        const { id, email, version, diagramId, saveError } = inviteRevocationStatus; // CHANGE
+        const policy = diagramSharedPolicy(); // NEW
+        const store = policy ? normalizeStore(policy.store) : readLocalStore(); // NEW
+        const invite = store.invites.find(entry => entry.id === id); // NEW
+        if (diagramId === policy?.diagramId && invite?.status === "revoked" && invitationVersion(invite) === version) { // NEW
+            statusNode.textContent = "Invite revoked for " + email + "."; // NEW
+        } else if (diagramId && diagramId === policy?.diagramId && invite?.status === "pending" &&
+            invitationVersion(invite) === version && applyDraftRevocations(store).invites.find(entry => entry.id === id)?.status === "revoked") { // NEW
+            statusNode.textContent = "Invite revoked locally. Awaiting save." + (saveError ? " " + saveError : ""); // CHANGE
+        } else { // NEW
+            statusNode.textContent = saveError || ""; // CHANGE: a failed save can roll back the local revoke.
+        }
     }
 
     function clientPointFromEvent(evt) {
@@ -3340,6 +3444,7 @@ Draw.loadPlugin(function (ui) {
         if (!result || !result.ok || !result.invite || !result.emailDraft) return { ok: false, reason: "Create or renew an invitation before delivering it." }; // NEW
         const shell = makeAccessDialogShell("Deliver garden invitation", 560); // NEW
         if (!shell || !document.body) return { ok: false, reason: "Invitation saved. Delivery UI is unavailable; use Resend in People & Access to try again." }; // NEW
+        shell.box.dataset.quickstartSurface = "share"; shell.box.dataset.quickstartSession = "delivery"; // NEW
         shell.overlay.classList.add("trellis-invite-delivery-dialog"); // NEW
         shell.box.style.maxHeight = "calc(100vh - 96px)"; // NEW
         shell.box.style.overflow = "auto"; // NEW
@@ -3351,7 +3456,7 @@ Draw.loadPlugin(function (ui) {
             if (evt.key === "Escape") closeAccessDialog(shell.overlay); // NEW
         }); // NEW
         const note = document.createElement("p"); // NEW
-        note.textContent = "Your invitation is pending. Open an email draft or copy the complete invitation below. Closing this view keeps the invitation pending."; // NEW
+        note.textContent = "Closing this dialog keeps the invitation pending."; // CHANGE
         shell.box.appendChild(note); // NEW
         const preview = makeTextArea("Preparing the complete invitation…"); // NEW
         preview.readOnly = true; // NEW
@@ -3361,61 +3466,219 @@ Draw.loadPlugin(function (ui) {
         const status = document.createElement("div"); // NEW
         status.setAttribute("role", "status"); // NEW
         status.style.cssText = "margin-top:8px;line-height:18px;"; // NEW
+        /** Update delivery feedback and clear the previous tone on progress or success. */ // NEW
+        function showDeliveryStatus(message, tone) { // NEW
+            status.style.color = tone === 'error' ? 'var(--trellis-red,#b91c1c)' : tone === 'warning' ? 'var(--trellis-warning,#92400e)' : ''; // NEW
+            status.textContent = message; // NEW
+        } // NEW
         shell.box.appendChild(status); // NEW
+        const identityForm = document.createElement("div"); identityForm.hidden = true; // NEW
+        shell.box.appendChild(identityForm); // NEW
         appendInviteDeliveryHelp(shell.box); // NEW
         const actions = document.createElement("div"); // NEW
         actions.style.cssText = "display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;"; // NEW
-        let draft = null, busy = false, copying = false; // NEW: retries reuse the complete prepared draft and original invite result.
-        const retry = makeButton("Retry Email", deliver, "open", "Retry delivery of this invitation without changing its code."); // NEW
+        const mail = window.trellisInviteMail; // NEW
+        let mailState = null, mailReview = null, mailBusy = false, mailSent = false, mailUncertain = false, mailVersion = 0; // NEW
+        let draft = null, busy = false, copying = false, checkingIdentity = false; // CHANGE: retries reuse the complete prepared draft and original invite result.
+        const retry = makeButton("Open email draft", () => deliver(true), "open", "Open a draft of this invitation without changing its code."); // CHANGE
+        const retryPreparation = makeButton("Retry preparation", () => deliver(false), "open"); retryPreparation.hidden = true; // NEW
         const copy = makeButton("Copy Invitation", copyInvitation, "add", "Copy the recipient, subject, and complete invitation to paste into an email."); // NEW
         const done = makeButton("Done", function () { closeAccessDialog(shell.overlay); }, "close", "Close this view and keep the invitation pending."); // NEW
-        [retry, copy, done].forEach(function (button) { actions.appendChild(button); }); // NEW
+        copy.setAttribute("data-trellis-quickstart", "share-delivery"); done.setAttribute("data-trellis-quickstart", "mode-close"); // NEW
+        const signIn = makeButton("Sign in to use Gmail", showIdentityLogin, "open"); // NEW
+        const connect = makeButton("Connect Gmail", connectMail, "open"); // NEW
+        const disconnect = makeButton("Disconnect Gmail", disconnectMail, "neutral"); // NEW
+        const send = makeButton("Send invitation", sendMail, "add"); // NEW
+        signIn.hidden = connect.hidden = disconnect.hidden = send.hidden = true; // CHANGE
+        [signIn, connect, send, retryPreparation, retry, copy, disconnect, done].forEach(function (button) { actions.appendChild(button); }); // CHANGE
         shell.box.appendChild(actions); // NEW
         document.body.appendChild(shell.overlay); // NEW
         setTimeout(function () { if (shell.overlay.isConnected) done.focus(); }, 0); // NEW: follow queued editor focus restoration, never focus after closure.
-        void deliver(); // NEW: show the retained view before preparing or launching anything.
+        const stopIdentityStatus = mail && window.trellisIdentity?.onStatus?.(identityChanged); // CHANGE
+        shell.overlay.__trellisOnClose = () => { stopIdentityStatus?.(); if (mailState?.enabled) void mail.clear().catch(() => {}); }; // NEW
+        void initializeDelivery(); // CHANGE: prepare the view before handing off or offering a send.
         return { ok: true }; // NEW
 
+        /** Keep the visible review aligned with the message the main process can send. */ // NEW
+        function showDraft() { // NEW
+            const value = mailReview || draft; // NEW
+            preview.value = value ? (mailReview ? 'From: ' + value.from + '\n' : '') + 'To: ' + value.to + '\nSubject: ' + value.subject + (mailReview ? '\nAttachment: ' + value.attachment : '') + '\n\n' + value.body : ''; // NEW
+        } // NEW
+        function updateMailControls() { // NEW
+            if (!mailState?.enabled) return; // NEW
+            signIn.hidden = mailState.state !== 'locked' || !identityForm.hidden || !window.TrellisGardenHome?.mountIdentityLogin; // NEW
+            const connected = mailState.state === 'connected', reconnect = mailState.state === 'reconnect'; // NEW
+            connect.hidden = connected || !['disconnected', 'reconnect'].includes(mailState.state); // NEW
+            connect.textContent = reconnect ? 'Reconnect Gmail' : 'Connect Gmail'; // NEW
+            disconnect.hidden = !connected && !reconnect; // NEW
+            send.hidden = !connected || mailSent; // NEW
+            send.textContent = mailReview ? 'Send invitation' : 'Review invitation'; // NEW
+            signIn.disabled = checkingIdentity; // NEW
+            connect.disabled = mailBusy || busy || checkingIdentity || !draft; // CHANGE
+            disconnect.disabled = mailBusy || busy || checkingIdentity; // CHANGE
+            send.disabled = mailBusy || busy || checkingIdentity || !draft; // CHANGE
+        } // NEW
+        async function refreshMailStatus(version = mailVersion) { // NEW
+            const current = await mail?.status().catch(() => null); // NEW
+            if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+            if (current) mailState = current; // NEW
+            updateMailControls(); // NEW
+        } // NEW
+        async function initializeDelivery() { // NEW
+            if (mail) await refreshMailStatus(); // NEW
+            await deliver(false); // CHANGE: mail apps open only from the manual draft button.
+        } // NEW
+        function invitationForMail() { // NEW
+            return { generation: mailState.generation, shareId: window.Trellis?.sharing?.getInfo?.()?.shareId, inviteId: result.invite.id, code: result.code }; // NEW
+        } // NEW
+        async function reviewMail(version) { // CHANGE
+            if (!draft || mailSent) return; // CHANGE
+            if (!mailState?.enabled || ['locked', 'unavailable'].includes(mailState.state)) { // NEW
+                showDeliveryStatus(!mailState?.enabled ? 'Gmail delivery is unavailable in this build. Open an email draft or copy the invitation.' // NEW
+                    : mailState.state === 'locked' ? 'Sign in to your Trellis identity to connect Gmail.' // NEW
+                    : 'Secure credential storage is unavailable. Open an email draft or copy the invitation.', mailState?.state === 'locked' ? undefined : 'warning'); // NEW
+                return; // NEW
+            } // NEW
+            const review = await mail.prepare(invitationForMail()); // CHANGE
+            if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+            if (!review && mailState.state === 'connected') await refreshMailStatus(version); // NEW: the remembered connection may have changed after the status read.
+            if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+            mailReview = review; showDraft(); // NEW
+            showDeliveryStatus(mailUncertain ? 'Check Gmail Sent before sending this invitation again. The previous send could not be confirmed.' // CHANGE
+                : review ? 'Review the invitation and attachment, then choose Send invitation.' // NEW
+                : mailState.state === 'reconnect' ? 'Reconnect Gmail to send this invitation.' : 'Connect Gmail to send this invitation from Trellis.', mailUncertain ? 'warning' : undefined); // NEW
+        } // NEW
+        /** Return from identity sign-in to the same saved invitation and refresh its authorization. */ // NEW
+        async function identityChanged({ session }) { // NEW
+            if (!shell.overlay.isConnected || !mailState?.enabled || session?.generation === mailState.generation) return; // NEW
+            const version = ++mailVersion; // NEW
+            checkingIdentity = true; // NEW
+            mailReview = null; mailState = { enabled: true, state: 'locked', generation: session?.generation }; // NEW
+            identityForm.hidden = true; identityForm.replaceChildren(); // NEW
+            showDraft(); updateMailControls(); // NEW
+            try { // NEW
+                await refreshMailStatus(version); // NEW
+                if (!draft || !shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                if (session) { // NEW
+                    await window.Trellis?.sharing?.validateInvite?.(result); // NEW: rebind the watched project after the identity session changes.
+                    if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                } // NEW
+                await reviewMail(version); // NEW
+            } catch (error) { // NEW
+                if (shell.overlay.isConnected && version === mailVersion) showDeliveryStatus(error.message, 'error'); // CHANGE
+            } finally { if (shell.overlay.isConnected && version === mailVersion) { checkingIdentity = false; updateMailControls(); } } // CHANGE
+        } // NEW
+        async function showIdentityLogin() { // NEW
+            if (!identityForm.hidden || !shell.overlay.isConnected) return; // NEW
+            const version = mailVersion; // NEW
+            identityForm.hidden = false; identityForm.textContent = 'Loading Trellis identities…'; updateMailControls(); // NEW
+            try { // NEW
+                const data = await window.trellisIdentity.list(); // NEW
+                if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                if (data.session) { await identityChanged(data); return; } // NEW
+                identityForm.replaceChildren(); // NEW
+                window.TrellisGardenHome.mountIdentityLogin(identityForm, data.identities, { // NEW
+                    onCancel() { identityForm.hidden = true; identityForm.replaceChildren(); updateMailControls(); signIn.focus(); }, // NEW
+                    onSuccess(value) { void identityChanged(value); } // NEW
+                }); // NEW
+            } catch (error) { // NEW
+                if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                identityForm.hidden = true; identityForm.replaceChildren(); updateMailControls(); // NEW
+                showDeliveryStatus(error.message, 'error'); // NEW
+            } // NEW
+        } // NEW
+        /** Keep network operations serialized and ignore responses from a replaced identity. */ // NEW
+        async function withMail(operation) { // NEW
+            if (busy || mailBusy || checkingIdentity || !shell.overlay.isConnected) return; // CHANGE
+            if ([connect, disconnect, send].includes(document.activeElement)) preview.focus(); // NEW
+            const version = mailVersion; // NEW
+            mailBusy = true; updateMailControls(); // NEW
+            try { await operation(version); } // NEW
+            catch (error) { if (shell.overlay.isConnected && version === mailVersion) showDeliveryStatus(error.message + ' You can also open an email draft or copy the invitation.', 'error'); } // NEW
+            finally { mailBusy = false; if (shell.overlay.isConnected) updateMailControls(); } // NEW
+        } // NEW
+        function connectMail() { // NEW
+            return withMail(async version => { // NEW
+                showDeliveryStatus('Complete Gmail sign-in and consent in your browser, then return to Trellis.'); // NEW
+                const connection = await mail.connect(invitationForMail()); // CHANGE
+                if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                mailState = connection; // NEW
+                showDeliveryStatus('Gmail connected as ' + connection.email + '.'); // NEW
+                await reviewMail(version); // NEW
+            }); // NEW
+        } // NEW
+        function disconnectMail() { // NEW
+            return withMail(async version => { // NEW
+                const connection = await mail.disconnect({ generation: mailState.generation }); // NEW
+                if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                mailState = connection; mailReview = null; showDraft(); // NEW
+                showDeliveryStatus(connection.revoked ? 'Gmail disconnected.' : 'Gmail disconnected on this computer. You can remove any remaining grant in your Google Account.', connection.revoked ? undefined : 'warning'); // NEW
+            }); // NEW
+        } // NEW
+        function sendMail() { // NEW
+            return withMail(async version => { // NEW
+                if (!mailReview) { await reviewMail(version); return; } // NEW
+                showDeliveryStatus('Submitting invitation to Gmail…'); // NEW
+                const outcome = await mail.send({ generation: mailState.generation, id: mailReview.id }); // NEW
+                if (!shell.overlay.isConnected || version !== mailVersion) return; // NEW
+                mailSent = outcome.state === 'sent'; mailUncertain = outcome.state === 'unknown'; // NEW
+                if (!mailSent) { mailReview = null; showDraft(); } // NEW
+                if (outcome.state === 'reconnect') { // NEW
+                    await refreshMailStatus(version); // NEW
+                    if (shell.overlay.isConnected && version === mailVersion) showDeliveryStatus('Gmail authorization expired. Reconnect Gmail or use an email draft.', 'error'); // NEW
+                } else showDeliveryStatus(mailSent ? 'Invitation submitted to Gmail for delivery.' : 'The send status is unknown. Check Gmail Sent before retrying.', mailSent ? undefined : 'warning'); // NEW
+            }); // NEW
+        } // NEW
+
         /** Serialize preparation and launching; cache only a completely prepared message. */ // NEW
-        async function deliver() { // NEW
+        async function deliver(launch) { // CHANGE
             if (busy || !shell.overlay.isConnected) return; // NEW
-            if (document.activeElement === retry) preview.focus(); // NEW: disabling a focused native button otherwise moves keyboard input outside the dialog.
+            if (document.activeElement === retry || document.activeElement === retryPreparation) preview.focus(); // CHANGE: keep keyboard input inside the dialog during preparation.
             busy = true; retry.disabled = true; copy.disabled = true; // NEW
+            retryPreparation.disabled = true; // NEW
+            updateMailControls(); // NEW
             const started = Date.now(); let stage = 'queued'; // NEW
             function progress(value) { // NEW
                 stage = value; // NEW
                 if (!shell.overlay.isConnected) return; // NEW
                 const seconds = Math.floor((Date.now() - started) / 1000); // NEW
                 const slow = seconds >= 5 ? ' Taking longer than usual (' + seconds + ' seconds). Still working.' : ''; // NEW
-                status.textContent = stage.charAt(0).toUpperCase() + stage.slice(1) + '…' + slow; // NEW
+                showDeliveryStatus(stage.charAt(0).toUpperCase() + stage.slice(1) + '…' + slow); // NEW
             } // NEW
             const slowTimer = window.setInterval(() => { if (!shell.overlay.isConnected) window.clearInterval(slowTimer); else if (Date.now() - started >= 5000) progress(stage); }, 1000); // NEW
             try { // NEW
                 if (draft) { // NEW: a retained message must still refer to an active, unchanged invitation.
-                    try { await window.Trellis?.sharing?.validateInvite?.(result); } catch (err) { draft = null; preview.value = ''; throw err; } // NEW
+                    try { await window.Trellis?.sharing?.validateInvite?.(result); } catch (err) { draft = mailReview = null; showDraft(); throw err; } // CHANGE
                     if (!shell.overlay.isConnected) return; // NEW
                 } // NEW
                 if (!draft) { // NEW
-                    status.textContent = "Preparing the complete invitation…"; // NEW
+                    showDeliveryStatus("Preparing the complete invitation…"); // NEW
                     const sharing = window.Trellis && window.Trellis.sharing; // NEW
                     if (sharing?.getInfo?.()?.capabilities?.peerProposals === false) throw new Error('Peer synchronization is unavailable until coordinator qualification is complete. The invitation has not been sent.'); // NEW: delivery cannot advertise an incomplete joining workflow.
                     const prepared = sharing ? await sharing.prepareInvite(result, { onProgress: progress }) : result.emailDraft; // NEW: preserve legacy delivery without the sharing plugin.
                     if (!shell.overlay.isConnected) return; // NEW
-                    if (!prepared || !prepared.to || !prepared.body) throw new Error("The complete invitation could not be prepared. Choose Retry Email."); // NEW
-                    draft = prepared; // NEW: retain its full setup block without regenerating the invite code.
-                    preview.value = "To: " + draft.to + "\nSubject: " + draft.subject + "\n\n" + draft.body; // NEW
+                    if (!prepared || !prepared.to || !prepared.body) throw new Error("The complete invitation could not be prepared."); // CHANGE
+                    draft = prepared; retryPreparation.hidden = true; // CHANGE: retain its full setup block without regenerating the invite code.
+                    showDraft(); // CHANGE
+                } // NEW
+                if (!launch) { // NEW
+                    await reviewMail(mailVersion); // CHANGE
+                    return; // NEW
                 } // NEW
                 const bridge = window.trellisShare; // NEW
                 if (!bridge || typeof bridge.openEmailDraft !== "function") throw new Error("Email bridge unavailable. Use Copy Invitation to send this invitation manually."); // NEW
                 progress("requesting email"); copy.disabled = false; // CHANGE: copying remains available while the external handler is pending.
                 const launched = await bridge.openEmailDraft(draft); // NEW
                 if (!shell.overlay.isConnected) return; // NEW
-                status.textContent = launched && launched.ok === true ? "Email request handed to your mail app. Review and send the draft there." : ((launched && launched.reason) || "Your mail app could not be opened. See Email didn’t open? or use Copy Invitation."); // NEW
+                showDeliveryStatus(launched?.ok === true ? "Email request handed to your mail app. Review and send the draft there." : (launched?.reason || "Your mail app could not be opened. See Email didn’t open? or use Copy Invitation."), launched?.ok === true ? undefined : "error"); // NEW
             } catch (err) { // NEW
-                if (shell.overlay.isConnected) status.textContent = (err && err.message ? err.message : "Email delivery failed.") + (draft ? " See Email didn’t open? or use Copy Invitation." : " Choose Retry Email to prepare the same invitation again."); // NEW
+                if (shell.overlay.isConnected) { // CHANGE
+                    retryPreparation.hidden = !!draft; // NEW
+                    showDeliveryStatus((err && err.message ? err.message : "Email delivery failed.") + (draft ? " Use Open email draft or Copy Invitation." : " Choose Retry preparation to prepare the same invitation again."), "error"); // CHANGE
+                } // NEW
             } finally { // NEW
                 window.clearInterval(slowTimer); busy = false; // CHANGE
-                if (shell.overlay.isConnected) { retry.disabled = false; copy.disabled = copying || !draft; } // NEW
+                if (shell.overlay.isConnected) { retry.disabled = retryPreparation.disabled = false; copy.disabled = copying || !draft; updateMailControls(); } // CHANGE
             } // NEW
         } // NEW
 
@@ -3425,14 +3688,14 @@ Draw.loadPlugin(function (ui) {
             if (document.activeElement === copy) preview.focus(); // NEW: keep Escape and copy shortcuts inside the dialog while buttons are disabled.
             copying = true; copy.disabled = true; // CHANGE
             try { // NEW
-                try { await window.Trellis?.sharing?.validateInvite?.(result); } catch (err) { draft = null; preview.value = ''; status.textContent = err.message; return; } // NEW
+                try { await window.Trellis?.sharing?.validateInvite?.(result); } catch (err) { draft = mailReview = null; showDraft(); updateMailControls(); showDeliveryStatus(err.message, "error"); return; } // CHANGE
                 if (!shell.overlay.isConnected) return; // NEW
                 await window.navigator.clipboard.writeText(preview.value); // NEW
-                if (shell.overlay.isConnected) status.textContent = "Invitation copied. Paste it into a new email, review it, and send it."; // NEW
+                if (shell.overlay.isConnected) showDeliveryStatus("Invitation copied. Paste it into a new email, review it, and send it."); // NEW
             } catch (_) { // NEW
                 if (shell.overlay.isConnected) { // NEW
                     preview.focus(); preview.select(); // NEW
-                    status.textContent = "Automatic copy was unavailable. The complete invitation is selected; press Ctrl+C (Command+C on Mac), then paste it into a new email."; // NEW
+                    showDeliveryStatus("Automatic copy was unavailable. The complete invitation is selected; press Ctrl+C (Command+C on Mac), then paste it into a new email.", "error"); // NEW
                 } // NEW
             } finally { // NEW
                 copying = false; // CHANGE
@@ -3737,6 +4000,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     let loginRestoration = Promise.resolve(); // NEW: opening waits for the normal login gate without requiring authentication.
     function handleDiagramOpened() {
+        if (inviteRevocationStatus) showStatus(""); // NEW: clear revoke feedback when switching diagrams.
         currentUserId = ""; authenticatedUserId = ""; // CHANGE: file changes clear both session and linking proof.
         const finish = function () { if (!isLoggedIn()) restoreRememberedLogin(); updateToolbarButton(); applyAuthGateIfNeeded(); }; // NEW
         if (window.trellisIdentity) { loginRestoration = restorePortableLogin().then(finish, finish); } // CHANGE
@@ -3817,7 +4081,16 @@ Draw.loadPlugin(function (ui) {
         selectionListenerInstalled = true;
         const selectionModel = graph.getSelectionModel && graph.getSelectionModel();
         if (selectionModel && selectionModel.addListener) selectionModel.addListener(mxEvent.CHANGE, refreshPanel);
-        if (model && model.addListener) model.addListener(mxEvent.CHANGE, function () { setTimeout(refreshPanel, 0); });
+        if (model && model.addListener) model.addListener(mxEvent.CHANGE, queuePanelRefresh); // CHANGE
+    }
+
+    function queuePanelRefresh() { // NEW: wait until the native edit or shared patch has settled.
+        if (!panel || panelRefreshQueued) return; // NEW
+        panelRefreshQueued = true; // NEW
+        setTimeout(function () { // NEW
+            panelRefreshQueued = false; // NEW
+            refreshPanel(); // NEW
+        }, 0); // NEW
     }
 
     function clearNode(node) {
@@ -3826,30 +4099,13 @@ Draw.loadPlugin(function (ui) {
 
     function ensurePeopleFilterControls() {
         if (!peopleFilterNode || peopleSearchInput) return;
-        const row = document.createElement("div");
-        row.style.cssText = "display:grid;grid-template-columns:minmax(130px,1fr) 116px;gap:6px;align-items:center;";
         peopleSearchInput = makeInput("search", "Search name or email");
         peopleSearchInput.value = peopleSearchText;
         peopleSearchInput.addEventListener("input", function () {
             peopleSearchText = peopleSearchInput.value || "";
             refreshPanel();
         });
-        peopleTypeFilterSelect = document.createElement("select");
-        peopleTypeFilterSelect.style.cssText = "box-sizing:border-box;width:100%;padding:4px 6px;font:12px Arial,sans-serif;";
-        [["all", "All"], ["networked", "Networked"], ["local", "Local"]].forEach(function (entry) {
-            const option = document.createElement("option");
-            option.value = entry[0];
-            option.textContent = entry[1];
-            peopleTypeFilterSelect.appendChild(option);
-        });
-        peopleTypeFilterSelect.value = activePeopleTypeFilter();
-        peopleTypeFilterSelect.addEventListener("change", function () {
-            peopleTypeFilter = peopleTypeFilterSelect.value;
-            refreshPanel();
-        });
-        row.appendChild(peopleSearchInput);
-        row.appendChild(peopleTypeFilterSelect);
-        peopleFilterNode.appendChild(row);
+        peopleFilterNode.appendChild(peopleSearchInput); // CHANGE: search is the sole roster filter.
     }
 
     function refreshPeopleFilterControls() {
@@ -3857,7 +4113,6 @@ Draw.loadPlugin(function (ui) {
         ensurePeopleFilterControls();
         peopleFilterNode.style.display = isEnabled() && isLoggedIn() ? "" : "none";
         if (peopleSearchInput && peopleSearchInput.value !== peopleSearchText) peopleSearchInput.value = peopleSearchText;
-        if (peopleTypeFilterSelect && peopleTypeFilterSelect.value !== activePeopleTypeFilter()) peopleTypeFilterSelect.value = activePeopleTypeFilter();
     }
 
     function appendLoginSection(parent) {
@@ -3923,7 +4178,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendPendingInvites(parent) {
         if (!isEnabled() || !isLoggedIn()) return;
-        const invites = listPendingInvites().filter(inviteMatchesPeopleFilter);
+        const invites = listPendingInvites().filter(inviteMatchesPeopleSearch); // CHANGE
         if (!invites.length) return;
         const box = document.createElement("div");
         box.style.cssText = "border-top:1px solid var(--trellis-surface-border,#E5E7EB);padding-top:8px;margin-top:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -4043,6 +4298,26 @@ Draw.loadPlugin(function (ui) {
         host.appendChild(controls); // NEW
     } // NEW
 
+    /** Keep the opt-in on a personal Gardener grant and preserve its other explicit permissions. */ // CHANGE
+    function appendCoordinationGrant(host, garden, userId, grant) { // CHANGE
+        if (!grant || grant.derived || grant.preset !== 'gardener' || !canManageGardenCoordination(garden)) return; // CHANGE
+        const capability = window.TrellisPermissionCore.COORDINATE; // CHANGE
+        const label = document.createElement('label'), input = document.createElement('input'); // CHANGE
+        label.style.cssText = 'display:block;padding:4px 0;font-size:12px;'; // CHANGE
+        label.title = 'An approved computer can coordinate the whole project during handoff or takeover.'; // CHANGE
+        input.type = 'checkbox'; input.checked = grant.capabilities.includes(capability); // CHANGE
+        input.addEventListener('change', () => { // CHANGE
+            const current = gardenGrantForUser(garden, userId); // CHANGE
+            if (current?.preset !== 'gardener') { refreshPanel(); return; } // CHANGE
+            const capabilities = current.capabilities.filter(cap => cap !== capability); // CHANGE
+            if (input.checked) capabilities.push(capability); // CHANGE
+            const result = setScopeGrant(garden, { userId, preset: current.preset, capabilities }); // CHANGE
+            if (!result.ok) { input.checked = current.capabilities.includes(capability); showStatus(result.reason); } // CHANGE
+        }); // CHANGE
+        label.append(input, document.createTextNode('Allow this person’s computer to coordinate collaboration')); // CHANGE
+        host.appendChild(label); // CHANGE
+    } // CHANGE
+
     function gardenAccessMatchesSearch(garden) {
         const query = String(gardenAccessSearchText || "").trim().toLowerCase();
         if (!query) return true;
@@ -4135,6 +4410,7 @@ Draw.loadPlugin(function (ui) {
             });
             popover.appendChild(accessRow);
             if (grant) appendExchangeGrants(popover, garden, user.id, grant); // NEW
+            appendCoordinationGrant(popover, garden, user.id, grant); // CHANGE
         });
         if (!visibleGardens.length) {
             const empty = document.createElement("div");
@@ -4148,27 +4424,6 @@ Draw.loadPlugin(function (ui) {
         setTimeout(function () { if (search && typeof search.focus === "function") search.focus(); }, 0);
     }
 
-    function appendUserGroup(parent, titleText, users) {
-        const group = document.createElement("div");
-        group.className = "trellis-users-user-group";
-        group.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-        group.setAttribute("data-trellis-users-group", titleText);
-        group.style.cssText = "margin-top:8px;";
-        const title = document.createElement("div");
-        title.textContent = titleText;
-        title.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#111827);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        group.appendChild(title);
-        if (users.length) users.forEach(function (user) { appendAdminUserRow(group, user); });
-        else {
-            const empty = document.createElement("div");
-            empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:3px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-            empty.textContent = filteredEmptyText(titleText);
-            group.appendChild(empty);
-        }
-        parent.appendChild(group);
-        return group;
-    }
-
     function appendAdminRoster(parent) {
         if (!isEnabled() || !isAdmin()) return;
         const box = document.createElement("div");
@@ -4179,10 +4434,13 @@ Draw.loadPlugin(function (ui) {
         title.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
         title.style.fontWeight = "700";
         box.appendChild(title);
-        const users = listUsers().filter(userMatchesPeopleFilter);
-        if (activePeopleTypeFilter() !== "local") appendUserGroup(box, "Networked users", users.filter(userIsNetworked));
-        if (activePeopleTypeFilter() !== "networked") {
-            appendUserGroup(box, "Local users", users.filter(function (user) { return !userIsNetworked(user); })); // CHANGE: retain existing local accounts without offering account creation.
+        const users = listUsers().filter(userMatchesPeopleSearch); // CHANGE: render all existing accounts in store order.
+        if (users.length) users.forEach(function (user) { appendAdminUserRow(box, user); }); // CHANGE
+        else { // CHANGE
+            const empty = document.createElement("div"); // CHANGE
+            empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:3px 0;"; // CHANGE
+            empty.textContent = activePeopleSearch() ? "No users match the current filter." : "None"; // CHANGE
+            box.appendChild(empty); // CHANGE
         }
         parent.appendChild(box);
     }
@@ -4352,6 +4610,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function closeAccessDialog(dialog) {
+        dialog?.__trellisOnClose?.(); // NEW: dismissing a Gmail delivery view cancels pending consent and discards its review.
         if (dialog && dialog.parentNode) dialog.parentNode.removeChild(dialog);
     }
 
@@ -4377,7 +4636,7 @@ Draw.loadPlugin(function (ui) {
         const note = makeTextArea("Optional note");
         note.value = currentRequest && currentRequest.status === "pending" ? currentRequest.note : "";
         const status = document.createElement("div");
-        status.style.cssText = "min-height:18px;color:var(--trellis-surface-muted,#4B5563);margin:8px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        status.style.cssText = "min-height:18px;color:var(--trellis-red,#b91c1c);margin:8px 0;"; // CHANGE: this status only reports access errors.
         const actions = document.createElement("div");
         actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
         actions.appendChild(makeButton("Cancel", function () { closeAccessDialog(shell.overlay); }, "close")); // CHANGE: access-request cancellation uses the red outline.
@@ -4475,7 +4734,7 @@ Draw.loadPlugin(function (ui) {
                     const preset = makePresetSelect(request.requestedPreset, function () { });
                     const decisionNote = makeTextArea("Optional response note");
                     const status = document.createElement("div");
-                    status.style.cssText = "min-height:16px;color:var(--trellis-surface-muted,#4B5563);margin-top:6px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                    status.style.cssText = "min-height:16px;color:var(--trellis-red,#b91c1c);margin-top:6px;"; // CHANGE: this status only reports access errors.
                     const actions = document.createElement("div");
                     actions.style.cssText = "display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:start;";
                     actions.appendChild(preset);
@@ -4684,8 +4943,8 @@ Draw.loadPlugin(function (ui) {
             box.appendChild(inherited);
         }
         const grantUsers = listUsers().filter(function (user) { return !user.admin && !user.disabled; });
-        const visibleGrantUsers = grantUsers.filter(userMatchesPeopleFilter);
-        const hiddenGrantCount = grantUsers.filter(function (user) { return summary.directUserIds.indexOf(user.id) >= 0 && !userMatchesPeopleFilter(user); }).length;
+        const visibleGrantUsers = grantUsers.filter(userMatchesPeopleSearch); // CHANGE
+        const hiddenGrantCount = grantUsers.filter(function (user) { return summary.directUserIds.indexOf(user.id) >= 0 && !userMatchesPeopleSearch(user); }).length; // CHANGE
         if (hiddenGrantCount) {
             const hidden = document.createElement("div");
             hidden.style.cssText = "color:var(--trellis-warning,#92400E);background:var(--trellis-warning-soft,#FFFBEB);border:1px solid #FDE68A;border-radius:3px;padding:4px 6px;margin:6px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -4722,7 +4981,11 @@ Draw.loadPlugin(function (ui) {
             presetSelect.disabled = teamDerived; // NEW
             presetSelect.title = teamDerived ? "Team-derived access is edited from team permission mode." : ""; // NEW
             head.appendChild(presetSelect); // CHANGE
-            if (directlyGranted) appendExchangeGrants(row, cell, user.id, getScopeGrants(cell).find(grant => grant.userId === user.id)); // NEW
+            if (directlyGranted) { // CHANGE
+                const grant = getScopeGrants(cell).find(grant => grant.userId === user.id && !grant.derived); // CHANGE
+                appendExchangeGrants(row, cell, user.id, grant); // CHANGE
+                appendCoordinationGrant(row, cell, user.id, grant); // CHANGE
+            } // CHANGE
             const actionButton = makeButton(directlyGranted ? "Remove" : (teamDerived ? "Team" : "Apply"), function () { // CHANGE
                 if (teamDerived) { showStatus("Team-derived access is edited from team permission mode."); return; } // NEW
                 const result = directlyGranted ? removeScopeGrant(cell, user.id) : setScopeGrant(cell, { userId: user.id, preset: grant.preset || "visitor" });
@@ -5170,6 +5433,7 @@ Draw.loadPlugin(function (ui) {
 
     function refreshPanel() {
         if (!panel || !rosterNode || !accessNode) return;
+        refreshInviteRevocationStatus(); // NEW
         refreshPeopleFilterControls();
         clearNode(rosterNode);
         clearNode(accessNode);
@@ -5271,6 +5535,7 @@ Draw.loadPlugin(function (ui) {
             if (currentUserId && !currentUser()) { currentUserId = ""; forgetRememberedLogin(); } // CHANGE: an invitation proven in this window remains authenticated until its saved account reaches shared policy.
             updateToolbarButton();
             applyAuthGateIfNeeded();
+            queuePanelRefresh(); // NEW: adopted policy can change invites without a model notification.
             if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent("trellisUsersSessionChanged"));
         },
         isLoggedIn,
@@ -5337,6 +5602,7 @@ Draw.loadPlugin(function (ui) {
         listRoleCards,
         getUserRoleCard,
         setUserRoleCard,
+        seedStarterAdminRole, // NEW
         setAccess,
         setOwner,
         stampCreatedOwner,

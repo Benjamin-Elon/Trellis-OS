@@ -132,7 +132,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const cityList = await cities().then(result => result.cities).catch(() => null); // CHANGE
         const referenceRecords = await verifiedRecords(session.identityId, path.join(identities.metadataRoot(session.identityId), 'reference-city'), [], current); // NEW
         const reference = cityRecord(referenceRecords.filter(record => record.payload.kind === 'reference-city').at(-1)?.payload.city); // CHANGE
-        const result = [];
+        const result = [], accessRemovedDiagramIds = []; // CHANGE: confirmed denials are distinct from missing or unreadable projects.
         if (input.diagramId !== undefined) safe(input.diagramId); // NEW
         for (const entry of entries.filter(entry => input.diagramId === undefined || entry.diagramId === input.diagramId)) {
             const retirement = projectLifecycle(retirements, entry.diagramId); // CHANGE
@@ -163,7 +163,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                     summaries.set(summaryKey, summary); // NEW: durable publication belongs to background maintenance.
                 } // NEW
             } catch (error) { metadataError = error.message; } // CHANGE
-            if (!source?.departing && (summary?.accessible === false || local?.state === 'revoked')) continue; // CHANGE: a pending departure remains visible until its signed acknowledgement.
+            if (!source?.departing && (summary?.accessible === false || local?.revoked || local?.state === 'revoked')) { if (local?.revoked || local?.state === 'revoked' || diagram && !metadataError) accessRemovedDiagramIds.push(entry.diagramId); continue; } // CHANGE: stale summaries and failed reads alone cannot confirm revocation.
             const classification = summary?.classification || (entry.shared ? 'shared' : 'private'); // NEW
             const transport = source?.legacy ? legacy : daemon; // CHANGE
             const descriptor = await transport?.libraryDescriptor(entry.shareId).catch(() => entry); // NEW: current approved devices supersede an older catalog descriptor.
@@ -176,23 +176,42 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         }
         if (identities.session()?.identityId !== session.identityId || identities.session()?.generation !== session.generation) throw new Error('The active identity changed while listing projects.'); // NEW
         result.sort((a, b) => a.name.localeCompare(b.name) || a.diagramId.localeCompare(b.diagramId));
-        return { ok: true, gardens: result, errors }; // CHANGE
+        return { ok: true, gardens: result, errors, accessRemovedDiagramIds }; // CHANGE
     }
     /** Prepare a registered selected garden before the renderer reads its mutable local projection. */ // NEW
     async function prepareOpen(input = {}, _callerId, observation = {}) { // NEW
-        const session = identities.session(); if (!session) return { ok: true, path: input.path }; // CHANGE: standalone Browse remains available while signed out.
+        const session = identities.session(); if (!session) { if (input.diagramId) throw new Error('Log in before opening a library project.'); return { ok: true, path: input.path }; } // CHANGE: cached managed selections cannot fall through to standalone Browse.
+        if (input.diagramId !== undefined) safe(input.diagramId); // NEW
         const entries = await catalog(session.identityId, [], undefined, true); // NEW
+        const removed = diagramId => ({ ok: false, code: 'PROJECT_ACCESS_REMOVED', diagramId, reason: 'Your access to this garden project was removed.' }); // NEW
         for (const legacy of [false, true]) { // NEW
             const daemon = legacy ? await legacyService() : await identities.transport(session.identityId); // NEW
-            const local = (await daemon.listCanvases()).find(row => row.path && [row.path, ...(row.previousPaths || [])].some(filename => path.resolve(filename) === path.resolve(String(input.path || '')))); // NEW
+            const registered = await daemon.listCanvases(), selected = input.diagramId ? entries.find(item => item.diagramId === input.diagramId) : null; // NEW
+            const replacement = selected && registered.find(row => !row.localOnly && row.available && row.diagramId === selected.diagramId && row.replacesShareId === selected.shareId && SYNC_PROTOCOL.supportedGardens.includes(row.protocolVersion)); // NEW
+            const local = input.diagramId ? replacement || registered.find(row => !row.localOnly && row.diagramId === input.diagramId && row.shareId === selected?.shareId) : registered.find(row => row.path && [row.path, ...(row.previousPaths || [])].some(filename => path.resolve(filename) === path.resolve(String(input.path || '')))); // CHANGE: prefer the catalog's current registration or its approved coordinator replacement, not an older row with the same diagram ID.
             if (!local || local.localOnly) continue; // NEW
-            const entry = entries.find(item => item.shareId === local.shareId); // CHANGE
+            const entry = entries.find(item => item.shareId === local.shareId || replacement === local && item === selected); // CHANGE
             if (!entry) throw new Error('The garden is not in this identity library.'); // CHANGE
             await lifecycle.assertActive(session.identityId, local.diagramId); // NEW
-            const result = await daemon.prepareCanvas({ shareId: local.shareId, onProgress: observation.onProgress, signal: observation.signal }); // CHANGE
             if (identities.session()?.generation !== session.generation || identities.session()?.identityId !== session.identityId) throw new Error('The active identity changed while checking this garden.'); // NEW
-            return { ...result, starterPending: entry.starterPending === true }; // CHANGE
+            if (local.revoked || local.state === 'revoked') return removed(local.diagramId); // NEW
+            let result; // NEW
+            try { result = await daemon.prepareCanvas({ shareId: local.shareId, onProgress: observation.onProgress, signal: observation.signal }); } // CHANGE
+            catch (error) { // NEW: preparation can discover revocation while reconstructing the selected project.
+                const latest = (await daemon.listCanvases()).find(row => row.shareId === local.shareId); // NEW
+                if (identities.session()?.generation === session.generation && identities.session()?.identityId === session.identityId && (latest?.revoked || latest?.state === 'revoked')) return removed(local.diagramId); // NEW
+                throw error; // NEW
+            } // NEW
+            if (identities.session()?.generation !== session.generation || identities.session()?.identityId !== session.identityId) throw new Error('The active identity changed while checking this garden.'); // NEW
+            const latest = (await daemon.listCanvases()).find(row => row.shareId === local.shareId); // NEW
+            if (identities.session()?.generation !== session.generation || identities.session()?.identityId !== session.identityId) throw new Error('The active identity changed while checking this garden.'); // NEW
+            if (latest?.revoked || latest?.state === 'revoked') return removed(local.diagramId); // NEW
+            const summary = projectSummary(inspectDiagram(await readBounded(result.path, LIMITS.diagram)), [], true, Date.now(), entry.workerId); // NEW: selected-project verification must classify the identity's current canvas access.
+            if (identities.session()?.generation !== session.generation || identities.session()?.identityId !== session.identityId) throw new Error('The active identity changed while checking this garden.'); // NEW
+            if (summary.accessible === false) return removed(local.diagramId); // NEW
+            return { ...result, diagramId: entry.diagramId, managed: true, starterPending: entry.starterPending === true }; // CHANGE
         } // NEW
+        if (input.diagramId) throw new Error('This garden project is no longer available in this identity library.'); // NEW
         return { ok: true, path: input.path }; // NEW
     } // NEW
     async function getEntry(diagramId) {

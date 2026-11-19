@@ -934,15 +934,21 @@ export function createSyncthingService(options) {
         rememberDeparture(canvas, payload); // CHANGE
         await persist();
     }
-    async function createInviteBlock(callerId, input) {
+    async function createInviteBlock(callerId, input, mailOwner) { // CHANGE: only the main process can opt into Gmail's saved invitation checks.
         const canvas = canvasById(input.shareId);
         const session = authorizeCanvas(callerId, canvas);
         const state = await canvasState(canvas);
         const invite = (state.store.invites || []).find(entry => entry.id === input.inviteId && entry.status === 'pending' && entry.expiresAt > now());
-        if (!invite || !(activeAdmin(state, session.userId) || invite.createdBy === session.userId)) throw new Error('Save a valid invitation before preparing its sharing block.');
+        const policy = permissionSnapshot(state), at = now(); // CHANGE
+        if (!invite || !permissions.canManageInvitation(policy, session.userId, invite, at)) throw new Error('Save a valid invitation before preparing its sharing block.'); // CHANGE
+        const grant = permissions.validatePendingInvitation(policy, invite, at); // CHANGE: preparation and device approval use accepted sender authority.
+        if (!grant.allowed) throw new Error(grant.reason); // CHANGE
+        const actor = (state.store.users || []).find(user => user.id === session.userId); // NEW
+        if (mailOwner && actor?.portableIdentityId && actor.portableIdentityId !== mailOwner.identityId) throw new Error('This invitation belongs to a different Trellis identity. Log out in Garden Projects and sign in with the identity for this project.'); // NEW
+        if (mailOwner && (!actor || actor.disabled || !invite.codeHash || canvas.revoked || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced)) throw new Error('This saved invitation is unavailable to the active Trellis identity.'); // CHANGE
         if (!input.code || typeof input.code !== 'string') throw new Error('An invite code is required.');
         if (invite.codeHash && invite.codeHash !== inviteFingerprint(input.code, invite.codeSalt)) throw new Error('The invitation code has rotated. Prepare the current invitation instead.');
-        return { ok: true, block: encodeBlock('INVITE', { schema: 2, coordination: await collaborationStore(canvas).coordinationEvidence(), protocolVersion: canvas.protocolVersion || SYNC_PROTOCOL.garden, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: canvas.coordinatorDeviceId, senderDeviceId: deviceId, coordinatorDeviceId: canvas.coordinatorDeviceId, coordinatorPublicKey: canvas.coordinatorPublicKey, originCoordinatorDeviceId: canvas.coordinatorHistory?.[0]?.deviceId || canvas.coordinatorDeviceId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, folderId: canvas.folderId, filename: 'Garden.drawio', label: canvas.projectName || canvas.label, senderEmail: (state.store.users || []).find(user => user.id === session.userId)?.email || '', inviteId: invite.id, email: invite.email, pendingUserId: invite.pendingUserId, code: input.code, codeHash: invite.codeHash || null, expiresAt: invite.expiresAt, membershipVersion: canvas.membershipVersion }) }; // CHANGE: preserve sender identity separately from the fixed coordinator.
+        return { ok: true, block: encodeBlock('INVITE', { schema: 2, coordination: await collaborationStore(canvas).coordinationEvidence(), protocolVersion: canvas.protocolVersion || SYNC_PROTOCOL.garden, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: canvas.coordinatorDeviceId, senderDeviceId: deviceId, coordinatorDeviceId: canvas.coordinatorDeviceId, coordinatorPublicKey: canvas.coordinatorPublicKey, originCoordinatorDeviceId: canvas.coordinatorHistory?.[0]?.deviceId || canvas.coordinatorDeviceId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, folderId: canvas.folderId, filename: 'Garden.drawio', label: canvas.projectName || canvas.label, senderEmail: actor?.email || '', inviteId: invite.id, email: invite.email, pendingUserId: invite.pendingUserId, code: input.code, codeHash: invite.codeHash || null, expiresAt: invite.expiresAt, membershipVersion: canvas.membershipVersion }) }; // CHANGE: preserve sender identity separately from the fixed coordinator.
     }
     /** Issue a separate device setup invitation without recreating an existing account. */
     async function createDeviceInvite(callerId, input) {
@@ -1025,6 +1031,10 @@ export function createSyncthingService(options) {
             if (request.operation === 'approve') { // NEW
                 const reply = decodeBlock('REPLY', request.reply), invite = (state.store.invites || []).find(entry => entry.id === reply.inviteId && entry.pendingUserId === reply.userId && entry.email.toLowerCase() === reply.email.toLowerCase()); // NEW
                 let valid = invite && ['pending', 'accepted'].includes(invite.status) && (invite.status !== 'pending' || invite.expiresAt > now()) && (!invite.codeHash || invite.codeHash === reply.codeHash); // NEW
+                if (valid && invite.status === 'pending') { // CHANGE
+                    const grant = permissions.validatePendingInvitation(permissionSnapshot(state), invite, now()); // CHANGE
+                    if (!grant.allowed) throw new Error(grant.reason); // CHANGE
+                } // CHANGE
                 if (reply.deviceSetup) { // NEW
                     const setup = reply.deviceSetup.payload, issuer = canvas.members.find(entry => entry.deviceId === setup?.issuerDeviceId), user = (state.store.users || []).find(entry => entry.id === reply.userId && !entry.disabled); // NEW
                     valid = issuer && (issuer.deviceId === canvas.coordinatorDeviceId || issuer.userId === setup.actorUserId) && verifyRecord(reply.deviceSetup, issuer.publicKey) && activeAdmin(state, setup.actorUserId) && setup.shareId === canvas.shareId && setup.diagramId === canvas.diagramId && setup.id === reply.inviteId && setup.userId === reply.userId && setup.email === reply.email && setup.expiresAt > now() && user?.email === reply.email; // CHANGE: device-setup issuers cannot borrow another administrator's roster identity either.

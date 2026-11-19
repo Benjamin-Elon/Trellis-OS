@@ -133,6 +133,36 @@ test('allocation and irrigation entry points wait for draft approval before init
     assert.equal(f.serialized(), original); assert.equal(f.graph.getSelectionCell(), cell); // NEW
 }); // NEW
 
+test('the native graph and shared mode controller wait for unfinished bed setup', async t => { // CHANGE
+    const f = fixture(t, { plugins: ['Garden_Irrigation_Planner.js'], history: true }); // CHANGE
+    f.w.console.log = () => {}; // CHANGE: keep the native irrigation debug trace out of the test report.
+    const bed = f.graph.insertVertex(f.garden, 'bed', f.value({ garden_bed: '1', label: 'Bed' }), 40, 40, 120, 60); // CHANGE
+    const irrigation = f.graph.__trellisIrrigationPlanner; // CHANGE
+    const findButton = text => Array.from(f.w.document.querySelectorAll('button')).find(button => button.textContent.trim() === text); // CHANGE
+    irrigation.openIrrigationMode(f.garden, { preserveViewport: true, selectCell: bed }); // CHANGE
+    findButton('Create Bed Assembly').click(); // CHANGE
+    const assembly = f.graph.getSelectionCell(); // CHANGE
+    assert.equal(assembly.getAttribute(irrigation.attrs.ASSEMBLY_TYPE), 'bed'); // CHANGE
+    f.graph.clearSelection(); // CHANGE
+    assert.equal(f.graph.getSelectionCell(), assembly); // CHANGE
+    findButton('Continue Setup').click(); // CHANGE
+    await f.tick(); // CHANGE
+    assert.equal(f.graph.getSelectionCell(), assembly); // CHANGE
+    f.undo.clear(); // CHANGE
+    const changeMode = f.w.Trellis.interactionModes.requestAsync('allocate', 'allocated-garden', {}); // CHANGE
+    assert.equal(f.w.Trellis.interactionModes.getActive().mode, 'irrigation'); // CHANGE
+    findButton('Discard').click(); // CHANGE
+    assert.equal((await changeMode).mode, 'allocate'); // CHANGE
+    assert.equal(irrigation.isIrrigationModeActive(), false); // CHANGE
+    assert.equal(f.model.contains(assembly), false); // CHANGE
+    assert.equal(f.model.contains(bed), true); // CHANGE
+    assert.equal(bed.value.hasAttribute(irrigation.attrs.BED_PORTS_JSON), false); // CHANGE
+    assert.equal(f.undo.history.length, 1); // CHANGE
+    f.undo.undo(); // CHANGE
+    assert.equal(f.model.contains(assembly), true); // CHANGE
+    assert.ok(bed.getAttribute(irrigation.attrs.BED_PORTS_JSON)); // CHANGE
+}); // CHANGE
+
 test('deleted drafts retain Cancel and explanation, and plugin reload does not duplicate ownership', async t => { // NEW
     const f = fixture(t), cell = f.api.create(f.garden); await f.api.editFootprint(cell); const api = f.api; // NEW
     f.w.eval(read('plugins/garden_planner_plugins/Garden_Structures.js')); assert.equal(f.graph.__trellisStructures, api); // NEW

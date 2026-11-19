@@ -75,9 +75,21 @@ async function initialize() { // NEW
     await run(`window.starterState='opening';window.starterOpening=TrellisGardenHome.openPath(focusUi,focusGarden.path,{starterPending:true}).then(result=>{starterState='completed '+result;return result},error=>{starterState=error.stack;throw error});void 0;`, 'open library garden'); // CHANGE
     await until('!!focusUi.editor.graph.__trellisModules && !!focusUi.editor.graph.__trellisTaskManager && !!focusUi.editor.graph.__trellisRoadmapManager && !!focusUi.getCurrentFile()', 'companion plugins'); // NEW
     await run(`window.graph=focusUi.editor.graph;window.focusRejected=[];window.focusErrors=[];addEventListener('unhandledrejection',event=>{if(focusErrors.length<8)focusErrors.push(String(event.reason?.message||event.reason));});graph.model.addListener(mxEvent.CHANGE,(_sender,event)=>{const edit=event.getProperty('edit');if(edit?.__trellisUsersRejected&&focusRejected.length<8)focusRejected.push({reason:edit.__trellisUsersRejectedReason,changes:edit.changes.slice(0,8).map(change=>({type:change.constructor?.name,id:change.cell?.id||change.child?.id,attribute:change.attribute}))});});window.focusFrames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));window.gardenSearch=()=>document.querySelector('input[placeholder="Search city, country, or region"]');window.clusterCounts=()=>['garden_module','team_module','task_module','roadmap_module'].map(attr=>Object.values(graph.model.cells).filter(cell=>cell.getAttribute?.(attr)==='1').length);void 0;`); // NEW
-    await until('!!gardenSearch()', 'required initial garden settings'); // CHANGE
+    await until('clusterCounts().every(count => count === 1)', 'initial garden cluster'); // NEW
     assert.deepEqual(await run('clusterCounts()'), [1, 1, 1, 1]); // CHANGE
-    if (process.env.TRELLIS_SETTINGS_DISCARD === '1') { await exerciseInitialDiscard(starterPath, blankProject); return; } // NEW
+    const starterRole = await run(`(() => { // NEW
+        const cells = Object.values(graph.model.cells), roles = cells.filter(cell => /(?:^|;)role_card=1(?:;|$)/.test(cell.style || '')); // NEW
+        const [role] = roles, board = cells.find(cell => cell.getAttribute?.('board_role') === 'main'); // NEW
+        const roster = graph.__trellisTaskManager.getBoardRoleRoster(board); // NEW
+        return { count: roles.length, id: role?.id, userId: role?.getAttribute('trellis_role_user_id'), adminId: Trellis.users.getCurrentUser().id, // NEW
+            team: role?.parent.getAttribute('label'), roster: roster.map(({ id, name, roleTitle }) => ({ id, name, roleTitle })) }; // NEW
+    })()`); // NEW
+    assert.equal(starterRole.count, 1); // NEW
+    assert.equal(starterRole.userId, starterRole.adminId); // NEW
+    assert.equal(starterRole.team, 'New Team'); // NEW
+    assert.deepEqual(starterRole.roster, [{ id: starterRole.id, name: 'Focus Test', roleTitle: 'Project Admin' }]); // NEW
+    await until('!!gardenSearch()', 'required initial garden settings'); // CHANGE
+    if (process.env.TRELLIS_SETTINGS_DISCARD === '1') { await exerciseInitialDiscard(starterPath, blankProject, starterRole.adminId); return; } // CHANGE
     assert.equal(await run(`focusUi.hideDialog(true,true);!!gardenSearch()&&![...focusUi.dialog.container.querySelectorAll('button')].some(button=>button.textContent==='Cancel')`), true); // CHANGE
     assert.match(await run(`new Promise(resolve=>focusUi.getCurrentFile().save(false,()=>resolve('saved'),error=>resolve(error.message)))`), /Finish Garden Settings/); // CHANGE
     await run(`[...focusUi.dialog.container.querySelectorAll('button')].find(button=>button.textContent==='OK').click();void 0;`, 'submit invalid settings'); // CHANGE
@@ -92,6 +104,7 @@ async function initialize() { // NEW
     const accepted = inspectDiagram(fs.readFileSync(starterPath, 'utf8')).cells.map(cell => cell.node); // CHANGE
     assert.deepEqual(['garden_module', 'team_module', 'task_module', 'roadmap_module'].map(attr => accepted.filter(cell => cell.getAttribute(attr) === '1').length), [1, 1, 1, 1]); // CHANGE
     assert.equal(accepted.find(cell => cell.getAttribute('garden_module') === '1').getAttribute('unit_system'), 'metric'); // CHANGE
+    assert.deepEqual(accepted.filter(cell => cell.getAttribute('trellis_role_user_id') === starterRole.adminId).map(cell => cell.getAttribute('id')), [starterRole.id]); // NEW
     await run('focusFrames()'); // NEW
     assert.deepEqual(await run('clusterCounts()'), [1, 1, 1, 1]); // NEW
     if (process.env.TRELLIS_SETTINGS_FOCUS_TRACE === '1') await run(fs.readFileSync(path.join(__dirname, 'garden-settings-focus-trace.js'), 'utf8')); // NEW: normal regressions must not depend on instrumented focus functions.
@@ -113,7 +126,7 @@ async function initialize() { // NEW
 } // NEW
 
 /** Real garden opening ignores obsolete native drafts and restarts setup from saved state. */ // CHANGE
-async function exerciseInitialDiscard(starterPath, blankProject) { // CHANGE
+async function exerciseInitialDiscard(starterPath, blankProject, adminId) { // CHANGE
     stage = 'garden draft suppression'; // CHANGE
     assert.equal(await run('focusUi.getCurrentFile().__trellisDisableDrafts'), true); // CHANGE
     assert.equal(await run('typeof trellisShare.recoveryAction'), 'undefined'); // CHANGE
@@ -131,6 +144,9 @@ async function exerciseInitialDiscard(starterPath, blankProject) { // CHANGE
     await run(`gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));gardenSearch().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));const units=focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-units"]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-save"]').click();void 0;`); // CHANGE
     await until('!focusUi.getCurrentFile().__trellisStarterSetup && focusUi.dialogs.length===0', 'fresh setup save'); // CHANGE
     assert.equal(await run('starterOpening'), true); assert.equal(fs.readFileSync(obsolete, 'utf8'), oldDraft); // CHANGE
+    const { inspectDiagram } = await import(pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // NEW
+    const accepted = inspectDiagram(fs.readFileSync(starterPath, 'utf8')); // NEW
+    assert.equal(accepted.cells.filter(({ node }) => node.getAttribute('trellis_role_user_id') === adminId).length, 1); // NEW
 } // CHANGE
 /** Exercise the actual garden creation overlay, with existing clusters left intact. */ // CHANGE
 async function createGarden(pass, delayed) { // NEW

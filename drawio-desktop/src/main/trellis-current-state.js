@@ -4,7 +4,7 @@ import crypto from 'node:crypto'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, signRecord, verifyRecord, safeId, makeId, inspectDiagram, withDiagramInspectionCache } from './trellis-share-protocol.js'; // NEW
-import { applyChanges, diffObjects, objects, authorityFor, invitationAcceptance, rosterChangeAllowed, HOLD_MS, HANDOFF_MS, REQUEST_GRACE_MS, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
+import { applyChanges, diffObjects, objects, authorityFor, invitationPolicyAction, rosterChangeAllowed, HOLD_MS, HANDOFF_MS, REQUEST_GRACE_MS, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { validatePermissionChanges } from './trellis-permission-policy.js'; // NEW
 import { validateProjectNameChange } from './trellis-project-naming.js'; // NEW
 import { analyzeDocument, prioritizeAnalysis } from './trellis-analysis-worker.js'; // NEW: bounded verification keeps cold reconstruction off the main thread.
@@ -28,7 +28,7 @@ const overlaps = (left, right) => left === '*' || right === '*' || left === righ
 function holdAuthorized(state, hold, time, context) { // CHANGE: one immutable policy is shared across the expiry pass.
     if (authorityFor(state.xml, hold.key, hold.userId, context) > 0) return true; // CHANGE
     if (!hold.usersPolicyAction || !hold.policyChanges) return false; // NEW
-    try { return invitationAcceptance(state.xml, applyChanges(state.xml, hold.policyChanges), hold.userId, time); } catch (_) { return false; } // NEW
+    try { return invitationPolicyAction(state.xml, applyChanges(state.xml, hold.policyChanges), hold.userId, time, [hold.key]); } catch (_) { return false; } // NEW
 } // NEW
 
 /** Reserve a released object for its highest-authority eligible waiter, preserving accepted queue order. */ // NEW
@@ -57,7 +57,7 @@ export function expireCurrentState(state, time) { return expireState(state, time
 /** Validate a single transaction against accepted content, retaining every domain check. */ // NEW
 export function validateCurrentEdit(state, proposal, context = { at: proposal.at }) { // NEW
     const proposed = applyChanges(state.xml, proposal.changes); // NEW
-    const bootstrap = state.holds.some(hold => proposal.claimIds?.includes(hold.claimId) && hold.usersPolicyAction) && invitationAcceptance(state.xml, proposed, proposal.userId, proposal.at); // NEW
+    const bootstrap = state.holds.some(hold => proposal.claimIds?.includes(hold.claimId) && hold.usersPolicyAction) && invitationPolicyAction(state.xml, proposed, proposal.userId, proposal.at, proposal.targets); // NEW
     if (!Array.isArray(proposal.targets) || !proposal.targets.length || proposal.targets.some(key => !state.holds.some(hold => hold.key === key && sameActor(hold, proposal) && proposal.claimIds?.includes(hold.claimId)) || !bootstrap && authorityFor(state.xml, key, proposal.userId, context) < 1)) throw new Error('The editing hold expired or another editor has priority.'); // NEW
     if (diffObjects(state.xml, proposed).targets.some(key => !proposal.targets.includes(key))) throw new Error('The group edit did not acquire every dependent object.'); // NEW
     const decision = validatePermissionChanges(state.xml, proposed, proposal.userId, proposal.at); // NEW
@@ -85,7 +85,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
     let state = expireState(previous, proposal.at, context); // NEW
     if (proposal.kind === 'claim') { // NEW
         const targets = proposal.targets || []; // NEW
-        const bootstrap = proposal.usersPolicyAction && proposal.policyChanges && invitationAcceptance(state.xml, applyChanges(state.xml, proposal.policyChanges), proposal.userId, proposal.at); // NEW
+        const bootstrap = proposal.usersPolicyAction && proposal.policyChanges && invitationPolicyAction(state.xml, applyChanges(state.xml, proposal.policyChanges), proposal.userId, proposal.at, targets); // NEW
         if (!targets.length || targets.some(key => !bootstrap && authorityFor(state.xml, key, proposal.userId, context) < 1 || state.holds.some(hold => overlaps(hold.key, key) && !sameActor(hold, proposal)) || state.reservations.some(item => overlaps(item.key, key) && !sameActor(item, proposal)))) throw new Error('Another editing hold has priority, or access changed.'); // CHANGE
         const holds = state.holds.filter(hold => !targets.includes(hold.key)); // NEW
         for (const key of targets) { // CHANGE
@@ -157,7 +157,7 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     for (const hold of value.holds) { // CHANGE
         let prospective = false; // CHANGE
         if (hold && hold.key !== '*' && !index.has(hold.key) && hold.usersPolicyAction && Array.isArray(hold.policyChanges)) { // CHANGE
-            try { const proposed = applyChanges(value.xml, hold.policyChanges); prospective = invitationAcceptance(value.xml, proposed, hold.userId, hold.activeAt) && objects(proposed).has(hold.key); } catch (_) { /* CHANGE: an invalid account transition cannot authorize a prospective object. */ } // CHANGE
+            try { const proposed = applyChanges(value.xml, hold.policyChanges); prospective = invitationPolicyAction(value.xml, proposed, hold.userId, hold.activeAt, [hold.key]) && objects(proposed).has(hold.key); } catch (_) { /* CHANGE: an invalid account transition cannot authorize a prospective object. */ } // CHANGE
         } // CHANGE
         if (!hold || hold.key !== '*' && !index.has(hold.key) && !prospective || !Number.isFinite(hold.activeAt) || hold.expiresAt !== null && !Number.isFinite(hold.expiresAt) || !Array.isArray(hold.requesters)) throw new Error('Invalid checkpoint editing hold.'); // CHANGE
         actor(hold); safeId(hold.claimId); // NEW

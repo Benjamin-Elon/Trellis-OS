@@ -108,6 +108,15 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
    email draft yourself, or use its retry and copy controls. Closing delivery
    keeps the invitation pending. Use Resend in People & Access to recover it.
    The email's versioned invite block contains identities and codes. <!-- CHANGE -->
+   On a shared project, Gardener can invite Visitor and Coordinator can invite
+   Gardener or Visitor. The sender must be able to grant the chosen role across
+   every selected area. Owners can grant any role in the areas they own, and
+   project admins can grant any role. Resend and computer approval verify that
+   the original sender can still grant the selected access. <!-- CHANGE -->
+   A personal Coordinator grant on a whole garden makes the recipient's approved
+   computer eligible to coordinate the project. Owners and project admins can
+   also opt in a personal Gardener grant on a whole garden here or in People &
+   Access. Team, inherited, bed, and board grants do not confer that eligibility. <!-- CHANGE -->
 5. The recipient chooses **Extras > Join a garden project** (also available from the
    login gate), pastes the block, and returns the prepared device-approval reply.
 6. An admin pastes that reply in **Garden project sync**. After approval and synchronization,

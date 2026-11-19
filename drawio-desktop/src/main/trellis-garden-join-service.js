@@ -5,9 +5,28 @@ import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { SYNC_PROTOCOL, decodeBlock, encodeBlock, inspectDiagram, hasCanvasAccess, safeId } from './trellis-share-protocol.js'; // CHANGE
 
+export const maxInvitationBytes = 65536; // NEW
+export const invitationFileExtension = 'trellis-invite'; // NEW
+
+export function isInvitationFile(filename) { // NEW
+    return typeof filename === 'string' && path.extname(filename).toLowerCase() === '.' + invitationFileExtension; // NEW
+} // NEW
+
+/** Share the same bounded plain-text input between native file opening and the Join guide. */ // NEW
+export async function readGardenInvitationFile(filename) { // NEW
+    if (!isInvitationFile(filename)) throw new Error('Choose a .trellis-invite file.'); // NEW
+    let text; // NEW
+    try { // NEW
+        if (!(await fs.stat(filename)).isFile()) throw new Error(); // NEW
+        text = new TextDecoder('utf-8', { fatal: true }).decode(await readBounded(filename, maxInvitationBytes, null)); // NEW
+    } catch (_) { throw new Error('This invitation file could not be read as plain text. Choose a valid invitation of up to 64 KB.'); } // NEW
+    parseGardenInvitation(text, Date.now(), true); // NEW: the Join guide handles expired invitations that are already registered.
+    return text; // NEW
+} // NEW
+
 /** Extract exactly one invitation, including normal quoted plain-text email formatting. */ // NEW
 export function parseGardenInvitation(text, now = Date.now(), allowExpired = false) { // CHANGE
-    if (typeof text !== 'string' || text.length > 65536) throw new Error('Paste one complete invitation email (up to 64 KB).'); // NEW
+    if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > maxInvitationBytes) throw new Error('Paste one complete invitation email (up to 64 KB).'); // CHANGE
     const clean = text.replace(/^\s*(?:>\s*)+/gm, ''), marker = '-----BEGIN TRELLIS INVITE-----'; // NEW
     if (clean.split(marker).length !== 2) throw new Error('Paste exactly one complete Trellis invitation. Remove older invitations from the email thread.'); // NEW
     let invite; try { invite = decodeBlock('INVITE', clean); } catch (error) { if (error.code === 'INVALID_JSON' || error instanceof SyntaxError) throw new Error('The invitation is damaged. Copy the complete invitation again or ask the sender for a new one.'); throw error; } // CHANGE

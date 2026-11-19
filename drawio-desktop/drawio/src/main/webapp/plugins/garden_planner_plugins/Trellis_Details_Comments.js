@@ -90,7 +90,9 @@
         function updateMessage() { // CHANGE
             const value = actor(); // CHANGE
             const operation = pendingAction(); // NEW
-            message.textContent = [commandError, storageError, pending || operation?.running ? 'Saving comment…' : operation ? 'Comment change unsaved. ' + operation.error : !value.enabled ? 'Enable Trellis users and log in to post or manage comments.' : !value.user ? 'Log in to post or manage comments.' : !value.editable ? 'Comments are read only.' : 'Use Post or Save changes to publish.'].filter(Boolean).join(' '); // CHANGE
+            const saving = pending || operation?.running; // CHANGE
+            message.style.color = commandError || storageError || (!saving && operation?.error) ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
+            message.textContent = [commandError, storageError, saving ? 'Saving comment…' : operation ? 'Comment change unsaved. ' + operation.error : !value.enabled ? 'Enable Trellis users and log in to post or manage comments.' : !value.user ? 'Log in to post or manage comments.' : !value.editable ? 'Comments are read only.' : 'Use Post or Save changes to publish.'].filter(Boolean).join(' '); // CHANGE
         } // CHANGE
         function rememberInput() { // CHANGE
             if (!editable()) return; capture(); persist(); entry.editHold?.touch(); submit.disabled = composing || !core.normalizeHtml(editor.innerHTML); // CHANGE
@@ -255,7 +257,7 @@
             if (signature !== fingerprint) { // CHANGE
                 fingerprint = signature; list.replaceChildren(); // CHANGE
                 records.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)); // CHANGE
-                if (error) { const notice = document.createElement('div'); notice.setAttribute('role', 'alert'); notice.textContent = error + ' Comments have been preserved unchanged.'; list.appendChild(notice); } // CHANGE
+                if (error) { const notice = document.createElement('div'); notice.setAttribute('role', 'alert'); notice.style.color = 'var(--trellis-red,#b91c1c)'; notice.textContent = error + ' Comments have been preserved unchanged.'; list.appendChild(notice); } // CHANGE
                 else list.append(renderSection('Unresolved', records.filter(item => item.resolvedAt === null), unresolvedExpanded, currentActor), renderSection('Resolved', records.filter(item => item.resolvedAt !== null), resolvedExpanded, currentActor)); // CHANGE
             } // CHANGE
             if (retentionTimer !== null) root.clearTimeout(retentionTimer); retentionTimer = null; // CHANGE

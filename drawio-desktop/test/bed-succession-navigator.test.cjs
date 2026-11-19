@@ -132,6 +132,16 @@ function makeHarness(options = {}) {
         getSelectionCells() { return selectedCells.slice(); },
         setSelectionCell(cell) { selectedCells = cell ? [cell] : []; fireSelectionChange(); },
         setSelectionCells(cells) { selectedCells = cells.slice(); fireSelectionChange(); },
+        addSelectionCells(cells) { // NEW
+            const added = cells.filter(cell => !selectedCells.includes(cell)); // NEW
+            if (added.length) { selectedCells = selectedCells.concat(added); fireSelectionChange(); } // NEW
+        }, // NEW
+        getCellAt(x, y) { // NEW
+            return layer.children.findLast(cell => { // NEW
+                const state = states.get(cell); // NEW
+                return state && x >= state.x && x <= state.x + state.width && y >= state.y && y <= state.y + state.height; // NEW
+            }) || null; // NEW
+        }, // NEW
         getChildVertices(parent) { return (parent.children || []).filter(child => model.isVertex(child)); },
         getCellStyle(cell) { return { ...cell.styles, rotation: options.rotations && options.rotations[cell.id] || 0 }; }, // CHANGE: exercise rotated virtual-cluster membership.
         getSelectionModel() { return selectionModel; },
@@ -151,6 +161,7 @@ function makeHarness(options = {}) {
         requestAnimationFrame(fn) { return fn(); },
         cancelAnimationFrame() {},
         Draw: { loadPlugin(callback) { callback({ editor: { graph } }); } },
+        mxUtils: { convertPoint: (container, x, y) => ({ x: x + container.scrollLeft, y: y + container.scrollTop }) }, // NEW
         mxEvent: {
             ADD_CELLS: "addCells",
             CELLS_MOVED: "cellsMoved",
@@ -177,6 +188,15 @@ function visibleControls(document) {
 function visibleImageByAlt(document, alt) {
     return visibleControls(document).find(el => el.tagName === "IMG" && el.alt === alt);
 }
+
+function moveCanvasPointer(graph, x, y, options = {}) { // NEW
+    const { MouseEvent } = graph.container.ownerDocument.defaultView; // NEW
+    graph.container.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y, ...options })); // NEW
+} // NEW
+
+function bedSelectors(document, bedId) { // NEW
+    return visibleControls(document).filter(el => el.dataset.trellisBedSelectorFor === bedId); // NEW
+} // NEW
 
 function visibleImageByTitle(document, title) {
     return visibleControls(document).find(el => el.tagName === "IMG" && el.title === title);
@@ -478,6 +498,157 @@ test("bed unit selectors update click targets after switching beds", () => {
     assert.equal(getSelected()[0], bedAssembly2);
     assert.equal(bed2.getAttribute("garden_bed"), "1");
 });
+
+test('canvas hover reveals each available action without selecting anything', () => { // NEW
+    const { document, graph, bed, tiler1, bedAssembly, getSelected } = makeHarness({ // NEW
+        bedAssembly: true, // NEW
+        bedState: { x: 100, y: 100, width: 100, height: 100 }, // NEW
+        tiler1State: { x: 115, y: 115, width: 20, height: 20 }, // NEW
+        bedAssemblyState: { x: 145, y: 140, width: 20, height: 20 } // NEW
+    }); // NEW
+    const before = childOrder(bed.parent); // NEW
+    const pointsAndTargets = [ // NEW
+        [105, 105, 'Select bed', bed], // NEW
+        [125, 125, 'Select plantings', tiler1], // NEW
+        [150, 150, 'Select irrigation assembly', bedAssembly] // NEW
+    ]; // NEW
+    for (const [x, y, label, target] of pointsAndTargets) { // NEW
+        graph.setSelectionCell(null); // NEW
+        moveCanvasPointer(graph, 300, 300); // NEW
+        assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
+        moveCanvasPointer(graph, x, y, { buttons: 1 }); // NEW
+        assert.equal(bedSelectors(document, bed.id).length, 0, 'a pressed pointer does not acquire hover'); // NEW
+        moveCanvasPointer(graph, x, y); // NEW
+        assert.deepEqual(getSelected(), []); // NEW
+        const buttons = bedSelectors(document, bed.id); // NEW
+        assert.deepEqual(buttons.map(button => button.alt), ['Select bed', 'Select plantings', 'Select irrigation assembly']); // NEW
+        const button = buttons.find(button => button.alt === label); // NEW
+        const buttonX = parseInt(button.style.left, 10) + 10; // NEW
+        moveCanvasPointer(graph, buttonX, 97); // NEW: cross the gap without a canvas hit.
+        moveCanvasPointer(graph, buttonX, parseInt(button.style.top, 10) + 10); // NEW
+        assert.ok(bedSelectors(document, bed.id).includes(button)); // NEW
+        button.click(); // NEW
+        assert.deepEqual(Array.from(getSelected()), [target]); // NEW
+        assert.deepEqual(childOrder(bed.parent), before); // NEW
+    } // NEW
+}); // NEW
+
+test('selected and hovered rows coexist, deduplicate, and clear independently', () => { // NEW
+    const { document, graph, bed, bed2, tiler1, tiler2, getSelected } = makeHarness({ // NEW
+        secondBed: true, secondTiler: true, // NEW
+        bedState: { x: 100, y: 100, width: 20, height: 80 }, // NEW
+        bed2State: { x: 124, y: 100, width: 48, height: 80 }, // NEW
+        tiler1State: { x: 105, y: 115, width: 10, height: 10 }, // NEW
+        tiler2State: { x: 130, y: 115, width: 10, height: 10 }, // NEW
+        bedAssembly: true, bedAssemblyState: { x: 102, y: 130, width: 10, height: 10 } // NEW
+    }); // NEW
+    moveCanvasPointer(graph, 110, 120); // NEW
+    const selectedButtons = bedSelectors(document, bed.id); // NEW
+    assert.deepEqual(selectedButtons.map(button => button.alt), ['Select bed', 'Select irrigation assembly']); // NEW
+    moveCanvasPointer(graph, 135, 120); // NEW
+    const hoverButtons = bedSelectors(document, bed2.id); // NEW
+    assert.deepEqual(hoverButtons.map(button => button.alt), ['Select bed', 'Select plantings']); // NEW
+    assert.deepEqual(bedSelectors(document, bed.id), selectedButtons); // NEW
+    assert.equal(parseInt(hoverButtons[0].style.top, 10) - parseInt(selectedButtons[0].style.top, 10), 26); // NEW
+    assert.deepEqual(getSelected(), [tiler1]); // NEW
+
+    graph.container.dispatchEvent(new document.defaultView.Event('pointerleave')); // NEW
+    assert.deepEqual(bedSelectors(document, bed.id), selectedButtons); // NEW
+    assert.equal(bedSelectors(document, bed2.id).length, 0); // NEW
+
+    moveCanvasPointer(graph, 135, 120); // NEW
+    bedSelectors(document, bed2.id).find(button => button.alt === 'Select plantings').click(); // NEW
+    assert.deepEqual(getSelected(), [tiler2]); // NEW
+    assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
+    assert.deepEqual(bedSelectors(document, bed2.id).map(button => button.alt), ['Select bed']); // NEW
+}); // NEW
+
+test('bed controls add or toggle across beds with the canvas modifiers', () => { // NEW
+    const { document, graph, bed2, tiler1, tiler2, tiler3, bedAssembly, getSelected } = makeHarness({ // NEW
+        secondBed: true, secondTiler: true, thirdTiler: true, bedAssembly: true, // NEW
+        bed2State: { x: 150, y: 100, width: 100, height: 100 }, // NEW
+        tiler2State: { x: 160, y: 115, width: 15, height: 15 }, // NEW
+        tiler3State: { x: 185, y: 140, width: 15, height: 15 }, // NEW
+        bedAssemblyState: { x: 200, y: 115, width: 15, height: 15 } // NEW
+    }); // NEW
+    moveCanvasPointer(graph, 155, 135); // NEW
+    const click = (label, modifiers = {}) => bedSelectors(document, bed2.id).find(button => button.alt === label) // NEW
+        .dispatchEvent(new document.defaultView.MouseEvent('click', modifiers)); // NEW
+    click('Select bed', { shiftKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1, bed2]); // NEW
+    click('Select irrigation assembly', { ctrlKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1, bed2, bedAssembly]); // NEW
+    click('Select bed', { ctrlKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1, bedAssembly]); // NEW
+    click('Select irrigation assembly', { metaKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1]); // NEW
+
+    graph.setSelectionCells([tiler1, tiler2]); // NEW
+    click('Select plantings', { shiftKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1, tiler2, tiler3]); // NEW
+    graph.setSelectionCells([tiler1, tiler2]); // NEW
+    let changes = 0; // NEW
+    graph.getSelectionModel().addListener('change', () => changes++); // NEW
+    click('Select plantings', { shiftKey: true, ctrlKey: true }); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler1, tiler3]); // NEW
+    assert.equal(changes, 1); // NEW
+
+    click('Select plantings'); // NEW
+    assert.deepEqual(Array.from(getSelected()), [tiler2, tiler3]); // NEW
+}); // NEW
+
+test('the exact-match bed action appears at the end while a toggle modifier is held', () => { // NEW
+    const { document, graph, bed, getSelected } = makeHarness({ bedAssembly: true }); // NEW
+    const win = document.defaultView; // NEW
+    graph.setSelectionCell(bed); // NEW
+    const actions = () => bedSelectors(document, bed.id); // NEW
+    const toggle = () => actions().find(button => button.alt === 'Select bed'); // NEW
+    const ordinary = actions().map(button => [button, button.style.left]); // NEW
+    assert.equal(ordinary.length, 2); // NEW
+    assert.equal(toggle(), undefined); // NEW
+
+    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Control', ctrlKey: true })); // NEW
+    assert.ok(toggle()); // NEW
+    for (const [button, left] of ordinary) assert.equal(button.style.left, left); // NEW
+    assert.ok(parseInt(toggle().style.left, 10) > parseInt(ordinary.at(-1)[1], 10)); // NEW
+    win.dispatchEvent(new win.KeyboardEvent('keyup', { key: 'Control' })); // NEW
+    assert.equal(toggle(), undefined); // NEW
+
+    moveCanvasPointer(graph, 50, 50, { metaKey: true }); // NEW
+    assert.ok(toggle()); // NEW
+    win.dispatchEvent(new win.Event('blur')); // NEW
+    assert.equal(toggle(), undefined); // NEW
+    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Meta', metaKey: true })); // NEW
+    toggle().dispatchEvent(new win.MouseEvent('click', { metaKey: true })); // NEW
+    assert.deepEqual(Array.from(getSelected()), []); // NEW
+}); // NEW
+
+test('canvas hover skips empty beds and plantings outside a bed', () => { // NEW
+    const { document, graph, bed, getSelected } = makeHarness({ tilerOutsideBed: true }); // NEW
+    graph.setSelectionCell(null); // NEW
+    moveCanvasPointer(graph, 50, 50); // NEW
+    assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
+    moveCanvasPointer(graph, 135, 25); // NEW
+    assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
+    assert.deepEqual(getSelected(), []); // NEW
+}); // NEW
+
+test('hover controls fit inside the canvas and clear when their bed scrolls out of view', () => { // NEW
+    const { document, graph, bed } = makeHarness({ // NEW
+        bedState: { x: 160, y: 10, width: 40, height: 70 }, // NEW
+        tiler1State: { x: 165, y: 35, width: 12, height: 12 } // NEW
+    }); // NEW
+    Object.defineProperties(graph.container, { clientWidth: { value: 180 }, clientHeight: { value: 120 } }); // NEW
+    graph.setSelectionCell(null); // NEW
+    moveCanvasPointer(graph, 164, 40); // NEW
+    const buttons = bedSelectors(document, bed.id); // NEW
+    assert.equal(buttons.length, 2); // NEW
+    assert.equal(buttons[0].style.top, '10px'); // NEW
+    assert.equal(parseInt(buttons[1].style.left, 10) + parseInt(buttons[1].style.width, 10), 180); // NEW
+    graph.container.scrollTop = 100; // NEW
+    graph.container.dispatchEvent(new document.defaultView.Event('scroll')); // NEW
+    assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
+}); // NEW
 
 test("selected singleton tiler outside garden beds does not show the bed-select control", () => {
     const { document } = makeHarness({ tilerOutsideBed: true });

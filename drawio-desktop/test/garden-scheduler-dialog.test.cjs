@@ -2061,6 +2061,94 @@ test('lifecycle marker tooltip shows immediately and avoids native title', () =>
     track.remove();
 });
 
+test('lifecycle marker tooltip measures its width and clamps above endpoint and offset markers', () => { // CHANGE
+    const document = hooks.__testWindow.document, win = document.defaultView; // CHANGE
+    const track = document.createElement('div'), marker = document.createElement('button'); // CHANGE
+    document.body.appendChild(track); track.appendChild(marker); // CHANGE
+    let width = 400; // CHANGE
+    track.getBoundingClientRect = () => ({ left: 100, width }); // CHANGE
+    hooks.attachLifecycleTimelineMarkerTooltip(marker, track, 'HS - First harvest\nMultiline details'); // CHANGE
+    marker.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+    const tooltip = track.querySelector('[role="tooltip"]'); // CHANGE
+    tooltip.getBoundingClientRect = () => ({ width: Math.min(180, width) }); // CHANGE
+    for (const [percent, offset, expected] of [[0, 0, 0], [10, 0, 0], [50, 24, 134], [90, 0, 220], [100, 0, 220]]) { // CHANGE
+        marker.setAttribute('data-timeline-percent', String(percent)); // CHANGE
+        marker.setAttribute('data-timeline-offset-px', String(offset)); // CHANGE
+        marker.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+        assert.equal(tooltip.style.left, `${expected}px`); // CHANGE
+        assert.equal(tooltip.style.top, '-8px'); // CHANGE
+        assert.equal(tooltip.style.transform, 'translateY(-100%)'); // CHANGE
+    } // CHANGE
+    width = 120; marker.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+    assert.equal(tooltip.style.maxWidth, '120px'); assert.equal(tooltip.style.left, '0px'); // CHANGE
+    track.__uslLifecycleMarkerInteraction.clear(); track.remove(); // CHANGE
+}); // CHANGE
+
+test('lifecycle marker tooltip coordinates focus, hover, Escape, and stale leave events', () => { // CHANGE
+    const document = hooks.__testWindow.document, win = document.defaultView; // CHANGE
+    const track = document.createElement('div'), first = document.createElement('button'), second = document.createElement('button'); // CHANGE
+    document.body.appendChild(track); track.append(first, second); // CHANGE
+    const active = new Set(); // CHANGE
+    for (const [marker, name] of [[first, 'first'], [second, 'second']]) { // CHANGE
+        hooks.attachLifecycleTimelineMarkerTooltip(marker, track, name, { onActivate: () => active.add(name), onDeactivate: () => active.delete(name) }); // CHANGE
+    } // CHANGE
+    first.dispatchEvent(new win.FocusEvent('focus')); // CHANGE
+    first.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+    first.dispatchEvent(new win.MouseEvent('mouseleave')); // CHANGE
+    assert.deepEqual([...active], ['first'], 'mouse leave preserves keyboard focus'); // CHANGE
+    second.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+    first.dispatchEvent(new win.MouseEvent('mouseleave')); // CHANGE
+    assert.deepEqual([...active], ['second'], 'a stale leave cannot clear the newer owner'); // CHANGE
+    second.dispatchEvent(new win.MouseEvent('mouseleave')); // CHANGE
+    assert.deepEqual([...active], ['first'], 'leaving another marker restores the focused marker'); // CHANGE
+    first.dispatchEvent(new win.MouseEvent('mouseenter')); // CHANGE
+    first.dispatchEvent(new win.FocusEvent('blur')); // CHANGE
+    assert.deepEqual([...active], ['first'], 'blur preserves an active hover'); // CHANGE
+    first.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })); // CHANGE
+    assert.equal(active.size, 0); assert.equal(track.querySelector('[role="tooltip"]').style.display, 'none'); // CHANGE
+    second.dispatchEvent(new win.MouseEvent('mouseenter')); track.__uslLifecycleMarkerInteraction.clear(); // CHANGE
+    assert.equal(active.size, 0); track.remove(); // CHANGE
+}); // CHANGE
+
+for (const transplant of [false, true]) { // CHANGE
+    test(`lifecycle marker rows map and clean up in a ${transplant ? 'transplant' : 'direct sow'} dialog`, async t => { // CHANGE
+        const { createSchedulerOverlapFixture, waitFor } = require('./helpers/scheduler-overlap-fixture.cjs'); // CHANGE
+        const h = createSchedulerOverlapFixture(t, transplant ? { cropAttrs: { method_id: 'transplant.indoor', method_category_id: 'transplant', transplant_date: '2026-10-24', days_transplant: '7' } } : {}); // CHANGE
+        h.plants[0].days_transplant = 7; // CHANGE
+        await h.open(); const dialog = h.getDialog(); // CHANGE
+        const findMarker = abbreviation => [...dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === abbreviation); // CHANGE
+        await waitFor(() => findMarker('HE')); // CHANGE
+        const highlighted = () => [...dialog.querySelectorAll('.usl-scheduler-timeline-field-highlight')]; // CHANGE
+        const rowLabel = row => row.querySelector('.usl-scheduler-row-label').textContent; // CHANGE
+        const expected = [['S', transplant ? 'Transplant lead days:' : 'Sow date:'], ['HS', 'Days to first harvest:'], ['HE', 'Harvest window days:']]; // CHANGE
+        if (transplant) expected.push(['T', 'Transplant date:']); // CHANGE
+        const before = h.snapshot(), scrollArea = dialog.querySelector('.usl-scheduler-body'); // CHANGE
+        for (const [abbreviation, label] of expected) { // CHANGE
+            const marker = findMarker(abbreviation); assert.ok(marker, `expected ${abbreviation} marker`); // CHANGE
+            const focusBefore = h.api.__testWindow.document.activeElement, scrollBefore = scrollArea.scrollTop; // CHANGE
+            h.dispatch(marker, 'mouseenter'); // CHANGE
+            assert.equal(highlighted().length, 1); assert.equal(rowLabel(highlighted()[0]), label); // CHANGE
+            assert.equal(h.api.__testWindow.document.activeElement, focusBefore); assert.equal(scrollArea.scrollTop, scrollBefore); // CHANGE
+            h.dispatch(marker, 'mouseleave'); assert.equal(highlighted().length, 0); // CHANGE
+        } // CHANGE
+        const harvestMarker = findMarker('HS'); h.dispatch(harvestMarker, 'mouseenter'); // CHANGE
+        const highlightedRow = highlighted()[0]; // CHANGE
+        const date = [...dialog.querySelectorAll('input[type="date"]')].find(input => input.closest('.usl-scheduler-row')?.querySelector('label')?.textContent === (transplant ? 'Transplant date:' : 'Sow date:')); // CHANGE
+        assert.ok(date); h.dispatch(date, 'input'); // CHANGE: the existing date editor recomputes on input.
+        await waitFor(() => !harvestMarker.isConnected); // CHANGE
+        assert.equal(highlightedRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        h.dispatch(findMarker('HS'), 'mouseenter'); // CHANGE
+        const tabRow = highlighted()[0]; h.button('Tasks').click(); // CHANGE
+        assert.equal(tabRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        h.button('Schedule').click(); // CHANGE
+        await waitFor(() => findMarker('HS')?.isConnected); // CHANGE
+        h.dispatch(findMarker('HS'), 'focus'); // CHANGE
+        const closeRow = highlighted()[0]; h.ui.hideDialog(); // CHANGE
+        assert.equal(closeRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        assert.equal(h.snapshot(), before, 'transient UI interactions do not edit the graph'); // CHANGE
+    }); // CHANGE
+} // CHANGE
+
 test('annual task preview fallback range remains sow through harvest', () => {
     const result = hooks.computeScheduleResult(makeInputs(hooks, { startISO: '2026-04-01' }));
     const range = hooks.resolveTaskPreviewScheduleRange(result);

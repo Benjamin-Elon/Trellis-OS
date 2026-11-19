@@ -10,9 +10,10 @@ import { permissionSnapshot } from '../src/main/trellis-permission-policy.js'; /
 
 test('only protocol 5 invitations and namespaces are supported', () => { // CHANGE
     assert.equal(SYNC_PROTOCOL.garden, 5); assert.deepEqual(SYNC_PROTOCOL.supportedGardens, [5]); assert.equal(SYNC_PROTOCOL.community, 2); assert.equal('newGarden' in SYNC_PROTOCOL, false); // CHANGE
-    const invite = { schema: 2, contractRevision: 1, protocolVersion: 5, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v5-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // CHANGE
+    const invite = { schema: 2, contractRevision: 2, protocolVersion: 5, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v5-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // CHANGE
     assert.equal(SYNC_PROTOCOL.gardenFolder('garden'), 'trellis-v5-garden'); // CHANGE
     assert.equal(parseGardenInvitation(encodeBlock('INVITE', invite)).folderId, 'trellis-v5-garden'); // CHANGE
+    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, contractRevision: 1 })), /current contract/); // CHANGE
     for (const protocolVersion of [3, 4, 6]) { // CHANGE
         assert.throws(() => SYNC_PROTOCOL.gardenFolder('garden', protocolVersion), /Only protocol 5/); // CHANGE
         assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion, folderId: 'trellis-v' + protocolVersion + '-garden' })), /Only protocol 5/); // CHANGE

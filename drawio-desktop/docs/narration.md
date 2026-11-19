@@ -4,7 +4,7 @@ The license oath and Quickstart use one warm American masculine voice: Kokoro `a
 
 ## Updating instructions <!-- NEW -->
 
-`drawio/src/main/webapp/js/trellis-narration-catalog.js` owns the displayed/spoken text. `entries()` enumerates complete prompts, including field, planning, and prerequisite variants. Fixed phrases such as “your garden” keep recordings reusable; names remain visible in the guide's context controls. Record complete prompts rather than concatenating short audio fragments. <!-- NEW -->
+`drawio/src/main/webapp/js/trellis-narration-catalog.js` owns the displayed/spoken text. `entries()` lists the recorded instructions, introductions, and recovery messages. Fixed phrases such as “your garden” keep recordings reusable; names remain visible in the guide's context controls. Record complete sentences. Quickstart reuses introductions and recovery sentences alongside the current instruction, in the same order as the displayed guidance. <!-- CHANGE --> <!-- NEW -->
 
 `drawio/src/main/webapp/audio/narration/manifest.js` records the **exact text passed to the generator**, its filename, duration, and generation provenance. The generator compares strings directly. Matching text reuses the recording regardless of instruction ID, order, timestamps, code, voice settings, or generator version. Identical text shares a recording. Old entries remain available when wording reverts. Punctuation and whitespace changes count as text changes. <!-- NEW -->
 

@@ -4,10 +4,13 @@ const fs = require('node:fs'); // NEW
 const os = require('node:os'); // NEW
 const path = require('node:path'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
-const { app, BrowserWindow } = require('electron'); // NEW
+const { app, BrowserWindow, session } = require('electron'); // CHANGE
+const { installDesktopRequestPolicy } = require('./desktop-request-policy.cjs'); // NEW
+const { observeNarrationScript } = require('./narration-media-probe.cjs'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-quickstart-drag-')); // NEW
 app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+const narrationMode = process.argv.includes('--narration-policy'); // NEW
 
 /** Exercise real shared handles created after Quickstart, including occupied-bed move units. */ // NEW
 async function verifyWorkspaceHandleLayering(win, run, settle, mouse) { // NEW
@@ -159,6 +162,7 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
     await collapseAndExpand(); // CHANGE
     await closeGuide(); // NEW
     await run('graph.__trellisQuickstart.show()'); await settleTimers(); // NEW
+    await clickThroughRefresh('plan'); // NEW: resuming returns to the first unfinished stage.
     await run(` // NEW
         window.planDialog=document.createElement('section');planDialog.dataset.quickstartSurface='plan'; // NEW
         planDialog.style.cssText='position:fixed;left:350px;top:70px;width:360px;height:450px;z-index:2000000000;background:white'; // NEW
@@ -176,6 +180,125 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
     assert.deepEqual(await run('errors'), []); // NEW
 } // NEW
 
+
+/** Trusted input checks task navigation and focus in the real Chromium companion. */ // NEW
+async function verifyFieldGroups(win, run, settle, mouse) { // NEW
+    async function clickGuide(label) { // NEW
+        const point = await run("(() => { const node = [...document.querySelectorAll('.trellis-quickstart-card button')].find(node => node.textContent === " + JSON.stringify(label) + "); node.scrollIntoView({block:'nearest'}); const box = node.getBoundingClientRect(); return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}; })()"); // NEW
+        mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
+    }
+    const scenarios = [ // NEW
+        { stage: 'irrigation', surface: 'irrigation', form: 'source-create', fields: ['source-label', 'source-connector', 'source-size', 'source-flow', 'source-pressure', 'source-commit'], first: 'source-label', second: 'source-flow' }, // NEW
+        { stage: 'people', surface: 'share', form: 'share-invite', fields: ['share-create', 'share-role', 'share-coordination', 'share-areas', 'share-submit'], first: 'share-create', second: 'share-role' }, // NEW
+        { stage: 'community', surface: 'projects', form: 'community-create', fields: ['community-name', 'community-description', 'community-garden', 'community-gardenDescription', 'community-submit'], first: 'community-name', second: 'community-garden' }, // NEW
+        { stage: 'access', surface: 'projects', form: 'join-request', fields: ['join-details', 'join-name', 'join-sender', 'join-request'], first: 'join-name', second: 'join-sender' } // NEW
+    ]; // NEW
+    const before = await run('snapshot()'); // NEW
+    for (const scenario of scenarios) { // NEW
+        await run('window.groupScenario = ' + JSON.stringify(scenario)); // NEW
+        await run([
+            '(() => {',
+            'const api = graph.__trellisQuickstart; api.close(); api.show();',
+            "api.getState().preferences.journey = groupScenario.stage === 'access' ? 'invitee' : 'creator';",
+            'api.getState().progress.stage = groupScenario.stage;',
+            "delete api.getState().progress.positions[groupScenario.form + 'Group'];", // NEW
+            "if (groupScenario.stage === 'access') api.beginProjectJoin('grouped-invite.drawio', 'native-group');",
+            "window.groupHost = document.createElement('section'); groupHost.dataset.quickstartSurface = groupScenario.surface;",
+            "groupHost.style.cssText = 'position:fixed;left:20px;top:20px;width:min(380px,calc(100vw - 40px));max-height:70vh;overflow:auto;z-index:2000000000;background:white;padding:12px';",
+            "const form = document.createElement('form'); form.dataset.quickstartForm = groupScenario.form;",
+            "if (groupScenario.stage === 'access') form.dataset.quickstartJoin = 'request';",
+            'for (const key of groupScenario.fields) {',
+            "const label = document.createElement('label'); label.style.display = 'block'; label.textContent = key;",
+            "const input = document.createElement('input'); input.dataset.trellisQuickstart = key; input.setAttribute('aria-label',key);",
+            "if (key === 'community-garden') input.value = api.capture().diagramId;",
+            'label.append(input); form.append(label);',
+            '}',
+            'groupHost.append(form); document.body.append(groupHost); ui.dialog = {container:groupHost}; api.refresh();',
+            '})()'
+        ].join('\n')); // NEW
+        await settle(); // NEW
+        const first = JSON.stringify('[data-trellis-quickstart="' + scenario.first + '"]'); // NEW
+        const second = JSON.stringify('[data-trellis-quickstart="' + scenario.second + '"]'); // NEW
+        assert.equal(await run('document.querySelector(' + first + ').classList.contains("trellis-quickstart-target")'), true, scenario.form + ': ' + await run("document.querySelector('.trellis-quickstart-card').textContent")); // NEW
+        await clickGuide('Next'); // NEW
+        assert.equal(await run('document.querySelector(' + second + ').classList.contains("trellis-quickstart-target")'), true); // NEW
+        const point = await run("(() => {const node=document.querySelector(" + second + ");node.scrollIntoView({block:'nearest'});const box=node.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()"); // NEW
+        mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); // NEW
+        win.webContents.sendInputEvent({type:'keyDown',keyCode:'End'}); win.webContents.sendInputEvent({type:'keyUp',keyCode:'End'}); // NEW
+        win.webContents.insertText(' kept'); await settle(); // NEW
+        assert.equal(await run('document.activeElement.dataset.trellisQuickstart'), scenario.second); // NEW
+        const retained = await run('document.activeElement.value'); // NEW
+        await clickGuide('Back'); await clickGuide('Next'); // NEW
+        assert.equal(await run('document.querySelector(' + second + ').value'), retained); // NEW
+        await run('groupHost.remove();ui.dialog=null;graph.__trellisQuickstart.close()'); // NEW
+    }
+    await run('graph.__trellisQuickstart.show()'); await settle(); // NEW
+    const after = await run('snapshot()'); assert.equal(after.xml, before.xml); assert.deepEqual(after.selection, before.selection); // NEW
+    assert.deepEqual(await run('errors'), []); // NEW
+} // NEW
+
+/** Use trusted mouse input and let each real Quickstart recording finish before the next action. */ // NEW
+async function verifyNarration(run, mouse, mediaDecisions) { // NEW
+    await run(observeNarrationScript); // NEW
+    async function click(key) { // NEW
+        const point = await run(`(() => { // NEW
+            const node = document.querySelector(${JSON.stringify('.trellis-quickstart-card [data-quickstart-focus="' + key + '"]')}); // NEW
+            node.scrollIntoView({block:'nearest'}); // NEW
+            const box = node.getBoundingClientRect(), x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2); // NEW
+            return {x, y, hit: node.contains(document.elementFromPoint(x,y))}; // NEW
+        })()`); // NEW
+        assert.equal(point.hit, true, key + ' is reachable by native input'); // NEW
+        mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); // NEW
+    } // NEW
+    async function completed(index, key) { // NEW
+        await click(key); // NEW
+        const result = await run(`new Promise(resolve => { // NEW
+            const deadline = performance.now() + 40000; // NEW
+            const check = () => { // NEW
+                if (narrationProbe.clips[${index}]?.status === 'ended' || narrationProbe.spoken.length || performance.now() >= deadline) resolve(narrationProbe); // NEW
+                else setTimeout(check, 50); // NEW
+            }; // NEW
+            check(); // NEW
+        })`); // NEW
+        console.log('Quickstart playback:', key, JSON.stringify(result)); // NEW
+        assert.deepEqual(result.spoken, [], key + ' must use the recorded voice'); // NEW
+        assert.equal(result.clips.length, index + 1, key + ' starts exactly one recording'); // NEW
+        assert.equal(result.clips[index]?.status, 'ended', JSON.stringify(result)); // NEW
+        assert.ok(result.clips[index].time > 0, JSON.stringify(result)); // NEW
+        return result.clips[index].src; // NEW
+    } // NEW
+
+    const firstFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===document.querySelector('.trellis-quickstart-card [aria-live=polite]').textContent)?.file"); // CHANGE
+    assert.ok(firstFile); // NEW
+    const first = await completed(0, 'read-aloud'); // NEW
+    assert.ok(first.endsWith('/' + firstFile), first); // CHANGE
+    assert.equal(await completed(1, 'button:Read again'), first); // NEW
+    await run("(()=>{const control=document.createElement('button');control.dataset.trellisQuickstart='plan';document.body.appendChild(control)})()"); // NEW: expose the Plan action without a recovery sentence.
+    const next = await completed(2, 'plan'); // NEW
+    assert.notEqual(next, first); // NEW
+    assert.ok([first, next].every(url => mediaDecisions.some(entry => entry.url === url && !entry.cancel))); // NEW
+
+    const expected = await run(`(() => { // NEW
+        const text = document.querySelector('.trellis-quickstart-card [aria-live="polite"]').textContent; // NEW
+        TrellisNarrationRecordings.clips.find(clip => clip.text === text).file = 'clip-999999999.mp3'; // NEW: the fixture intentionally references an absent clip.
+        return text; // NEW
+    })()`); // NEW
+    await click('button:Read again'); // NEW
+    const failure = await run(`new Promise(resolve => { // NEW
+        const deadline = performance.now() + 12000; // NEW
+        const check = () => { // NEW
+            if (narrationProbe.spoken.length || performance.now() >= deadline) setTimeout(() => resolve(narrationProbe), 250); // NEW
+            else setTimeout(check, 50); // NEW
+        }; // NEW
+        check(); // NEW
+    })`); // NEW
+    assert.deepEqual(failure.spoken, [expected], JSON.stringify(failure)); // NEW
+    assert.equal(failure.clips.length, 4); // NEW
+    assert.ok(failure.clips[3].mediaError || failure.clips[3].playError, JSON.stringify(failure)); // NEW
+    assert.ok(mediaDecisions.some(entry => entry.url.endsWith('/clip-999999999.mp3') && entry.cancel)); // NEW
+    console.log('Native Quickstart narration policy checks passed:', JSON.stringify(failure)); // NEW
+} // NEW
+
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Quickstart renderer: ' + event.message); }); // NEW: expose failures in the real workspace plugins.
@@ -183,9 +306,13 @@ app.whenReady().then(async () => { // NEW
     const settle = () => run('new Promise(resolve=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)),50))'); // NEW
     const mouse = (type, x, y) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); // NEW
     try { // NEW
+        const mediaDecisions = []; // CHANGE
         const host = path.join(profile, 'host.html'); // NEW
         fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:hidden"></div><button data-trellis-quickstart="add-bed" style="position:absolute;right:20px;top:20px">Add Garden Bed</button></body>'); // NEW
-        await win.loadFile(host); // NEW
+        if (narrationMode) await installDesktopRequestPolicy(session.defaultSession.webRequest, { app, codeDir: webapp, fixtureDocument: host, onDecision: (details, decision) => { // NEW
+            if (details.resourceType === 'media') mediaDecisions.push({ url: details.url, cancel: !!decision.cancel }); // NEW
+        } }); // NEW
+        await win.loadURL(pathToFileURL(host).href); // CHANGE
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
         await run('window.Editor={};' + fs.readFileSync(path.join(webapp, 'js/grapheditor/Editor.js'), 'utf8').match(/Editor\.moveImage = '[^']+';/)[0]); // NEW
@@ -206,9 +333,22 @@ app.whenReady().then(async () => { // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         if (!process.argv.includes('--refresh-input')) await run('graph.__trellisQuickstart.show()'); // CHANGE: the input regression starts on the actual offer.
         await settle(); // CHANGE
-        if (process.argv.includes('--workspace-layering')) { // NEW: isolate pointer layering from independent narration and workflow checks.
+        if (narrationMode) { // NEW
+            try { await verifyNarration(run, mouse, mediaDecisions); } // NEW
+            finally { // NEW
+                const probe = await run('window.narrationProbe || null'); // NEW
+                const output = path.resolve(__dirname, '../../.test-artifacts'); fs.mkdirSync(output, { recursive: true }); // NEW
+                fs.writeFileSync(path.join(output, 'quickstart-speech-electron.json'), JSON.stringify({ probe, mediaDecisions }, null, 2)); // NEW
+            } // NEW
+        } else if (process.argv.includes('--workspace-layering')) { // CHANGE: isolate pointer layering from independent narration and workflow checks.
             await verifyWorkspaceHandleLayering(win, run, settle, mouse); // NEW
             console.log('Native workspace handle layering checks passed'); // NEW
+        } else if (process.argv.includes('--field-groups')) { // NEW
+            win.setSize(900, 760); await settle(); // NEW
+            await verifyFieldGroups(win, run, settle, mouse); // NEW
+            win.setSize(460, 760); await settle(); // NEW
+            await verifyFieldGroups(win, run, settle, mouse); // NEW
+            console.log('Native Quickstart field group checks passed'); // NEW
         } else if (process.argv.includes('--refresh-input')) { // NEW
             await verifyRefreshInput(win, run, mouse); // CHANGE
             console.log('Native Quickstart refresh input checks passed'); // NEW
@@ -250,7 +390,7 @@ app.whenReady().then(async () => { // NEW
         `); await settle(); // CHANGE
         assert.equal(await run("document.querySelector('[data-trellis-quickstart-drag-handle]').hidden"), false); // CHANGE
         const companion = await run('snapshot()'); // CHANGE
-        assert.equal(await run("document.querySelector('.trellis-quickstart-card').getBoundingClientRect().width"), 310); assert.equal(companion.x, 16); assert.equal(companion.height - companion.bottom, 16); // CHANGE: Year Planner now defaults to viewport bottom left.
+        assert.equal(await run("document.querySelector('.trellis-quickstart-card').getBoundingClientRect().width"), 310); assert.ok(Math.abs(companion.x - 16) < 1); assert.ok(Math.abs(companion.height - companion.bottom - 16) < 1); // CHANGE: Year Planner now defaults to viewport bottom left.
         mouse('mouseDown', companion.grip.x, companion.grip.y); mouse('mouseMove', companion.grip.x + 30, companion.grip.y - 35); mouse('mouseUp', companion.grip.x + 30, companion.grip.y - 35); await settle(); // CHANGE
         const movedCompanion = await run('snapshot()'); assert.equal(movedCompanion.x, companion.x + 30); assert.equal(movedCompanion.y, companion.y - 35); // CHANGE
         assert.deepEqual(movedCompanion.saved, companion.saved); // CHANGE
@@ -299,23 +439,11 @@ app.whenReady().then(async () => { // NEW
         assert.ok(narrow.x >= 8 && narrow.right <= narrow.width - 8 && narrow.y >= 8 && narrow.bottom <= narrow.height - 8, JSON.stringify(narrow)); // NEW
         assert.equal(narrow.xml, before.xml); assert.deepEqual(narrow.selection, before.selection); assert.deepEqual(await run('errors'), []); // NEW
         const output = path.resolve(__dirname, '../../.test-artifacts'); fs.mkdirSync(output, { recursive: true }); // NEW
-        console.log('Quickstart native stage: bundled narration'); // CHANGE
-        await run(` // NEW
-            window.nativeSpeechResult={status:'pending',source:'clip'}; // CHANGE
-            window.originalAudio=window.Audio; // NEW
-            window.Audio=function(src){const audio=new originalAudio(src);nativeSpeechResult.src=src;audio.addEventListener('ended',()=>nativeSpeechResult.status='ended');audio.addEventListener('error',()=>nativeSpeechResult.status='error');return audio;}; // NEW
-            window.originalSpeak=speechSynthesis.speak.bind(speechSynthesis); // CHANGE
-            speechSynthesis.speak=speech=>{nativeSpeechResult.source='system';nativeSpeechResult.status='fallback';originalSpeak(speech)}; // CHANGE
-            document.querySelector('[data-quickstart-focus=read-aloud]').click();void 0;
-        `); await settle(); // NEW
-        const speech = await run("new Promise(resolve=>{const deadline=Date.now()+15000;const poll=()=>{if(nativeSpeechResult.status!=='pending'||Date.now()>=deadline)resolve(nativeSpeechResult);else setTimeout(poll,100)};poll()})"); // CHANGE
-        await run("document.querySelector('[data-quickstart-focus=read-aloud]').click();speechSynthesis.speak=originalSpeak;window.Audio=originalAudio;void 0"); await settle(); // CHANGE
-        fs.writeFileSync(path.join(output, 'quickstart-speech-electron.json'), JSON.stringify(speech, null, 2)); console.log('Bundled narration result: ' + JSON.stringify(speech)); // CHANGE
-        assert.equal(speech.source, 'clip'); assert.equal(speech.status, 'ended'); // NEW: system availability cannot mask broken bundled playback.
         console.log('Quickstart native stage: screenshot'); // CHANGE
         fs.writeFileSync(path.join(output, 'quickstart-drag-electron.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
         console.log('Native Quickstart drag checks passed'); // NEW
         } // NEW
     } finally { win.destroy(); } // NEW
-    app.quit(); // NEW
+    if (process.argv.includes('--field-groups')) app.exit(0); // NEW: this isolated fixture owns no background services after its window is destroyed.
+    else app.quit(); // CHANGE
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW

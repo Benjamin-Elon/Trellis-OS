@@ -6,7 +6,7 @@ import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { naming, withProjectName, validateProjectNameChange } from './trellis-project-naming.js'; // NEW
 import { SYNC_PROTOCOL, digest, makeId, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
-import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationAcceptance, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
+import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationPolicyAction, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { createCurrentStateStore } from './trellis-current-state.js'; // CHANGE: accepted state replaces historical arbitration.
 import { createObjectViews } from './trellis-object-views.js'; // CHANGE
 import { permissions, permissionSnapshot, validatePermissionChanges } from './trellis-permission-policy.js'; // NEW
@@ -270,7 +270,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                     } // NEW
                     const stale = input.kind === 'save' && Array.isArray(input.claimIds) && delta.targets.some(key => !state.holds.some(h => h.key === key && h.sessionId === actor.sessionId && input.claimIds.includes(h.claimId))); // NEW
                     const usersAction = !!input.usersPolicyAction || state.records.some(r => r.kind === 'claim' && r.sessionId === actor.sessionId && r.deviceId === deviceId && r.usersPolicyAction && state.holds.some(h => h.claimId === r.id)); // NEW
-                    let accountSetup = false; if (usersAction && input.xml) try { accountSetup = invitationAcceptance(state.xml, applyChanges(state.xml, delta.changes), userId, now()); } catch (_) {} // NEW: reuse the signed Users bootstrap after validating its saved invitation transition.
+                    let accountSetup = false; if (usersAction && input.xml) try { accountSetup = invitationPolicyAction(state.xml, applyChanges(state.xml, delta.changes), userId, now(), delta.targets); } catch (_) {} // NEW: reuse the signed Users bootstrap after validating its saved invitation transition.
                     if (stale || !accountSetup && delta.targets.some(k => authorityFor(state.xml, k, userId, authorityContext) < 1)) { // CHANGE
                         const reason = stale ? 'This draft belongs to an expired or replaced editing hold. Begin a new edit before applying it.' : 'This edit includes an object you can no longer manage.'; // NEW
                         return { ok: false, code: 'HOLD_LOST', targets: stale ? delta.targets : denied, reason, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; // CHANGE

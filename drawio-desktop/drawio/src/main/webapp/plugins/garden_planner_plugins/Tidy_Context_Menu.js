@@ -403,7 +403,7 @@ Draw.loadPlugin(function (ui) {
         graph.getTooltipForCell = function (cell) {
             const roadmap = graph.__trellisRoadmapManager; // NEW
             if (roadmap && roadmap.isRoadmapCell(cell)) return roadmap.getTooltipForCell(cell) || ''; // NEW
-            if (isTrellisCell(cell)) {
+            if (isTrellisCell(cell) || getCellAttribute(cell, 'irrigation_endpoint') === '1') { // CHANGE: suppress endpoint metadata tooltips without changing context-menu classification.
                 return '';
             }
 

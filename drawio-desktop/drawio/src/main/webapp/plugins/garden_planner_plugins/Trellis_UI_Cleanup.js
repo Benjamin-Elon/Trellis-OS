@@ -949,9 +949,25 @@ Draw.loadPlugin(function (ui) {
         };
     }
 
+    /** Place the garden CSV action alongside the native diagram export. */ // NEW
+    function addGardenDataExport(menu, parent) { // NEW
+        const dashboard = ui.editor?.graph?.__trellisGardenDashboard;
+        if (!dashboard?.exportGardenData) return;
+
+        const exportLabel = normalizeLabel(mxResources.get('exportAs'));
+        const exportRow = getRows(menu, parent).find(row => normalizeLabel(getRowText(row)) === exportLabel);
+        if (!exportRow) return;
+
+        const enabled = dashboard.canExportGardenData();
+        const row = menu.addItem('Export Garden Data', null, dashboard.exportGardenData, parent, null, enabled);
+        exportRow.after(row);
+        row.title = enabled ? 'Download a CSV for the selected garden and year.' : 'Select a garden in the Garden workspace to export its data.';
+    }
+
     function installFileCleanup() {
         withOriginalMenu('file', function (menu, parent, originalFunct) {
             originalFunct.call(this, menu, parent);
+            addGardenDataExport(menu, parent); // NEW
             hideRowsByLabels(menu, parent, [
                 getActionLabel('synchronize'),
                 getActionLabel('newLibrary'),
@@ -1094,9 +1110,15 @@ Draw.loadPlugin(function (ui) {
             return;
         }
 
-        while (toolbarEnd.children.length > 2) {
-            removeChild(toolbarEnd.children[0]);
-        }
+        if (typeof Editor === 'undefined') return; // CHANGE: native toolbar icons are defined by the host editor.
+        const hiddenIcons = [Editor.chevronUpImage, Editor.chevronDownImage, // CHANGE: identify native controls independently of order and language.
+            Editor.fullscreenImage, Editor.fullscreenExitImage].filter(Boolean); // CHANGE
+        for (const child of Array.from(toolbarEnd.children)) { // CHANGE
+            if (child.matches('a.geButton') && hiddenIcons.some(icon => child.style.backgroundImage.includes(icon))) { // CHANGE
+                mxEvent.removeAllListeners(child); // CHANGE: draw.io may have queued a compact-toggle click for a short screen.
+                removeChild(child); // CHANGE
+            } // CHANGE
+        } // CHANGE
     }
 
     function pruneToolbar() {
@@ -1106,7 +1128,7 @@ Draw.loadPlugin(function (ui) {
 
     function applyStartupLayout() {
         if (typeof ui.setCompactMode === 'function') {
-            ui.setCompactMode(true, false, 0);
+            ui.setCompactMode(true, false, 0); // CHANGE: plugin startup follows draw.io's saved layout restoration.
         }
 
         if (typeof ui.toggleShapesPanel === 'function') {

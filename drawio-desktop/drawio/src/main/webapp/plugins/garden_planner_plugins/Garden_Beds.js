@@ -591,17 +591,18 @@ Draw.loadPlugin(function (ui) {
         return select;
     }
 
-    function appendSection(container, title) {
-        const section = document.createElement("div");
+    function appendSection(container, title, collapsible = false) { // CHANGE: native disclosures keep optional controls initialized while closed.
+        const section = document.createElement(collapsible ? "details" : "div"); // CHANGE
         section.style.borderTop = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        section.style.paddingTop = "8px";
+        section.style.paddingTop = collapsible ? "0" : "8px"; // CHANGE: collapsed disclosures stay compact enough to remain visible above the footer.
         section.style.marginTop = "8px";
         section.dataset.trellisSurface = 'section'; section.style.borderTop = ''; // NEW: shared surface hierarchy.
-        const label = document.createElement("div");
+        const label = document.createElement(collapsible ? "summary" : "div"); // CHANGE
         label.textContent = title;
         label.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
         label.style.fontWeight = "bold";
-        label.style.marginBottom = "6px";
+        label.style.marginBottom = collapsible ? "0" : "6px"; // CHANGE
+        if (collapsible) label.style.cursor = "pointer"; // CHANGE
         section.appendChild(label);
         container.appendChild(section);
         return section;
@@ -610,12 +611,26 @@ Draw.loadPlugin(function (ui) {
     function appendField(section, field, input) {
         const row = document.createElement("label");
         row.style.display = "grid";
-        row.style.gridTemplateColumns = "130px 1fr";
+        row.style.gridTemplateColumns = "130px minmax(0, 1fr)"; // CHANGE: controls stay inside the dialog when borders or labels grow.
         row.style.alignItems = "center";
         row.style.gap = "8px";
         row.style.marginBottom = "6px";
         const text = document.createElement("span");
         text.textContent = field.label;
+        // CHANGE: only these bed fields feed the current timing model; update this list when its inputs change.
+        const affectsSchedule = field.affectsSchedule || ["sunExposure", "windExposure", "drainage", "soilTexture", "seasonExtension"].includes(field.key); // CHANGE
+        if (affectsSchedule) { // CHANGE
+            const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"); // CHANGE
+            icon.setAttribute("viewBox", "0 0 16 16"); // CHANGE
+            icon.setAttribute("width", "12"); icon.setAttribute("height", "12"); // CHANGE
+            icon.setAttribute("aria-hidden", "true"); icon.setAttribute("focusable", "false"); // CHANGE
+            icon.style.flexShrink = "0"; // CHANGE
+            icon.innerHTML = '<g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3.5" width="12" height="10.5" rx="1.5"/><path d="M5 1v5M11 1v5M2 7h12M5 10h2M9 10h2"/></g>'; // CHANGE: static monochrome calendar remains visible without color.
+            text.style.display = "flex"; text.style.alignItems = "center"; text.style.gap = "6px"; // CHANGE
+            text.appendChild(icon); // CHANGE
+            input.setAttribute("data-bed-affects-schedule", "1"); // CHANGE
+            input.setAttribute("aria-describedby", "trellis-bed-scheduling-help"); // CHANGE
+        } // CHANGE
         row.appendChild(text);
         row.appendChild(input);
         section.appendChild(row);
@@ -672,7 +687,7 @@ Draw.loadPlugin(function (ui) {
     function makeSeasonExtensionAdvancedSection(container, targetCell, current, controls) {
         const units = resolveUnitSystem(targetCell);
         const tempLabel = units === "imperial" ? "F" : "C";
-        const section = appendSection(container, "Advanced season extension");
+        const section = appendSection(container, "Adjust scheduling effects", true); // CHANGE
         section.setAttribute("data-bed-season-extension-advanced", "1");
         const defaultsRow = document.createElement("div");
         defaultsRow.style.display = "flex";
@@ -709,10 +724,10 @@ Draw.loadPlugin(function (ui) {
         controls.seasonExtensionSoilOffsetC = soilInput;
         controls.seasonExtensionFrostShiftDays = frostInput;
         controls.seasonExtensionMinAirTempC = minInput;
-        appendField(section, { label: `Air offset (${tempLabel})` }, airInput);
-        appendField(section, { label: `Soil offset (${tempLabel})` }, soilInput);
-        appendField(section, { label: "Frost shift (days)" }, frostInput);
-        appendField(section, { label: `Min air (${tempLabel})` }, minInput);
+        appendField(section, { label: `Air offset (${tempLabel})`, affectsSchedule: true }, airInput); // CHANGE
+        appendField(section, { label: `Soil offset (${tempLabel})`, affectsSchedule: true }, soilInput); // CHANGE
+        appendField(section, { label: "Frost shift (days)", affectsSchedule: true }, frostInput); // CHANGE
+        appendField(section, { label: `Min air (${tempLabel})`, affectsSchedule: true }, minInput); // CHANGE
         function setInputsFromEffect(effect) {
             airInput.value = cToDisplayTemp(effect.airOffsetC, units);
             soilInput.value = cToDisplayTemp(effect.soilOffsetC, units);
@@ -732,6 +747,9 @@ Draw.loadPlugin(function (ui) {
             const show = key && key !== "unknown" && key !== "none";
             const effect = resolveSeasonExtensionDefault(targetCell, key);
             if (options && options.resetValues) setInputsFromEffect(effect);
+            const effective = readInputsAsEffect(key, effect); // CHANGE: compare normalized values with the resolved module defaults, including blank fallbacks.
+            const custom = Object.keys(effective).some(name => normalizeOptionalNumber(effective[name]) !== normalizeOptionalNumber(effect[name])); // CHANGE
+            section.firstChild.textContent = "Adjust scheduling effects — " + (custom ? "Custom effects" : "Using defaults"); // CHANGE
             section.style.display = show ? "block" : "none";
             saveDefaultsButton.style.display = show ? "" : "none";
             minInput.parentNode.style.display = key === "heated_greenhouse" ? "grid" : "none";
@@ -740,6 +758,8 @@ Draw.loadPlugin(function (ui) {
                 : "";
         }
         controls.seasonExtension.addEventListener("change", function () { refresh({ resetValues: true }); });
+        section.addEventListener("input", function () { refresh(); }); // CHANGE: refresh status without resetting values or disclosure state.
+        section.addEventListener("change", function () { refresh(); }); // CHANGE
         refresh();
         return { units, section, refresh };
     }
@@ -755,6 +775,15 @@ Draw.loadPlugin(function (ui) {
         const current = readBedConditions(targetCell);
         const dialogHeight = conditionDialogHeight();
         const div = document.createElement("div");
+        div.classList.add("trellis-bed-conditions-editor"); // CHANGE
+        const styles = document.createElement("style"); // CHANGE: scoped sizing keeps scheduling borders from moving or widening controls.
+        styles.textContent = `
+            .trellis-bed-conditions-editor input,.trellis-bed-conditions-editor select{box-sizing:border-box;min-width:0;height:26px} /* CHANGE */
+            .trellis-bed-conditions-editor textarea{box-sizing:border-box;min-width:0} /* CHANGE */
+            .trellis-bed-conditions-editor [data-bed-affects-schedule="1"]{border:2px solid var(--trellis-control-border,#aaa);border-radius:3px} /* CHANGE */
+            .trellis-bed-conditions-editor input:focus-visible,.trellis-bed-conditions-editor select:focus-visible,.trellis-bed-conditions-editor textarea:focus-visible,.trellis-bed-conditions-editor summary:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px} /* CHANGE */
+        `; // CHANGE
+        div.appendChild(styles); // CHANGE
         div.style.fontSize = "13px";
         div.style.display = "flex";
         div.style.flexDirection = "column";
@@ -775,13 +804,14 @@ Draw.loadPlugin(function (ui) {
 
         const controls = Object.create(null);
         const identityUnits = resolveUnitSystem(targetCell);
+        const presetSection = appendSection(body, "Preset"); // CHANGE
+        const presetHelp = document.createElement("p"); // CHANGE
+        presetHelp.textContent = "Fills in a starting set of conditions. You can adjust them below."; // CHANGE
+        presetHelp.style.margin = "0 0 8px"; // CHANGE
+        presetSection.appendChild(presetHelp); // CHANGE
         const identity = appendSection(body, "Bed Identity");
         controls.bedType = makeSelect(BED_TYPE_FIELD, current.bedType);
         appendField(identity, BED_TYPE_FIELD, controls.bedType);
-        controls.bedHeight = makeNumberInput(heightCmToDisplayValue(current.bedHeightCm, identityUnits));
-        controls.bedHeight.step = identityUnits === "imperial" ? "0.5" : "1";
-        controls.bedHeight.min = "0";
-        appendField(identity, { label: "Height (" + (identityUnits === "imperial" ? "in" : "cm") + ")" }, controls.bedHeight);
         controls.userBedName = document.createElement("input");
         controls.userBedName.type = "text";
         controls.userBedName.value = current.userBedName || "";
@@ -789,12 +819,8 @@ Draw.loadPlugin(function (ui) {
         controls.userBedName.style.width = "100%";
         appendField(identity, { label: "Bed name (optional)" }, controls.userBedName); // CHANGE
 
-        const presetRow = document.createElement("label");
-        presetRow.style.display = "grid";
-        presetRow.style.gridTemplateColumns = "130px 1fr";
-        presetRow.style.alignItems = "center";
-        presetRow.style.gap = "8px";
         const presetSelect = document.createElement("select");
+        presetSelect.style.width = "100%"; // CHANGE
         Object.keys(PRESETS).forEach(function (key) {
             const option = document.createElement("option");
             option.value = key;
@@ -802,32 +828,50 @@ Draw.loadPlugin(function (ui) {
             presetSelect.appendChild(option);
         });
         if (current.presetKey) presetSelect.value = current.presetKey;
-        presetRow.appendChild(document.createTextNode("Preset"));
-        presetRow.appendChild(presetSelect);
-        body.appendChild(presetRow);
+        appendField(presetSection, { label: "Preset" }, presetSelect); // CHANGE
 
-        const growing = appendSection(body, "Growing Conditions");
-        ["sunExposure", "windExposure", "drainage", "soilTexture", "fertility"].forEach(function (key) {
+        const growing = appendSection(body, "Scheduling Conditions"); // CHANGE
+        const schedulingHelp = document.createElement("p"); // CHANGE
+        schedulingHelp.id = "trellis-bed-scheduling-help"; // CHANGE
+        schedulingHelp.textContent = "Calendar-marked fields are used in schedule calculations. Changes may not affect dates for every crop."; // CHANGE
+        schedulingHelp.style.margin = "0 0 8px"; // CHANGE
+        schedulingHelp.style.fontSize = "12px"; // CHANGE
+        growing.appendChild(schedulingHelp); // CHANGE
+        ["sunExposure", "windExposure", "drainage", "soilTexture", "seasonExtension"].forEach(function (key) { // CHANGE
             controls[key] = makeSelect(FIELD_BY_KEY[key], current[key]);
             appendField(growing, FIELD_BY_KEY[key], controls[key]);
         });
 
-        const infra = appendSection(body, "Infrastructure");
-        ["trellis", "seasonExtension", "cropProtection"].forEach(function (key) {
-            controls[key] = makeSelect(FIELD_BY_KEY[key], current[key]);
-            appendField(infra, FIELD_BY_KEY[key], controls[key]);
-        });
-        const advancedSeasonExtension = makeSeasonExtensionAdvancedSection(infra, targetCell, current, controls);
+        const advancedSeasonExtension = makeSeasonExtensionAdvancedSection(growing, targetCell, current, controls); // CHANGE
 
-        const use = appendSection(body, "Use");
-        controls.bedUse = makeSelect(FIELD_BY_KEY.bedUse, current.bedUse);
-        appendField(use, FIELD_BY_KEY.bedUse, controls.bedUse);
+        const additional = appendSection(body, "Additional bed details", true); // CHANGE
+        additional.setAttribute("data-bed-additional-details", "1"); // CHANGE
+        controls.bedHeight = makeNumberInput(heightCmToDisplayValue(current.bedHeightCm, identityUnits)); // CHANGE
+        controls.bedHeight.step = identityUnits === "imperial" ? "0.5" : "1"; // CHANGE
+        controls.bedHeight.min = "0"; // CHANGE
+        appendField(additional, { label: "Height (" + (identityUnits === "imperial" ? "in" : "cm") + ")" }, controls.bedHeight); // CHANGE
+        const additionalKeys = ["fertility", "trellis", "cropProtection", "bedUse"]; // CHANGE
+        additionalKeys.forEach(function (key) { // CHANGE
+            controls[key] = makeSelect(FIELD_BY_KEY[key], current[key]); // CHANGE
+            appendField(additional, FIELD_BY_KEY[key], controls[key]); // CHANGE
+        }); // CHANGE
 
         const notesInput = document.createElement("textarea");
         notesInput.value = current.notes || "";
         notesInput.rows = 3;
         notesInput.style.width = "100%";
-        appendField(use, { label: "Notes" }, notesInput);
+        appendField(additional, { label: "Notes" }, notesInput); // CHANGE
+
+        /** Count explicit optional details, including None, without changing or clearing hidden inputs. */ // CHANGE
+        function refreshAdditionalSummary() { // CHANGE
+            let count = additionalKeys.filter(key => controls[key].value && controls[key].value !== "unknown").length; // CHANGE
+            if (displayHeightToCm(controls.bedHeight.value, identityUnits) != null) count++; // CHANGE
+            if (notesInput.value.trim()) count++; // CHANGE
+            additional.firstChild.textContent = "Additional bed details — " + count + (count === 1 ? " detail set" : " details set"); // CHANGE
+        } // CHANGE
+        additional.addEventListener("input", refreshAdditionalSummary); // CHANGE
+        additional.addEventListener("change", refreshAdditionalSummary); // CHANGE
+        refreshAdditionalSummary(); // CHANGE
 
         presetSelect.addEventListener("change", function () {
             const preset = PRESETS[presetSelect.value];
@@ -836,6 +880,7 @@ Draw.loadPlugin(function (ui) {
                 if (controls[key]) controls[key].value = presetValues[key];
             });
             advancedSeasonExtension.refresh({ resetValues: Object.prototype.hasOwnProperty.call(presetValues, "seasonExtension") });
+            refreshAdditionalSummary(); // CHANGE: preset-populated details remain discoverable while collapsed.
         });
 
         function readDialogProfile() {
@@ -906,7 +951,7 @@ Draw.loadPlugin(function (ui) {
         buttonRow.appendChild(bedButton("Cancel", function () { ui.hideDialog(); }, "close")); // CHANGE: bed-condition cancellation uses the red outline.
         let conditionsHold = null; // CHANGE
         function saveConditions(saveOptions = {}) { // CHANGE
-            if (String(controls.bedHeight.value || '').trim() && displayHeightToCm(controls.bedHeight.value, identityUnits) == null) { ui.alert('Bed height must be greater than 0.'); controls.bedHeight.focus(); return false; } // CHANGE
+            if (String(controls.bedHeight.value || '').trim() && displayHeightToCm(controls.bedHeight.value, identityUnits) == null) { additional.open = true; ui.alert('Bed height must be greater than 0.'); controls.bedHeight.focus(); return false; } // CHANGE: reveal an invalid optional field before focusing it.
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
             const apply = () => { model.beginUpdate(); try { writeBedConditions(targetCell, readDialogProfile(), { writeIdentityLabel: true }); } finally { model.endUpdate(); } }; // CHANGE
             if (context?.apply) context.apply({ cells: [targetCell], manualSources: [targetCell], includeAncestors: false, editor: conditionsHold, finalize: () => graph.refresh(targetCell) }, apply); else apply(); // CHANGE

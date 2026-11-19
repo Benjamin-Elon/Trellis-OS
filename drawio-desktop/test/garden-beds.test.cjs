@@ -271,7 +271,7 @@ test("bed identity dialog saves metric height and user name", () => {
     const { api, bed, ui } = loadPlugin();
     api._test.showConditionEditorDialog(bed);
 
-    assert.deepEqual(getSectionFieldLabels(ui, "Bed Identity"), ["Bed type", "Height (cm)", "Bed name (optional)"]); // CHANGE
+    assert.deepEqual(getSectionFieldLabels(ui, "Bed Identity"), ["Bed type", "Bed name (optional)"]); // CHANGE: height is an optional bed detail.
     assert.equal(getDialogFieldControl(ui, "Bed name (optional)").placeholder, "Name this bed…"); // NEW
     getDialogFieldControl(ui, "Bed type").value = "hugelkultur";
     getDialogFieldControl(ui, "Height (cm)").value = "60";
@@ -923,33 +923,150 @@ test("season extension defaults save on parent module and populate later dialogs
     assert.deepEqual(plainRows(api._test.seasonExtensionEffects({ seasonExtension: "greenhouse" })), { seasonExtension: "greenhouse", airOffsetC: 3, soilOffsetC: 2, frostShiftDays: -21, minAirTempC: null });
 });
 
-test("advanced season extension controls sit at the bottom of infrastructure", () => {
+test("advanced season extension controls sit beneath scheduling conditions", () => { // CHANGE
     const { api, bed, ui } = loadPlugin();
     api._test.showConditionEditorDialog(bed);
     const advanced = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']");
     assert.ok(advanced, "missing advanced section");
-    assert.equal(advanced.parentNode.firstChild.textContent, "Infrastructure");
+    assert.equal(advanced.parentNode.firstChild.textContent, "Scheduling Conditions"); // CHANGE
     assert.equal(advanced.parentNode.lastElementChild, advanced);
+    assert.equal(advanced.tagName, "DETAILS"); // CHANGE
+    assert.equal(advanced.open, false); // CHANGE
 });
 
 test("bed condition dialog omits derived and climate-inferred fields", () => {
     const { api, bed, ui } = loadPlugin();
     api._test.showConditionEditorDialog(bed);
 
-    assert.deepEqual(getSectionFieldLabels(ui, "Growing Conditions"), [
+    assert.deepEqual(getSectionFieldLabels(ui, "Scheduling Conditions"), [ // CHANGE
         "Sun exposure",
         "Wind exposure",
         "Drainage",
         "Soil texture",
-        "Fertility"
+        "Season extension" // CHANGE
     ]);
-    assert.deepEqual(getSectionFieldLabels(ui, "Infrastructure"), [
-        "Trellis",
-        "Season extension",
-        "Crop protection"
-    ]);
-    assert.deepEqual(getSectionFieldLabels(ui, "Use"), ["Bed use", "Notes"]);
+    const additional = ui.lastDialog.querySelector("[data-bed-additional-details='1']"); // CHANGE
+    assert.deepEqual(Array.from(additional.querySelectorAll("label")).map(label => label.firstChild.textContent), [ // CHANGE
+        "Height (cm)", "Fertility", "Trellis", "Crop protection", "Bed use", "Notes" // CHANGE
+    ]); // CHANGE
 });
+
+test("presets lead the dialog and only timing inputs receive accessible calendar markers", () => { // CHANGE
+    const { api, bed, ui } = loadPlugin(); // CHANGE
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    const body = ui.lastDialog.querySelector("[data-bed-conditions-dialog-body='1']"); // CHANGE
+    assert.deepEqual(Array.from(body.children).filter(node => node.dataset.trellisSurface === "section").map(node => node.firstChild.textContent), [ // CHANGE
+        "Preset", "Bed Identity", "Scheduling Conditions", "Additional bed details — 0 details set" // CHANGE
+    ]); // CHANGE
+    const marked = Array.from(body.querySelectorAll("[data-bed-affects-schedule='1']")); // CHANGE
+    assert.deepEqual(marked.map(input => input.parentNode.firstChild.textContent), [ // CHANGE
+        "Sun exposure", "Wind exposure", "Drainage", "Soil texture", "Season extension", // CHANGE
+        "Air offset (C)", "Soil offset (C)", "Frost shift (days)", "Min air (C)" // CHANGE
+    ]); // CHANGE
+    marked.forEach(input => { // CHANGE
+        assert.ok(body.querySelector("#" + input.getAttribute("aria-describedby"))); // CHANGE
+        assert.equal(input.parentNode.querySelector("svg").getAttribute("aria-hidden"), "true"); // CHANGE
+    }); // CHANGE
+}); // CHANGE
+
+test("additional detail count follows edits and presets without opening or discarding fields", () => { // CHANGE
+    const { api, bed, ui, window } = loadPlugin(); // CHANGE
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    const additional = ui.lastDialog.querySelector("[data-bed-additional-details='1']"); // CHANGE
+    const advanced = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']"); // CHANGE
+    assert.equal(additional.open, false); // CHANGE
+    chooseDialogPreset(ui, "greenhouse"); // CHANGE
+    assert.equal(additional.firstChild.textContent, "Additional bed details — 2 details set"); // CHANGE
+    assert.equal(additional.open, false); // CHANGE
+    assert.equal(advanced.open, false); // CHANGE
+    const protection = getDialogFieldControl(ui, "Crop protection"); // CHANGE
+    protection.value = "none"; // CHANGE
+    protection.dispatchEvent(new window.Event("change", { bubbles: true })); // CHANGE
+    assert.equal(additional.firstChild.textContent, "Additional bed details — 3 details set"); // CHANGE
+    const notes = getDialogFieldControl(ui, "Notes"); // CHANGE
+    notes.value = "   "; notes.dispatchEvent(new window.Event("input", { bubbles: true })); // CHANGE
+    assert.equal(additional.firstChild.textContent, "Additional bed details — 3 details set"); // CHANGE
+    notes.value = "Keep netting handy."; notes.dispatchEvent(new window.Event("input", { bubbles: true })); // CHANGE
+    assert.equal(additional.firstChild.textContent, "Additional bed details — 4 details set"); // CHANGE
+    additional.open = true; advanced.open = true; // CHANGE
+    chooseDialogPreset(ui, "sunny_vegetable"); // CHANGE
+    assert.equal(additional.open, true); assert.equal(advanced.open, true); // CHANGE
+    assert.equal(protection.value, "none"); assert.equal(notes.value, "Keep netting handy."); // CHANGE
+    getDialogButton(ui, "Cancel").click(); // CHANGE
+    assert.equal(bed.getAttribute("bed_conditions_json"), null); // CHANGE
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    assert.equal(ui.lastDialog.querySelector("[data-bed-additional-details='1']").open, false); // CHANGE
+    assert.equal(ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']").open, false); // CHANGE
+}); // CHANGE
+
+test("saving and copying closed disclosures retain optional details and custom scheduling effects", () => { // CHANGE
+    const { api, bed, bed2, ui } = loadPlugin(); // CHANGE
+    const profile = { bedType: "raised_bed", bedHeightCm: 40, fertility: "high", trellis: "available", cropProtection: "none", bedUse: "annuals", notes: "Saved details", seasonExtension: "heated_greenhouse", seasonExtensionAirOffsetC: 6, seasonExtensionSoilOffsetC: 4, seasonExtensionFrostShiftDays: -50, seasonExtensionMinAirTempC: 8 }; // CHANGE
+    api.writeBedConditions(bed, profile); // CHANGE
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    assert.equal(ui.lastDialog.querySelector("[data-bed-additional-details='1']").firstChild.textContent, "Additional bed details — 6 details set"); // CHANGE
+    assert.match(ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']").firstChild.textContent, /Custom effects/); // CHANGE
+    getDialogButton(ui, "Copy").click(); // CHANGE
+    getDialogButton(ui, "Save").click(); // CHANGE
+    api._test.showConditionEditorDialog(bed2); // CHANGE
+    getDialogButton(ui, "Paste").click(); // CHANGE
+    for (const target of [bed, bed2]) { // CHANGE
+        const saved = api.readBedConditions(target); // CHANGE
+        Object.entries(profile).forEach(([key, value]) => assert.equal(saved[key], value, key)); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test("effect summaries track edits, blank fallbacks, module defaults and extension changes in both units", () => { // CHANGE
+    for (const units of ["metric", "imperial"]) { // CHANGE
+        const { api, moduleCell, bed, ui, window } = loadPlugin(); // CHANGE
+        moduleCell.value.setAttribute("unit_system", units); // CHANGE
+        api._test.showConditionEditorDialog(bed); // CHANGE
+        chooseSeasonExtension(ui, "heated_greenhouse"); // CHANGE
+        const advanced = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']"); // CHANGE
+        const inputs = advanced.querySelectorAll("input"); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Using defaults/); // CHANGE
+        advanced.open = true; // CHANGE
+        inputs[0].value = units === "metric" ? "6" : "42.8"; // CHANGE
+        inputs[0].dispatchEvent(new window.Event("input", { bubbles: true })); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Custom effects/); // CHANGE
+        assert.equal(advanced.open, true); // CHANGE
+        getDialogButton(ui, "Set as defaults").click(); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Using defaults/); // CHANGE
+        inputs[0].value = ""; inputs[0].dispatchEvent(new window.Event("input", { bubbles: true })); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Using defaults/); // CHANGE
+        inputs[3].value = units === "metric" ? "9" : "48.2"; // CHANGE
+        inputs[3].dispatchEvent(new window.Event("change", { bubbles: true })); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Custom effects/); // CHANGE
+        chooseSeasonExtension(ui, "greenhouse"); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Using defaults/); // CHANGE
+        assert.equal(inputs[3].parentNode.style.display, "none"); // CHANGE
+        assert.equal(advanced.open, true); // CHANGE
+        chooseSeasonExtension(ui, "none"); assert.equal(advanced.style.display, "none"); // CHANGE
+        chooseDialogPreset(ui, "greenhouse"); // CHANGE
+        assert.equal(advanced.style.display, "block"); // CHANGE
+        assert.match(advanced.firstChild.textContent, /Using defaults/); // CHANGE
+        getDialogButton(ui, "Cancel").click(); // CHANGE
+        api._test.showConditionEditorDialog(bed); // CHANGE
+        chooseSeasonExtension(ui, "heated_greenhouse"); // CHANGE
+        const reopened = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']"); // CHANGE
+        assert.equal(reopened.open, false); // CHANGE
+        assert.match(reopened.firstChild.textContent, /Using defaults/); // CHANGE
+        assert.equal(reopened.querySelector("input").value, units === "metric" ? "6" : "42.8"); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test("invalid hidden bed height is revealed before saving is rejected", () => { // CHANGE
+    const { api, bed, ui } = loadPlugin(); // CHANGE
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    const additional = ui.lastDialog.querySelector("[data-bed-additional-details='1']"); // CHANGE
+    getDialogFieldControl(ui, "Height (cm)").value = "0"; // CHANGE
+    assert.equal(additional.open, false); // CHANGE
+    getDialogButton(ui, "Save").click(); // CHANGE
+    assert.equal(additional.open, true); // CHANGE
+    assert.equal(ui.lastAlert, "Bed height must be greater than 0."); // CHANGE
+    assert.equal(bed.getAttribute("bed_conditions_json"), null); // CHANGE
+    assert.notEqual(ui.hidden, true); // CHANGE
+}); // CHANGE
 
 test("bed condition dialog caps to viewport and scrolls its body", () => {
     const { api, bed, ui } = loadPlugin({ innerHeight: 520 });

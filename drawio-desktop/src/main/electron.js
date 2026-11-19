@@ -37,7 +37,9 @@ import { createSharingTray, createSharingGroup, setSharingStartup } from './trel
 import { assertSharingFileAccess } from './trellis-sharing-files.js'; // NEW: generic filesystem IPC must not expose service credentials.
 import { createIdentityService } from './trellis-identity-service.js'; // NEW
 import { createGardenLibraryService } from './trellis-garden-library-service.js'; // NEW
-import { createGardenJoinService } from './trellis-garden-join-service.js'; // NEW
+import { createGardenJoinService, invitationFileExtension, isInvitationFile, readGardenInvitationFile } from './trellis-garden-join-service.js'; // CHANGE
+import { createGmailTransport } from './trellis-gmail.js'; // NEW
+import { createInviteMail } from './trellis-invite-mail.js'; // NEW
 import { createGardenCommunityService } from './trellis-garden-community-service.js'; // NEW
 import { createFieldService } from './trellis-field-service.js'; // NEW
 import { createInventoryService } from './trellis-inventory-service.js'; // NEW
@@ -71,6 +73,7 @@ const assetContexts = new Map(); // NEW
 const assetBroker = createAssetBroker({ currentContext: id => sharingWindowPaths.has(id) ? JSON.stringify([sharingWindowPaths.get(id), assetContexts.get(id)]) : null, readImage: async (id, input) => (await getScopedSharingService(id)).readAsset(id, input, true) }); // NEW
 const identityTransports = new Map(); // NEW: each identity has a separate daemon and registry.
 let identityService = null, gardenLibraryService = null, gardenJoinService = null, gardenCommunityService = null, fieldService = null, inventoryService = null, exchangeService = null, identityRefreshTimer = null; // CHANGE
+let inviteMailService = null; // NEW
 
 try {
 	const drawioUserDataPath = path.join(app.getPath('appData'), 'draw.io'); // CHANGE: preserve the existing legacy runtime profile.
@@ -428,6 +431,7 @@ let closeRequestSequence = 0; // NEW
 let firstWinFilePath = null
 let startupOpenRejected = false; // NEW: coalesce notices for additional native opens before a window can exist.
 const readyEditorWindows = new WeakSet(), busyEditorWindows = new WeakSet(); // NEW: readiness and rejected requests never retain closed editors.
+const pendingInvitationFiles = new WeakMap(); // NEW: retain native opens while the editor or the file picker is busy.
 const isMac = process.platform === 'darwin'
 const isWin = process.platform === 'win32'
 let enableSpellCheck = store != null ? store.get('enableSpellCheck') : false;
@@ -617,6 +621,7 @@ function createWindow(opt = {}) {
 		} // NEW
 	}); // CHANGE
 	mainWindow.on('closed', () => {
+		inviteMailService?.clear(contentsId); // NEW
 		assetBroker.revoke(contentsId); assetContexts.delete(contentsId); // NEW // CHANGE: cleanup never reads a destroyed webContents getter.
 		cleanupClosedWindow({ window: mainWindow, contentsId, windows: windowsRegistry, watches: fileWatchRegistry, paths: sharingWindowPaths, // NEW
 			services: [sharingService, ...identityTransports.values()].filter(Boolean), disposers: [() => ipcMain.removeListener('openDevTools', openDevTools)], onError: error => log.warn('Window cleanup:', error.message) }); // NEW
@@ -626,6 +631,7 @@ function createWindow(opt = {}) {
 		readyEditorWindows.add(mainWindow); // NEW
 		const rejected = busyEditorWindows.delete(mainWindow) || startupOpenRejected; startupOpenRejected = false; // NEW
 		if (rejected) mainWindow.webContents.send('trellisEditorBusy'); // NEW
+		void deliverInvitationFiles(mainWindow); // NEW
 	}); // NEW
 	return mainWindow
 }
@@ -637,6 +643,24 @@ function reportEditorBusy(win) { // NEW
 	else busyEditorWindows.add(win); // NEW: only the notice waits for startup, never the rejected open request.
 } // NEW
 
+/** Route attachment opens to the Join guide without navigating away from the editor. */ // NEW
+async function deliverInvitationFiles(win) { // NEW
+	const files = pendingInvitationFiles.get(win); // NEW
+	if (!files || files.reading || dialogOpen || !readyEditorWindows.has(win) || !canNotifyWindow(win)) return; // NEW
+	files.reading = true; // NEW
+	try { // NEW
+		while (files.paths.size && !dialogOpen && canNotifyWindow(win)) { // NEW
+			const filename = files.paths.values().next().value; // NEW
+			let invitation; // NEW
+			try { invitation = { text: await readUserInvitationFile(filename) }; } // NEW
+			catch (error) { invitation = { error: error.message }; } // NEW
+			if (dialogOpen || !canNotifyWindow(win)) break; // NEW
+			files.paths.delete(filename); // NEW
+			win.webContents.send('trellisEditorOpen', { invitation }); // NEW
+		} // NEW
+	} finally { files.reading = false; } // NEW
+} // NEW
+
 /** Reuse one editor for desktop launches, native file opens, New, and tray navigation. */ // NEW
 function requestEditorOpen(filename, create = false) { // NEW
 	if (!lifecycle.acceptsWindows) return null; // NEW
@@ -644,6 +668,12 @@ function requestEditorOpen(filename, create = false) { // NEW
 	const win = existing || createWindow(); if (!win) return null; // NEW
 	if (win.isMinimized()) win.restore(); win.show(); win.focus(); // NEW
 	if (!filename && !create) return win; // NEW: a plain relaunch only brings the current work forward.
+	if (isInvitationFile(filename)) { // NEW
+		if (!pendingInvitationFiles.has(win)) pendingInvitationFiles.set(win, { paths: new Set(), reading: false }); // NEW
+		pendingInvitationFiles.get(win).paths.add(filename); // NEW
+		void deliverInvitationFiles(win); // NEW
+		return win; // NEW
+	} // NEW
 	const send = () => win.webContents.send('trellisEditorOpen', { path: filename, create }); // NEW
 	if (!existing) bindWindowLoad(win, send); // NEW: only the request that creates an editor may await its initial load.
 	else if (dialogOpen || !readyEditorWindows.has(win) || !canNotifyWindow(win)) reportEditorBusy(win); // NEW
@@ -679,7 +709,7 @@ app.whenReady().then(() => {
 				...details.responseHeaders,
 				// Replace the first sha with the one of the current version shown in the console log (the second one is for the second script block which is rarely changed)
 				// 3rd sha is for electron-progressbar
-				'Content-Security-Policy': ["default-src 'self'; script-src 'self' 'sha256-f6cHSTUnCvbQqwa6rKcbWIpgN9dLl0ROfpEKTQUQPr8=' 'sha256-6g514VrT/cZFZltSaKxIVNFF46+MFaTSDTPB8WfYK+c=' 'sha256-ZQ86kVKhLmcnklYAnUksoyZaLkv7vvOG9cc/hBJAEuQ='; connect-src 'self' data:; img-src 'self' data: trellis-asset:; media-src 'none'; font-src 'self'; frame-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; child-src 'self'; object-src 'none';"] // CHANGE: documents never authorize network content.
+				'Content-Security-Policy': ["default-src 'self'; script-src 'self' 'sha256-f6cHSTUnCvbQqwa6rKcbWIpgN9dLl0ROfpEKTQUQPr8=' 'sha256-6g514VrT/cZFZltSaKxIVNFF46+MFaTSDTPB8WfYK+c=' 'sha256-ZQ86kVKhLmcnklYAnUksoyZaLkv7vvOG9cc/hBJAEuQ='; connect-src 'self' data:; img-src 'self' data: trellis-asset:; media-src file:; font-src 'self'; frame-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; child-src 'self'; object-src 'none';"] // CHANGE: the request filter below limits file-based media to shipped narration.
 			}
 		})
 	});
@@ -688,12 +718,21 @@ app.whenReady().then(() => {
 
 	// Enforce loading file only from our app directory
 	session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, async (details, callback) => { // CHANGE: only registered shared images may load outside application directories.
+		const media = details.resourceType === 'media'; // NEW
+		if (media && !/^file:/i.test(details.url)) { callback({ cancel: true }); return; } // NEW
 		if (/^trellis-asset:/i.test(details.url)) { callback({ cancel: !assetBroker.authorize(details.webContentsId, details.url, details.resourceType) }); return; } // NEW
 		if (!/^file:/i.test(details.url)) { const permitted = /^(?:data:|blob:|about:)/i.test(details.url); callback({ cancel: !permitted }); return; } // NEW: includes loopback, private-network and redirect requests.
 		const url = details.url.replace(/\/.\:\//, str => str.toUpperCase());
 		try {
-			await assertSharingFileAccess(fileURLToPath(details.url), path.join(app.getPath('userData'), 'trellis-sharing')); // NEW: private files cannot be fetched through a plugin-directory alias.
-			await assertSharingFileAccess(fileURLToPath(details.url), path.join(app.getPath('userData'), 'trellis-identities')); // NEW: encrypted identity credentials remain inaccessible through file requests too.
+			const filename = fileURLToPath(details.url); // CHANGE
+			if (media) { // NEW: accept only direct clip files, even when an in-tree path is a symlink.
+				const relative = path.relative(path.join(codeDir, 'audio', 'narration'), filename); // NEW
+				if (!/^clip-\d+\.mp3$/.test(relative)) { callback({ cancel: true }); return; } // NEW
+				const installedNarration = path.join(await fsProm.realpath(codeDir), 'audio', 'narration'); // NEW
+				if (path.relative(installedNarration, await fsProm.realpath(filename)) !== relative) { callback({ cancel: true }); return; } // NEW
+			} // NEW
+			await assertSharingFileAccess(filename, path.join(app.getPath('userData'), 'trellis-sharing')); // CHANGE: private files cannot be fetched through a plugin-directory alias.
+			await assertSharingFileAccess(filename, path.join(app.getPath('userData'), 'trellis-identities')); // CHANGE: encrypted identity credentials remain inaccessible through file requests too.
 			if (url.startsWith(codeUrl) || isPluginsEnabled() && url.startsWith(pluginsCodeUrl)) { callback({}); return; }
 			// CHANGE: managed images use verified protocol bytes, never a raw file exception.
 			// CHANGE: blocked resource URLs may contain private paths; do not log them.
@@ -1121,7 +1160,9 @@ app.whenReady().then(() => {
 
 	bindWindowLoad(win, () => { // CHANGE
 		if (firstWinFilePath != null) { program.args = program.args || []; program.args.push(firstWinFilePath); } // NEW
-		win.webContents.send('args-obj', { args: program.args, create: options.create }); // CHANGE: initial argument loading remains distinct from replacement requests.
+		const invitationPath = isInvitationFile(program.args?.[0]) ? path.resolve(program.args[0]) : null; // NEW
+		win.webContents.send('args-obj', { args: invitationPath ? [] : program.args, create: options.create }); // CHANGE: an invitation is never loaded as a diagram.
+		if (invitationPath) requestEditorOpen(invitationPath); // NEW
 	}); // CHANGE
 
 	function toggleSpellCheck(e) {
@@ -2691,6 +2732,7 @@ async function discardWindowDraft(win, approval) { // NEW
 } // NEW
 /** Stop every owned transport in parallel, then release local watchers, databases, and tray. */ // NEW
 async function stopTrellisResources({ deadline }) { // NEW
+	inviteMailService?.clear(); // NEW: cancel outstanding OAuth listeners and unused reviews.
 	clearInterval(identityRefreshTimer); identityRefreshTimer = null; // NEW
 	const services = [sharingService, ...identityTransports.values()].filter(Boolean); // NEW
 	const results = await Promise.allSettled(services.map(service => service.stop({ deadline }))); // NEW
@@ -2725,6 +2767,42 @@ async function getSharingService() { // NEW: single service for all application 
 /** Own identity credentials and transfer services outside every renderer. */ // NEW
 function assertRememberedIdentityProtection() { // NEW: Linux's fallback is not secure enough for persistent login.
 	if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw new Error('Operating-system credential protection is unavailable.'); // NEW
+} // NEW
+
+/** Use a packaged, approved Google desktop client or a locally configured pilot client. */ // NEW
+async function getInviteMailService() { // NEW
+	const identities = await getIdentityService(); // NEW
+	if (inviteMailService) return inviteMailService; // NEW
+	const config = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8')).trellisGmailOAuth || {}; // CHANGE
+	const pilotClientId = process.env.TRELLIS_GOOGLE_DESKTOP_CLIENT_ID?.trim(); // NEW
+	const clientId = pilotClientId || config.clientId || ''; // CHANGE
+	const clientSecret = pilotClientId ? process.env.TRELLIS_GOOGLE_DESKTOP_CLIENT_SECRET : config.clientSecret; // CHANGE
+	inviteMailService = createInviteMail({ // NEW
+		identities, clientId, releasesUrl: trellisReleaseUrl + '/releases/latest', // NEW
+		gmail: clientId ? createGmailTransport({ clientId, clientSecret, openBrowser: target => shell.openExternal(target) }) : null, // NEW
+		requireProtection: assertRememberedIdentityProtection, // NEW
+		protect(text) { assertRememberedIdentityProtection(); return safeStorage.encryptString(text).toString('base64'); }, // NEW
+		unprotect(text) { assertRememberedIdentityProtection(); return safeStorage.decryptString(Buffer.from(text, 'base64')); }, // NEW
+		currentProject(callerId) { // CHANGE
+			const watched = sharingWindowPaths.get(callerId), context = assetContexts.get(callerId); // NEW
+			return watched && context ? JSON.stringify([watched, context]) : null; // NEW
+		}, // NEW
+		async readSavedInvite(callerId, invite, identity) { // NEW
+			const filename = sharingWindowPaths.get(callerId); // NEW
+			const service = await getScopedSharingService(callerId, filename); // NEW
+			const owner = sharingWindowServices.get(callerId)?.identityId; // NEW
+			if (!filename || sharingWindowPaths.get(callerId) !== filename) throw new Error('The active garden project changed. Review the invitation again.'); // CHANGE
+			if (owner && owner !== identity.identityId) throw new Error('This project belongs to a different Trellis identity. Log out in Garden Projects and sign in with the identity for this project.'); // NEW
+			return (await service.createInviteBlock(callerId, invite, { identityId: identity.identityId })).block; // NEW
+		} // NEW
+	}); // NEW
+	return inviteMailService; // NEW
+} // NEW
+
+/** Reuse the same private-file boundary for native and in-app invitation opens. */ // NEW
+async function readUserInvitationFile(filename) { // NEW
+	for (const folder of ['trellis-identities', 'trellis-sharing']) await assertSharingFileAccess(filename, path.join(app.getPath('userData'), folder)); // NEW
+	return readGardenInvitationFile(filename); // NEW
 } // NEW
 async function getIdentityService() { // NEW
 	assertTrellisRunning(); // NEW
@@ -2970,15 +3048,13 @@ ipcMain.on("rendererReq", async (event, args) => {
 				break;
 			case 'showOpenDialog':
 				dialogOpen = true;
-				ret = await showOpenDialog(args.defaultPath, args.filters, args.properties);
-				ret = ret.filePaths;
-				dialogOpen = false;
+				try { ret = (await showOpenDialog(args.defaultPath, args.filters, args.properties)).filePaths; } // CHANGE
+				finally { dialogOpen = false; for (const win of windowsRegistry) void deliverInvitationFiles(win); } // CHANGE
 				break;
 			case 'showSaveDialog':
 				dialogOpen = true;
-				ret = await showSaveDialog(args.defaultPath, args.filters);
-				ret = ret.canceled ? null : ret.filePath;
-				dialogOpen = false;
+				try { const result = await showSaveDialog(args.defaultPath, args.filters); ret = result.canceled ? null : result.filePath; } // CHANGE
+				finally { dialogOpen = false; for (const win of windowsRegistry) void deliverInvitationFiles(win); } // CHANGE
 				break;
 			case 'installPlugin':
 				ret = await installPlugin(args.filePath);
@@ -3064,9 +3140,30 @@ ipcMain.on("rendererReq", async (event, args) => {
 			}
 			case 'trellisGardenJoin': { // NEW
 				await getIdentityService(); // NEW
+				if (args.method === 'openFile') { // NEW
+					dialogOpen = true; // NEW
+					try { // NEW
+						const picked = await dialog.showOpenDialog(getRequestWindow(event), { properties: ['openFile'], filters: [{ name: 'Trellis invitation', extensions: [invitationFileExtension] }] }); // NEW
+						ret = picked.canceled ? null : { text: await readUserInvitationFile(picked.filePaths[0]) }; // NEW
+					} finally { dialogOpen = false; for (const win of windowsRegistry) void deliverInvitationFiles(win); } // NEW
+					break; // NEW
+				} // NEW
 				if (!['preview', 'start', 'list', 'resume', 'prepareOpen', 'prepare', 'complete'].includes(args.method)) throw new Error('Unsupported garden joining operation.'); // CHANGE
 				ret = await gardenJoinService[args.method](args.payload || {}, event.sender.id); // NEW
 				if (['start', 'resume'].includes(args.method)) await ensureSharingTray(await identityService.transport(identityService.session().identityId)); // NEW
+				break; // NEW
+			} // NEW
+			case 'trellisInviteMail': { // NEW
+				if (event.senderFrame !== event.sender.mainFrame) throw new Error('Open invitation delivery in the main editor.'); // NEW
+				if (!['status', 'connect', 'disconnect', 'prepare', 'send', 'clear'].includes(args.method)) throw new Error('Unsupported invitation mail operation.'); // NEW
+				const service = await getInviteMailService(); // NEW
+				const win = getRequestWindow(event); // NEW
+				if (!win || !canNotifyWindow(win)) throw new Error('The invitation window closed.'); // CHANGE
+				ret = await service[args.method](event.sender.id, args.payload || {}); // NEW
+				if (args.method === 'connect' && ret?.state === 'connected' && canNotifyWindow(win)) { // NEW
+					if (win.isMinimized()) win.restore(); // NEW
+					win.focus(); // NEW: return to the originating invitation after browser consent.
+				} // NEW
 				break; // NEW
 			} // NEW
             case 'trellisInventories': { // NEW

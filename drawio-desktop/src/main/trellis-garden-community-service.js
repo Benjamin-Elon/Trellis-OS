@@ -386,10 +386,12 @@ export function createGardenCommunityService({ identities, library, capabilities
         const all = await messages(session.identityId, subscription, true), request = all.find(m => m.kind === 'request')?.request; if (!request) throw new Error('Waiting for the access request to synchronize.'); // NEW
         if (all.some(m => validResult(subscription, m) || validDecision(subscription, m))) throw new Error('This request already has a decision.'); // CHANGE: forged participant messages cannot block an authorized decision.
         const located = await source(session.identityId, subscription.diagramId), scopes = input.scopes || []; // NEW
-        if (input.approved && !Object.hasOwn(COMMUNITY_PRESETS, input.preset || request.payload.data.preset)) throw new Error('Choose a valid access role.'); // NEW
+        const preset = input.preset || request.payload.data.preset; // CHANGE
+        if (input.approved && !Object.hasOwn(COMMUNITY_PRESETS, preset)) throw new Error('Choose a valid access role.'); // CHANGE
         if (input.approved && (!scopes.length || scopes.some(s => !located.info.scopes.some(c => c.id === s.id && c.pageId === (s.pageId || ''))))) throw new Error('Choose scopes you are authorized to manage.'); // NEW
+        if (input.approved && preset === 'coordinator' && scopes.some(s => located.info.scopes.find(c => c.id === s.id && c.pageId === (s.pageId || ''))?.canGrantCoordinator === false)) throw new Error('Only the garden owner or a project admin may grant collaboration coordination.'); // CHANGE: reject before publishing an irreversible access decision.
         const proof = located.info.proof; if (!proof?.payload.members.some(m => m.identityId === session.identityId && m.manager)) throw new Error('Garden access-manager permission is required.'); // NEW
-        const decision = await located.daemon.communities.sign({ schema: COMMUNITY_VERSION, id: makeId(), kind: 'access-decision', actorIdentityId: session.identityId, data: { requestId: input.requestId, requestHash: communityHash(request), shareId: subscription.shareId, approved: !!input.approved, preset: input.preset || request.payload.data.preset, scopes, note: communityText(input.note || '', 4000) } }); // NEW
+        const decision = await located.daemon.communities.sign({ schema: COMMUNITY_VERSION, id: makeId(), kind: 'access-decision', actorIdentityId: session.identityId, data: { requestId: input.requestId, requestHash: communityHash(request), shareId: subscription.shareId, approved: !!input.approved, preset, scopes, note: communityText(input.note || '', 4000) } }); // CHANGE
         await send(session.identityId, subscription, { kind: 'decision', decision, decisionEvidence: proof }); await processRequests(session.identityId, []); // CHANGE
         return { ok: true, status: input.approved ? 'waiting' : 'denied' }; // NEW
     }); } // NEW

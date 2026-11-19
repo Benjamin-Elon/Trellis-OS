@@ -36,7 +36,7 @@ dialog DOM, task editing, graph writes, and runtime event bridges remain in
 ### Garden city inheritance <!-- CHANGE -->
 
 - Schedule entrypoints resolve the city from the containing garden's current settings, using its stable ID or a unique legacy name. Missing, unknown, or ambiguous cities require correction in Garden Settings; the crop's saved city is never a fallback. <!-- CHANGE -->
-- The city control is read-only, with the explanation “City is inherited from Garden Settings.” Allocation dialogs retain their existing fixed garden context. <!-- CHANGE -->
+- City is inherited from Garden Settings without a visible City row. Its disabled internal control retains the resolved calculation state. Allocation dialogs retain their existing fixed garden context. <!-- CHANGE -->
 - A saved schedule whose calculation city differs shows: “The garden’s city has changed. This preview uses [city]. Save to update this schedule.” Stable IDs take precedence over names when comparing cities. <!-- CHANGE -->
 - Opening recalculates previews with the current garden city while retaining the saved planting date, including dates outside the new climate's feasible windows. Existing validation explains infeasible dates. <!-- CHANGE -->
 - Opening, cancelling, closing, and validation failures do not write city attributes or dates. A successful save records the city and calculated dates together through the existing schedule transaction. The saved city records the last calculation and is not an override. <!-- CHANGE -->
@@ -71,7 +71,7 @@ The dialog uses two tabs.
 1. Inline error bar
 2. Schedule Context
    - Season start year
-   - City
+   - Bed summary: actual full displayed label and known sun, drainage, soil texture, wind, and season extension values only. Unknown/missing values and calculation defaults are omitted; explicit `none` is shown. A named bed with no known conditions shows its label alone; an absent or unnamed bed hides the summary. Garden, city, and internal bed IDs are excluded from both text and tooltip. <!-- CHANGE -->
 3. Crop
    - Plant selector, add action, edit action
    - Variety selector, add action, edit action
@@ -80,8 +80,7 @@ The dialog uses two tabs.
    - Planting method category
    - Planting method
 5. Sowing Window
-   - Derived sowing-season selector
-   - Active window date bounds
+   - Derived sowing-season selector, including its window dates; no duplicate Sowing window or Transplant window row <!-- CHANGE -->
    - Season end or perennial lifespan end
    - Explain Sowing Range action
 6. Timeline
@@ -92,11 +91,11 @@ The dialog uses two tabs.
    - Sow date or planting date
 8. Harvest
    - Harvest window days <!-- CHANGED -->
-   - Minimum yield multiplier <!-- CHANGED -->
    - First harvest
    - Last harvest
    - Days to first harvest
-9. Preview, Save, and Cancel actions
+9. Advanced (collapsed by default): minimum yield multiplier first, followed by Climate model and existing advanced actions. Yield defaults, limits, calculation/recovery behavior, and allocation locking are unchanged. <!-- CHANGE -->
+10. Preview, Save, and Cancel actions <!-- CHANGE -->
 
 ### Tasks tab
 

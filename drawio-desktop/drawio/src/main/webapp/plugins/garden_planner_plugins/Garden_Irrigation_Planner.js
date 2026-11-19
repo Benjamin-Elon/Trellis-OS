@@ -358,21 +358,34 @@ Draw.loadPlugin(function (ui) {
         let active = null;
         window.Trellis.interactionModes = {
             request(mode, ownerId, hooks) {
-                if (active && active.hooks && typeof active.hooks.close === "function") active.hooks.close({ reason: "replaced" });
+                if (active?.mode === mode && active.ownerId === ownerId) { active.hooks = hooks || {}; return this.getActive(); } // CHANGE
+                if (active?.hooks?.beforeClose) return null; // CHANGE
+                if (active) this.closeActive("replaced"); // CHANGE
                 active = { mode: String(mode || ""), ownerId: String(ownerId || mode || ""), hooks: hooks || {} };
                 return { mode: active.mode, ownerId: active.ownerId };
             },
+            async requestAsync(mode, ownerId, hooks) { // CHANGE
+                if (active && (active.mode !== mode || active.ownerId !== ownerId) && !(await this.closeActiveAsync("replaced"))) return null; // CHANGE
+                return this.request(mode, ownerId, hooks); // CHANGE
+            }, // CHANGE
             release(mode, ownerId) {
                 if (!active || active.mode !== mode || active.ownerId !== ownerId) return false;
                 active = null;
                 return true;
             },
-            closeActive(reason) {
+            closeActive(reason, approved) { // CHANGE
                 const previous = active;
+                if (!approved && previous?.hooks?.beforeClose) { this.closeActiveAsync(reason); return false; } // CHANGE
                 active = null;
                 if (previous && previous.hooks && typeof previous.hooks.close === "function") previous.hooks.close({ reason: reason || "closed" });
                 return !!previous;
             },
+            async closeActiveAsync(reason) { // CHANGE
+                const previous = active; // CHANGE
+                if (!previous) return true; // CHANGE
+                if (previous.hooks?.beforeClose && !(await previous.hooks.beforeClose({ reason }))) return false; // CHANGE
+                return active === previous && this.closeActive(reason, true); // CHANGE
+            }, // CHANGE
             getActive() { return active ? { mode: active.mode, ownerId: active.ownerId } : null; }
         };
         return window.Trellis.interactionModes;
@@ -1464,17 +1477,21 @@ Draw.loadPlugin(function (ui) {
             });
     }
 
-    function createAssemblyLane(moduleCell, label, x, y, type, attrs, size) {
-        const laneWidth = size && size.width != null ? size.width : ASSEMBLY_DEFAULT_WIDTH;
-        const laneHeight = size && size.height != null ? size.height : assemblyPartLaneHeight(1); // CHANGE
-        return createVertex(moduleCell, label || "Assembly", x, y, laneWidth, laneHeight,
-            "swimlane;whiteSpace=wrap;html=1;startSize=" + ASSEMBLY_HEADER_SIZE + ";horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=0;resizeLast=0;collapsible=1;rounded=1;fillColor=#ffffff;strokeColor=#666666;fontStyle=1;connectable=0;", // CHANGE
-            Object.assign({
-                label: label || "Assembly",
-                [ATTRS.ASSEMBLY]: "1",
-                [ATTRS.ASSEMBLY_TYPE]: type || "parts"
-            }, attrs || {}));
-    }
+    /** Defines the same lane for document creation and the isolated creation preview. */ // NEW
+    function assemblyLaneDefinition(label, type, attrs, size) { // NEW
+        return { // NEW
+            label: label || "Assembly", // NEW
+            width: size && size.width != null ? size.width : ASSEMBLY_DEFAULT_WIDTH, // NEW
+            height: size && size.height != null ? size.height : assemblyPartLaneHeight(1), // NEW
+            style: "swimlane;whiteSpace=wrap;html=1;startSize=" + ASSEMBLY_HEADER_SIZE + ";horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=0;resizeLast=0;collapsible=1;rounded=1;fillColor=#ffffff;strokeColor=#666666;fontStyle=1;connectable=0;", // CHANGE
+            attrs: Object.assign({ label: label || "Assembly", [ATTRS.ASSEMBLY]: "1", [ATTRS.ASSEMBLY_TYPE]: type || "parts" }, attrs || {}) // NEW
+        }; // NEW
+    } // NEW
+
+    function createAssemblyLane(moduleCell, label, x, y, type, attrs, size) { // CHANGE
+        const definition = assemblyLaneDefinition(label, type, attrs, size); // NEW
+        return createVertex(moduleCell, definition.label, x, y, definition.width, definition.height, definition.style, definition.attrs); // CHANGE
+    } // CHANGE
 
     function assemblyPartY(index) { // NEW
         return ASSEMBLY_HEADER_SIZE + Math.max(0, Math.floor(finiteNumber(index, 0))) * ASSEMBLY_PART_HEIGHT; // NEW
@@ -1504,11 +1521,6 @@ Draw.loadPlugin(function (ui) {
         if (graph.refresh) graph.refresh(assembly);
     }
 
-    function nextAssemblyPartY(assembly) {
-        const parts = assemblyPartCells(assembly);
-        return assemblyPartY(parts.length); // CHANGE
-    }
-
     function assemblyPartChildInsertIndex(assembly, partIndex) { // NEW
         const children = getChildCells(assembly); // NEW
         const parts = assemblyPartCells(assembly); // NEW
@@ -1518,12 +1530,15 @@ Draw.loadPlugin(function (ui) {
         return childIndex < 0 ? children.length : childIndex; // NEW
     } // NEW
 
-    function createAssemblyPartCell(assembly, label, attrs, index) {
-        const y = index == null ? nextAssemblyPartY(assembly) : assemblyPartY(index); // CHANGE
-        const normalizedAttrs = normalizeLifecycleAttrs(attrs);
-        const cell = createVertex(assembly, label || "Irrigation part", 20, y, ASSEMBLY_PART_WIDTH, ASSEMBLY_PART_HEIGHT,
-            assemblyPartStyleForState(normalizedAttrs[ATTRS.PART_STATE]),
-            normalizedAttrs,
+    /** Keeps initial part geometry and lifecycle styling identical in previews and commits. */ // NEW
+    function assemblyPartDefinition(label, attrs, index) { // NEW
+        const normalizedAttrs = normalizeLifecycleAttrs(attrs); // NEW
+        return { label: label || "Irrigation part", x: 20, y: assemblyPartY(index), width: ASSEMBLY_PART_WIDTH, height: ASSEMBLY_PART_HEIGHT, style: assemblyPartStyleForState(normalizedAttrs[ATTRS.PART_STATE]), attrs: normalizedAttrs }; // NEW
+    } // NEW
+
+    function createAssemblyPartCell(assembly, label, attrs, index) { // CHANGE
+        const definition = assemblyPartDefinition(label, attrs, index == null ? assemblyPartCells(assembly).length : index); // CHANGE
+        const cell = createVertex(assembly, definition.label, definition.x, definition.y, definition.width, definition.height, definition.style, definition.attrs, // CHANGE
             index == null ? null : assemblyPartChildInsertIndex(assembly, index)); // CHANGE
         resizeAssemblyToChildren(assembly);
         syncAssemblyLifecycleStyle(assembly);
@@ -1618,15 +1633,16 @@ Draw.loadPlugin(function (ui) {
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("createSourceAssembly", function () { return createSourceAssembly(moduleCell, label, profile, anchor); });
         const point = anchor || { x: 24, y: 72 };
         const assembly = createAssemblyLane(moduleCell, label || "Source Assembly", point.x, point.y, "source", {});
-        const normalized = normalizeEndpointProfile(Object.assign({}, profile || {}, { label: label || "Water Source" }));
-        const source = createAssemblyPartCell(assembly, label || "Water Source", {
-            label: label || "Water Source",
-            [ATTRS.ENDPOINT]: "1",
-            [ATTRS.ENDPOINT_TYPE]: "source",
-            [ATTRS.ENDPOINT_PROFILE_JSON]: JSON.stringify(normalized)
-        });
+        const source = createAssemblyPartCell(assembly, label || "Water Source", sourceAssemblyPartAttrs(label, profile)); // CHANGE
         return { assembly, source };
     }
+
+    /** Source metadata shared with the draft renderer; this does not write to a graph model. */ // NEW
+    function sourceAssemblyPartAttrs(label, profile) { // NEW
+        const sourceLabel = label || "Water Source"; // NEW
+        const normalized = normalizeEndpointProfile(Object.assign({}, profile || {}, { label: sourceLabel })); // NEW
+        return { label: sourceLabel, [ATTRS.ENDPOINT]: "1", [ATTRS.ENDPOINT_TYPE]: "source", [ATTRS.ENDPOINT_PROFILE_JSON]: JSON.stringify(normalized) }; // NEW
+    } // NEW
 
     function createPartAssembly(moduleCell, part, anchor, flipped) { // CHANGE
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("createPartAssembly", function () { return createPartAssembly(moduleCell, part, anchor, flipped); }); // CHANGE
@@ -4165,16 +4181,17 @@ Draw.loadPlugin(function (ui) {
         return path;
     }
 
-    function commitBedTemplate(moduleCell, pathId, bedCell, template) {
+    function commitBedTemplate(moduleCell, pathId, bedCell, template, options) { // CHANGE
         const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
         if (context && context.current()?.kind !== 'generated-content') return context.run('generated-content', { // NEW
-            id: 'irrigation-template:' + pathId, title: 'Generate bed irrigation template', cells: () => [moduleCell, bedCell], // NEW
+            id: 'irrigation-template:' + pathId, title: 'Generate bed irrigation template', cells: () => [moduleCell, bedCell, bedCellForAssembly(moduleCell, bedCell)], // CHANGE
+            onBlocked: options?.onBlocked, // CHANGE: the recipe editor owns its pending inputs and retries.
             retry: () => { // NEW: retain chosen parts/rows as intent, but regenerate dimensions and catalog-derived values.
                 const currentModule = model.getCell(moduleCell.id), currentBed = model.getCell(bedCell.id); // NEW
                 if (currentModule && currentBed) return commitBedTemplate(currentModule, pathId, currentBed, template); // NEW
             }, deferredValue: null // NEW
-        }, () => commitBedTemplate(moduleCell, pathId, bedCell, template)); // NEW
-        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("commitBedTemplate", function () { return commitBedTemplate(moduleCell, pathId, bedCell, template); });
+        }, () => commitBedTemplate(moduleCell, pathId, bedCell, template, options)); // CHANGE
+        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("commitBedTemplate", function () { return commitBedTemplate(moduleCell, pathId, bedCell, template, options); }); // CHANGE
         const linkedBedCell = isAssembly(bedCell) && assemblyType(bedCell) === "bed" ? bedCellForAssembly(moduleCell, bedCell) : bedCell;
         const bedAssembly = isAssembly(bedCell) && assemblyType(bedCell) === "bed" ? bedCell : resolveBedTemplateAssembly(moduleCell, bedCell);
         const previousRecord = bedAssembly ? readBedAssemblyTemplateRecord(moduleCell, bedAssembly) : null;
@@ -5706,7 +5723,7 @@ Draw.loadPlugin(function (ui) {
         if (bom.disconnectedTreeCount > 0) {
             const disconnectedNotice = document.createElement("div");
             disconnectedNotice.className = "trellis-irrigation-disconnected-bom-notice";
-            disconnectedNotice.style.cssText = "margin:0 0 10px;padding:7px 8px;border:1px solid #f2c94c;background:#fff8db;color:#6b4e00;";
+            disconnectedNotice.style.cssText = "margin:0 0 10px;padding:7px 8px;border:1px solid var(--trellis-warning-border,#f2c94c);background:var(--trellis-warning-soft,#fff8db);color:var(--trellis-warning,#92400e);"; // CHANGE
             disconnectedNotice.textContent = bom.disconnectedTreeCount + " irrigation tree" + (bom.disconnectedTreeCount === 1 ? " is" : "s are") + " disconnected from a source. Connected parts are included in this BOM, but source and hydraulic checks are incomplete.";
             container.appendChild(disconnectedNotice);
         }
@@ -6512,7 +6529,7 @@ Draw.loadPlugin(function (ui) {
         const validation = validateCatalogPart(selected);
         const status = document.createElement("div");
         status.className = "trellis-irrigation-catalog-status";
-        status.style.cssText = "margin-top:8px;color:" + (validation.ok ? "#116611" : "#9a4b00") + ";";
+        status.style.cssText = "margin-top:8px;color:" + (validation.ok ? "#116611" : "var(--trellis-red,#b91c1c)") + ";"; // CHANGE
         status.textContent = validation.ok ? "Ready for HUD use." : validation.errors.join(" ");
         form.node.appendChild(status);
 
@@ -7523,13 +7540,17 @@ Draw.loadPlugin(function (ui) {
         return { category: p && p.category || "", size, name: p && p.name || p && p.id || "" }; // NEW
     } // NEW
 
+    function irrigationModeHooks() { // CHANGE
+        return { beforeClose: () => approveBedSetupDismissal(activeIrrigationMode), close: finishClosingIrrigationMode }; // CHANGE
+    } // CHANGE
+
     function openIrrigationMode(moduleCell, options) {
         const guardedModes = window.Trellis?.interactionModes; // NEW
         if (guardedModes?.getActive()?.mode === 'structure-footprint') { // NEW
             const requested = moduleCell || findGardenModuleAncestor(graph.getSelectionCell()); // NEW
             if (!requested || !isGardenModule(requested)) return null; // NEW
             const ownerId = 'irrigation:' + (requested.id || 'module'); // NEW
-            return guardedModes.requestAsync(IRRIGATION_INTERACTION_MODE_ID, ownerId, { close: () => closeIrrigationMode() }).then(granted => granted ? openIrrigationMode(requested, options) : null); // NEW
+            return guardedModes.requestAsync(IRRIGATION_INTERACTION_MODE_ID, ownerId, irrigationModeHooks()).then(granted => granted ? openIrrigationMode(requested, options) : null); // CHANGE
         } // NEW
         const selection = graph.getSelectionCell && graph.getSelectionCell();
         const targetModule = moduleCell || findGardenModuleAncestor(selection) || selection;
@@ -7544,6 +7565,12 @@ Draw.loadPlugin(function (ui) {
             alertUser("Select a Trellis garden module first.");
             return null;
         }
+        if (activeIrrigationMode && !sameCell(activeIrrigationMode.moduleCell, targetModule)) { // CHANGE
+            return leaveBedSetup(activeIrrigationMode, function () { // CHANGE
+                finishClosingIrrigationMode(); // CHANGE
+                return openIrrigationMode(targetModule, options); // CHANGE
+            }); // CHANGE
+        } // CHANGE
         seedStarterCatalogIfEmpty(targetModule);
         closeWizardSessionForModeSwitch();
         if (activeIrrigationMode && sameCell(activeIrrigationMode.moduleCell, targetModule)) { // NEW
@@ -7557,9 +7584,8 @@ Draw.loadPlugin(function (ui) {
             dispatchIrrigationModeChanged(); // NEW
             return activeIrrigationMode; // NEW
         } // NEW
-        closeIrrigationMode();
         const interactionOwnerId = "irrigation:" + (targetModule.id || targetModule.getId && targetModule.getId() || "module"); // NEW
-        ensureTrellisInteractionModes().request(IRRIGATION_INTERACTION_MODE_ID, interactionOwnerId, { close: function () { closeIrrigationMode(); } }); // NEW
+        ensureTrellisInteractionModes().request(IRRIGATION_INTERACTION_MODE_ID, interactionOwnerId, irrigationModeHooks()); // CHANGE
         removeHudNode(inactiveEntryOverlay);
         inactiveEntryOverlay = null;
         activeIrrigationMode = {
@@ -7584,6 +7610,7 @@ Draw.loadPlugin(function (ui) {
             creationModelPoint: null, // NEW
             creationPreviewBounds: null, // NEW
             creationPreviewNodes: [], // NEW
+            creationPreviewGraph: null, // NEW: isolated renderer owned by this creation session.
             sourceDraft: null, // NEW
             partDraftPartId: "", // NEW
             preservePortSelectionOnNextGraphSelection: false,
@@ -7634,12 +7661,18 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function closeIrrigationMode() {
+        return leaveBedSetup(activeIrrigationMode, finishClosingIrrigationMode); // CHANGE
+    } // CHANGE
+
+    function finishClosingIrrigationMode() { // CHANGE
         const session = activeIrrigationMode;
         if (!session) return;
         if (isIrrigationModeClosing(session)) return;
         closingIrrigationModeSession = session;
         session.closing = true;
         try {
+            session.bedSetupDecision?.(false); // CHANGE
+            session.bedSetup = null; // CHANGE
             if (activeConnectionComboboxClose) activeConnectionComboboxClose(false);
             removeHudNode(session.hud);
             session.hud = null;
@@ -7651,6 +7684,7 @@ Draw.loadPlugin(function (ui) {
             removeNodeList(session.inlineActionNodes);
             removeNodeList(session.zoneBadges);
             removeNodeList(session.creationPreviewNodes); // NEW
+            destroyCreationPreviewGraph(session); // NEW
             removeIrrigationControlLayerChildren();
             clearIrrigationDragState(session); // CHANGE
             if (session.frontedBedAssemblyId) { reorderIrrigationModuleLayering(session.moduleCell); session.frontedBedAssemblyId = ""; }
@@ -7671,6 +7705,111 @@ Draw.loadPlugin(function (ui) {
         return !!(session && (session.closing || closingIrrigationModeSession === session));
     }
 
+    /** A recipe draft belongs to the live diagram cells that opened the editor. */ // CHANGE
+    function liveBedSetup(session) { // CHANGE
+        const setup = session?.bedSetup; // CHANGE
+        if (!setup || setup.discarding || activeIrrigationMode !== session || session.closing) return null; // CHANGE
+        if ((!model.contains || model.contains(setup.assembly)) && // CHANGE
+            findCellById(session.moduleCell, getCellId(setup.assembly)) === setup.assembly && // CHANGE
+            bedCellForAssembly(session.moduleCell, setup.assembly) === setup.bed) return setup; // CHANGE
+        session.bedSetup = null; // CHANGE
+        session.bedSetupDecision?.(false); // CHANGE
+        return null; // CHANGE
+    } // CHANGE
+
+    /** Run the first requested navigation after the recipe is saved or discarded. */ // CHANGE
+    function leaveBedSetup(session, leave) { // CHANGE
+        const approved = approveBedSetupDismissal(session); // CHANGE
+        if (approved === true) return leave(); // CHANGE
+        if (approved === false) return null; // CHANGE
+        return approved.then(function (allow) { return allow && activeIrrigationMode === session ? leave() : null; }); // CHANGE
+    } // CHANGE
+
+    function approveBedSetupDismissal(session) { // CHANGE
+        if (session?.bedSetupDecision) return false; // CHANGE
+        const setup = liveBedSetup(session); // CHANGE
+        if (!setup) return true; // CHANGE
+        if (setup.saving || setup.discarding) return false; // CHANGE
+        if (setup.values) setup.commit({ preserveHud: true }); // CHANGE
+        if (setup.isNew || setup.values) return promptForUnfinishedBedSetup(session, setup); // CHANGE
+        session.bedSetup = null; // CHANGE
+        return true; // CHANGE
+    } // CHANGE
+
+    /** Let navigation validate the focused field before blur can replace the clicked overlay control. */ // CHANGE
+    function keepBedSetupFocusOnMouseDown(node, session) { // CHANGE
+        node.addEventListener("mousedown", function (event) { // CHANGE
+            if (event.button === 0 && session.bedSetup?.values && session.bedSetup.form?.contains(document.activeElement)) event.preventDefault(); // CHANGE
+        }); // CHANGE
+    } // CHANGE
+
+    function discardBedSetup(session, setup) { // CHANGE
+        if (!setup.isNew || readBedAssemblyTemplateRecord(session.moduleCell, setup.assembly)) return; // CHANGE
+        const context = graph.__trellisEditContext; // CHANGE
+        const holds = context?.blocked?.([setup.assembly, setup.bed]) || []; // CHANGE
+        if (holds.length) throw new Error("This assembly is locked for editing. Continue setup or try again after it is unlocked."); // CHANGE
+        setup.discarding = true; // CHANGE
+        try { // CHANGE
+            runIrrigationEdit("discardBedSetup", function () { // CHANGE
+                removeCellFromParent(setup.assembly); // CHANGE
+                if (setup.initializedPorts && getCellAttr(setup.bed, ATTRS.BED_PORTS_JSON, "") === setup.initializedPorts) { // CHANGE
+                    clearBedTemplateDataIfUnused(session.moduleCell, setup.bed, setup.assembly); // CHANGE
+                } // CHANGE
+                scheduleHudGraphStateSync(session.moduleCell); // CHANGE
+            }); // CHANGE
+        } finally { setup.discarding = false; } // CHANGE
+    } // CHANGE
+
+    function promptForUnfinishedBedSetup(session, setup) { // CHANGE
+        const backdrop = document.createElement("div"); // CHANGE
+        backdrop.className = "trellis-irrigation-bed-setup-confirmation trellis-surfaces"; // CHANGE
+        backdrop.style.cssText = "position:fixed;inset:0;z-index:" + TRELLIS_DIALOG_Z + ";display:grid;place-items:center;background:#0005;pointer-events:auto"; // CHANGE
+        const panel = document.createElement("div"); // CHANGE
+        panel.setAttribute("role", "alertdialog"); // CHANGE
+        panel.setAttribute("aria-modal", "true"); // CHANGE
+        panel.setAttribute("aria-labelledby", "trellis-bed-setup-confirmation-title"); // CHANGE
+        panel.setAttribute("aria-describedby", "trellis-bed-setup-confirmation-detail"); // CHANGE
+        panel.style.cssText = "max-width:min(360px,calc(100vw - 48px));box-sizing:border-box;padding:16px;background:var(--trellis-surface-base,white);color:var(--trellis-surface-ink,#222);border:1px solid var(--trellis-control-border,#999);border-radius:6px;box-shadow:0 4px 24px #0005;font:13px Arial"; // CHANGE
+        const title = document.createElement("strong"); // CHANGE
+        title.id = "trellis-bed-setup-confirmation-title"; // CHANGE
+        title.textContent = "Bed assembly setup is unfinished"; // CHANGE
+        const detail = document.createElement("p"); // CHANGE
+        detail.id = "trellis-bed-setup-confirmation-detail"; // CHANGE
+        detail.textContent = setup.isNew ? "Continue setup or discard the new assembly." : "Continue setup or discard the pending changes."; // CHANGE
+        if (setup.message) detail.textContent = setup.message + " " + detail.textContent; // CHANGE
+        const actions = hudActions(); // CHANGE
+        const priorFocus = document.activeElement; // CHANGE
+        panel.append(title, detail, actions); // CHANGE
+        backdrop.appendChild(panel); // CHANGE
+        shieldHudEvents(backdrop); // CHANGE
+        return new Promise(function (resolve) { // CHANGE
+            const finish = function (approved) { // CHANGE
+                backdrop.remove(); // CHANGE
+                session.bedSetupDecision = null; // CHANGE
+                if (!approved && session.bedSetup === setup && !session.closing) { // CHANGE
+                    const control = setup.form?.contains(priorFocus) ? priorFocus : setup.form?.querySelector("button[role='combobox']:not(:disabled), select:not(:disabled), input:not(:disabled)"); // CHANGE
+                    control?.focus(); // CHANGE
+                } // CHANGE
+                resolve(approved); // CHANGE
+            }; // CHANGE
+            session.bedSetupDecision = finish; // CHANGE
+            const keep = button("Continue Setup", () => finish(false), "open"); // CHANGE
+            const discard = button("Discard", function () { // CHANGE
+                if (liveBedSetup(session) !== setup) return; // CHANGE
+                try { discardBedSetup(session, setup); } catch (error) { detail.textContent = error.message; return; } // CHANGE
+                session.bedSetup = null; // CHANGE
+                finish(true); // CHANGE
+            }, "danger"); // CHANGE
+            actions.append(keep, discard); // CHANGE
+            panel.addEventListener("keydown", function (event) { // CHANGE
+                if (event.key === "Escape") { event.preventDefault(); finish(false); } // CHANGE
+                if (event.key === "Tab") { event.preventDefault(); (document.activeElement === keep ? discard : keep).focus(); } // CHANGE
+            }); // CHANGE
+            document.body.appendChild(backdrop); // CHANGE
+            keep.focus(); // CHANGE
+        }); // CHANGE
+    } // CHANGE
+
     function irrigationModeEntrySelection(session, selection, options) {
         if (options && options.selectCell && isIrrigationHudSelectionTarget(session, options.selectCell)) return options.selectCell;
         return isIrrigationHudSelectionTarget(session, selection) ? selection : session.moduleCell;
@@ -7683,6 +7822,7 @@ Draw.loadPlugin(function (ui) {
     function installIrrigationModeListeners(session) {
         const selectionModel = graph.getSelectionModel && graph.getSelectionModel();
         if (selectionModel && selectionModel.addListener && typeof mxEvent !== "undefined") {
+            installBedSetupSelectionGuard(session, selectionModel); // CHANGE
             const listener = function () { syncSelectedBedAssemblyLayering(session); clearPortSelectionForGraphSelection(session); renderIrrigationMode(session); };
             selectionModel.addListener(mxEvent.CHANGE, listener);
             session.listeners.push({ target: selectionModel, event: mxEvent.CHANGE, listener });
@@ -7715,6 +7855,11 @@ Draw.loadPlugin(function (ui) {
                 model.addListener(eventName, replayRefreshListener);
                 session.listeners.push({ target: model, event: eventName, listener: replayRefreshListener });
             });
+            const checkBedSetup = function () { // CHANGE
+                if (liveBedSetup(session) && (isIrrigationUndoRedoReplay() || isTrellisHistoryRestoring())) session.bedSetupDecision?.(false); // CHANGE
+            }; // CHANGE
+            model.addListener(mxEvent.CHANGE, checkBedSetup); // CHANGE
+            session.listeners.push({ target: model, event: mxEvent.CHANGE, listener: checkBedSetup }); // CHANGE
         }
         if (graph.addMouseListener) {
             const mouseListener = {
@@ -7747,6 +7892,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function removeIrrigationModeListeners(session) {
+        session.removeBedSetupSelectionGuard?.(); // CHANGE
         (session.listeners || []).forEach(function (entry) {
             if (entry.mouseListener && entry.target && entry.target.removeMouseListener) entry.target.removeMouseListener(entry.mouseListener);
             if (entry.listener && entry.target && entry.target.removeListener) entry.target.removeListener(entry.listener);
@@ -7754,6 +7900,32 @@ Draw.loadPlugin(function (ui) {
         });
         session.listeners = [];
     }
+
+    /** Intercept selection before mxGraph emits a change that would replace the recipe form. */ // CHANGE
+    function installBedSetupSelectionGuard(session, selectionModel) { // CHANGE
+        const changeSelection = selectionModel.changeSelection; // CHANGE
+        if (!changeSelection) return; // CHANGE
+        const hadOwnMethod = Object.prototype.hasOwnProperty.call(selectionModel, "changeSelection"); // CHANGE
+        const guardedSelection = function (added, removed) { // CHANGE
+            const setup = liveBedSetup(session); // CHANGE
+            if (!setup || isIrrigationUndoRedoReplay() || isTrellisHistoryRestoring()) return changeSelection.apply(this, arguments); // CHANGE
+            const retained = currentSelectionCells().filter(cell => !(removed || []).includes(cell)); // CHANGE
+            const next = Array.from(new Set(retained.concat(added || []))).filter(Boolean); // CHANGE
+            const nextPrimary = selectedAssemblyContextCells(next)[0]; // CHANGE
+            if (next.every(cell => isIrrigationHudSelectionTarget(session, cell)) && bedRecipeAssemblyForSelection(nextPrimary) === setup.assembly) { // CHANGE
+                return changeSelection.apply(this, arguments); // CHANGE
+            } // CHANGE
+            const cellsToAdd = (added || []).slice(); // CHANGE
+            const cellsToRemove = removed?.slice(); // CHANGE: the selection model can mutate its original array while discarding.
+            return leaveBedSetup(session, () => changeSelection.call(this, cellsToAdd.filter(cell => cell && (!model.contains || model.contains(cell))), cellsToRemove)); // CHANGE
+        }; // CHANGE
+        selectionModel.changeSelection = guardedSelection; // CHANGE
+        session.removeBedSetupSelectionGuard = function () { // CHANGE
+            if (selectionModel.changeSelection !== guardedSelection) return; // CHANGE
+            if (hadOwnMethod) selectionModel.changeSelection = changeSelection; // CHANGE
+            else delete selectionModel.changeSelection; // CHANGE
+        }; // CHANGE
+    } // CHANGE
 
     function beginIrrigationDragCandidate(session, evt, options) { // CHANGE
         clearIrrigationDragState(session); // CHANGE
@@ -7942,10 +8114,10 @@ Draw.loadPlugin(function (ui) {
         return cells.length > 0 && cells.every(function (cell) { return isIrrigationHudSelectionTarget(session, cell); });
     }
 
-    function selectedAssemblyContextCells() {
+    function selectedAssemblyContextCells(cells = currentSelectionCells()) { // CHANGE
         const seen = new Set();
         const out = [];
-        currentSelectionCells().forEach(function (cell) {
+        cells.forEach(function (cell) { // CHANGE
             if (!isAssemblyModeObject(cell) && !isLifecyclePartTargetCell(cell)) return;
             const id = getCellId(cell);
             if (!id || seen.has(id)) return;
@@ -8005,6 +8177,8 @@ Draw.loadPlugin(function (ui) {
 
     function renderIrrigationMode(session) {
         if (!session || activeIrrigationMode !== session || isIrrigationModeClosing(session)) return;
+        liveBedSetup(session); // CHANGE: release stale confirmations after model changes.
+        if (session.bedSetupDecision) return; // CHANGE
         if (activeIrrigationEditDepth > 0) { pendingIrrigationRenderSession = session; return; } // CHANGE
         removeIrrigationModeOverlayNodes(session); // CHANGE
         if (session.suppressHudDuringDrag) return; // CHANGE
@@ -8119,6 +8293,7 @@ Draw.loadPlugin(function (ui) {
         session.sourceFormVisible = false; // NEW
         session.partPickerVisible = false; // NEW
         removeNodeList(session.creationPreviewNodes); // NEW
+        destroyCreationPreviewGraph(session); // NEW
     } // NEW
 
     function defaultCreationModelPoint(session) { // NEW
@@ -8272,7 +8447,13 @@ Draw.loadPlugin(function (ui) {
         hud.appendChild(hudText("Create a bed assembly for template-driven irrigation estimates."));
         const actions = hudActions();
         actions.appendChild(button("Create Bed Assembly", function () {
-            const created = runIrrigationEdit("createBedAssembly", function () { const result = createBedAssembly(session.moduleCell, bedCell, defaultAssemblyAnchor(session)); scheduleHudGraphStateSync(session.moduleCell); return result; });
+            const hadPorts = getCellAttr(bedCell, ATTRS.BED_PORTS_JSON, ""); // CHANGE
+            const created = runIrrigationEdit("createBedAssembly", function () { // CHANGE
+                const result = createBedAssembly(session.moduleCell, bedCell, defaultAssemblyAnchor(session)); // CHANGE
+                session.bedSetup = { assembly: result.assembly, bed: bedCell, isNew: true, initializedPorts: !hadPorts && getCellAttr(bedCell, ATTRS.BED_PORTS_JSON, "") }; // CHANGE
+                scheduleHudGraphStateSync(session.moduleCell); // CHANGE
+                return result; // CHANGE
+            }); // CHANGE
             selectCell(created.assembly, false);
             renderIrrigationMode(session);
         }, null, "Create the irrigation assembly for the selected garden bed.")); // CHANGE: explicit action tooltip.
@@ -8565,6 +8746,11 @@ Draw.loadPlugin(function (ui) {
         return n.toFixed(n >= 10 ? 1 : 2).replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1") + " ft";
     }
 
+    function bedRecipeAssemblyForSelection(cell) { // CHANGE
+        const assembly = isAssembly(cell) ? cell : findAssemblyAncestor(cell); // CHANGE
+        return assembly && (assemblyType(assembly) === "bed" || endpointType(cell) === "bed") ? assembly : null; // CHANGE
+    } // CHANGE
+
     function renderLocalIrrigationHud(session, hud, cells) {
         const selected = cells || [];
         const primary = selected[0];
@@ -8578,7 +8764,8 @@ Draw.loadPlugin(function (ui) {
         if (warning) hud.appendChild(hudWarning(warning));
         session.bridgePorts = null;
         if (primarySource) renderSourceEditFields(session, hud, primarySource);
-        if ((primary && endpointType(primary) === "bed") || (primaryAssembly && assemblyType(primaryAssembly) === "bed")) renderBedInletFields(session, hud, primaryAssembly || findAssemblyAncestor(primary));
+        const recipeAssembly = bedRecipeAssemblyForSelection(primary); // CHANGE
+        if (recipeAssembly) renderBedInletFields(session, hud, recipeAssembly); // CHANGE
         renderSelectedZoneControls(session, hud, selected);
         renderSelectedConnectionRows(session, hud, selected);
         const connectionDanger = renderSelectedConnectionActions(session, hud);
@@ -8591,6 +8778,7 @@ Draw.loadPlugin(function (ui) {
         const draft = ensureSourceDraft(session); // NEW
         const form = document.createElement("div");
         form.className = "trellis-irrigation-source-form";
+        form.dataset.quickstartForm = "source-create"; // NEW
         form.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;";
         const label = addTextField(form, "Label", draft.label); // CHANGE
         const connectorOptions = catalogConnectorOptions(session.moduleCell);
@@ -8616,6 +8804,7 @@ Draw.loadPlugin(function (ui) {
             renderIrrigationMode(session);
         }, null, "Create the configured water source at the chosen canvas location."); // CHANGE: explicit action tooltip.
         commit.setAttribute('data-trellis-quickstart', 'irrigation-source'); // NEW
+        for (const [key, control] of Object.entries({ label, connector: type, size, flow, pressure, commit })) control.setAttribute('data-trellis-quickstart', 'source-' + key); // NEW
         commit.className = "trellis-irrigation-commit-source";
         form.appendChild(commit);
         hud.appendChild(form);
@@ -10318,6 +10507,7 @@ Draw.loadPlugin(function (ui) {
         const profile = endpointProfile(cell);
         const form = document.createElement("div");
         form.className = "trellis-irrigation-source-edit";
+        form.dataset.quickstartForm = "source-edit"; // NEW
         form.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0;";
         const connectorOptions = catalogConnectorOptions(session.moduleCell);
         const connector = addSelectField(form, "Connector", ensureOptionValue(connectorOptions.types, profile.connectorType || "barb"), profile.connectorType || "barb");
@@ -10340,6 +10530,7 @@ Draw.loadPlugin(function (ui) {
             renderIrrigationMode(session);
         }, null, "Save the selected water source's label, connector, flow, and pressure."); // CHANGE: explicit action tooltip.
         styleHudOutlineButton(save, HUD_OUTLINE_GREEN);
+        for (const [key, control] of Object.entries({ connector, size, flow, pressure, commit: save })) control.setAttribute('data-trellis-quickstart', 'source-' + key); // NEW
         form.appendChild(save);
         hud.appendChild(form);
     }
@@ -10392,7 +10583,8 @@ Draw.loadPlugin(function (ui) {
         const bedAssembly = isAssembly(assemblyCell) ? assemblyCell : findAssemblyAncestor(assemblyCell);
         const bedCell = bedCellForAssembly(session.moduleCell, bedAssembly);
         if (!bedAssembly || !bedCell) return;
-        const ports = readBedPortConfig(bedCell);
+        const setup = session.bedSetup?.assembly === bedAssembly ? session.bedSetup : { assembly: bedAssembly, bed: bedCell }; // CHANGE
+        session.bedSetup = setup; // CHANGE
         const saved = readBedAssemblyTemplateRecord(session.moduleCell, bedAssembly) || {};
         const roleParts = bedTemplateRolePartIds(saved);
         const savedTemplateId = saved.templateId || BED_TEMPLATES[0].id;
@@ -10415,6 +10607,7 @@ Draw.loadPlugin(function (ui) {
         hud.style.maxWidth = narrowTemplate ? "min(460px,calc(100vw - 32px))" : "min(640px,calc(100vw - 32px))";
         const form = document.createElement("div");
         form.className = "trellis-irrigation-bed-inlet-form";
+        form.dataset.quickstartForm = "bed-setup"; // NEW
         form.style.cssText = "display:grid;grid-template-columns:" + (narrowTemplate ? "minmax(0,1fr)" : "minmax(0,1fr) minmax(0,1fr)") + ";gap:8px 10px;align-items:start;width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;"; // CHANGE
         const layoutColumn = document.createElement("div");
         layoutColumn.className = "trellis-irrigation-bed-template-layout-column";
@@ -10455,7 +10648,38 @@ Draw.loadPlugin(function (ui) {
         setPartSelectDisabled(outletPart, outletLocked); // CHANGE
         const summary = hudText("");
         summary.className = "trellis-irrigation-bed-template-summary";
-        let draftDirty = false;
+        const recipeControls = { orientation, rows, rowSpacing, spacing, inletPart, rowPart, emitterPart, rowTakeoffPart, rowEndCapPart, headerEndCapPart, outletPart }; // CHANGE
+        const recipeEntries = Object.entries(recipeControls); // CHANGE
+        for (const [key, control] of recipeEntries) { // NEW
+            const visibleControl = control.__trellisPartPicker?.root.querySelector('button[aria-haspopup]') || control; // CHANGE
+            visibleControl.setAttribute('data-trellis-quickstart', 'bed-' + key); // NEW
+        }
+        summary.setAttribute('data-trellis-quickstart', 'bed-summary'); // NEW
+        /** Read the native validation result without committing a recipe or changing selection. */ // NEW
+        form.__trellisQuickstartView = { // NEW
+            getRequiredFields() { // NEW
+                const validation = validateBedTemplateDraft(currentDraft()); // NEW
+                return validation.ok ? [] : [validation.field, validation.field === 'headerEndCapPart' ? 'outletPart' : null, 'summary'].filter(Boolean).map(field => 'bed-' + field); // CHANGE
+            }
+        };
+        function recipeValues() { // CHANGE
+            return Object.fromEntries(recipeEntries.map(([key, control]) => [key, control.value])); // CHANGE
+        } // CHANGE
+        function restoreRecipeValues(values) { // CHANGE
+            recipeEntries.forEach(function ([key, control]) { // CHANGE
+                const value = values[key]; // CHANGE
+                if (control.options && value && !Array.from(control.options).some(option => option.value === value)) { // CHANGE
+                    const option = document.createElement("option"); // CHANGE
+                    option.value = value; // CHANGE
+                    option.textContent = value; // CHANGE
+                    control.appendChild(option); // CHANGE
+                } // CHANGE
+                control.value = value; // CHANGE
+            }); // CHANGE
+        } // CHANGE
+        function isCurrentRecipeForm() { // CHANGE
+            return activeIrrigationMode === session && !isIrrigationModeClosing(session) && !session.bedSetupDecision && liveBedSetup(session) === setup && setup.form === form && !setup.saving; // CHANGE
+        } // CHANGE
         function currentBedTemplateGeometry() {
             return getGeometry(bedAssembly) || getGeometry(bedCell) || {};
         }
@@ -10580,33 +10804,33 @@ Draw.loadPlugin(function (ui) {
             const catalog = draft.catalog;
             const bom = draft.bom;
             const anchorPart = partById(catalog, bom.anchorPartId);
-            if (bom.rowCount === 0) return { ok: true, message: "" };
-            if (!draft.inletPartId) return { ok: false, message: "Select an inlet part before applying the bed layout." };
-            if (!draft.rowPartId) return { ok: false, message: "Select a row part before applying the bed layout." };
+            if (bom.rowCount === 0) return setup.isNew ? { ok: false, field: "rows", message: "Set at least one row to complete the bed assembly." /* CHANGE */ } : { ok: true, message: "" }; // CHANGE
+            if (!draft.inletPartId) return { ok: false, field: "inletPart", message: "Select an inlet part before applying the bed layout." }; // CHANGE
+            if (!draft.rowPartId) return { ok: false, field: "rowPart", message: "Select a row part before applying the bed layout." }; // CHANGE
             if (!bom.recipe || !bom.recipe.supplyPipePartId) return { ok: false, message: "Cannot apply template. Missing fixed starter supply pipe for the selected inlet size." };
             if (!anchorPart) return { ok: false, message: "Cannot apply template. No compatible row part was found." };
-            if (!draft.emitterPartId && !bom.recipe.selfEmitting) return { ok: false, message: "Select an emitter/device part before applying the bed layout." };
-            if (!draft.rowTakeoffPartId) return { ok: false, message: "Select a row takeoff part before applying the bed layout." };
-            if (!draft.rowEndCapPartId) return { ok: false, message: "Select a row end cap before applying the bed layout." };
-            if (!draft.outletPartId && !draft.headerEndCapPartId) return { ok: false, message: "Select a header end cap or outlet part before applying the bed layout." };
+            if (!draft.emitterPartId && !bom.recipe.selfEmitting) return { ok: false, field: "emitterPart", message: "Select an emitter/device part before applying the bed layout." }; // CHANGE
+            if (!draft.rowTakeoffPartId) return { ok: false, field: "rowTakeoffPart", message: "Select a row takeoff part before applying the bed layout." }; // CHANGE
+            if (!draft.rowEndCapPartId) return { ok: false, field: "rowEndCapPart", message: "Select a row end cap before applying the bed layout." }; // CHANGE
+            if (!draft.outletPartId && !draft.headerEndCapPartId) return { ok: false, field: "headerEndCapPart", message: "Select a header end cap or outlet part before applying the bed layout." }; // CHANGE
             if (bom.missingPartIds.length) return { ok: false, message: "Cannot apply template. Missing required parts: " + bom.missingPartIds.join(", ") + "." };
             return { ok: true, message: "" };
         }
         function commitBedTemplateDraft(options) { // CHANGE
-            if (activeIrrigationMode !== session || isIrrigationModeClosing(session)) return false;
-            if (!draftDirty) return false;
+            if (!isCurrentRecipeForm() || !setup.values) return false; // CHANGE
             const preserveHud = !!(options && options.preserveHud); // CHANGE
             const draft = currentDraft();
             const validation = validateBedTemplateDraft(draft);
-            if (!validation.ok) { session.message = validation.message; summary.textContent = validation.message; summary.style.color = "#8a4b00"; return false; } // CHANGE
+            function showSaveError(message) { // CHANGE
+                setup.message = message; // CHANGE
+                summary.textContent = message; // CHANGE
+                summary.style.color = "#8a4b00"; // CHANGE
+                return false; // CHANGE
+            } // CHANGE
+            if (!validation.ok) return showSaveError(validation.message); // CHANGE
             const bom = draft.bom;
-            rows.value = String(bom.rowCount);
-            rowSpacing.value = formatRowSpacingDisplayValue(draft.rowSpacingCm, session.moduleCell);
-            spacing.value = formatEmitterSpacingDisplayValue(draft.emitterInches, session.moduleCell); // CHANGE
-            runIrrigationEdit("applyBedLayout", function () {
-                if (bom.rowCount > 0) writeBedPortConfig(bedCell, bedPortConfigFromRecipe(draft.catalog, ports, draft.inletPartId, draft.outletPartId, draft.rowPartId, bom.recipe && bom.recipe.supplyPipePartId));
-                const path = firstAssemblyPathForBedAssembly(session.moduleCell, bedAssembly) || { id: "assembly_bed_" + sanitizeId(getCellId(bedCell)), targetBedId: getCellId(bedCell) || "" };
-                commitBedTemplate(session.moduleCell, path.id, bedAssembly, {
+            const path = firstAssemblyPathForBedAssembly(session.moduleCell, bedAssembly) || { id: "assembly_bed_" + sanitizeId(getCellId(bedCell)) }; // CHANGE
+            const template = { // CHANGE
                     templateId: draft.templateId,
                     templateModel: BED_TEMPLATE_MODEL_BOM,
                     recipeVersion: BED_RECIPE_VERSION,
@@ -10630,21 +10854,46 @@ Draw.loadPlugin(function (ui) {
                     demand: bom.demand,
                     assemblyLabelMode: "",
                     spacing: { rows: bom.rowCount, emitterInches: draft.emitterInches, rowSpacingCm: draft.rowSpacingCm }
-                });
-                scheduleHudGraphStateSync(session.moduleCell);
-            });
-            draftDirty = false;
-            session.message = "Bed layout updated.";
+            }; // CHANGE
+            setup.saving = true; // CHANGE
+            try { // CHANGE
+                const committed = runIrrigationEdit("applyBedLayout", function () { // CHANGE
+                    const record = commitBedTemplate(session.moduleCell, path.id, bedAssembly, template, { // CHANGE
+                        onBlocked: function () { // CHANGE: discard must not leave a deferred write behind.
+                            const error = new Error("The bed layout is locked for editing. Try again after it is unlocked."); // CHANGE
+                            error.code = "TRELLIS_EDIT_BLOCKED"; // CHANGE
+                            throw error; // CHANGE
+                        } // CHANGE
+                    }); // CHANGE
+                    if (!record) return false; // CHANGE
+                    rows.value = String(bom.rowCount); // CHANGE
+                    rowSpacing.value = formatRowSpacingDisplayValue(draft.rowSpacingCm, session.moduleCell); // CHANGE
+                    spacing.value = formatEmitterSpacingDisplayValue(draft.emitterInches, session.moduleCell); // CHANGE
+                    setup.baseline = recipeValues(); // CHANGE
+                    setup.values = null; // CHANGE
+                    setup.isNew = false; // CHANGE
+                    setup.message = ""; // CHANGE
+                    session.message = "Bed layout updated."; // CHANGE
+                    scheduleHudGraphStateSync(session.moduleCell); // CHANGE
+                    return true; // CHANGE
+                }); // CHANGE
+                if (!committed) return showSaveError("The bed layout could not be saved."); // CHANGE
+            } catch (error) { // CHANGE
+                if (error.code !== "TRELLIS_EDIT_BLOCKED") throw error; // CHANGE
+                return showSaveError(error.message); // CHANGE
+            } finally { setup.saving = false; } // CHANGE
             if (!preserveHud) renderIrrigationMode(session); // CHANGE
             return true;
         }
         function markDraftAndRefresh(clearInvalidSelections) {
-            if (activeIrrigationMode !== session || isIrrigationModeClosing(session)) return;
-            draftDirty = true;
+            if (!isCurrentRecipeForm()) return; // CHANGE
             refreshTemplatePreview(clearInvalidSelections);
+            const values = recipeValues(); // CHANGE
+            setup.values = Object.keys(values).some(key => values[key] !== setup.baseline[key]) ? values : null; // CHANGE
+            setup.message = ""; // CHANGE
         }
         function commitChangedSelect(clearInvalidSelections) {
-            if (activeIrrigationMode !== session || isIrrigationModeClosing(session)) return;
+            if (!isCurrentRecipeForm()) return; // CHANGE
             markDraftAndRefresh(clearInvalidSelections);
             const draft = currentDraft(); // CHANGE
             if ((!draft.outletPartId && !draft.headerEndCapPartId) || !draft.rowEndCapPartId) return; // CHANGE
@@ -10652,10 +10901,9 @@ Draw.loadPlugin(function (ui) {
         }
         function commitTextFieldOnEnter(ev) {
             if (!ev || ev.key !== "Enter") return;
-            if (activeIrrigationMode !== session || isIrrigationModeClosing(session)) return;
+            if (!isCurrentRecipeForm()) return; // CHANGE
             if (ev.preventDefault) ev.preventDefault();
-            draftDirty = true;
-            refreshTemplatePreview(false);
+            markDraftAndRefresh(false); // CHANGE
             commitBedTemplateDraft();
         }
         orientation.addEventListener("change", function () { syncRowSpacingFromRows(); commitChangedSelect(false); });
@@ -10669,9 +10917,9 @@ Draw.loadPlugin(function (ui) {
         rows.addEventListener("input", function () { syncRowSpacingFromRows(); markDraftAndRefresh(false); });
         rowSpacing.addEventListener("input", function () { syncRowsFromRowSpacing(); markDraftAndRefresh(false); });
         spacing.addEventListener("input", function () { markDraftAndRefresh(false); });
-        rows.addEventListener("blur", commitBedTemplateDraft);
-        rowSpacing.addEventListener("blur", function () { syncRowsFromRowSpacing(); commitBedTemplateDraft(); });
-        spacing.addEventListener("blur", commitBedTemplateDraft);
+        rows.addEventListener("blur", () => commitBedTemplateDraft({ preserveHud: true })); // CHANGE
+        rowSpacing.addEventListener("blur", () => commitBedTemplateDraft({ preserveHud: true })); // CHANGE
+        spacing.addEventListener("blur", () => commitBedTemplateDraft({ preserveHud: true })); // CHANGE
         rows.addEventListener("keydown", commitTextFieldOnEnter);
         rowSpacing.addEventListener("keydown", function (ev) { if (ev && ev.key === "Enter") syncRowsFromRowSpacing(); commitTextFieldOnEnter(ev); });
         spacing.addEventListener("keydown", commitTextFieldOnEnter);
@@ -10680,7 +10928,12 @@ Draw.loadPlugin(function (ui) {
         summary.style.whiteSpace = "pre-line";
         templateSection.appendChild(summary);
         if (initialBom.missingPartIds.length) templateSection.appendChild(hudWarning("Required template parts are missing from the catalog: " + initialBom.missingPartIds.join(", ") + "."));
+        setup.form = form; // CHANGE
+        setup.commit = commitBedTemplateDraft; // CHANGE
+        if (setup.values) restoreRecipeValues(setup.values); // CHANGE
         refreshTemplatePreview(false);
+        if (!setup.values) setup.baseline = recipeValues(); // CHANGE
+        if (setup.message) { summary.textContent = setup.message; summary.style.color = "#8a4b00"; } // CHANGE
         hud.appendChild(templateSection);
     }
 
@@ -10776,16 +11029,20 @@ Draw.loadPlugin(function (ui) {
         badge.title = titlePrefix + " " + port.visualSide + visual.titleSuffix + " (" + connectorLabel + "); " + titlePrefix + visual.titleSuffix + " (" + connectorLabel + ")"; // CHANGE
         badge.style.cssText = portBadgeStyle(visual, label);
         positionPortBadge(badge, cell, port.visualSide, spec.sideIndex || 0, spec.sideCount || 1, label); // CHANGE
+        keepBedSetupFocusOnMouseDown(badge, session); // CHANGE
         badge.addEventListener("click", function (ev) {
             if (ev && ev.stopPropagation) ev.stopPropagation();
-            const boundary = boundaryForPort(session.moduleCell, port);
-            const bedPort = isAssembly(cell) && assemblyType(cell) === "bed";
-            if (boundary) { session.inlineActionAnchorPort = normalizePort(port); session.focusedConnectionBoundary = boundary; toggleSelectedPortBoundary(session, boundary); if (bedPort) session.partPickerVisible = false; }
-            else { session.inlineActionAnchorPort = null; session.focusedConnectionBoundary = null; toggleSelectedPort(session, port); if (bedPort) session.partPickerVisible = false; }
-            session.bridgePorts = null;
-            session.preservePortSelectionOnNextGraphSelection = true;
-            selectCell(findAssemblyAncestor(cell) || cell, false);
-            renderIrrigationMode(session);
+            leaveBedSetup(session, function () { // CHANGE
+                if (findCellById(session.moduleCell, port.cellId) !== cell) return; // CHANGE
+                const boundary = boundaryForPort(session.moduleCell, port); // CHANGE
+                const bedPort = isAssembly(cell) && assemblyType(cell) === "bed"; // CHANGE
+                if (boundary) { session.inlineActionAnchorPort = normalizePort(port); session.focusedConnectionBoundary = boundary; toggleSelectedPortBoundary(session, boundary); if (bedPort) session.partPickerVisible = false; } // CHANGE
+                else { session.inlineActionAnchorPort = null; session.focusedConnectionBoundary = null; toggleSelectedPort(session, port); if (bedPort) session.partPickerVisible = false; } // CHANGE
+                session.bridgePorts = null; // CHANGE
+                session.preservePortSelectionOnNextGraphSelection = true; // CHANGE
+                selectCell(findAssemblyAncestor(cell) || cell, false); // CHANGE
+                renderIrrigationMode(session); // CHANGE
+            }); // CHANGE
         });
         appendOverlayNode(badge);
         session.portBadges.push(badge);
@@ -10845,7 +11102,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function portBadgeArrowStyle(role, visual) {
-        const color = visual && visual.state === "compatible" ? "#16a34a" : visual && visual.state === "selected" ? "#1d4ed8" : "#475569";
+        const color = visual && visual.state === "preview" ? "#2563eb" : visual && visual.state === "compatible" ? "#16a34a" : visual && visual.state === "selected" ? "#1d4ed8" : "#475569"; // CHANGE
         if (role === "left") return "position:absolute;right:-" + PORT_BADGE_ARROW_SIZE + "px;top:50%;width:0;height:0;margin-top:-" + PORT_BADGE_ARROW_SIZE + "px;border-top:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;border-bottom:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;border-left:" + PORT_BADGE_ARROW_SIZE + "px solid " + color + ";pointer-events:none;"; // NEW
         if (role === "right") return "position:absolute;left:-" + PORT_BADGE_ARROW_SIZE + "px;top:50%;width:0;height:0;margin-top:-" + PORT_BADGE_ARROW_SIZE + "px;border-top:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;border-bottom:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;border-right:" + PORT_BADGE_ARROW_SIZE + "px solid " + color + ";pointer-events:none;"; // NEW
         const base = "position:absolute;left:50%;width:0;height:0;margin-left:-" + PORT_BADGE_ARROW_SIZE + "px;border-left:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;border-right:" + PORT_BADGE_ARROW_SIZE + "px solid transparent;pointer-events:none;";
@@ -10867,8 +11124,8 @@ Draw.loadPlugin(function (ui) {
         return role; // CHANGE
     }
 
-    function positionPortBadge(node, cell, role, index, count, label) {
-        const state = cellState(cell);
+    function positionPortBadge(node, cell, role, index, count, label, previewState) { // CHANGE
+        const state = previewState || cellState(cell); // CHANGE: isolated preview cells have their own rendered bounds.
         const total = Math.max(1, Math.floor(finiteNumber(count, 1)));
         const slot = (index + 1) / (total + 1);
         const width = portBadgeWidthForLabel(label); // NEW
@@ -10907,15 +11164,19 @@ Draw.loadPlugin(function (ui) {
             badge.title = "Internal connection " + label + ": " + irrigationCellLabel(entry.upstream) + " to " + irrigationCellLabel(entry.downstream);
             badge.style.cssText = internalConnectionBadgeStyle(selected);
             positionInternalConnectionBadge(badge, entry.upstream, entry.downstream);
+            keepBedSetupFocusOnMouseDown(badge, session); // CHANGE
             badge.addEventListener("click", function (ev) {
                 if (ev && ev.stopPropagation) ev.stopPropagation();
-                session.inlineActionAnchorPort = null;
-                session.focusedConnectionBoundary = selected ? null : entry.boundary;
-                toggleSelectedBoundary(session, entry.boundary);
-                session.bridgePorts = null;
-                session.preservePortSelectionOnNextGraphSelection = true;
-                selectCell(entry.assembly, false);
-                renderIrrigationMode(session);
+                leaveBedSetup(session, function () { // CHANGE
+                    if (findCellById(session.moduleCell, getCellId(entry.assembly)) !== entry.assembly) return; // CHANGE
+                    session.inlineActionAnchorPort = null; // CHANGE
+                    session.focusedConnectionBoundary = selected ? null : entry.boundary; // CHANGE
+                    toggleSelectedBoundary(session, entry.boundary); // CHANGE
+                    session.bridgePorts = null; // CHANGE
+                    session.preservePortSelectionOnNextGraphSelection = true; // CHANGE
+                    selectCell(entry.assembly, false); // CHANGE
+                    renderIrrigationMode(session); // CHANGE
+                }); // CHANGE
             });
             appendOverlayNode(badge);
             session.portBadges.push(badge);
@@ -11307,12 +11568,16 @@ Draw.loadPlugin(function (ui) {
         [[ANALYSIS_MODE_BUILD, "Build"], [ANALYSIS_MODE_ANALYSIS, "Analysis"]].forEach(function (entry) { // NEW
             const mode = entry[0]; // NEW
             const btn = compactHudButton(entry[1], function () { // NEW
-                session.analysisMode = mode; // NEW
-                if (mode === ANALYSIS_MODE_BUILD) session.analysisZoneId = ""; // NEW
-                renderIrrigationMode(session); // NEW
+                if (mode === session.analysisMode) return; // CHANGE
+                leaveBedSetup(session, function () { // CHANGE
+                    session.analysisMode = mode; // CHANGE
+                    if (mode === ANALYSIS_MODE_BUILD) session.analysisZoneId = ""; // CHANGE
+                    renderIrrigationMode(session); // CHANGE
+                }); // CHANGE
             }); // NEW
+            keepBedSetupFocusOnMouseDown(btn, session); // CHANGE
             btn.title = mode === ANALYSIS_MODE_BUILD ? "Build and connect irrigation assemblies." : "Inspect flow, pressure, coverage, and issues for an irrigation zone."; // CHANGE: explicit action tooltip.
-            if (mode === ANALYSIS_MODE_ANALYSIS) btn.setAttribute('data-trellis-quickstart', 'irrigation-analysis'); // NEW
+            btn.setAttribute('data-trellis-quickstart', mode === ANALYSIS_MODE_ANALYSIS ? 'irrigation-analysis' : 'irrigation-build'); // CHANGE
             styleAnalysisModeSegment(btn, session.analysisMode === mode); // NEW
             btn.setAttribute("aria-pressed", session.analysisMode === mode ? "true" : "false"); // NEW
             group.appendChild(btn); // NEW
@@ -11425,7 +11690,7 @@ Draw.loadPlugin(function (ui) {
     function hudWarning(text) {
         const div = document.createElement("div");
         div.className = "trellis-irrigation-hud-warning";
-        div.style.cssText = "margin:6px 0;color:#8a4b00;line-height:1.35;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;";
+        div.style.cssText = "margin:6px 0;color:var(--trellis-warning,#92400e);line-height:1.35;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;"; // CHANGE
         div.textContent = text;
         return div;
     }
@@ -11908,7 +12173,17 @@ Draw.loadPlugin(function (ui) {
             nav.setAttribute("aria-label", navigationLabel); // CHANGE
             nav.style.cssText = "position:absolute;z-index:1004;width:22px;height:22px;padding:0;border:1px solid var(--trellis-control-border,#777);border-radius:4px;background:var(--trellis-surface-base,#fff);cursor:pointer;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             positionNavigatorButton(nav, activeCell, spec[2], spec[3]);
-            nav.addEventListener("click", function () { selectCell(spec[1], true); renderIrrigationMode(session); });
+            keepBedSetupFocusOnMouseDown(nav, session); // CHANGE
+            nav.addEventListener("click", function () { // CHANGE
+                const target = spec[1]; // CHANGE
+                const navigate = function () { // CHANGE
+                    if (findCellById(session.moduleCell, getCellId(target)) !== target) return; // CHANGE
+                    selectCell(target, true); // CHANGE
+                    renderIrrigationMode(session); // CHANGE
+                }; // CHANGE
+                if (bedRecipeAssemblyForSelection(target) === session.bedSetup?.assembly) navigate(); // CHANGE
+                else leaveBedSetup(session, navigate); // CHANGE
+            }); // CHANGE
             appendOverlayNode(nav);
             session.navigator.push(nav);
         });
@@ -12053,6 +12328,15 @@ Draw.loadPlugin(function (ui) {
             return { source: null, cells: cells.reverse(), edges: edges.reverse(), disconnectedFromSource: true };
         }
         return null;
+    }
+
+    /** A lesson is complete when committed wiring reaches a real bed in this garden. */ // NEW
+    function hasConnectedBed(moduleCell) { // NEW
+        const reachesSource = route => route?.source && route.edges.length > 0 && [route.source, ...route.cells].every(cell => findGardenModuleAncestor(cell) === moduleCell); // NEW
+        const isLocalBed = bed => isGardenBed(bed) && findGardenModuleAncestor(bed) === moduleCell; // NEW
+        const assemblies = collectDescendants(moduleCell, isBedAssembly); // NEW
+        if (assemblies.some(assembly => isLocalBed(bedCellForAssembly(moduleCell, assembly)) && reachesSource(routeAssemblyToSource(moduleCell, assembly)))) return true; // NEW
+        return collectHudEndpoints(moduleCell, "bed").some(endpoint => isLocalBed(findEndpointBed(endpoint)) && reachesSource(routeToSource(moduleCell, endpoint))); // NEW
     }
 
     function analysisIssue(severity, message, cell, code) { // NEW
@@ -12774,7 +13058,7 @@ Draw.loadPlugin(function (ui) {
 
     function positionHudForSelection(hud, selected, session) {
         if (graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW: defer hidden HUD measurements.
-        if (session && session.creationMode && session.creationModelPoint) { // CHANGE
+        if (session && session.creationMode && session.creationModelPoint && !(session.creationMode === "part" && addPartPickerContext(session))) { // CHANGE
             positionHudBelowCreationPreview(hud, session); // CHANGE
             return; // NEW
         } // NEW
@@ -12801,12 +13085,13 @@ Draw.loadPlugin(function (ui) {
     function renderCreationPreview(session) { // NEW
         if (!session || !session.creationMode || !session.creationModelPoint) return; // CHANGE
         removeNodeList(session.creationPreviewNodes); // NEW
-        const label = session.creationMode === "source" ? sourcePreviewLabel(session) : partPreviewLabel(session); // NEW
-        const node = createAssemblyPreviewNode(label, session.creationMode); // NEW
+        if (session.creationMode === "part" && addPartPickerContext(session)) return; // NEW: connection insertions do not create a standalone assembly.
+        const node = createAssemblyPreviewNode(session); // CHANGE
         const modelBox = creationPreviewModelBox(session); // CHANGE
         session.creationPreviewBounds = positionModelBox(node, modelBox); // CHANGE
         appendOverlayNode(node, true); // CHANGE: active creation feedback remains visible.
         session.creationPreviewNodes.push(node); // NEW
+        renderCreationPreviewGraph(session, node); // NEW
     } // NEW
 
     function sourcePreviewLabel(session) { // NEW
@@ -12814,26 +13099,104 @@ Draw.loadPlugin(function (ui) {
         return String(draft.label || "").trim() || "Water Source"; // NEW
     } // NEW
 
-    function partPreviewLabel(session) { // NEW
-        const part = partById(readCatalog(session.moduleCell), session.partDraftPartId || ""); // NEW
-        return part ? installedPartDisplayName(part, false) : "Choose part"; // NEW
+    /** The wrapper owns placement and tint opacity; its contents use the native graph renderer. */ // NEW
+    function createAssemblyPreviewNode(session) { // CHANGE
+        const node = document.createElement("div"); // NEW
+        node.className = "trellis-irrigation-creation-preview trellis-irrigation-creation-preview-" + session.creationMode; // CHANGE
+        node.setAttribute("aria-hidden", "true"); // NEW
+        node.setAttribute("inert", ""); // NEW: cloned graph controls must never enter the keyboard focus order.
+        node.style.cssText = "position:absolute;z-index:1004;box-sizing:border-box;opacity:.7;pointer-events:none;overflow:visible;"; // CHANGE
+        return node; // NEW
     } // NEW
 
-    function createAssemblyPreviewNode(label, mode) { // NEW
-        const node = document.createElement("div"); // NEW
-        node.className = "trellis-irrigation-creation-preview trellis-irrigation-creation-preview-" + mode; // NEW
-        node.style.cssText = "position:absolute;z-index:1004;box-sizing:border-box;border:1px dashed var(--trellis-blue-border,#2563eb);border-radius:6px;background:rgba(239,246,255,.72);box-shadow:0 2px 8px rgba(37,99,235,.18);pointer-events:none;color:var(--trellis-surface-ink,#1f2937);font:12px Arial,sans-serif;overflow:hidden;"; // NEW
-        const header = document.createElement("div"); // NEW
-        header.className = "trellis-irrigation-creation-preview-header"; // NEW
-        header.style.cssText = "height:" + ASSEMBLY_HEADER_SIZE + "px;line-height:" + ASSEMBLY_HEADER_SIZE + "px;padding:0 8px;box-sizing:border-box;border-bottom:1px dashed #93c5fd;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 78%,transparent);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
-        header.textContent = mode === "source" ? "Source Assembly" : "Assembly"; // NEW
-        const row = document.createElement("div"); // NEW
-        row.className = "trellis-irrigation-creation-preview-row"; // NEW
-        row.style.cssText = "position:absolute;left:20px;right:40px;top:" + ASSEMBLY_HEADER_SIZE + "px;height:" + ASSEMBLY_PART_HEIGHT + "px;line-height:" + ASSEMBLY_PART_HEIGHT + "px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#4b5563);border-radius:4px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 88%,transparent);font-size:10px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;"; // NEW
-        row.textContent = label; // NEW
-        node.appendChild(header); // NEW
-        node.appendChild(row); // NEW
-        return node; // NEW
+    /** Lazily creates one isolated renderer per creation session, outside the document's model. */ // NEW
+    function creationPreviewGraph(session) { // NEW
+        if (!session.creationPreviewGraph) { // NEW
+            const preview = ui.createTemporaryGraph(graph.getStylesheet()); // NEW
+            preview.container.className = "trellis-irrigation-preview-renderer"; // NEW
+            preview.container.setAttribute("aria-hidden", "true"); // NEW
+            preview.container.style.pointerEvents = "none"; // NEW
+            document.body.appendChild(preview.container); // NEW: HTML labels need an attached measurement container.
+            session.creationPreviewGraph = preview; // NEW
+        } // NEW
+        return session.creationPreviewGraph; // NEW
+    } // NEW
+
+    /** Releases renderer listeners and its measurement container on commit, cancellation, or mode exit. */ // NEW
+    function destroyCreationPreviewGraph(session) { // NEW
+        const preview = session && session.creationPreviewGraph; // NEW
+        if (!preview) return; // NEW
+        session.creationPreviewGraph = null; // NEW
+        const container = preview.container; // NEW
+        preview.destroy(); // NEW
+        removeHudNode(container); // NEW
+    } // NEW
+
+    /** Inserts shared cell definitions into the isolated graph, applying only the ghost palette. */ // NEW
+    function insertCreationPreviewCell(preview, parent, definition, x, y) { // NEW
+        const value = createXmlDocument().createElement("object"); // NEW
+        Object.keys(definition.attrs).forEach(function (key) { if (definition.attrs[key] != null && definition.attrs[key] !== "") value.setAttribute(key, String(definition.attrs[key])); }); // NEW
+        let style = setStyleValue(definition.style, "fillColor", "#dbeafe"); // NEW
+        style = setStyleValue(style, "swimlaneFillColor", "#eff6ff"); // NEW
+        style = setStyleValue(style, "strokeColor", "#2563eb"); // NEW
+        style = setStyleValue(style, "fontColor", "#1e3a8a"); // NEW
+        return preview.insertVertex(parent, null, value, x, y, definition.width, definition.height, style); // NEW
+    } // NEW
+
+    /** Renders a native assembly with the same stack layout, wrapping, and zoom as the committed cells. */ // NEW
+    function renderCreationPreviewGraph(session, node) { // NEW
+        const preview = creationPreviewGraph(session); // NEW
+        const previewModel = preview.getModel(); // NEW
+        const source = session.creationMode === "source"; // NEW
+        const label = source ? sourcePreviewLabel(session) : "Assembly"; // NEW
+        const lane = assemblyLaneDefinition(label, source ? "source" : "parts"); // NEW
+        const part = source ? null : partById(readCatalog(session.moduleCell), session.partDraftPartId || ""); // NEW
+        let row = null; // NEW
+        previewModel.clear(); // NEW: root changes must finish before insertion, or mxLayoutManager skips the whole edit.
+        previewModel.beginUpdate(); // NEW
+        try { // NEW
+            const assembly = insertCreationPreviewCell(preview, preview.getDefaultParent(), lane, 0, 0); // NEW
+            if (source || part) { // NEW
+                const partLabel = source ? label : installedPartDisplayName(part, false); // NEW
+                const attrs = source ? sourceAssemblyPartAttrs(label, ensureSourceDraft(session)) : assemblyPartCellAttrs(part, false); // NEW
+                const definition = assemblyPartDefinition(partLabel, attrs, 0); // NEW
+                row = insertCreationPreviewCell(preview, assembly, definition, definition.x, definition.y); // NEW
+            } // NEW
+        } finally { previewModel.endUpdate(); } // NEW
+        preview.view.scaleAndTranslate(finiteNumber(graph.view && graph.view.scale, 1) || 1, 0, 0); // NEW
+        preview.view.validate(); // NEW
+        const snapshot = preview.container.cloneNode(true); // NEW
+        snapshot.className = "trellis-irrigation-creation-preview-drawing"; // NEW
+        snapshot.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;visibility:visible;overflow:visible;pointer-events:none;"; // NEW
+        Array.from(snapshot.querySelectorAll("svg")).forEach(function (svg) { svg.style.overflow = "visible"; }); // NEW
+        Array.from(snapshot.querySelectorAll("*")).forEach(function (element) { element.style.pointerEvents = "none"; }); // NEW: native SVG shapes can explicitly override inherited pointer-events.
+        node.appendChild(snapshot); // NEW
+        if (row) renderCreationPreviewPortBadges(session, node, preview.view.getState(row), row); // NEW
+    } // NEW
+
+    /** Shares port contracts, side slots, and screen-sized badges without registering selectable ports. */ // NEW
+    function renderCreationPreviewPortBadges(session, node, state, cell) { // NEW
+        if (!state) return; // NEW
+        const specs = []; // NEW
+        const seen = new Set(); // NEW
+        ["input", "output"].forEach(function (role) { // NEW
+            const count = portCapacityForCell(session.moduleCell, cell, role); // NEW
+            for (let index = 0; index < count; index++) { // NEW
+                const sides = isTakeoffBranchPort(session.moduleCell, cell, role, index) ? ["left", "right"] : [visualSideDefaultForRole(role)]; // NEW
+                sides.forEach(function (side) { appendPortBadgeSpec(specs, seen, cell, role, index, side); }); // NEW
+            } // NEW
+        }); // NEW
+        assignPortBadgeSideSlots(specs); // NEW
+        specs.forEach(function (spec) { // NEW
+            const label = portBadgeTextLabel(session.moduleCell, cell, spec.role, spec.index); // NEW
+            const badge = document.createElement("div"); // NEW
+            badge.className = "trellis-irrigation-creation-preview-port"; // NEW
+            const visual = { state: "preview" }; // NEW
+            renderPortBadgeContent(badge, label, spec.visualSide, visual); // NEW
+            badge.style.cssText = portBadgeStyle(visual, label) + "background:#dbeafe;border-color:#2563eb;color:#1e3a8a;box-shadow:none;pointer-events:none;cursor:default;"; // NEW
+            positionPortBadge(badge, cell, spec.visualSide, spec.sideIndex, spec.sideCount, label, state); // NEW
+            node.appendChild(badge); // NEW
+        }); // NEW
     } // NEW
 
     function creationPreviewModelBox(session) { // CHANGE
@@ -13311,7 +13674,7 @@ Draw.loadPlugin(function (ui) {
         zoneSummary: ZoneModel.summary,
         buildAnalysisView: AnalysisModel.buildView, // NEW
         /** Check committed connectivity without changing graph or report state. */ // NEW
-        hasConnectedBed: moduleCell => analysisZoneOptions(moduleCell).some(option => { const view = analysisBuildActiveZone(moduleCell, option.zone); return !!view.source && view.edgeIds.length > 0 && view.bedBadges.length > 0; }), // NEW
+        hasConnectedBed, // CHANGE: check committed connectivity without evaluating hydraulics.
         buildBomRows: ReportModel.buildBomRows,
         assignBedsToZone: ZoneModel.assignBeds,
         resetBedZoneOverrides: ZoneModel.resetBedOverrides,

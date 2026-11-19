@@ -46,7 +46,15 @@ function fixture(options = {}) { // NEW
             await Promise.resolve(); const work = [...timers].filter(([, timer]) => timer.delay < 1000); // CHANGE
             if (!work.length) { // CHANGE
                 const prompt = w.document.querySelector('.trellis-quickstart-card p[aria-live="polite"]'); // NEW
-                if (prompt) assert.ok(w.TrellisNarrationCatalog.entries().includes(prompt.textContent), 'Missing narration variant: ' + prompt.textContent); // NEW
+                if (prompt) { // CHANGE
+                    const catalog = w.TrellisNarrationCatalog.entries().sort((a, b) => b.length - a.length); // NEW
+                    let remaining = prompt.textContent; // NEW
+                    while (remaining) { // NEW
+                        const sentence = catalog.find(text => remaining === text || remaining.startsWith(text + ' ')); // NEW
+                        assert.ok(sentence, 'Missing narration sentence: ' + remaining); // NEW
+                        remaining = remaining.slice(sentence.length).trimStart(); // NEW
+                    }
+                } // CHANGE
                 return; // CHANGE
             } // CHANGE
             for (const [id, timer] of work) { timers.delete(id); timer.fn(); } // CHANGE
@@ -120,7 +128,7 @@ test('workflow offsets follow the full native frame, survive reloads, and remain
 }); // CHANGE
 
 test('highlight avoidance temporarily overrides a saved offset and malformed offsets fall back to placement', async () => { // CHANGE
-    const f = fixture(); await start(f); const view = floatingCard(f); // CHANGE
+    const f = fixture(); await start(f); await stage(f, 'settings'); const view = floatingCard(f); // CHANGE
     const workflow = companionWorkflow(f, 'settings', { left: 150, top: 70, width: 400, height: 450 }); // CHANGE
     const name = f.target('settings-name', 'input', workflow.node); let targetRect = { left: 750, top: 500, width: 80, height: 20 }; // CHANGE
     name.getBoundingClientRect = () => ({ ...targetRect, right: targetRect.left + targetRect.width, bottom: targetRect.top + targetRect.height }); // CHANGE
@@ -332,19 +340,22 @@ test('committed work counts, while a crop list, disabled demand, and a preview d
     f.garden.children.splice(f.garden.children.indexOf(planting), 1); f.model.emit('change'); await f.flush(); assert.equal(f.state().completion.allocation, false);
 });
 
-test('field guidance uses Back and Next without editing values in a body-level companion', async () => { // CHANGE
-    const f = fixture(); await start(f); f.select(f.garden);
-    const dialog = f.w.document.createElement('div'); dialog.dataset.quickstartSurface = 'settings'; dialog.dataset.quickstartGarden = f.garden.id; f.w.document.body.appendChild(dialog); f.ui.dialog = { container: dialog };
-    const name = f.target('settings-name', 'input', dialog), city = f.target('settings-city', 'select', dialog); name.value = 'My value'; await f.flush();
-    assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body); assert.ok(f.api.getCompanion(dialog)); assert.ok(name.classList.contains('trellis-quickstart-target')); // CHANGE
-    f.press('Next'); await f.flush(); assert.ok(city.classList.contains('trellis-quickstart-target')); assert.equal(name.value, 'My value');
-    f.press('Back'); await f.flush(); assert.ok(name.classList.contains('trellis-quickstart-target'));
-    const units = f.target('settings-units', 'select', dialog), bedWidth = f.target('settings-bed-width', 'input', dialog), save = f.target('settings-save', 'button', dialog); // CHANGE
-    f.press('Next'); f.press('Next'); await f.flush(); assert.ok(units.classList.contains('trellis-quickstart-target')); // CHANGE
-    f.press('Next'); await f.flush(); assert.ok(bedWidth.classList.contains('trellis-quickstart-target')); // CHANGE: garden width and length no longer interrupt guidance.
-    f.state().progress.positions.settings = 99; f.api.refresh(); await f.flush(); assert.ok(save.classList.contains('trellis-quickstart-target')); // CHANGE: old saved indices clamp to the remaining save step.
-    f.ui.dialog = null; dialog.remove(); await f.flush(); assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body);
-});
+test('Garden Settings highlights related fields and migrates the old numeric positions', async () => { // CHANGE
+    const f = fixture(); await start(f); f.select(f.garden); await stage(f, 'settings'); // CHANGE
+    const { node: dialog } = companionWorkflow(f, 'settings', { left: 200, top: 80, width: 400, height: 420 }); // CHANGE
+    dialog.dataset.quickstartGarden = f.garden.id; f.ui.dialog = { container: dialog }; // CHANGE
+    const name = f.target('settings-name', 'input', dialog), city = f.target('settings-city', 'select', dialog); // CHANGE
+    const units = f.target('settings-units', 'select', dialog), width = f.target('settings-bed-width', 'input', dialog), length = f.target('settings-bed-length', 'input', dialog), save = f.target('settings-save', 'button', dialog); // CHANGE
+    const highlighted = field => field.classList.contains('trellis-quickstart-target'); // NEW
+    name.value = 'My value'; await f.flush(); // CHANGE
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body); assert.ok(f.api.getCompanion(dialog)); // CHANGE
+    assert.ok(highlighted(name) && highlighted(city)); assert.match(f.text(), /Garden Settings sets the location/); // CHANGE
+    f.press('Next'); await f.flush(); assert.ok(highlighted(units) && highlighted(width) && highlighted(length)); // CHANGE
+    f.press('Back'); await f.flush(); assert.ok(highlighted(name)); assert.equal(name.value, 'My value'); // CHANGE
+    assert.doesNotMatch(f.text(), /Garden Settings sets the location/); // NEW
+    const positions = f.state().progress.positions; delete positions.settingsGroup; positions.settings = 99; // CHANGE
+    f.api.refresh(); await f.flush(); assert.ok(highlighted(save)); assert.equal(positions.settingsGroup, 'settings-save'); // CHANGE
+}); // CHANGE
 
 test('self-use and sales resolve their own existing planner fields', async () => { // NEW
     const f = fixture(); await start(f); f.select(f.garden); await stage(f, 'plan');
@@ -380,12 +391,13 @@ test('ordinary dismissal reoffers, completion suppresses, and manual launch stil
     f.api.show(); await f.flush(); assert.equal(f.state().active, true);
 });
 
-test('invitees acknowledge missing content without modifying the diagram', async () => { // NEW
-    const f = fixture(); await start(f); f.choose('Journey', 'invitee'); await f.flush(); assert.equal(f.state().completion.access, true);
-    await stage(f, 'orientation'); f.press('Next'); await f.flush(); assert.match(f.text(), /year plan has not been created yet/);
-    f.press('Next'); await f.flush(); assert.match(f.text(), /No allocated plantings/); f.press('Next'); await f.flush();
-    assert.equal(f.state().completion['view-plantings'], true); assert.equal(f.garden.children.length, 0);
-});
+test('invitees acknowledge missing content without modifying the diagram', async () => { // CHANGE
+    const f = fixture({ empty: true }); await start(f); f.choose('Journey', 'invitee'); await f.flush(); assert.equal(f.state().completion.access, true); // CHANGE
+    f.press('Continue without a garden'); await f.flush(); assert.match(f.text(), /no saved plan/); // CHANGE
+    f.press('Continue without a year plan'); await f.flush(); assert.match(f.text(), /no allocated plantings/); // CHANGE
+    f.press('Continue without plantings'); await f.flush(); assert.equal(f.state().progress.stage, 'finish'); // CHANGE
+    assert.equal(f.state().completion['view-plantings'], true); assert.equal(f.parent.children.length, 0); // CHANGE
+}); // CHANGE
 
 test('corrupt progress is recoverable and failed storage reports session-only progress', async () => { // NEW
     const f = fixture({ storage: { 'trellis.quickstart.v1:identity:alice': '{broken' } }); await start(f); assert.match(f.text(), /cannot be restored/);
@@ -398,8 +410,8 @@ test('irrigation can highlight source and bed cells before their contextual cont
     const bed = f.cell('bed', { garden_bed: '1' }, f.garden), sourceCell = f.cell('source', { irrigation_assembly_type: 'source' }, f.garden);
     const hud = f.w.document.createElement('div'); hud.dataset.quickstartSurface = 'irrigation'; hud.dataset.quickstartGarden = f.garden.id; f.w.document.body.appendChild(hud); await f.flush();
     assert.equal(f.highlighted(), sourceCell); assert.match(f.text(), /water source/);
-    f.press('Next'); await f.flush(); assert.equal(f.highlighted(), bed); assert.match(f.text(), /configure its irrigation assembly/);
-    f.press('Next'); await f.flush(); assert.match(f.text(), /control is not visible yet/);
+    f.press('Next'); await f.flush(); assert.equal(f.highlighted(), bed); assert.match(f.text(), /create its irrigation assembly/);
+    f.press('Next'); await f.flush(); assert.match(f.text(), /Complete the previous action/);
 });
 
 test('collapsed gardens have an explicit expansion action and suppression survives a new window', async () => { // NEW
@@ -411,18 +423,18 @@ test('collapsed gardens have an explicit expansion action and suppression surviv
     const next = fixture({ storage }); await next.flush(); assert.equal(next.state().offering, false); next.api.show(); await next.flush(); assert.equal(next.state().active, true);
 });
 
-test('seven groups highlight related editable fields and freely navigate without modifying values', async () => { // NEW
+test('eight groups highlight related editable fields and freely navigate without modifying values', async () => { // NEW
     const f = fixture(), p = await planner(f); p.variety.value = 'Keep me'; // NEW
-    assert.match(f.text(), /Step 1 of 7/); f.press('Next'); await f.flush(); // NEW
-    assert.match(f.text(), /Step 2 of 7/); assert.ok(p.variety.classList.contains('trellis-quickstart-target')); assert.ok(p.method.classList.contains('trellis-quickstart-target')); assert.equal(p.other.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.match(f.text(), /Step 1 of 8/); f.press('Next'); await f.flush(); // NEW
+    assert.match(f.text(), /Step 2 of 8/); assert.ok(p.variety.classList.contains('trellis-quickstart-target')); assert.ok(p.method.classList.contains('trellis-quickstart-target')); assert.equal(p.other.classList.contains('trellis-quickstart-target'), false); // NEW
     p.from.disabled = p.to.disabled = true; f.press('Next'); await f.flush(); // NEW
-    assert.match(f.text(), /Step 3 of 7/); assert.ok(p.source.classList.contains('trellis-quickstart-target')); assert.equal(p.from.classList.contains('trellis-quickstart-target'), false); assert.equal(p.method.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.match(f.text(), /Step 3 of 8/); assert.ok(p.source.classList.contains('trellis-quickstart-target')); assert.equal(p.from.classList.contains('trellis-quickstart-target'), false); assert.equal(p.method.classList.contains('trellis-quickstart-target'), false); // NEW
     p.from.disabled = p.to.disabled = false; f.api.refresh(); await f.flush(); assert.ok(p.from.classList.contains('trellis-quickstart-target')); assert.ok(p.to.classList.contains('trellis-quickstart-target')); // NEW
-    for (let index = 4; index <= 7; index++) { f.press('Next'); await f.flush(); assert.match(f.text(), new RegExp('Step ' + index + ' of 7')); } // NEW
-    assert.equal(p.variety.value, 'Keep me'); f.press('Back'); await f.flush(); assert.match(f.text(), /Step 6 of 7/); // NEW
+    for (let index = 4; index <= 8; index++) { f.press('Next'); await f.flush(); assert.match(f.text(), new RegExp('Step ' + index + ' of 8')); } // NEW
+    assert.equal(p.variety.value, 'Keep me'); f.press('Back'); await f.flush(); assert.match(f.text(), /Step 7 of 8/); // CHANGE
     const button = f.w.document.querySelector('[aria-controls="trellis-quickstart-body"]'); f.press('Collapse'); await f.flush(); // NEW
     assert.equal(button.textContent, 'Expand'); assert.equal(button.getAttribute('aria-expanded'), 'false'); assert.equal(f.w.document.querySelectorAll('.trellis-quickstart-target').length, 0); // NEW
-    f.press('Expand'); await f.flush(); assert.equal(button.getAttribute('aria-expanded'), 'true'); assert.match(f.text(), /Step 6 of 7/); // NEW
+    f.press('Expand'); await f.flush(); assert.equal(button.getAttribute('aria-expanded'), 'true'); assert.match(f.text(), /Step 7 of 8/); // CHANGE
 }); // NEW
 
 test('demand groups follow one matching focused line across rerenders and isolate crop and route', async () => { // NEW
@@ -436,16 +448,16 @@ test('demand groups follow one matching focused line across rerenders and isolat
     p.node.dataset.quickstartCrop = 'crop-two'; await f.flush(); assert.ok(targets().every(node => node.dataset.yearPlanSelfLineId === 'self-other')); // NEW
     p.node.dataset.quickstartCrop = 'crop-one'; f.choose('Planning for', 'sales'); await f.flush(); await p.group('demand-values'); // NEW
     assert.equal(targets().length, 6); assert.ok(targets().every(node => node.dataset.yearPlanDemandLineId === 'sales-one')); // NEW
-    p.lines.sales.length = 0; f.api.refresh(); await f.flush(); assert.match(f.text(), /Add a matching demand line/); assert.equal(targets().length, 0); // NEW
+    p.lines.sales.length = 0; f.api.refresh(); await f.flush(); assert.match(f.text(), /use Manage packages/); assert.equal(targets().length, 0); // NEW
 }); // NEW
 
 test('Show fields requests the current group and line; nested picker cancellation preserves the group', async () => { // NEW
     const f = fixture(), p = await planner(f); await p.group('demand-values'); // NEW
     f.press('Show fields'); await f.flush(); assert.deepEqual(p.shown[0], ['demand-values', 'self', 'self-one']); // NEW
     const picker = companionWorkflow(f, 'package-picker', { left: 300, top: 80, width: 500, height: 300 }); Object.assign(picker.node.dataset, { quickstartGarden: f.garden.id }); // NEW
-    f.target('plan-package-apply', 'button', picker.node); await f.flush(); assert.match(f.text(), /Choose one available crop package/); // NEW
+    f.target('plan-package-apply', 'button', picker.node).disabled = true; f.target('plan-package-add', 'button', picker.node); await f.flush(); assert.match(f.text(), /Choose Add beside a package/); // NEW
     assert.equal(f.w.document.querySelectorAll('[data-year-plan-field].trellis-quickstart-target').length, 0); // NEW
-    picker.node.remove(); await f.flush(); assert.match(f.text(), /Step 5 of 7/); // NEW
+    picker.node.remove(); await f.flush(); assert.match(f.text(), /Step 6 of 8/); assert.doesNotMatch(f.text(), /In Year Planner/); // NEW
 }); // NEW
 
 test('live guidance updates retain focused controls and replace their actions exactly once', async () => { // NEW
@@ -485,18 +497,59 @@ test('changing the garden list keeps the mounted select and its valid binding', 
     assert.equal(f.state().progress.gardenId, secondGarden.id); // NEW
 }); // NEW
 
-test('automatic advancement requires matching native success, live session and unchanged guidance context', async () => { // NEW
-    const f = fixture(), p = await planner(f); const token = f.api.capture(); // NEW
-    f.api.refresh(); await f.flush(); assert.match(f.text(), /Step 1 of 7/); // NEW
-    f.api.recordPlanAction('demand-added', token); await f.flush(); assert.match(f.text(), /Step 1 of 7/); // NEW
-    f.api.recordPlanAction('crops-applied', token); await f.flush(); assert.match(f.text(), /Step 2 of 7/); // NEW
-    f.api.recordPlanAction('crops-applied', token); await f.flush(); assert.match(f.text(), /Step 2 of 7/); // NEW
-    f.press('Back'); await f.flush(); f.api.recordPlanAction('crops-applied', token); await f.flush(); assert.match(f.text(), /Step 1 of 7/); // NEW
-    const oldSession = f.api.capture(); p.node.dataset.quickstartSession = 'session-two'; f.api.recordPlanAction('crops-applied', oldSession); await f.flush(); assert.match(f.text(), /Step 1 of 7/); // NEW
-    await p.group('demand-setup'); f.api.recordPlanAction('demand-added', f.api.capture()); await f.flush(); assert.match(f.text(), /Step 5 of 7/); // NEW
-    await p.group('save'); f.api.recordPlanAction('plan-committed', f.api.capture()); await f.flush(); assert.equal(f.state().completion.plan, false); assert.doesNotMatch(f.text(), /Your year plan is saved/); // NEW
-    f.plan(samplePlan(f.state().progress.year)); f.api.recordPlanAction('plan-committed', f.api.capture()); await f.flush(); assert.equal(f.state().completion.plan, true); assert.match(f.text(), /Your year plan is saved/); // NEW
-    await p.group('year-crops'); const oldYear = f.api.capture(); p.node.remove(); await f.flush(); f.choose('Year', String(f.state().progress.year + 1)); await f.flush(); f.api.recordPlanAction('crops-applied', oldYear); await f.flush(); assert.equal(f.state().progress.positions.planGroup, 'year-crops'); // CHANGE: stale success cannot advance the new year's initial group.
+test('pickers keep manual group navigation and only a committed plan advances the stage', async () => { // CHANGE
+    const f = fixture(); f.cell('bed', { garden_bed: '1' }, f.garden); // CHANGE
+    const p = await planner(f), close = f.target('mode-close', 'button', p.node); // CHANGE
+    f.api.recordPlanAction('crops-applied', f.api.capture()); await f.flush(); assert.match(f.text(), /Step 1 of 8/); // CHANGE
+    await p.group('demand-setup'); f.api.recordPlanAction('demand-added', f.api.capture()); await f.flush(); assert.match(f.text(), /Step 5 of 8/); // CHANGE
+    await p.group('save'); f.api.recordPlanAction('plan-committed', f.api.capture()); await f.flush(); assert.equal(f.state().progress.stage, 'plan'); // CHANGE
+    f.plan(samplePlan(f.state().progress.year)); await f.flush(); assert.equal(f.state().progress.stage, 'allocation'); // CHANGE
+    assert.ok(close.classList.contains('trellis-quickstart-target')); assert.ok(p.node.isConnected); // NEW
+    p.node.remove(); await f.flush(); assert.match(f.text(), /Choose Allocate/); // NEW
+    const { node: allocate } = companionWorkflow(f, 'allocation', { left: 200, top: 40, width: 350, height: 500 }); // NEW
+    const week = f.target('allocation-week', 'select', allocate), crop = f.target('allocation-crop', 'select', allocate); // NEW
+    const closeAllocation = f.target('mode-close', 'button', allocate); // NEW
+    await f.flush(); assert.ok(week.classList.contains('trellis-quickstart-target') && crop.classList.contains('trellis-quickstart-target')); // NEW
+    f.cell('preview', { tiler_group: '1' }, f.garden); f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'allocation'); // NEW
+    f.cell('planting', { tiler_group: '1', allocation_source: 'year_plan', allocation_year: f.state().progress.year, allocation_plan_crop_id: 'crop' }, f.garden); // NEW
+    f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'people'); // NEW
+    assert.ok(closeAllocation.classList.contains('trellis-quickstart-target')); allocate.remove(); await f.flush(); // NEW
+}); // CHANGE
+
+test('creator advances after saved settings, a bed and committed irrigation without forcing a mode to close', async () => { // NEW
+    const f = fixture(); f.garden.value.removeAttribute('city_id'); f.select(f.garden); await start(f); // NEW
+    assert.equal(f.state().progress.stage, 'settings'); // NEW
+    f.garden.value.setAttribute('city_id', '1'); f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'layout'); // NEW
+    const bed = f.cell('bed', { garden_bed: '1' }, f.garden); f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'irrigation'); // NEW
+    const { node: hud } = companionWorkflow(f, 'irrigation', { left: 200, top: 40, width: 350, height: 500 }); // NEW
+    const exit = f.target('mode-close', 'button', hud), analysis = f.target('irrigation-analysis', 'button', hud); // NEW
+    let connected = false; f.graph.__trellisIrrigationPlanner = { hasConnectedBed: garden => garden === f.garden && connected }; // NEW
+    connected = true; f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'plan'); // NEW
+    assert.match(f.text(), /Your bed is connected/); assert.ok(exit.classList.contains('trellis-quickstart-target')); assert.ok(analysis.classList.contains('trellis-quickstart-target')); // NEW
+    assert.ok(hud.isConnected); hud.remove(); await f.flush(); assert.match(f.text(), /Choose Plan/); // NEW
+    f.garden.children.splice(f.garden.children.indexOf(bed), 1); f.model.emit('change'); await f.flush(); // NEW
+    assert.equal(f.state().completion.layout, false); assert.equal(f.state().progress.stage, 'plan'); // NEW
+    f.api.show(); await f.flush(); assert.equal(f.state().progress.stage, 'layout'); // NEW
+    f.garden.children.push(bed); f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'plan'); // NEW
+    await stage(f, 'layout'); assert.equal(f.state().progress.stage, 'layout'); f.press('Resume walkthrough'); await f.flush(); assert.equal(f.state().progress.stage, 'plan'); // NEW
+}); // NEW
+
+test('verified project opening carries the invitee into garden and plan orientation', async () => { // NEW
+    const f = fixture(); await start(f); f.choose('Journey', 'invitee'); await f.flush(); await stage(f, 'access'); // NEW
+    const capture = f.api.beginProjectJoin('C:/gardens/joined.drawio', 'request'); assert.ok(capture); // NEW
+    f.parent.value.setAttribute('trellis_users_diagram_id', 'joined-diagram'); f.model.emit('change'); // NEW
+    f.file({ getTitle: () => 'Joined garden', fileObject: { path: 'C:/gardens/joined.drawio' } }); await f.flush(); // NEW
+    assert.equal(f.state().active, true); assert.equal(f.state().completion.access, false); // NEW
+    f.api.endProjectJoin({ ...capture }, true); await f.flush(); assert.equal(f.state().progress.stage, 'access'); // NEW
+    f.api.endProjectJoin(capture, true); await f.flush(); assert.equal(f.state().progress.stage, 'orientation'); // NEW
+    f.plan(samplePlan(f.state().progress.year)); f.target('plan'); f.select(f.garden); await f.flush(); // NEW
+    assert.equal(f.state().progress.stage, 'view-plan'); // NEW
+    const year = f.state().progress.year, { node: plan } = companionWorkflow(f, 'plan', { left: 200, top: 40, width: 350, height: 500 }); // NEW
+    Object.assign(plan.dataset, { quickstartGarden: f.garden.id, quickstartYear: String(year + 1) }); // NEW
+    await f.flush(); assert.equal(f.state().completion['view-plan'], false); // NEW
+    plan.dataset.quickstartYear = String(year); const close = f.target('mode-close', 'button', plan); await f.flush(); // NEW
+    assert.equal(f.state().progress.stage, 'view-plantings'); assert.match(f.text(), /This is the saved year plan/); assert.ok(close.classList.contains('trellis-quickstart-target')); // NEW
+    plan.remove(); await f.flush(); f.press('Continue without plantings'); await f.flush(); assert.equal(f.state().progress.stage, 'finish'); // NEW
 }); // NEW
 
 test('legacy field positions migrate to stable groups for self-use and inserted sales steps', async () => { // NEW
@@ -504,7 +557,7 @@ test('legacy field positions migrate to stable groups for self-use and inserted 
     for (const [route, index, expected] of [['self', 2, 'growing'], ['self', 5, 'harvest'], ['self', 8, 'demand-setup'], ['self', 10, 'demand-values'], ['self', 16, 'save'], ['sales', 8, 'demand-setup'], ['sales', 11, 'demand-setup'], ['sales', 13, 'demand-values'], ['sales', 18, 'review'], ['sales', 19, 'save']]) { // NEW
         const progress = f.state().progress; progress.demand = route; progress.positions.plan = index; delete progress.positions.planGroup; f.api.refresh(); await f.flush(); assert.equal(progress.positions.planGroup, expected, route + ':' + index); // NEW
     } // NEW
-    f.api.close(); f.api.show(); await f.flush(); assert.match(f.text(), /Step 7 of 7/); assert.ok(p.node.isConnected); // NEW
+    p.node.remove(); f.api.close(); f.api.show(); await f.flush(); assert.equal(f.state().progress.stage, 'layout'); await stage(f, 'plan'); f.w.document.body.appendChild(p.node); await f.flush(); assert.match(f.text(), /Step 8 of 8/); // NEW
 }); // NEW
 
 test('planner defaults to bottom left, follows viewport and card size, preserves manual offsets and avoids every target', async () => { // NEW
@@ -531,10 +584,103 @@ test('read aloud deduplicates renders, follows context, replays and cancels on c
     f.api.show(); await f.flush(); assert.equal(f.state().preferences.readAloud, true); const afterShow = spoken.length; f.user({ id: 'bob', portableIdentityId: 'bob' }); await f.flush(); f.api.show(); await f.flush(); assert.equal(spoken.length, afterShow); assert.equal(f.w.document.querySelector('[data-quickstart-focus="read-aloud"]').checked, false); // NEW
 }); // NEW
 
+test('mode introductions play before the instruction and stop with the old prompt', async () => { // NEW
+    const f = fixture(); await planner(f); // NEW
+    const requests = []; f.w.TrellisNarration = { play: request => requests.push(request), stop() {} }; // NEW
+    const read = f.w.document.querySelector('[data-quickstart-focus="read-aloud"]'); // NEW
+    read.checked = true; read.dispatchEvent(new f.w.Event('change')); await f.flush(); // NEW
+    assert.match(requests[0].text, /^In Year Planner/); // NEW
+    requests[0].onEnd(); assert.match(requests[1].text, /^Check the planning year/); // NEW
+    f.press('Next'); await f.flush(); // NEW
+    assert.match(requests[2].text, /^Check the planting method/); // NEW
+    requests[1].onEnd(); assert.equal(requests.length, 3); // NEW
+}); // NEW
+
 test('unavailable and failing speech retain usable text guidance without retry loops', async () => { // NEW
     const f = fixture(); await start(f); f.w.document.querySelector('[data-quickstart-focus="read-aloud"]').click(); await f.flush(); // NEW
     assert.match(f.text(), /Read aloud is unavailable/); f.api.refresh(); await f.flush(); assert.match(f.text(), /Read aloud is unavailable/); // NEW
     const spoken = []; f.w.SpeechSynthesisUtterance = class {}; f.w.speechSynthesis = { speak: item => spoken.push(item), cancel() {} }; // NEW
     f.press('Read again'); await f.flush(); assert.equal(spoken.length, 1); spoken[0].onerror(); await f.flush(); assert.equal(spoken.length, 1); assert.match(f.text(), /written instructions/); // NEW
     f.w.document.querySelector('[data-quickstart-focus="read-aloud"]').click(); await f.flush(); assert.equal(f.state().preferences.readAloud, false); assert.doesNotMatch(f.text(), /Read aloud is unavailable/); // NEW
+}); // NEW
+
+/** Form groups are tested through the same guide controls used by native workflows. */ // NEW
+test('irrigation source groups retain typing and restore the parent step after the form closes', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'irrigation'); // NEW
+    const { node: hud } = companionWorkflow(f, 'irrigation', { left: 200, top: 50, width: 500, height: 500 }); // NEW
+    const form = f.w.document.createElement('div'); form.dataset.quickstartForm = 'source-create'; hud.appendChild(form); // NEW
+    const controls = Object.fromEntries(['label', 'connector', 'size', 'flow', 'pressure', 'commit'].map(key => [key, f.target('source-' + key, key === 'commit' ? 'button' : 'input', form)])); // NEW
+    await f.flush(); const focused = () => [...form.querySelectorAll('.trellis-quickstart-target')]; // NEW
+    assert.deepEqual(focused(), [controls.label, controls.connector, controls.size]); // NEW
+    const requests = []; f.w.TrellisNarration = { play: request => requests.push(request), stop() {} }; // NEW
+    f.press('Next'); await f.flush(); assert.deepEqual(focused(), [controls.flow, controls.pressure, controls.commit]); // NEW
+    const toggle = f.w.document.querySelector('[data-quickstart-focus="read-aloud"]'); toggle.checked = true; toggle.dispatchEvent(new f.w.Event('change')); await f.flush(); // NEW
+    const readings = requests.length; controls.flow.value = '7.5'; controls.flow.focus(); controls.flow.dispatchEvent(new f.w.Event('input', { bubbles: true })); await f.flush(); // NEW
+    assert.equal(requests.length, readings); assert.equal(f.w.document.activeElement, controls.flow); // NEW
+    f.press('Back'); await f.flush(); assert.equal(controls.flow.value, '7.5'); // NEW
+    form.remove(); await f.flush(); assert.equal(f.state().progress.positions.irrigationGroup, 'irrigation-source'); // NEW
+    assert.match(f.text(), /In Build, create or select/); // NEW
+    f.state().progress.positions.irrigation = 2; delete f.state().progress.positions.irrigationGroup; f.api.refresh(); await f.flush(); // NEW
+    assert.equal(f.state().progress.positions.irrigationGroup, 'irrigation-connect'); // NEW
+}); // NEW
+
+test('locked sources and native bed corrections highlight applicable controls without changing values', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'irrigation'); // NEW
+    const { node: hud } = companionWorkflow(f, 'irrigation', { left: 200, top: 50, width: 500, height: 500 }); // NEW
+    const form = f.w.document.createElement('div'); form.dataset.quickstartForm = 'source-edit'; hud.appendChild(form); // NEW
+    for (const key of ['connector', 'size']) f.target('source-' + key, 'select', form).disabled = true; // NEW
+    await f.flush(); assert.match(f.text(), /connector and size are locked/); assert.doesNotMatch(f.text(), /Complete the previous action/); // NEW
+    form.remove(); // NEW
+    const bed = f.w.document.createElement('div'); bed.dataset.quickstartForm = 'bed-setup'; hud.appendChild(bed); // NEW
+    const controls = Object.fromEntries(['orientation', 'rows', 'rowSpacing', 'spacing', 'inletPart', 'rowPart', 'rowEndCapPart', 'summary'].map(key => [key, f.target('bed-' + key, 'input', bed)])); // NEW
+    let corrections = ['bed-rowEndCapPart', 'bed-summary']; bed.__trellisQuickstartView = { getRequiredFields: () => corrections }; // NEW
+    await f.flush(); f.press('Next'); await f.flush(); f.press('Next'); await f.flush(); // NEW
+    assert.ok(controls.rowEndCapPart.classList.contains('trellis-quickstart-target')); assert.match(f.text(), /Step 3 of 3/); // NEW
+    controls.rowEndCapPart.value = 'cap'; corrections = []; controls.rowEndCapPart.dispatchEvent(new f.w.Event('change', { bubbles: true })); await f.flush(); // NEW
+    assert.match(f.text(), /Step 2 of 2/); assert.equal(f.state().progress.positions['bed-setupGroup'], 'bed-supply'); assert.equal(controls.rowEndCapPart.value, 'cap'); // NEW
+}); // NEW
+
+test('person sharing groups recipient and access while optional coordination follows visibility', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'people'); // NEW
+    const { node: form } = companionWorkflow(f, 'share', { left: 200, top: 50, width: 500, height: 500 }); form.dataset.quickstartForm = 'share-invite'; // NEW
+    const recipient = f.target('share-create', 'input', form), role = f.target('share-role', 'fieldset', form), coordination = f.target('share-coordination', 'input', form), areas = f.target('share-areas', 'section', form), submit = f.target('share-submit', 'button', form); // NEW
+    coordination.hidden = true; areas.hidden = true; await f.flush(); assert.ok(recipient.classList.contains('trellis-quickstart-target')); // NEW
+    recipient.value = 'friend@example.test'; f.press('Next'); await f.flush(); assert.ok(role.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
+    assert.doesNotMatch(f.text(), /Optionally allow/); // NEW
+    coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Optionally allow/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
+    coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Optionally allow/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
+    f.press('Back'); await f.flush(); assert.equal(recipient.value, 'friend@example.test'); assert.equal(f.state().completion.people, false); // NEW
+}); // NEW
+
+test('community forms guide their own fields and keep submission tied to the current project', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'community'); // NEW
+    const { node: projects } = companionWorkflow(f, 'projects', { left: 200, top: 50, width: 500, height: 500 }); // NEW
+    const form = f.w.document.createElement('form'); form.dataset.quickstartForm = 'community-create'; projects.appendChild(form); // NEW
+    const name = f.target('community-name', 'input', form), description = f.target('community-description', 'input', form), garden = f.target('community-garden', 'select', form); // NEW
+    for (const key of ['diagram-a', '__new']) { const option = f.w.document.createElement('option'); option.value = key; garden.appendChild(option); } // NEW
+    const newName = f.target('community-newName', 'input', form); newName.hidden = true; f.target('community-gardenDescription', 'input', form); f.target('community-submit', 'button', form); // NEW
+    await f.flush(); assert.ok(name.classList.contains('trellis-quickstart-target') && description.classList.contains('trellis-quickstart-target')); // NEW
+    f.press('Next'); await f.flush(); assert.ok(garden.classList.contains('trellis-quickstart-target')); assert.doesNotMatch(f.text(), /Choose this walkthrough/); // NEW
+    garden.value = '__new'; newName.hidden = false; garden.dispatchEvent(new f.w.Event('change', { bubbles: true })); await f.flush(); // NEW
+    assert.match(f.text(), /name for the new garden/); assert.match(f.text(), /Choose this walkthrough/); // NEW
+    name.value = 'Retained draft'; form.remove(); await f.flush(); assert.doesNotMatch(f.text(), /name for the new garden/); // NEW
+    form.dataset.quickstartForm = 'community-admit'; projects.appendChild(form); garden.value = 'diagram-a'; newName.hidden = true; await f.flush(); // NEW
+    assert.match(f.text(), /Request admission/); assert.equal(name.classList.contains('trellis-quickstart-target'), false); assert.equal(name.value, 'Retained draft'); // NEW
+}); // NEW
+
+test('invitee request and approval groups include visible optional fields and preserve their positions', async () => { // NEW
+    const f = fixture(); await start(f); f.choose('Journey', 'invitee'); await f.flush(); await stage(f, 'access'); // NEW
+    const { node: projects } = companionWorkflow(f, 'projects', { left: 200, top: 50, width: 500, height: 500 }); // NEW
+    const guide = f.w.document.createElement('div'); Object.assign(guide.dataset, { quickstartJoin: 'request', quickstartForm: 'join-request' }); projects.appendChild(guide); // NEW
+    const details = f.target('join-details', 'div', guide), name = f.target('join-name', 'input', guide), sender = f.target('join-sender', 'input', guide), submit = f.target('join-request', 'button', guide); // NEW
+    await f.flush(); assert.ok(details.classList.contains('trellis-quickstart-target') && name.classList.contains('trellis-quickstart-target')); // NEW
+    f.press('Next'); await f.flush(); assert.ok(sender.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
+    assert.match(f.text(), /Optionally enter/); f.press('Back'); await f.flush(); name.hidden = true; await f.flush(); assert.match(f.text(), /details for this computer/); // NEW
+    Object.assign(guide.dataset, { quickstartJoin: 'waiting', quickstartForm: 'join-waiting' }); // NEW
+    const reply = f.target('join-reply-text', 'textarea', guide); reply.readOnly = true; reply.value = 'approval'; f.target('join-reply', 'button', guide); // NEW
+    const address = f.target('join-reply-sender', 'input', guide), email = f.target('join-email', 'button', guide); // NEW
+    await f.flush(); assert.ok(reply.classList.contains('trellis-quickstart-target')); // NEW
+    f.press('Next'); await f.flush(); assert.ok(address.classList.contains('trellis-quickstart-target') && email.classList.contains('trellis-quickstart-target')); // NEW
+    guide.dataset.quickstartJoin = 'ready'; guide.dataset.quickstartForm = ''; f.target('join-open', 'button', guide); await f.flush(); // NEW
+    assert.match(f.text(), /Choose Open project/); assert.equal(reply.classList.contains('trellis-quickstart-target'), false); assert.equal(reply.value, 'approval'); // NEW
 }); // NEW

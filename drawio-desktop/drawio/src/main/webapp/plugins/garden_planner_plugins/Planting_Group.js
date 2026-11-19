@@ -10477,12 +10477,16 @@ Draw.loadPlugin(function (ui) {
             const status = document.createElement('div'); // CHANGE: migrated planting overlay.
             if (options.live) status.style.whiteSpace = 'pre-line'; // CHANGE: count and coverage changes for affected crops remain readable on separate lines.
             status.style.minHeight = '14px'; // CHANGE: migrated planting overlay.
-            status.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: migrated planting overlay.
             status.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             status.style.fontWeight = '700'; // CHANGE: migrated planting overlay.
             wrap.appendChild(status); // CHANGE: migrated planting overlay.
             const idleStatus = spacingIdleStatus(context.rows || []); // CHANGE: migrated planting overlay.
-            status.textContent = idleStatus; // CHANGE: clarify inactive rows before edits begin.
+            /** Keep validation and placement feedback legible as the draft changes. */ // NEW
+            function setStatus(text, tone) { // NEW
+                status.style.color = tone === 'error' ? 'var(--trellis-red,#b91c1c)' : tone === 'warning' ? 'var(--trellis-warning,#92400e)' : ''; // NEW
+                status.textContent = text || ''; // NEW
+            } // NEW
+            setStatus(idleStatus, 'warning'); // CHANGE: clarify inactive rows before edits begin.
 
             const actions = document.createElement('div'); // CHANGE: migrated planting overlay.
             actions.style.display = 'flex'; // CHANGE: migrated planting overlay.
@@ -10519,7 +10523,7 @@ Draw.loadPlugin(function (ui) {
                 const validation = tools.validateSpacingDraft(draft); // CHANGE: migrated planting overlay.
                 apply.disabled = (!changed.length && !options.proposed) || !validation.ok || (options.isCurrent && !options.isCurrent()); // CHANGE
                 apply.title = !changed.length ? 'Change an active row\'s spacing or offset before applying.' : !validation.ok ? validation.errors.join(' ') : 'Apply the spacing and offsets to the changed active plantings.'; // CHANGE
-                status.textContent = validation.ok ? idleStatus : validation.errors.join(' '); // CHANGE: preserve active-window explanation while editing.
+                setStatus(validation.ok ? idleStatus : validation.errors.join(' '), validation.ok ? 'warning' : 'error'); // CHANGE: preserve active-window explanation while editing.
                 if (options.live && options.fitToDemand) { // CHANGE: Allocate owns resizing, count, coverage, and canvas drawing.
                     defaultLabel.style.display = 'flex'; // CHANGE
                     options.onChange?.(draft, null, validation.ok, { saveDefaults: saveDefaults.checked }); // CHANGE
@@ -10545,11 +10549,11 @@ Draw.loadPlugin(function (ui) {
                     apply.disabled = true; // CHANGE: zero in-bounds plant drafts cannot be applied.
                     apply.title = preview.warning || 'No plants remain inside the planting area.'; // CHANGE
                     if (!options.live) clearSpacingPreview(); // CHANGE: allocation preview belongs to Allocate.
-                    status.textContent = preview.warning || 'No plants remain inside the planting area.'; // CHANGE: migrated planting overlay.
+                    setStatus(preview.warning || 'No plants remain inside the planting area.', 'error'); // CHANGE: migrated planting overlay.
                     options.onChange?.(draft, preview, false, { saveDefaults: saveDefaults.checked }); return; // CHANGE
                 } // CHANGE: migrated planting overlay.
                 if (!options.live) renderSpacingPreview(preview); // CHANGE: allocation uses its owner-scoped renderer.
-                if (preview.warning) status.textContent = preview.warning; // CHANGE: migrated planting overlay.
+                if (preview.warning) setStatus(preview.warning, 'warning'); // CHANGE: migrated planting overlay.
                 options.onChange?.(draft, preview, !apply.disabled, { saveDefaults: saveDefaults.checked }); // CHANGE
             } // CHANGE: migrated planting overlay.
 
@@ -10634,7 +10638,7 @@ Draw.loadPlugin(function (ui) {
                         setSpacingOffsetValue(state.offsetX, row.offsetXCm); setSpacingOffsetValue(state.offsetY, row.offsetYCm); // CHANGE: generated pattern offsets retain full precision.
                     }); // CHANGE
                     patternSource.textContent = button.textContent; refreshDraftState(); refreshPatterns(); // CHANGE
-                } catch (error) { status.textContent = error.message; } // CHANGE
+                } catch (error) { setStatus(error.message, 'error'); } // CHANGE
             })); // CHANGE
             refreshPatterns(); // CHANGE
             apply.textContent = options.applyLabel || 'Apply'; // CHANGE
@@ -10657,15 +10661,15 @@ Draw.loadPlugin(function (ui) {
                             if (context?.saveDefaults) void context.saveDefaults({ id: 'spacing-defaults:' + rows.map(row => row.cellId).sort().join(','), title: 'Spacing applied', notify: true, tasks: [{ name: 'spacing defaults', save: async guard => { guard(); await tools.saveSpacingDefaultsForRows(rows, graph, model); } }] }); else await tools.saveSpacingDefaultsForRows(rows, graph, model); // CHANGE
                         } // CHANGE
                     } // CHANGE
-                    if (submitted !== JSON.stringify([...wrap.querySelectorAll('input,select')].map(field => [field.value, field.checked]))) { status.textContent = 'Earlier spacing applied. Newer edits remain in this editor.'; return true; } // CHANGE
+                    if (submitted !== JSON.stringify([...wrap.querySelectorAll('input,select')].map(field => [field.value, field.checked]))) { setStatus('Earlier spacing applied. Newer edits remain in this editor.', 'warning'); return true; } // CHANGE
                     clearStoredSpacingDrafts(entry); // CHANGE: migrated planting overlay.
                     clearSpacingPreview(); // CHANGE: migrated planting overlay.
                     entry.spacingHold?.complete?.(); // CHANGE: release completed row ownership after queued persistence.
-                    status.textContent = 'Spacing applied.'; // CHANGE: migrated planting overlay.
+                    setStatus('Spacing applied.'); // CHANGE: migrated planting overlay.
                     if (!options.onApply) setTimeout(refresh, 0); // CHANGE
                     return true; // NEW
                 } catch (e) { // CHANGE: migrated planting overlay.
-                    status.textContent = e && e.message ? e.message : String(e); // CHANGE: migrated planting overlay.
+                    setStatus(e && e.message ? e.message : String(e), 'error'); // CHANGE: migrated planting overlay.
                     return false; // NEW
                 } // CHANGE: migrated planting overlay.
             } // CHANGE
@@ -10682,7 +10686,7 @@ Draw.loadPlugin(function (ui) {
                     }); // CHANGE
                     patternSource.textContent = 'Saved layout'; refreshDraftState(); // CHANGE
                 } catch (e) { // CHANGE: migrated planting overlay.
-                    status.textContent = e && e.message ? e.message : String(e); // CHANGE: migrated planting overlay.
+                    setStatus(e && e.message ? e.message : String(e), 'error'); // CHANGE: migrated planting overlay.
                 } // CHANGE: migrated planting overlay.
             }); // CHANGE: migrated planting overlay.
             if (!options.live) { // NEW
@@ -10696,7 +10700,7 @@ Draw.loadPlugin(function (ui) {
                 }); // NEW
             } // NEW
             refreshDraftState(); // CHANGE: preserve and redraw valid spacing drafts across view refreshes.
-            return { commitSpacing, setStatus: message => { status.textContent = message || ''; } }; // CHANGE: Allocate also commits spacing before its Create guard.
+            return { commitSpacing, setStatus }; // CHANGE: Allocate also commits spacing before its Create guard.
         } // CHANGE: migrated planting overlay.
 
         function renderSpacingView(entry, body) { // CHANGE: migrated planting overlay.

@@ -1581,7 +1581,7 @@ Draw.loadPlugin(function (ui) {
 .trellis-eq-warning.warning { border-color: var(--trellis-warning-border,#f0d59d); background: var(--trellis-warning-soft,#fffaf0); }
 .trellis-eq-small-muted { font-size: 12px; color: var(--trellis-surface-muted,#667066); }
 .trellis-eq-validation { margin: 12px 18px 0; border: 1px solid var(--trellis-warning-border,#f0d59d); background: var(--trellis-warning-soft,#fffaf0); color: var(--trellis-warning,#5c3b00); border-radius: 7px; padding: 9px 12px; font-size: 12px; }
-.trellis-eq-validation.error { border-color: var(--trellis-red-border,#f0b4b4); background: var(--trellis-red-soft,#fff8f8); color: var(--trellis-red,#7a1717); }
+.trellis-eq-validation.error { border-color: var(--trellis-red-border,#f0b4b4); background: var(--trellis-red-soft,#fff8f8); color: var(--trellis-red,#b91c1c); } /* CHANGE */
 .trellis-eq-validation-title { font-weight: 650; margin-bottom: 4px; }
 .trellis-eq-validation ul { margin: 5px 0 0 18px; padding: 0; }
 .trellis-eq-row-editor { border: 1px solid var(--trellis-surface-border,#e0e5e0); border-radius: 7px; overflow: hidden; margin-top: 10px; }
@@ -1918,6 +1918,7 @@ Draw.loadPlugin(function (ui) {
         const list = document.createElement("ul");
         report.items.slice(0, 8).forEach(function (item) {
             const li = document.createElement("li");
+            li.style.color = item.severity === 'error' ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-warning,#92400e)'; // CHANGE: warnings stay amber in a report with errors.
             li.textContent = item.message;
             list.appendChild(li);
         });
@@ -2310,7 +2311,10 @@ Draw.loadPlugin(function (ui) {
             else if (control.value === '' && optional) delete target[key]; // CHANGE
             else target[key] = control.value === '' ? 0 : Number(control.value) / (state.planningTimeUnit === 'minutes' ? 60 : 1); // CHANGE
             control.setCustomValidity(Number.isFinite(Number(target[key])) && Number(target[key]) >= 0 || optional && target[key] == null ? '' : 'Enter a time of zero or more.'); // CHANGE
-            if (status) status.textContent = target[key] == null ? 'Not estimated yet' : control.validationMessage ? 'Enter a time of zero or more.' : ''; // CHANGE
+            if (status) { // CHANGE
+                status.style.color = control.validationMessage ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
+                status.textContent = control.validationMessage ? 'Enter a time of zero or more.' : target[key] == null ? 'Not estimated yet' : ''; // CHANGE
+            } // CHANGE
         }); // CHANGE
         input.min = '0'; input.step = 'any'; input.setAttribute('aria-label', label); // CHANGE
         if (target[key] != null && (!Number.isFinite(Number(target[key])) || Number(target[key]) < 0)) input.setCustomValidity('Enter a time of zero or more.'); // CHANGE
@@ -2499,7 +2503,9 @@ Draw.loadPlugin(function (ui) {
         warnings.forEach(function (warning) {
             const item = div("trellis-eq-warning " + (warning.severity || ""));
             if (warning.taskCell) item.appendChild(textDiv('trellis-eq-card-head', getCellAttr(warning.taskCell, 'title') || getCellLabel(warning.taskCell) || 'Task')); // CHANGE
-            item.appendChild(textDiv("", warning.message));
+            const message = textDiv("", warning.message); // CHANGE
+            if (warning.severity === 'warning') message.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE
+            item.appendChild(message); // CHANGE
             if (warning.taskCell) { // CHANGE
                 const open = buttonEl('Open task', 'trellis-eq-btn', () => state.openTask(warning.taskCell), 'Open the affected task and review its planning settings.', 'neutral'); // CHANGE
                 open.dataset.viewControl = 'true'; item.appendChild(open); // CHANGE

@@ -78,6 +78,25 @@ test('Windows NSIS drawio file associations use the Trellis document icon', () =
 	}
 });
 
+test('Windows installer configurations register Trellis invitation files', () => { // NEW
+    for (const name of ['win', 'win32', 'win-arm64', 'appx']) { // NEW
+        const config = readBuilderConfig('electron-builder-' + name + '.json'); // NEW
+        assert.equal(config.fileAssociations.find(item => item.ext === 'trellis-invite')?.name, 'Trellis Garden Invitation'); // NEW
+        if (config.nsis) assert.equal(config.nsis.perMachine, true); // NEW
+    } // NEW
+}); // NEW
+
+test('release workflow arguments merge the Gmail client into the packaged app metadata', () => { // NEW
+    const { configureBuildCommand, createYargs, normalizeOptions } = require('electron-builder/out/builder'); // NEW
+    const workflow = fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8'); // NEW
+    const values = { TRELLIS_RELEASE_GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com', TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET: 'fixture-value' }; // NEW
+    const flags = [...workflow.matchAll(/metadata\+=\("(\S+)=\$(TRELLIS_RELEASE_GOOGLE_CLIENT_\w+)"\)/g)].map(([, flag, variable]) => flag + '=' + values[variable]); // NEW
+    assert.match(workflow, /matrix\.command \}\} "\$\{metadata\[@\]\}"/); // NEW
+    const parse = args => normalizeOptions(configureBuildCommand(createYargs()).parse(['--config', 'electron-builder-win.json', ...args])).config; // NEW
+    assert.equal(parse([]), 'electron-builder-win.json'); // NEW
+    assert.deepEqual(parse(flags), { extends: 'electron-builder-win.json', extraMetadata: { trellisGmailOAuth: { clientId: values.TRELLIS_RELEASE_GOOGLE_CLIENT_ID, clientSecret: values.TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET } } }); // NEW
+}); // NEW
+
 test('Trellis OS display names preserve existing launch and installer paths', () => { // CHANGE
     const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // CHANGE
     assert.equal(metadata.name, 'trellis-studio'); // CHANGE: internal package identity stays stable.

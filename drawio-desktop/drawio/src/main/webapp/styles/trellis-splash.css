@@ -116,6 +116,10 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-home-field input:not([type=checkbox]),.trellis-home-field select { box-sizing:border-box;max-width:100%;padding:6px;border:1px solid var(--trellis-surface-border,#c8d2c8);border-radius:4px; } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-home-list { max-height:270px;overflow:auto;margin-top:8px;overscroll-behavior:contain; } /* NEW */
 .trellis-home-garden { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;border-top:1px solid var(--trellis-surface-border,#d3dac8);padding:12px 0; } /* CHANGE */
+.trellis-project-refresh { display:inline-flex;align-items:center;gap:4px;margin-inline-start:6px;vertical-align:middle;white-space:nowrap;font-size:12px;font-weight:400;color:var(--trellis-surface-muted,#6b6054); } /* NEW: freshness is a compact status beside the name, without changing row backgrounds. */
+.trellis-project-refresh-dot { display:inline-block;flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--trellis-warning-border,#a16207); } /* NEW */
+.trellis-project-refresh[data-project-refresh-state="updated"] .trellis-project-refresh-dot { background:var(--trellis-green-border,#188038); } /* NEW */
+.trellis-project-refresh-label { min-width:5.5em; } /* NEW: pending, failed and successful labels keep the same layout footprint. */
 .trellis-project-controls { display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:flex-end; } /* NEW */
 .trellis-project-menu { position:relative; } /* NEW */
 .trellis-project-menu>summary { list-style:none;margin:2px; } /* CHANGE: keep native disclosure behavior and share button styling. */

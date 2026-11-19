@@ -49,6 +49,7 @@ Draw.loadPlugin(function (ui) {
     const BTN_INSET = 6;
     const SELECT_BUTTON_GAP = 4;
     const SELECT_BUTTON_DRAG_HANDLE_SLOT = BTN_SIZE + SELECT_BUTTON_GAP;
+    const BED_UNIT_SELECTOR_NAMES = ['btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly']; // NEW
     const MINI_RAIL_MIN_W = 380; // CHANGE: the above-cluster Occupancy panel needs room for row labels.
     const MINI_RAIL_MAX_W = 680; // CHANGE: full occupancy rows stay readable without covering excessive canvas width.
     const MINI_RAIL_GAP = 8; // CHANGE: attach the rail above the selected cluster with a small visual gap.
@@ -842,7 +843,11 @@ Draw.loadPlugin(function (ui) {
     // key -> { order: mxCell[], currentIdx: number, anchorId: string, btnPrev, btnNext, miniRail, dimmed:Set<mxCell> }
     const clusterStates = new Map();
     let allocationPreview = null; // CHANGE: one owner-scoped preview exists outside graph and cluster state.
-    const bedUnitSelectorState = { btnSelectBed: null, btnSelectPlantings: null, btnSelectBedAssembly: null, unit: null };
+    const selectedBedSelectors = { unit: null, bounds: null }; // CHANGE
+    const hoveredBedSelectors = { unit: null, bounds: null }; // NEW
+    let hoverHitCell = null; // NEW
+    let hoverBedUnit = null; // NEW
+    let bedSelectorToggleHeld = false; // NEW
 
     function clusterKeyOf(members) {
         const ids = members.map(c => c.id || '').sort();
@@ -1300,40 +1305,38 @@ Draw.loadPlugin(function (ui) {
         return true;
     }
 
-    function bedUnitSelectorButton(name, src, alt, title) {
+    function bedUnitSelectorButton(row, name, src, alt, title) { // CHANGE
         const host = getHost();
-        let b = bedUnitSelectorState[name];
+        let b = row[name]; // CHANGE
         if (!b) {
             b = document.createElement('img');
             styleSelectBtn(b);
             b.draggable = false;
             b.addEventListener('pointerdown', consumeEvt, { passive: false });
             b.addEventListener('mousedown', consumeEvt, { passive: false });
-            b.addEventListener('click', function (evt) { consumeEvt(evt); selectBedUnitTarget(name); });
-            bedUnitSelectorState[name] = b;
+            b.addEventListener('click', function (evt) { consumeEvt(evt); selectBedUnitTarget(row, name, evt); }); // CHANGE
+            row[name] = b; // CHANGE
         }
         b.src = src;
         b.alt = alt;
         b.title = title;
+        b.dataset.trellisBedSelectorFor = row.unit.bed.id; // NEW
         if (b.parentNode !== host) host.appendChild(b);
         graph.__trellisOverlayVisibility?.mark(b); // NEW: informational overlays must not obstruct manipulation.
-        return b;
     }
 
-    function hideBedUnitSelectors() {
-        ['btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly'].forEach(name => {
-            const b = bedUnitSelectorState[name];
-            if (b) b.style.display = 'none';
-        });
-        bedUnitSelectorState.unit = null;
-    }
+    function visibleBedUnitButtons(row) { // NEW
+        const { toggleOnlyButton } = row; // NEW
+        const visible = BED_UNIT_SELECTOR_NAMES.map(name => row[name]).filter(button => button && button !== toggleOnlyButton && button.style.display !== 'none'); // CHANGE
+        if (toggleOnlyButton && toggleOnlyButton.style.display !== 'none') visible.push(toggleOnlyButton); // NEW: reveal the extra button without shifting the ordinary actions.
+        return visible; // CHANGE
+    } // NEW
 
-    function visibleBedUnitSelectorCount() {
-        return ['btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly'].reduce((count, name) => {
-            const b = bedUnitSelectorState[name];
-            return count + (b && b.style.display !== 'none' ? 1 : 0);
-        }, 0);
-    }
+    function hideBedUnitSelectors(row) { // CHANGE
+        for (const button of visibleBedUnitButtons(row)) button.style.display = 'none'; // CHANGE
+        row.unit = null; // CHANGE
+        row.bounds = null; // NEW
+    } // CHANGE
 
     function selectBedUnitCells(cells, bringToFront) {
         const selected = (cells || []).filter(Boolean);
@@ -1342,11 +1345,10 @@ Draw.loadPlugin(function (ui) {
         if (bringToFront) bringCellsToFrontTemporarilyInParent(parent, selected);
         graph.setSelectionCells(selected);
         if (parent) graph.refresh(parent); else graph.refresh();
-        hideBedUnitSelectors();
     }
 
-    function bedUnitTargetCells(name) {
-        const unit = bedUnitSelectorState.unit;
+    function bedUnitTargetCells(row, name) { // CHANGE
+        const unit = row.unit; // CHANGE
         if (!unit) return [];
         if (name === 'btnSelectBed') return unit.bed ? [unit.bed] : [];
         if (name === 'btnSelectPlantings') return unit.plantingGroups || [];
@@ -1354,43 +1356,136 @@ Draw.loadPlugin(function (ui) {
         return [];
     }
 
-    function selectBedUnitTarget(name) {
-        selectBedUnitCells(bedUnitTargetCells(name), name === 'btnSelectBed' || name === 'btnSelectBedAssembly');
-    }
+    function hasBedSelectorToggleModifier(event) { // NEW
+        return !!(event.ctrlKey || event.metaKey); // NEW: match Trellis canvas toggle shortcuts.
+    } // NEW
 
-    function updateBedUnitSelectorButton(name, targetCells, src, alt, title) {
-        const target = (targetCells || []).filter(Boolean);
-        const b = bedUnitSelectorButton(name, src, alt, title);
-        b.style.display = target.length && !sameCellSet(currentSelectionCells(), target) ? '' : 'none';
-        return b;
-    }
+    function selectBedUnitTarget(row, name, event) { // CHANGE
+        const target = bedUnitTargetCells(row, name).filter(Boolean); // CHANGE
+        if (!target.length) return; // NEW
+        if (hasBedSelectorToggleModifier(event)) { // NEW
+            const selection = currentSelectionCells(); // NEW
+            const selectedCells = new Set(selection); // NEW
+            const targetCells = new Set(target); // NEW
+            // Toggle each target in one selection update to avoid intermediate navigator refreshes. // NEW
+            graph.setSelectionCells(selection.filter(cell => !targetCells.has(cell)).concat(target.filter(cell => !selectedCells.has(cell)))); // NEW
+            return; // NEW
+        } // NEW
+        if (event.shiftKey) { // NEW
+            graph.addSelectionCells(target); // NEW
+            return; // NEW
+        } // NEW
+        if (sameCellSet(currentSelectionCells(), target)) return; // NEW
+        hideBedUnitSelectors(row); // CHANGE: the selection refresh can now render the new row immediately.
+        selectBedUnitCells(target, name === 'btnSelectBed' || name === 'btnSelectBedAssembly'); // CHANGE
+    } // CHANGE
 
-    function renderBedUnitSelectors(unit) {
-        hideBedUnitSelectors();
-        if (!unit || !unit.bed || !unit.cells || unit.cells.length < 2) return;
-        bedUnitSelectorState.unit = unit;
-        updateBedUnitSelectorButton('btnSelectBed', [unit.bed], ICON_SELECT_BEDS, 'Select bed', 'Select containing garden bed');
-        updateBedUnitSelectorButton('btnSelectPlantings', unit.plantingGroups, ICON_SELECT, 'Select plantings', 'Select planting groups in this bed');
-        updateBedUnitSelectorButton('btnSelectBedAssembly', unit.bedAssemblies, ICON_SELECT_ASSEMBLY, 'Select irrigation assembly', 'Select bed irrigation assembly');
-        positionBedUnitSelectors();
+    function updateBedUnitSelectorVisibility(row) { // CHANGE
+        if (!row.unit) return; // NEW
+        const selection = currentSelectionCells(); // NEW
+        row.toggleOnlyButton = null; // NEW
+        for (const name of BED_UNIT_SELECTOR_NAMES) { // NEW
+            const target = bedUnitTargetCells(row, name).filter(Boolean); // CHANGE
+            const button = row[name]; // CHANGE
+            const exactMatch = target.length > 0 && sameCellSet(selection, target); // NEW
+            if (exactMatch) row.toggleOnlyButton = button; // NEW
+            button.style.display = target.length && (!exactMatch || bedSelectorToggleHeld) ? '' : 'none'; // CHANGE
+        } // NEW
+    } // CHANGE
+
+    function renderBedUnitSelectors(row, unit) { // CHANGE
+        if (!unit) { hideBedUnitSelectors(row); return; } // CHANGE
+        row.unit = unit; // CHANGE
+        bedUnitSelectorButton(row, 'btnSelectBed', ICON_SELECT_BEDS, 'Select bed', 'Select containing garden bed'); // CHANGE
+        bedUnitSelectorButton(row, 'btnSelectPlantings', ICON_SELECT, 'Select plantings', 'Select planting groups in this bed'); // CHANGE
+        bedUnitSelectorButton(row, 'btnSelectBedAssembly', ICON_SELECT_ASSEMBLY, 'Select irrigation assembly', 'Select bed irrigation assembly'); // CHANGE
+        updateBedUnitSelectorVisibility(row); // CHANGE
+        positionBedUnitSelectors(row); // CHANGE
     }
 
     function bedUnitPlantingsMatchCluster(members) {
-        return sameCellSet(members, bedUnitTargetCells('btnSelectPlantings'));
+        return sameCellSet(members, bedUnitTargetCells(selectedBedSelectors, 'btnSelectPlantings')); // CHANGE
     }
 
-    function positionBedUnitSelectors() {
-        const unit = bedUnitSelectorState.unit;
-        const box = unit && viewBBoxForCells(unit.cells);
-        if (!box) { hideBedUnitSelectors(); return; }
-        const visible = ['btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly'].map(name => bedUnitSelectorState[name]).filter(b => b && b.style.display !== 'none');
-        const baseX = Math.max(0, Math.round(box.x - BTN_SIZE - BTN_INSET + SELECT_BUTTON_DRAG_HANDLE_SLOT));
-        const y = Math.round(box.y - BTN_SIZE - BTN_INSET);
+    function positionBedUnitSelectors(row) { // CHANGE
+        const unit = row.unit; // CHANGE
+        if (!unit) return; // NEW
+        const hovered = row === hoveredBedSelectors; // NEW
+        const box = (!hovered || getState(unit.bed)) && viewBBoxForCells(unit.cells); // CHANGE
+        if (!box) { // CHANGE
+            if (hovered) clearBedSelectorHover(); // NEW
+            else hideBedUnitSelectors(row); // CHANGE
+            return; // CHANGE
+        } // CHANGE
+        const visible = visibleBedUnitButtons(row); // CHANGE
+        const w = visible.length * (BTN_SIZE + SELECT_BUTTON_GAP) - SELECT_BUTTON_GAP; // NEW
+        let x = Math.max(0, Math.round(box.x - BTN_SIZE - BTN_INSET + SELECT_BUTTON_DRAG_HANDLE_SLOT)); // CHANGE
+        let y = Math.round(box.y - BTN_SIZE - BTN_INSET); // CHANGE
+        if (hovered) { // NEW
+            const { scrollLeft, scrollTop, clientWidth, clientHeight } = graph.container; // NEW
+            const right = clientWidth ? scrollLeft + clientWidth : Infinity; // NEW
+            const bottom = clientHeight ? scrollTop + clientHeight : Infinity; // NEW
+            if (box.x + box.w < scrollLeft || box.x >= right || box.y + box.h < scrollTop || box.y >= bottom) { // NEW
+                clearBedSelectorHover(); // NEW: never pin the controls of a bed that moved offscreen.
+                return; // NEW
+            } // NEW
+            if (y < scrollTop || x + w > right) y = Math.min(bottom - BTN_SIZE, Math.max(scrollTop, Math.round(box.y))); // NEW: sit inside the bed when the outside row would be clipped.
+            x = Math.max(scrollLeft, Math.min(x, right - w)); // NEW
+            const selected = selectedBedSelectors.bounds; // NEW
+            if (selected && x < selected.x + selected.w && x + w > selected.x && y < selected.y + BTN_SIZE && y + BTN_SIZE > selected.y) { // NEW
+                y = selected.y + BTN_SIZE + SELECT_BUTTON_GAP; // NEW: keep both close beds' buttons clickable.
+            } // NEW
+        } // NEW
+        row.bounds = visible.length ? { x, y, w, anchorX: box.x, anchorY: box.y } : null; // NEW
         visible.forEach((b, index) => {
-            b.style.left = Math.round(baseX + index * (BTN_SIZE + SELECT_BUTTON_GAP)) + 'px';
+            b.style.left = (x + index * (BTN_SIZE + SELECT_BUTTON_GAP)) + 'px'; // CHANGE
             b.style.top = y + 'px';
         });
     }
+
+    /** Keep an acquired hover while the pointer crosses the gap to its controls. */ // NEW
+    function isInBedSelectorGrace(row, point) { // NEW
+        const bounds = row.bounds; // NEW
+        if (!bounds) return false; // NEW
+        return point.x >= Math.min(bounds.anchorX - SELECT_BUTTON_DRAG_HANDLE_SLOT, bounds.x) && // NEW
+            point.x <= bounds.x + bounds.w + SELECT_BUTTON_GAP && // NEW
+            point.y >= Math.min(bounds.y - SELECT_BUTTON_GAP, bounds.anchorY) && // NEW
+            point.y <= Math.max(bounds.anchorY, bounds.y + BTN_SIZE) + SELECT_BUTTON_GAP; // NEW
+    } // NEW
+
+    function clearBedSelectorHover() { // NEW
+        hoverHitCell = null; // NEW
+        hoverBedUnit = null; // NEW
+        hideBedUnitSelectors(hoveredBedSelectors); // NEW
+    } // NEW
+
+    function renderHoveredBedSelectors() { // NEW
+        const unit = hoverBedUnit?.bed !== selectedBedSelectors.unit?.bed ? hoverBedUnit : null; // NEW
+        renderBedUnitSelectors(hoveredBedSelectors, unit); // NEW
+    } // NEW
+
+    /** Use the same hit testing as canvas selection, including deep planting hits. */ // NEW
+    function updateBedSelectorHover(event) { // NEW
+        if (event.pointerType === 'touch' || event.buttons || graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW
+        updateBedSelectorToggleModifier(event); // NEW: pick up a modifier held before the pointer entered this window.
+        const point = mxUtils.convertPoint(graph.container, event.clientX, event.clientY); // NEW
+        if (isInBedSelectorGrace(hoveredBedSelectors, point)) return; // NEW
+        if (event.target.closest?.('[data-trellis-overlay-owner]')) { clearBedSelectorHover(); return; } // NEW: pointer movement over another overlay is not a canvas hit.
+        const hit = graph.getCellAt(point.x, point.y); // NEW
+        if (hit === hoverHitCell) return; // NEW
+        hoverHitCell = hit; // NEW
+        const unit = resolveOccupiedBedMoveUnit(hit); // NEW
+        if (unit?.bed === hoverBedUnit?.bed) return; // NEW: moving between contents of the same bed needs no redraw.
+        hoverBedUnit = unit; // NEW
+        renderHoveredBedSelectors(); // NEW
+    } // NEW
+
+    function refreshBedSelectorHover() { // NEW
+        if (!hoverHitCell) return; // NEW
+        hoverBedUnit = model.getCell(hoverHitCell.id) === hoverHitCell ? resolveOccupiedBedMoveUnit(hoverHitCell) : null; // NEW
+        if (!hoverBedUnit || !getState(hoverBedUnit.bed)) clearBedSelectorHover(); // NEW
+        else renderHoveredBedSelectors(); // NEW
+    } // NEW
 
 
     function ensureButtonsFor(key) {
@@ -2176,6 +2271,7 @@ Draw.loadPlugin(function (ui) {
             panel.appendChild(scroll);
         } else {
             const message = document.createElement('div');
+            message.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE
             message.textContent = 'Timeline unavailable: plan week dates are missing or invalid.';
             panel.appendChild(message);
         }
@@ -2401,7 +2497,7 @@ Draw.loadPlugin(function (ui) {
                 st.btnSelectBed.style.top = y + 'px';
             }
             if (st.btnSelectAll) {
-                const unitOffset = visibleBedUnitSelectorCount() * (BTN_SIZE + SELECT_BUTTON_GAP);
+                const unitOffset = visibleBedUnitButtons(selectedBedSelectors).length * (BTN_SIZE + SELECT_BUTTON_GAP); // CHANGE
                 const x2 = baseX + unitOffset + (st.btnSelectBed && st.btnSelectBed.style.display !== 'none' ? (BTN_SIZE + SELECT_BUTTON_GAP) : 0);
                 st.btnSelectAll.style.left = x2 + 'px';
                 st.btnSelectAll.style.top = y + 'px';
@@ -2642,7 +2738,8 @@ Draw.loadPlugin(function (ui) {
 
     function refreshAllForSelectionOrAnchor() {
         const sel = graph.getSelectionCell();
-        renderBedUnitSelectors(resolveOccupiedBedMoveUnit(sel));
+        renderBedUnitSelectors(selectedBedSelectors, resolveOccupiedBedMoveUnit(sel)); // CHANGE
+        refreshBedSelectorHover(); // NEW: reapply selection-dependent actions and deduplicate the two rows.
         const selectedTilerGroup = findTilerGroupSelection(sel);
         const preferred = selectedTilerGroup ? selectedTilerGroup.id : null;
         lastSelectedTGId = preferred || null;
@@ -2705,12 +2802,22 @@ Draw.loadPlugin(function (ui) {
             if (!hasVisibleUI) continue;
             positionUIFor(key);
         }
-        positionBedUnitSelectors();
+        positionBedUnitSelectors(selectedBedSelectors); // CHANGE
+        positionBedUnitSelectors(hoveredBedSelectors); // NEW
     }
 
+    function updateBedSelectorToggleModifier(event) { // NEW
+        const held = event.type !== 'blur' && hasBedSelectorToggleModifier(event); // NEW
+        if (bedSelectorToggleHeld === held) return; // NEW
+        bedSelectorToggleHeld = held; // NEW
+        updateBedUnitSelectorVisibility(selectedBedSelectors); // NEW
+        updateBedUnitSelectorVisibility(hoveredBedSelectors); // NEW
+        repositionAllUI(); // NEW: the row width affects collision and adjacent cluster buttons.
+    } // NEW
 
     graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
-        if (!event.getProperty('suppressed')) repositionAllUI(); // NEW: measure restored occupancy without rebuilding drafts.
+        if (event.getProperty('suppressed')) clearBedSelectorHover(); // NEW: don't restore a hover from before the gesture.
+        else repositionAllUI(); // CHANGE: measure restored occupancy without rebuilding drafts.
     }); // NEW
     // -------------------- Events --------------------
     let lastSelectedPlantingId = null;
@@ -2752,17 +2859,18 @@ Draw.loadPlugin(function (ui) {
         if (rotationChanged) {
             invalidateBoundsCache();
             rafDebounce(refreshAllForSelectionOrAnchor);
-        }
+        } else refreshBedSelectorHover(); // NEW: keep hovered targets current when membership changes.
     });
     graph.getModel().addListener(mxEvent.UNDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
     graph.getModel().addListener(mxEvent.REDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
 
-    graph.getView().addListener(mxEvent.SCALE_AND_TRANSLATE, function () {
-        repositionAllUI();
-    });
-    graph.getView().addListener(mxEvent.REPAINT, function () {
-        repositionAllUI();
-    });
+    const view = graph.getView(); // CHANGE
+    for (const event of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE, mxEvent.REPAINT].filter(Boolean)) { // CHANGE
+        view.addListener(event, repositionAllUI); // CHANGE
+    } // CHANGE
+    for (const event of [mxEvent.UP, mxEvent.DOWN].filter(Boolean)) view.addListener(event, clearBedSelectorHover); // NEW
+    ui.editor.addListener?.('pageSelected', clearBedSelectorHover); // NEW
+    ui.editor.addListener?.('fileLoaded', clearBedSelectorHover); // NEW
 
     graph.__trellisBedSuccessionNavigator = Object.assign({}, graph.__trellisBedSuccessionNavigator, {
         getProposalClusterOccupancy, // CHANGE
@@ -2774,7 +2882,21 @@ Draw.loadPlugin(function (ui) {
         resolveOccupiedBedMoveUnit: resolveOccupiedBedMoveUnit
     });
 
-    graph.container.addEventListener('scroll', () => positionAllocationPreview()); // CHANGE: scrolling only repositions the in-memory panel.
+    graph.container.addEventListener('pointermove', updateBedSelectorHover, { capture: true, passive: true }); // NEW: also receive movement onto canvas overlays.
+    graph.container.addEventListener('pointerleave', clearBedSelectorHover); // NEW
+    graph.container.addEventListener('pointercancel', clearBedSelectorHover); // NEW
+    graph.container.addEventListener('scroll', () => { // CHANGE
+        positionAllocationPreview(); // CHANGE
+        positionBedUnitSelectors(hoveredBedSelectors); // NEW
+    }); // CHANGE
+    window.addEventListener('keydown', updateBedSelectorToggleModifier, true); // NEW
+    window.addEventListener('keyup', updateBedSelectorToggleModifier, true); // NEW
+    window.addEventListener('blur', updateBedSelectorToggleModifier); // NEW
+    ui.destroyFunctions?.push(() => { // NEW: release the window listeners with this editor.
+        window.removeEventListener('keydown', updateBedSelectorToggleModifier, true); // NEW
+        window.removeEventListener('keyup', updateBedSelectorToggleModifier, true); // NEW
+        window.removeEventListener('blur', updateBedSelectorToggleModifier); // NEW
+    }); // NEW
     window.addEventListener('resize', () => { if (allocationPreview) showAllocationPreview(allocationPreview.input); }); // CHANGE: resize retains calculations while resizing shared plotting tracks.
 
     // Init

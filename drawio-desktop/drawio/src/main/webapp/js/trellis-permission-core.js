@@ -83,6 +83,8 @@
     gardener: CAPABILITIES.slice(0, 4), // NEW
     coordinator: CAPABILITIES.slice(0, 6) // CHANGE: Exchange grants are explicitly delegated.
   }); // NEW
+  const INVITE_ROLES = Object.freeze(Object.keys(PRESETS)); // CHANGE: ordered by human access, independent of device eligibility.
+  const COORDINATE = 'coordinate_collaboration'; // CHANGE
   const ACCESS = new Set(['trellis_access_user_ids_json', GRANTS, 'trellis_access_open']); // NEW
   const PROTECTED = new Set([STORE, OWNER, ...ACCESS, 'trellis_role_user_id', 'trellis_role_garden_module_id', 'trellis_role_team_module_id', 'trellis_role_archived_user_id', 'trellis_role_inactive', 'trellis_team_module_id', 'trellis_garden_module_id', 'trellis_team_role_archive_json', 'trellis_team_section', 'trellis_team_id', 'trellis_team_archived', 'trellis_team_unassigned']); // NEW
   const TASK_DETAILS = new Set(['trellis_seed_quantity', 'label', 'title', 'notes', 'card_note', 'task_instruction_override', 'trellis_details_html', 'trellis_comments_json', 'start', 'end', 'due', 'assigned_day', 'task_estimated_hours', 'task_type_id', 'task_equipment_ids', 'task_planning_override_json', 'task_quantity_basis', 'task_quantity_value', 'task_equipment_estimate_note', 'scheduler_dates_locked']); // NEW
@@ -130,9 +132,33 @@
     if (!Array.isArray(values)) throw new Error('Invalid permission grants.'); // NEW
     return values.filter(value => value && value.derived !== true && value.derived !== '1').map(value => ({ // NEW
       ...value, // NEW
-      capabilities: value.preset === undefined ? Array.isArray(value.capabilities) ? value.capabilities.filter(cap => CAPABILITIES.includes(cap)) : [] : [...PRESETS[preset(value.preset)], ...(value.capabilities || []).filter(cap => ['manage_seed_exchange', 'manage_csa'].includes(cap))] // CHANGE: only explicit Exchange additions augment a preset. // NEW
+      capabilities: value.preset === undefined ? Array.isArray(value.capabilities) ? value.capabilities.filter(cap => CAPABILITIES.includes(cap)) : [] : grantCapabilities(value.preset, value.capabilities) // CHANGE
     })); // NEW
   } // NEW
+  /** The optional device permission is stored with the grant and never counted as an editing capability. */ // CHANGE
+  function grantCapabilities(role, capabilities) { // CHANGE
+    const normalized = preset(role); // CHANGE
+    const extras = Array.isArray(capabilities) ? capabilities : []; // CHANGE
+    return [...new Set([...PRESETS[normalized], ...extras.filter(cap => ['manage_seed_exchange', 'manage_csa'].includes(cap) || normalized === 'gardener' && cap === COORDINATE)])].sort(); // CHANGE
+  } // CHANGE
+  const wholeGarden = cell => cell?.attributes.garden_module === '1'; // CHANGE: use the same classification for the dialog and the accepted device roster.
+  function coordinatingGrant(grant) { // CHANGE
+    if (!grant?.userId || grant.subjectType === 'team' || grant.derived === true || grant.derived === '1') return false; // CHANGE
+    return preset(grant.preset) === 'coordinator' || preset(grant.preset) === 'gardener' && !!grant.capabilities?.includes(COORDINATE); // CHANGE
+  } // CHANGE
+  function canManageCoordination(snapshot, actor, key, at) { // CHANGE
+    const account = user(snapshot, actor, at), cell = snapshot.cells[key]; // CHANGE
+    return !!account && wholeGarden(cell) && (account.admin || cell.attributes[OWNER] === actor); // CHANGE
+  } // CHANGE
+  function coordinationGrantees(cell) { // CHANGE
+    return wholeGarden(cell) ? [...new Set(grants(cell).filter(coordinatingGrant).map(grant => grant.userId))].sort() : []; // CHANGE
+  } // CHANGE
+  /** Companion workspaces copy human access only. */ // CHANGE
+  function companionGrants(value) { // CHANGE
+    if (!value || !value.includes(COORDINATE)) return value; // CHANGE
+    const entries = parse(value, []); // CHANGE
+    return JSON.stringify(entries.map(grant => grant?.capabilities?.includes(COORDINATE) ? { ...grant, capabilities: grant.capabilities.filter(cap => cap !== COORDINATE) } : grant)); // CHANGE
+  } // CHANGE
   function flag(cell, name) { // NEW
     return !!cell && (cell.attributes[name] === '1' || new RegExp('(?:^|;)' + name + '=1(?:;|$)').test(cell.style || '')); // NEW
   } // NEW
@@ -204,7 +230,7 @@
   function directCapabilities(snapshot, actor, key) { // NEW
     const teams = new Set(snapshot.memberships?.[actor] || activeTeams(snapshot, actor)), // NEW
       result = new Set(); // NEW
-    for (const cell of chain(snapshot, key)) for (const grant of grants(cell)) if (grant.userId === actor || grant.subjectType === 'team' && teams.has(grant.teamId)) grant.capabilities.forEach(cap => { if (!['manage_seed_exchange', 'manage_csa'].includes(cap) || flag(cell, 'garden_module') && nearest(snapshot, key, 'garden_module')?.key === cell.key) result.add(cap); }); // CHANGE: Exchange grants are garden-scoped. // NEW
+    for (const cell of chain(snapshot, key)) for (const grant of grants(cell)) if (grant.userId === actor || grant.subjectType === 'team' && teams.has(grant.teamId)) grant.capabilities.forEach(cap => { if (cap !== COORDINATE && (!['manage_seed_exchange', 'manage_csa'].includes(cap) || flag(cell, 'garden_module') && nearest(snapshot, key, 'garden_module')?.key === cell.key)) result.add(cap); }); // CHANGE: device eligibility never enters inherited human permissions.
     if (result.has('manage_scope_content')) CAPABILITIES.slice(0, 4).forEach(cap => result.add(cap)); // NEW
     return [...result].sort(); // NEW
   } // NEW
@@ -213,6 +239,137 @@
     if (!snapshot.store.usersEnabled || account && (account.admin || owns(snapshot, key, actor, true))) return [...CAPABILITIES].sort(); // NEW
     return account ? directCapabilities(snapshot, actor, key) : []; // NEW
   } // NEW
+  /** Compute the roles the sender can grant on every selected, pre-existing area. */ // CHANGE
+  function invitationOptions(snapshot, actor, keys, at) { // CHANGE
+    const account = (snapshot.store.users || []).find(entry => entry.id === actor && !entry.disabled); // CHANGE
+    const cells = keys.map(key => snapshot.cells[key]); // CHANGE
+    const unavailable = !cells.length || cells.some(cell => !cell || cell.root || cell.layer || !['module', 'bed', 'board'].some(kind => type(cell, kind))); // CHANGE
+    if (!account || unavailable) return { roles: [], wholeGarden: false, allowCoordination: false, reason: unavailable ? 'One or more selected areas are no longer available.' : 'Log in as an active project user.' }; // CHANGE
+    const gardens = cells.filter(wholeGarden); // CHANGE
+    const allowCoordination = gardens.length > 0 && gardens.every(cell => canManageCoordination(snapshot, actor, cell.key, at)); // CHANGE
+    const ceiling = Math.min(...cells.map(cell => { // CHANGE
+      if (account.admin || owns(snapshot, cell.key, actor, true)) return INVITE_ROLES.length; // CHANGE
+      const caps = directCapabilities(snapshot, actor, cell.key); // CHANGE
+      if (caps.includes('manage_access') || caps.includes('manage_scope_content')) return 2; // CHANGE
+      return PRESETS.gardener.some(cap => caps.includes(cap)) ? 1 : 0; // CHANGE
+    })); // CHANGE
+    const roles = INVITE_ROLES.slice(0, ceiling).filter(role => role !== 'coordinator' || !gardens.length || allowCoordination); // CHANGE
+    return { roles, wholeGarden: gardens.length > 0, allowCoordination, reason: roles.length ? '' : 'You can only invite someone to a role below yours in every selected area.' }; // CHANGE
+  } // CHANGE
+  function invitationKeys(snapshot, ids) { // CHANGE
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return []; // CHANGE
+    const index = new Map(ids.map(id => [id, []])); // CHANGE
+    for (const cell of Object.values(snapshot.cells)) index.get(cell.id)?.push(cell.key); // CHANGE
+    return ids.every(id => index.get(id)?.length === 1) ? ids.map(id => index.get(id)[0]) : []; // CHANGE
+  } // CHANGE
+  /** Recompute an invitation's authority using the sender's current accepted access. */ // CHANGE
+  function invitationAuthority(snapshot, invite, at) { // CHANGE
+    const keys = invitationKeys(snapshot, invite.scopeCellIds), options = invitationOptions(snapshot, invite.createdBy, keys, at); // CHANGE
+    const role = preset(invite.preset), coordination = invite.capabilities?.includes(COORDINATE); // CHANGE
+    if (!options.roles.includes(role)) return decision(false, options.reason || 'The sender can no longer grant this role to all selected areas.'); // CHANGE
+    if (coordination && (role !== 'gardener' || !options.allowCoordination)) return decision(false, 'Only the garden owner or a project admin may grant collaboration coordination.'); // CHANGE
+    const expected = grantCapabilities(role, coordination ? [COORDINATE] : []); // CHANGE
+    if (!equal(grantCapabilities(role, invite.capabilities), expected)) return decision(false, 'The invitation contains permissions outside the selected role.'); // CHANGE
+    return decision(true); // CHANGE
+  } // CHANGE
+  const personalGrant = (grant, id) => grant?.userId === id && grant.subjectType !== 'team'; // CHANGE
+  const emailKey = value => typeof value === 'string' ? value.trim().toLowerCase() : ''; // CHANGE
+  /** Bind a pending invitation to exactly one new account and its selected grants. */ // CHANGE
+  function invitationGrantsMatch(snapshot, invite) { // CHANGE
+    const keys = invitationKeys(snapshot, invite.scopeCellIds); // CHANGE
+    const recipient = invite.pendingUserId, email = emailKey(invite.email); // CHANGE
+    if (!keys.length || !recipient || !email || (snapshot.store.users || []).some(entry => entry.id === recipient || emailKey(entry.email) === email)) return false; // CHANGE
+    const people = (snapshot.store.pendingUsers || []).filter(entry => entry.id === recipient || emailKey(entry.email) === email); // CHANGE
+    if (people.length !== 1 || people[0].id !== recipient || emailKey(people[0].email) !== email || people[0].invitedBy !== invite.createdBy || people[0].disabled) return false; // CHANGE
+    if ((snapshot.store.invites || []).some(entry => entry.id !== invite.id && entry.status === 'pending' && (entry.pendingUserId === recipient || emailKey(entry.email) === email))) return false; // CHANGE
+    const selected = new Set(keys), role = preset(invite.preset); // CHANGE
+    for (const cell of Object.values(snapshot.cells)) { // CHANGE
+      const matches = grants(cell).filter(grant => personalGrant(grant, recipient)); // CHANGE
+      if (!selected.has(cell.key)) { if (matches.length) return false; continue; } // CHANGE
+      const allowed = (invite.capabilities || []).filter(cap => cap !== COORDINATE || wholeGarden(cell)); // CHANGE
+      if (matches.length !== 1 || matches[0].preset === undefined || preset(matches[0].preset) !== role || !equal(matches[0].capabilities, grantCapabilities(role, allowed))) return false; // CHANGE
+    } // CHANGE
+    return true; // CHANGE
+  } // CHANGE
+  function validatePendingInvitation(snapshot, invite, at) { // CHANGE
+    const authority = invitationAuthority(snapshot, invite, at); // CHANGE
+    return authority.allowed && !invitationGrantsMatch(snapshot, invite) ? decision(false, 'The pending invitation no longer matches its recipient and selected access.') : authority; // CHANGE
+  } // CHANGE
+  /** Existing access managers retain invite management, and the sender can always cancel. */ // CHANGE
+  function canManageInvitation(snapshot, actor, invite, at) { // CHANGE
+    const account = (snapshot.store.users || []).find(entry => entry.id === actor && !entry.disabled); // CHANGE
+    if (!account || !invite) return false; // CHANGE
+    if (account.admin || invite.createdBy === actor) return true; // CHANGE
+    const keys = invitationKeys(snapshot, invite.scopeCellIds); // CHANGE
+    const appointsDevice = preset(invite.preset) === 'coordinator' || invite.capabilities?.includes(COORDINATE); // CHANGE
+    return keys.length > 0 && keys.every(key => authorize(snapshot, actor, 'manageAccess', key, at).allowed && (!appointsDevice || !wholeGarden(snapshot.cells[key]) || canManageCoordination(snapshot, actor, key, at))); // CHANGE
+  } // CHANGE
+  const inviteCleanup = (old, next) => old.status === 'pending' && ['revoked', 'expired'].includes(next.status); // CHANGE
+  /** Validate invitation lifecycle changes against the sender's prior access. */ // CHANGE
+  function invitationRosterAllowed(before, after, actor, at) { // CHANGE
+    const account = (before.store.users || []).find(entry => entry.id === actor && !entry.disabled); // CHANGE
+    const prior = new Map((before.store.invites || []).map(invite => [invite.id, invite])); // CHANGE
+    const pending = new Set(); // CHANGE
+    let accepting = false; // CHANGE
+    for (const invite of after.store.invites || []) { // CHANGE
+      const old = prior.get(invite.id); prior.delete(invite.id); // CHANGE
+      if (equal(old, invite)) continue; // CHANGE
+      if (old?.status === 'pending' && invite.status === 'accepted' && invite.pendingUserId === actor && !account && old.expiresAt > at && equal({ ...invite, status: 'pending' }, old) && validatePendingInvitation(before, old, at).allowed) { accepting = true; continue; } // CHANGE
+      if (!canManageInvitation(before, actor, old || invite, at)) return false; // CHANGE
+      const recipient = invite.pendingUserId; pending.add(recipient); // CHANGE
+      if (!old) { // CHANGE
+        if (invite.createdBy !== actor || invite.status !== 'pending' || !(invite.expiresAt > at) || !invitationAuthority(before, invite, at).allowed) return false; // CHANGE
+        if ((before.store.pendingUsers || []).some(entry => entry.id === recipient || emailKey(entry.email) === emailKey(invite.email))) return false; // CHANGE
+        continue; // CHANGE
+      } // CHANGE
+      if (inviteCleanup(old, invite)) { // CHANGE
+        if (invite.status === 'expired' && old.expiresAt > at || !equal({ ...invite, status: old.status }, old)) return false; // CHANGE
+        if ((after.store.pendingUsers || []).some(entry => entry.id === recipient)) return false; // CHANGE
+        continue; // CHANGE
+      } // CHANGE
+      if (old.status !== 'pending' || invite.status !== 'pending' || !(old.expiresAt > at) || !(invite.expiresAt > at)) return false; // CHANGE
+      if (!equal({ ...invite, codeSalt: old.codeSalt, codeHash: old.codeHash, expiresAt: old.expiresAt }, old) || !invitationAuthority(before, invite, at).allowed) return false; // CHANGE
+      if (!equal((before.store.pendingUsers || []).find(entry => entry.id === recipient), (after.store.pendingUsers || []).find(entry => entry.id === recipient))) return false; // CHANGE
+    } // CHANGE
+    const withoutManaged = store => (store.pendingUsers || []).filter(entry => !pending.has(entry.id)); // CHANGE
+    return !prior.size && (accepting || equal(withoutManaged(before.store), withoutManaged(after.store))); // CHANGE
+  } // CHANGE
+  /** Identify only the grant writes coupled to a validated invitation or its cleanup. */ // CHANGE
+  function invitationGrantEffects(before, after) { // CHANGE
+    const oldInvites = new Map((before.store.invites || []).map(invite => [invite.id, invite])); // CHANGE
+    const effects = new Map(); // CHANGE
+    for (const invite of after.store.invites || []) { // CHANGE
+      const old = oldInvites.get(invite.id); // CHANGE
+      if (equal(old, invite)) continue; // CHANGE
+      if (invite.status === 'pending' && !invitationGrantsMatch(after, invite)) return null; // CHANGE
+      if (old && !inviteCleanup(old, invite)) continue; // CHANGE
+      const source = old ? before : after; // CHANGE
+      for (const cell of Object.values(source.cells)) { // CHANGE
+        if (!grants(cell).some(grant => personalGrant(grant, invite.pendingUserId))) continue; // CHANGE
+        if (old && grants(after.cells[cell.key]).some(grant => personalGrant(grant, invite.pendingUserId))) return null; // CHANGE
+        const recipients = effects.get(cell.key) || new Set(); recipients.add(invite.pendingUserId); effects.set(cell.key, recipients); // CHANGE
+      } // CHANGE
+    } // CHANGE
+    return effects; // CHANGE
+  } // CHANGE
+  /** Cleanup removes its own pending grants after access is lost and cannot authorize other edits. */ // CHANGE
+  function invitationCleanupAllowed(before, after, actor, at) { // CHANGE
+    const prior = new Map((before.store.invites || []).map(invite => [invite.id, invite])); // CHANGE
+    const altered = (after.store.invites || []).filter(invite => !equal(prior.get(invite.id), invite)); // CHANGE
+    if (!altered.length || altered.some(invite => !prior.has(invite.id) || !inviteCleanup(prior.get(invite.id), invite))) return false; // CHANGE
+    if (!equal({ ...after.store, invites: before.store.invites, pendingUsers: before.store.pendingUsers }, before.store) || !rosterChangeAllowed(before, after, actor, at)) return false; // CHANGE
+    const writes = invitationGrantEffects(before, after); // CHANGE
+    return !!writes && changes(before, after).every(effect => { // CHANGE
+      const recipients = writes.get(effect.key); // CHANGE
+      if (!recipients || !effect.before || !effect.after) return false; // CHANGE
+      const withoutInviteGrants = cell => { // CHANGE
+        const attributes = { ...cell.attributes }; // CHANGE
+        attributes[GRANTS] = canonical(parse(attributes[GRANTS], []).filter(grant => ![...recipients].some(id => personalGrant(grant, id)))); // CHANGE
+        return { ...cell, attributes }; // CHANGE
+      }; // CHANGE
+      return equal(withoutInviteGrants(effect.before), withoutInviteGrants(effect.after)); // CHANGE
+    }); // CHANGE
+  } // CHANGE
   function ownTask(snapshot, actor, cell) { // NEW
     const plantings = links(cell).map(id => related(snapshot, cell, id)).filter(candidate => type(candidate, 'planting') && links(candidate).includes(cell.id)); // NEW
     return plantings.some(planting => planting.attributes[OWNER] === actor) || !plantings.length && cell.attributes.createdByUserId === actor; // NEW
@@ -286,6 +443,7 @@
     const a = before.store, // NEW
       b = after.store; // NEW
     if (equal(a, b)) return true; // NEW
+    if (!invitationRosterAllowed(before, after, actor, at)) return false; // CHANGE
     if (!(a.users || []).length && !(a.pendingUsers || []).length && !(a.invites || []).length && (b.users || []).length <= 1 && (b.users || []).every(entry => entry.admin && !entry.disabled) && !(b.pendingUsers || []).length && !(b.invites || []).length) return true; // NEW: the existing local first-admin bootstrap. // NEW
     if ((a.users || []).some(entry => entry.id === actor && entry.admin && !entry.disabled)) return !(a.users || []).some(entry => entry.admin && !entry.disabled) || (b.users || []).some(entry => entry.admin && !entry.disabled); // NEW
     const fields = new Set(['users', 'pendingUsers', 'invites', 'accessRequests', 'accessMessages']), // NEW
@@ -313,16 +471,6 @@
       }, a) && equal((b.users || []).filter(entry => entry.id !== actor), (a.users || []).filter(entry => entry.id !== actor))) return true; // NEW
     } // NEW
     if (!equal(a.users || [], b.users || [])) return false; // NEW
-    const oldInvites = new Map((a.invites || []).map(entry => [entry.id, entry])), // NEW
-      altered = (b.invites || []).filter(entry => !equal(oldInvites.get(entry.id), entry)); // NEW
-    if ((a.invites || []).some(entry => !(b.invites || []).some(next => next.id === entry.id))) return false; // NEW
-    const canManageId = id => Object.values(before.cells).some(cell => cell.id === id && authorize(before, actor, 'manageAccess', cell.key, at).allowed); // NEW
-    if (altered.some(entry => { // NEW
-      const old = oldInvites.get(entry.id); // NEW
-      return entry.createdBy !== (old?.createdBy || actor) || !(entry.scopeCellIds || []).length || [...entry.scopeCellIds, ...(old?.scopeCellIds || [])].some(id => !canManageId(id)); // NEW
-    })) return false; // NEW
-    const pending = new Set(altered.map(entry => entry.pendingUserId)); // NEW
-    if (!equal((a.pendingUsers || []).filter(entry => !pending.has(entry.id)), (b.pendingUsers || []).filter(entry => !pending.has(entry.id)))) return false; // NEW
     for (const field of ['accessRequests', 'accessMessages']) { // NEW
       const old = new Map((a[field] || []).map(entry => [entry.id, entry])); // NEW
       if ((b[field] || []).some(entry => !equal(old.get(entry.id), entry) && entry.requesterUserId !== actor && !Object.values(before.cells).some(cell => cell.id === entry.scopeCellId && (user(before, actor, at)?.admin || owns(before, cell.key, actor, true))))) return false; // NEW
@@ -397,7 +545,7 @@
       const garden = gardenFor(cell.attributes.trellis_garden_module_id || cell.attributes.roadmap_garden_module_id); // NEW
       if (!garden || !(setup && invitedScope(garden.id) || effects.some(effect => effect.key === garden.key && changedAttributes(effect.before, effect.after).some(name => name === GRANTS || name === OWNER) && can('manageScopeGrants', garden.key)))) return false; // NEW
       const nextGarden = after.cells[garden.key]; // NEW
-      return !!nextGarden && cell.attributes[OWNER] === nextGarden.attributes[OWNER] && equal(parse(cell.attributes[GRANTS], []), parse(nextGarden.attributes[GRANTS], [])); // NEW
+      return !!nextGarden && cell.attributes[OWNER] === nextGarden.attributes[OWNER] && equal(parse(cell.attributes[GRANTS], []), parse(companionGrants(nextGarden.attributes[GRANTS]), [])); // CHANGE
     } // NEW
     const removed = new Set(effects.filter(effect => effect.before && !effect.after && can('delete', effect.key)).map(effect => effect.before.id)); // NEW
     return { // NEW
@@ -448,6 +596,19 @@
       cell = old || next, // NEW
       names = changedAttributes(old, next); // NEW
     const ordinary = names.filter(name => !AUDIT.has(name) && name !== STORE && name !== 'createdByUserId'); // NEW
+    const invitationRecipients = context.inviteEffects?.get(key); // CHANGE
+    if (names.includes(GRANTS) || wholeGarden(old) !== wholeGarden(next)) { // CHANGE
+      const nextGrants = grants(next), oldGrants = grants(old); // CHANGE
+      if (nextGrants.some(grant => grant.capabilities.includes(COORDINATE) && (!wholeGarden(next) || !grant.userId || grant.subjectType === 'team'))) return decision(false, 'Collaboration coordination requires a personal grant on a whole garden.'); // CHANGE
+      const prior = coordinationGrantees(old), later = coordinationGrantees(next); // CHANGE
+      if (!equal(prior, later) && !canManageCoordination(policy, actor, key, at) && !(account?.admin && !old)) { // CHANGE
+        const changed = [...prior, ...later].filter(id => prior.includes(id) !== later.includes(id)); // CHANGE
+        if (!changed.every(id => invitationRecipients?.has(id) && !later.includes(id))) return decision(false, 'Only the garden owner or a project admin may change collaboration coordination.'); // CHANGE
+      } // CHANGE
+      if (next && !companionSynchronization(next)) { // CHANGE
+        for (const id of context.pendingRecipients || []) if (!invitationRecipients?.has(id) && !equal(oldGrants.filter(grant => personalGrant(grant, id)), nextGrants.filter(grant => personalGrant(grant, id)))) return decision(false, 'Pending invitation grants can only change through their invitation.'); // CHANGE
+      } // CHANGE
+    } // CHANGE
     if (old?.attributes.trellis_project_name !== next?.attributes.trellis_project_name && !account?.admin) return decision(false, 'Only an administrator may rename the project.'); // NEW
     if (next && old?.attributes.trellis_comments_json !== next.attributes.trellis_comments_json && (old?.attributes.trellis_comments_json || next.attributes.trellis_comments_json)) { // NEW
       const editable = old ? can('edit', key) : createAllowed(key), // NEW
@@ -488,6 +649,10 @@
       }) && (!names.includes('trellis_team_module_id') || companionSynchronization(related(after, nextCell, nextCell.attributes.trellis_team_module_id))); // NEW
     } // NEW
     for (const name of names.filter(name => PROTECTED.has(name) && name !== STORE && !roleSync && !companionSync && !invitationLinks)) { // NEW
+      if (name === GRANTS && invitationRecipients) { // CHANGE
+        const other = item => parse(item?.attributes[GRANTS], []).filter(grant => ![...invitationRecipients].some(id => personalGrant(grant, id))); // CHANGE
+        if (equal(other(old), other(next))) continue; // CHANGE
+      } // CHANGE
       if (name === OWNER || name === 'trellis_role_user_id' ? !selfClaim && !can('transferOwnership', key) : ACCESS.has(name) ? !can('manageScopeGrants', key) : !can('manageAccess', key)) return decision(false, 'Ownership and access changes are not authorized.'); // NEW
       if (name === OWNER && next.attributes[OWNER] && !(after.store.users || []).some(entry => entry.id === next.attributes[OWNER] && !entry.disabled)) return decision(false, 'The new owner must be active.'); // NEW
     } // NEW
@@ -531,7 +696,11 @@
   function validateTransition(before, after, actor, at, options = {}) { // NEW
     try { // NEW
       const context = transitionContext(before, after, actor, at, options); // NEW
-      if (!equal(before.store, after.store) && !rosterChangeAllowed(context.policy, after, actor, at)) return decision(false, 'The roster change is not authorized.'); // NEW
+      const storeChanged = !equal(before.store, after.store); // CHANGE
+      if (storeChanged && !rosterChangeAllowed(context.policy, after, actor, at)) return decision(false, 'The roster change is not authorized.'); // CHANGE
+      context.inviteEffects = storeChanged ? invitationGrantEffects(before, after) : new Map(); // CHANGE
+      if (!context.inviteEffects) return decision(false, 'The invitation and its selected grants must match.'); // CHANGE
+      context.pendingRecipients = new Set([...(before.store.invites || []), ...(after.store.invites || [])].filter(invite => invite.status === 'pending').map(invite => invite.pendingUserId)); // CHANGE
       for (const effect of context.effects) { // NEW
         const result = validateObjectChange(context, effect); // NEW
         if (!result.allowed) return result; // NEW
@@ -574,6 +743,7 @@
     authorizePendingCreation, // NEW
     effectiveCapabilities, // NEW
     directCapabilities, // NEW
+    COORDINATE, grantCapabilities, wholeGarden, coordinatingGrant, coordinationGrantees, canManageCoordination, companionGrants, invitationOptions, canManageInvitation, validatePendingInvitation, invitationCleanupAllowed, // CHANGE
     activeTeams, // NEW
     authority, // NEW
     changes, // NEW

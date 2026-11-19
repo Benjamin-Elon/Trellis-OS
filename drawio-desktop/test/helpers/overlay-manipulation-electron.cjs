@@ -6,6 +6,115 @@ const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-overlay-electron-')); app.setPath('userData', profile); // NEW
 
+/** Create neighboring occupied beds and expose their screen positions for native input. */ // CHANGE
+async function setupBedSelectorRows(run, mouse) { // CHANGE
+    await run(` // NEW
+        window.garden=graph.insertVertex(null,'hover-garden',xml({garden_module:'1',label:'Garden'}),20,20,950,700,'swimlane;module=1;');
+        graph.insertVertex(garden,'hover-bed-a',xml({garden_bed:'1',label:'Bed A'}),250,240,36,120);
+        graph.insertVertex(garden,'hover-bed-b',xml({garden_bed:'1',label:'Bed B'}),290,240,110,120);
+        graph.insertVertex(garden,'hover-crop-a',xml({tiler_group:'1',label:'Crop A',bed_auto_fit:'0'}),256,270,12,16);
+        graph.insertVertex(garden,'hover-crop-b',xml({tiler_group:'1',label:'Crop B',bed_auto_fit:'0'}),305,270,24,16);
+        graph.insertVertex(garden,'hover-assembly',xml({irrigation_assembly:'1',irrigation_assembly_type:'bed',label:'Assembly'}),260,310,12,14);
+        graph.view.validate();graph.container.scrollLeft=0;graph.container.scrollTop=0;frames();
+    `); // NEW
+    const serialize = () => run('mxUtils.getXml(new mxCodec().encode(graph.model))'); // NEW
+    const selected = () => run('graph.getSelectionCells().map(cell=>cell.id)'); // NEW
+    const buttons = id => run(`Array.from(document.querySelectorAll('[data-trellis-bed-selector-for="${id}"]')).filter(b=>display(b)!=='none').map(b=>{
+        const rect=b.getBoundingClientRect(), x=Math.round(rect.left+rect.width/2), y=Math.round(rect.top+rect.height/2);
+        return {label:b.alt,x,y,reachable:document.elementFromPoint(x,y)===b};
+    })`); // NEW
+    async function move(x, y, modifiers) { // CHANGE
+        mouse('mouseMove', x, y, modifiers); // CHANGE
+        await run('frames()'); // NEW
+    } // NEW
+    async function hoverBed(id) { // NEW
+        const point = await run(`(()=>{const s=graph.view.getState(graph.model.getCell('${id}')),r=graph.container.getBoundingClientRect();return {x:Math.round(r.left+s.x-graph.container.scrollLeft+8),y:Math.round(r.top+s.y-graph.container.scrollTop+10)};})()`); // NEW
+        await move(point.x, point.y); // NEW
+    } // NEW
+    return { buttons, hoverBed, move, selected, serialize }; // NEW
+} // NEW
+
+/** Exercise bed selector rows with real pointer hit testing and click delivery. */ // CHANGE
+async function verifyBedSelectorHover(run, mouse) { // CHANGE
+    const { buttons, hoverBed, move, selected, serialize } = await setupBedSelectorRows(run, mouse); // NEW
+    const before = await serialize(); // NEW
+    for (const [label, id] of [['Select bed', 'hover-bed-a'], ['Select plantings', 'hover-crop-a'], ['Select irrigation assembly', 'hover-assembly']]) { // NEW
+        await run('graph.clearSelection();frames()'); // NEW
+        await move(900, 700); // NEW
+        assert.deepEqual(await buttons('hover-bed-a'), []); // NEW
+        await hoverBed('hover-bed-a'); // NEW
+        const row = await buttons('hover-bed-a'); // NEW
+        assert.equal(row.length, 3); // NEW
+        const button = row.find(action => action.label === label); // NEW
+        await move(button.x, button.y + 14); // NEW: hit the gap below the row.
+        await move(button.x, button.y); // NEW
+        assert.ok((await buttons('hover-bed-a')).find(action => action.label === label)?.reachable); // NEW
+        assert.deepEqual(await selected(), []); // NEW
+        assert.equal(await serialize(), before); // NEW
+        mouse('mouseDown', button.x, button.y); mouse('mouseUp', button.x, button.y); // NEW
+        await run('frames()'); // NEW
+        assert.deepEqual(await selected(), [id]); // NEW
+    } // NEW
+
+    await run("graph.setSelectionCell(graph.model.getCell('hover-crop-a'));frames()"); // NEW
+    await hoverBed('hover-bed-b'); // NEW
+    const rowA = await buttons('hover-bed-a'); // NEW
+    const rowB = await buttons('hover-bed-b'); // NEW
+    assert.equal(rowA.length, 2); assert.equal(rowB.length, 2); // NEW
+    assert.equal(rowB[0].y - rowA[0].y, 26); // NEW
+    assert.ok([...rowA, ...rowB].every(button => button.reachable)); // NEW
+    await move(rowB[1].x, rowB[1].y); // NEW
+    assert.deepEqual(await buttons('hover-bed-b'), rowB); // NEW
+    assert.deepEqual(await selected(), ['hover-crop-a']); // NEW
+    const handle = await run(`(()=>{const node=graph.container.querySelector('[data-trellis-workspace-drag-handle][title^="Move garden bed"]');if(!node)return false;const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()`); // NEW
+    assert.equal(handle, true, 'the selected bed drag handle remains reachable'); // NEW
+    await move(900, 700); // NEW
+    assert.deepEqual(await buttons('hover-bed-a'), rowA); // NEW
+    assert.deepEqual(await buttons('hover-bed-b'), []); // NEW
+    assert.equal(await serialize(), before); // NEW
+} // NEW
+
+async function verifyBedSelectorModifiers(run, mouse, sendControlKey) { // NEW
+    const { buttons, hoverBed, move, selected } = await setupBedSelectorRows(run, mouse); // NEW
+    await run("graph.setSelectionCell(graph.model.getCell('hover-crop-a'));frames()"); // NEW
+    await hoverBed('hover-bed-b'); // NEW
+    const rowA = () => buttons('hover-bed-a'); // NEW
+    const exact = row => row.find(action => action.label === 'Select plantings'); // NEW
+    const ordinary = await rowA(); // NEW
+    assert.equal(exact(ordinary), undefined); // NEW
+
+    sendControlKey('keyDown', ['control']); // NEW
+    await run('frames()'); // NEW
+    const revealed = await rowA(); // NEW
+    assert.ok(exact(revealed)?.reachable); // NEW
+    assert.deepEqual(revealed.filter(action => action !== exact(revealed)), ordinary); // NEW
+    assert.ok((await buttons('hover-bed-b')).every(action => action.reachable)); // NEW
+    sendControlKey('keyUp', []); // NEW
+    await run('frames()'); // NEW
+    assert.deepEqual(await rowA(), ordinary); // NEW
+
+    sendControlKey('keyDown', ['control']); // NEW
+    await run('frames()'); // NEW
+    assert.ok(exact(await rowA())); // NEW
+    await run("window.dispatchEvent(new Event('blur'));void 0"); // NEW
+    assert.deepEqual(await rowA(), ordinary); // NEW
+    sendControlKey('keyUp', []); // NEW
+
+    const bedB = (await buttons('hover-bed-b')).find(action => action.label === 'Select bed'); // NEW
+    async function click(action, modifiers) { // NEW
+        await move(action.x, action.y, modifiers); // NEW
+        mouse('mouseDown', action.x, action.y, modifiers); // NEW
+        mouse('mouseUp', action.x, action.y, modifiers); // NEW
+        await run('frames()'); // NEW
+    } // NEW
+    await click(bedB, ['shift']); // NEW
+    assert.deepEqual(await selected(), ['hover-crop-a', 'hover-bed-b']); // NEW
+    await click(bedB, ['control']); // NEW
+    assert.deepEqual(await selected(), ['hover-crop-a']); // NEW
+    await click(exact(await rowA()), ['control']); // NEW
+    assert.deepEqual(await selected(), []); // NEW
+} // NEW
+
 /** Verify real CSS precedence, pointer hit-testing, native handlers, and the first restored frame in Chromium. */ // NEW
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
@@ -28,6 +137,18 @@ app.whenReady().then(async () => { // NEW
             void 0;
         `); // NEW
         for (const name of ['Planting_Group.js', 'Garden_Beds.js', 'Bed_Succession_Navigator.js', 'Deep_Click_Through.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
+        const mouse = (type, x, y, modifiers = []) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, modifiers }); // CHANGE
+        if (process.argv.includes('--bed-selector-hover')) { // NEW
+            await verifyBedSelectorHover(run, mouse); // NEW
+            console.log('Chromium bed selector hover and click checks passed'); // NEW
+            return; // NEW
+        } // NEW
+        if (process.argv.includes('--bed-selector-modifiers')) { // NEW
+            const sendControlKey = (type, modifiers) => win.webContents.sendInputEvent({ type, keyCode: 'Control', modifiers }); // NEW
+            await verifyBedSelectorModifiers(run, mouse, sendControlKey); // NEW
+            console.log('Chromium bed selector modifier checks passed'); // NEW
+            return; // NEW
+        } // NEW
         await run(`
             window.garden=graph.insertVertex(null,'garden',xml({garden_module:'1',label:'Garden'}),20,20,950,700);
             window.bed=graph.insertVertex(garden,'bed',xml({garden_bed:'1',label:'Bed'}),240,200,320,200);
@@ -42,7 +163,6 @@ app.whenReady().then(async () => { // NEW
         await run('frames()'); // NEW
         const bedPanelCount = await run('document.querySelectorAll(".trellis-bed-conditions-overlay").length'); assert.ok(bedPanelCount); // NEW
         const start = await run('(()=>{const s=graph.view.getState(bed),r=graph.container.getBoundingClientRect();return {x:Math.round(r.left+s.x+25),y:Math.round(r.top+s.y+25)}})()'); // NEW
-        const mouse = (type, x, y) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); // NEW
         mouse('mouseDown', start.x, start.y); // NEW
         assert.equal(await run('display(panel)'), 'flex'); // NEW
         mouse('mouseMove', start.x + 60, start.y + 45); await run('frames()'); // NEW
@@ -111,5 +231,4 @@ app.whenReady().then(async () => { // NEW
         } // NEW
         console.log('Chromium overlay visibility, hit-testing, native move/handle/resize/rotation/library, occupied-bed toggling and restoration checks passed'); // CHANGE
     } finally { win.destroy(); } // NEW
-    app.quit(); // NEW
-}).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW
+}).then(() => app.quit()).catch(error => { console.error(error.stack || error); app.exit(1); }); // CHANGE

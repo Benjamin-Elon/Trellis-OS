@@ -346,8 +346,8 @@ function fireGraphPointer(harness, x, y, type = "mousemove") {
     harness.graph.container.dispatchEvent(evt);
 }
 
-function userGroupByTitle(document, title) {
-    return Array.from(document.querySelectorAll(".trellis-users-user-group")).find(group => group.getAttribute("data-trellis-users-group") === title);
+function peopleSection(document, title) { // CHANGE: identify the section by its visible heading.
+    return Array.from(document.querySelectorAll('[data-trellis-surface="header"]')).find(heading => heading.textContent === title)?.parentNode; // CHANGE
 }
 
 function selectByOptionText(document, text) {
@@ -814,7 +814,7 @@ for (const [preset, capabilities] of [ // CHANGE: verify invitation roles agains
     assert.match(result.emailDraft.subject, /garden project/); assert.doesNotMatch(result.emailDraft.body, /garden canvas/); // CHANGE
 }); // CHANGE
 
-test("admin panel groups networked local and pending users", () => {
+test("admin panel shows one Users roster and a separate pending invitations section", () => { // CHANGE
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
     users.enableUsers("Alice", "1234");
@@ -828,18 +828,13 @@ test("admin panel groups networked local and pending users", () => {
     assert.equal(users.login("Alice", "1234").ok, true);
     assert.equal(users.createPendingInvite({ email: "carol@example.com", scopeCellIds: [harness.module.id] }).ok, true);
     harness.actions.trellisUsers.funct();
-    const networked = userGroupByTitle(harness.document, "Networked users");
-    const local = userGroupByTitle(harness.document, "Local users");
-    assert.ok(networked);
-    assert.ok(local);
-    assert.match(networked.textContent, /Bob/);
-    assert.doesNotMatch(networked.textContent, /Alice/);
-    assert.match(local.textContent, /Alice/);
-    assert.doesNotMatch(local.textContent, /Bob/);
-    assert.match(harness.document.body.textContent, /Pending invites/);
-    assert.match(harness.document.body.textContent, /carol@example\.com/);
+    const roster = peopleSection(harness.document, "Users"); // CHANGE
+    assert.match(roster.textContent, /Alice[\s\S]*Bob/); // CHANGE: both existing accounts appear in store order.
+    assert.doesNotMatch(roster.textContent, /carol@example\.com|Networked users|Local users/); // CHANGE
+    assert.match(peopleSection(harness.document, "Pending invites").textContent, /carol@example\.com/); // CHANGE
     assert.equal(inputByPlaceholder(harness.document, "Local user"), undefined); // CHANGE: local-account creation is absent from People & Access.
-    assert.equal(local.querySelector("input[placeholder='PIN']"), null); // CHANGE: existing local accounts have no creation PIN field.
+    assert.equal(roster.querySelector("input[placeholder='PIN']"), null); // CHANGE: existing accounts have no creation PIN field.
+    assert.equal(roster.querySelectorAll("button").length > 0, true); // NEW: existing accounts are still manageable.
     assert.equal(buttonByText(harness.document, "Add local user"), undefined); // CHANGE: new collaborators use invitations.
 });
 
@@ -868,23 +863,21 @@ test("people access panel title and filters search roster invites and access row
     const search = inputByPlaceholder(harness.document, "Search name or email");
     search.value = "bob@example";
     search.dispatchEvent(new harness.context.window.Event("input", { bubbles: true }));
-    assert.match(userGroupByTitle(harness.document, "Networked users").textContent, /Bob/);
+    assert.match(peopleSection(harness.document, "Users").textContent, /Bob/); // CHANGE
     assert.doesNotMatch(harness.document.body.textContent, /carol@example\.com/);
     assert.doesNotMatch(harness.document.body.textContent, /Dana\s*Visitor/);
     assert.match(harness.document.body.textContent, /Granted/);
     assert.match(harness.document.body.textContent, /1 granted user is hidden by the current filter/);
-    const filter = selectByOptionText(harness.document, "Networked");
-    search.value = "";
-    search.dispatchEvent(new harness.context.window.Event("input", { bubbles: true }));
-    filter.value = "networked";
-    filter.dispatchEvent(new harness.context.window.Event("change", { bubbles: true }));
-    assert.match(harness.document.body.textContent, /Pending invites/);
-    assert.match(harness.document.body.textContent, /carol@example\.com/);
-    assert.equal(userGroupByTitle(harness.document, "Local users"), undefined);
-    filter.value = "local";
-    filter.dispatchEvent(new harness.context.window.Event("change", { bubbles: true }));
-    assert.equal(userGroupByTitle(harness.document, "Networked users"), undefined);
-    assert.equal(harness.document.body.textContent.includes("Pending invites"), false);
+    assert.equal(selectByOptionText(harness.document, "Networked"), undefined); // CHANGE
+    search.value = "Dana"; // CHANGE
+    search.dispatchEvent(new harness.context.window.Event("input", { bubbles: true })); // CHANGE
+    assert.match(peopleSection(harness.document, "Users").textContent, /Dana/); // CHANGE
+    assert.doesNotMatch(peopleSection(harness.document, "Users").textContent, /Bob/); // CHANGE
+    assert.match(peopleSection(harness.document, "Selected access").textContent, /DanaGrantedVisitor/); // CHANGE
+    search.value = "carol@example"; // CHANGE
+    search.dispatchEvent(new harness.context.window.Event("input", { bubbles: true })); // CHANGE
+    assert.match(peopleSection(harness.document, "Pending invites").textContent, /carol@example\.com/); // CHANGE
+    assert.match(peopleSection(harness.document, "Users").textContent, /No users match/); // CHANGE
 });
 
 test("selected access summarizes scope labels and hides editor for multiple selections", () => {
@@ -2279,6 +2272,23 @@ test("garden access dropdown checkbox creates archives and restores role cards",
     assert.equal(harness.moduleMarginCalls.filter(call => call.moduleCell === team).length, 2);
 });
 
+test('People & Access can toggle collaboration without changing a Gardener’s human role', t => { // CHANGE
+    const h = loadUsersPlugin(); t.after(() => h.document.defaultView.close()); // CHANGE
+    installGardenRoleModuleApi(h); // CHANGE
+    const users = h.context.window.Trellis.users; users.enableUsers('Alice', '1234'); // CHANGE
+    h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
+    const bob = users.createUser('Bob', '5678', false).user; // CHANGE
+    assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); // CHANGE
+    h.actions.trellisUsers.funct(); openGardenAccessPopover(h.document, bob.id); // CHANGE
+    const checkbox = () => [...h.document.querySelectorAll('label')].find(label => label.textContent.includes('coordinate collaboration')).querySelector('input'); // CHANGE
+    const grant = () => users.getScopeGrants(h.module).find(entry => entry.userId === bob.id); // CHANGE
+    assert.equal(checkbox().checked, false); // CHANGE
+    checkbox().click(); // CHANGE
+    assert.equal(grant().preset, 'gardener'); assert.equal(grant().capabilities.includes('coordinate_collaboration'), true); // CHANGE
+    assert.equal(checkbox().checked, true); checkbox().click(); // CHANGE
+    assert.equal(grant().capabilities.includes('coordinate_collaboration'), false); // CHANGE
+}); // CHANGE
+
 test("garden access popover filters by garden name and preserves search after checkbox changes", () => {
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
@@ -2439,6 +2449,20 @@ test("pending invite stores selected preset capabilities", () => {
     assert.deepEqual(JSON.parse(harness.module.getAttribute(users.attrs.accessGrants))[0].capabilities, ["create_plantings", "edit_task_details", "manage_own_plantings", "move_tasks"]);
 });
 
+test('a mixed garden and bed invitation applies coordination only to the whole garden', t => { // CHANGE
+    const h = loadUsersPlugin(); t.after(() => h.document.defaultView.close()); // CHANGE
+    const users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); // CHANGE
+    h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
+    const bed = appendChild(h.module, makeXmlCell(h.document, 'bed', { garden_bed: '1', label: 'North Bed' })); // CHANGE
+    const rejected = users.createPendingInvite({ email: 'bed@example.org', scopeCellIds: [bed.id], preset: 'gardener', coordinateCollaboration: true }); // CHANGE
+    assert.equal(rejected.ok, false); // CHANGE
+    const result = users.createPendingInvite({ email: 'mixed@example.org', scopeCellIds: [h.module.id, bed.id], preset: 'gardener', coordinateCollaboration: true }); // CHANGE
+    assert.equal(result.ok, true, result.reason); // CHANGE
+    assert.equal(users.getScopeGrants(h.module)[0].capabilities.includes('coordinate_collaboration'), true); // CHANGE
+    assert.equal(users.getScopeGrants(bed)[0].capabilities.includes('coordinate_collaboration'), false); // CHANGE
+    assert.equal(users.getScopeGrants(bed)[0].preset, 'gardener'); // CHANGE
+}); // CHANGE
+
 test("accept invite activates pending regular user and prevents token reuse", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
@@ -2484,7 +2508,10 @@ test('existing members prove their own PIN once; wrong PIN, foreign identity, st
 test('a proven guided account survives pending native policy until saved, but revocation ends that provisional login', async () => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
     const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }), policy = JSON.parse(JSON.stringify(users._test.readStore())); users.logout(); // NEW
-    h.graph.__trellisSharedPolicy = { diagramId: users.getDiagramKey(true), store: policy, cells: new Map() }; // NEW
+    const key = JSON.stringify(['', h.module.id]); // CHANGE
+    const attributes = Object.fromEntries([...h.module.value.attributes].map(attribute => [attribute.name, attribute.value])); // CHANGE
+    const approved = { key, id: h.module.id, pageId: '', parent: JSON.stringify(['', h.layer.id]), attributes, style: h.module.style }; // CHANGE
+    h.graph.__trellisSharedPolicy = { diagramId: users.getDiagramKey(true), store: policy, cells: new Map([[key, approved]]) }; // CHANGE: accepted join policy carries the invitation's actual scope grant.
     h.context.window.trellisIdentity = { getSession: async () => ({ identityId: 'portable', generation: 1 }) }; h.context.window.crypto = require('node:crypto').webcrypto; // NEW
     const input = { identityId: 'portable', generation: 1, userId: invite.invite.pendingUserId, email: 'member@example.org', code: invite.code, displayName: 'Member' }; // NEW
     assert.equal((await users.finishIdentityJoin(input)).ok, true); users.revalidateCurrentSession(); assert.equal(users.getCurrentUser().id, input.userId); assert.equal(users.isAdmin(), false); // NEW
@@ -2493,8 +2520,9 @@ test('a proven guided account survives pending native policy until saved, but re
     policy.invites[0].status = 'revoked'; users.revalidateCurrentSession(); assert.equal(users.getCurrentUser(), null); // NEW
 }); // NEW
 
-test("revoking pending invite removes pending grants", () => {
+test("revoking a pending invite removes its grants and immediately requests the open garden's save", t => { // CHANGE
     const harness = loadUsersPlugin();
+    t.after(() => harness.document.defaultView.close()); // NEW
     const users = harness.context.window.Trellis.users;
     users.enableUsers("Alice", "1234");
     harness.module.style = "module=1";
@@ -2502,10 +2530,61 @@ test("revoking pending invite removes pending grants", () => {
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
     const pendingId = invite.invite.pendingUserId;
     assert.match(harness.module.getAttribute(users.attrs.accessGrants), new RegExp(pendingId));
-    assert.equal(users.revokeInvite(invite.invite.id).ok, true);
+    const saves = [], statuses = []; // NEW
+    harness.ui.editor.setStatus = message => statuses.push(message); // NEW
+    harness.ui.currentFile = { // NEW
+        fileObject: { path: "C:/gardens/Garden.drawio" }, isEditable: () => true, // NEW
+        save(revision, _success, error) { // NEW
+            const draft = JSON.parse(harness.layer.getAttribute("trellis_users_json")); // NEW
+            saves.push({ revision, status: draft.invites[0].status, error }); // NEW
+        } // NEW
+    }; // NEW
+    harness.actions.trellisUsers.funct(); // NEW
+    buttonByText(harness.document, "Revoke").click(); // CHANGE: exercise the open panel's normal entry point.
+    assert.deepEqual(saves.map(({ revision, status }) => ({ revision, status })), [{ revision: false, status: "revoked" }]); // NEW
+    assert.equal(peopleSection(harness.document, "Pending invites"), undefined); // NEW
+    assert.match(harness.document.body.textContent, /Invite revoked for bob@example\.com/); // NEW
+    assert.equal(buttonByText(harness.document, "Close").parentNode.parentNode.style.display, ""); // NEW
+    saves[0].error({ message: "Disk unavailable." }); // NEW
+    assert.deepEqual(statuses, ["Save failed. Disk unavailable."]); // NEW
     assert.doesNotMatch(harness.module.getAttribute(users.attrs.accessGrants) || "", new RegExp(pendingId));
     assert.equal(users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" }).ok, false);
 });
+
+test("a revoke save callback cannot report into a replacement garden", t => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
+    t.after(() => h.document.defaultView.close()); // NEW
+    users.enableUsers("Alice", "1234"); // NEW
+    h.module.style = "module=1"; // NEW
+    users.stampCreatedOwner(h.module); // NEW
+    assert.equal(users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [h.module.id] }).ok, true); // NEW
+    let failSave; // NEW
+    h.ui.currentFile = { fileObject: { path: "C:/gardens/First.drawio" }, save(_revision, _success, error) { failSave = error; } }; // NEW
+    h.actions.trellisUsers.funct(); // NEW
+    buttonByText(h.document, "Revoke").click(); // NEW
+    assert.equal(typeof failSave, "function"); // NEW
+    h.ui.editor.setStatus = () => assert.fail("Save feedback must stay with the originating garden."); // NEW
+    h.ui.currentFile = { fileObject: { path: "C:/gardens/Second.drawio" } }; // NEW
+    failSave(new Error("The original save failed.")); // NEW
+}); // NEW
+
+for (const [title, file] of [ // NEW
+    ["untitled", { fileObject: {} }], // NEW
+    ["read-only", { fileObject: { path: "C:/gardens/ReadOnly.drawio" }, isEditable: () => false }] // NEW
+]) test("revoking an invite keeps the local edit without prompting to save an " + title + " garden", t => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
+    t.after(() => h.document.defaultView.close()); // NEW
+    users.enableUsers("Alice", "1234"); // NEW
+    h.module.style = "module=1"; // NEW
+    users.stampCreatedOwner(h.module); // NEW
+    assert.equal(users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [h.module.id] }).ok, true); // NEW
+    let saves = 0; // NEW
+    h.ui.currentFile = { ...file, save() { saves++; } }; // NEW
+    h.actions.trellisUsers.funct(); // NEW
+    buttonByText(h.document, "Revoke").click(); // NEW
+    assert.equal(saves, 0); // NEW
+    assert.equal(peopleSection(h.document, "Pending invites"), undefined); // NEW
+}); // NEW
 
 test("resend invite rotates code and expiry", () => {
     const harness = loadUsersPlugin();
@@ -2534,7 +2613,7 @@ test("regular non-owner cannot invite selected scopes", () => {
     users.login("Bob", "5678");
     const result = users.createPendingInvite({ email: "carol@example.com", scopeCellIds: [harness.module.id] });
     assert.equal(result.ok, false);
-    assert.match(result.reason, /own or administer/);
+    assert.match(result.reason, /role below yours/);
 });
 
 test("expired invitation queries are pure and an authorized invitation command cleans pending grants", () => {
@@ -2579,22 +2658,97 @@ function inviteDeliveryFixture(t, options = {}) { // NEW
     }; // NEW
 } // NEW
 
+test('Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty', async t => { // NEW
+    const h = inviteDeliveryFixture(t), submissions = [], payloads = []; // NEW
+    let account = 'disconnected', controlsCleared = 0; // NEW
+    const status = () => ({ enabled: true, generation: 1, state: account, email: 'owner@example.org' }); // NEW
+    h.win.Trellis.sharing.getInfo = () => ({ shareId: 'saved-share' }); // NEW
+    h.win.trellisInviteMail = { // NEW
+        status: async () => status(), connect: async () => { account = 'connected'; return status(); }, // NEW
+        prepare: async input => { payloads.push(input); return account === 'connected' ? { id: 'review-' + payloads.length, from: 'owner@example.org', to: h.result.emailDraft.to, subject: 'Garden invite', body: 'Complete message', attachment: 'Garden invitation.trellis-invite' } : null; }, // CHANGE
+        send: async input => { submissions.push(input); return { state: submissions.length === 1 ? 'unknown' : 'sent' }; }, // NEW
+        clear: async () => { controlsCleared++; } // NEW
+    }; // NEW
+    const wait = () => new Promise(setImmediate); // NEW
+    h.users.openInviteDelivery(h.result); await wait(); // NEW
+    assert.equal(h.launches.length, 0); assert.ok(h.button('Open email draft')); // NEW
+    h.button('Connect Gmail').click(); await wait(); // NEW
+    assert.equal(submissions.length, 0); // NEW
+    assert.match(h.preview().value, /From: owner@example.org\nTo: grower@example.com\nSubject: Garden invite\nAttachment: Garden invitation.trellis-invite\n\nComplete message/); // NEW
+    const send = h.button('Send invitation'); send.click(); send.click(); await wait(); // NEW
+    assert.equal(submissions.length, 1); assert.match(h.status(), /unknown.*Check Gmail Sent/); // NEW
+    h.button('Review invitation').click(); await wait(); // NEW
+    assert.equal(submissions.length, 1); assert.equal(payloads.length, 3); // CHANGE: the first check authorizes the invitation before consent.
+    for (const payload of payloads) { assert.equal(payload.shareId, 'saved-share'); assert.equal(payload.code, h.result.code); } // NEW
+    h.button('Send invitation').click(); await wait(); // NEW
+    assert.equal(submissions.length, 2); assert.match(h.status(), /submitted to Gmail for delivery/); // NEW
+    h.button('Done').click(); await wait(); assert.equal(controlsCleared, 1); // NEW
+    assert.equal(h.prepared.length, 1); assert.equal(h.launches.length, 0); // NEW
+}); // NEW
+
+test('the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity', async t => { // NEW
+    const h = inviteDeliveryFixture(t), checked = [], unlocks = []; // NEW
+    const identities = [{ id: 'wrong', username: 'Wrong account' }, { id: 'owner', username: 'Project owner' }]; // NEW
+    let session = null, notify, revalidations = 0, consentAttempts = 0, cleared = 0; // NEW
+    h.win.trellisIdentity = { // NEW
+        list: async () => ({ identities, session }), onStatus(listener) { notify = listener; return () => {}; }, // NEW
+        async unlock(input) { // NEW
+            unlocks.push(input); session = { identityId: input.identityId, generation: unlocks.length }; // NEW
+            void notify({ session }); return { session }; // NEW
+        } // NEW
+    }; // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8'), h.context); // NEW
+    h.win.Trellis.sharing.getInfo = () => ({ shareId: 'saved-share' }); // NEW
+    h.win.Trellis.sharing.validateInvite = async invite => { assert.equal(invite, h.result); revalidations++; }; // NEW
+    h.win.trellisInviteMail = { // NEW
+        status: async () => session ? { enabled: true, generation: session.generation, state: 'disconnected' } : { enabled: true, state: 'locked' }, // NEW
+        prepare: async input => { checked.push(input); if (session.identityId !== 'owner') throw new Error('Log out in Garden Projects and sign in with the identity for this project.'); return null; }, // NEW
+        connect: async () => { consentAttempts++; throw new Error('Gmail connection was canceled or denied.'); }, // NEW
+        clear: async () => { cleared++; } // NEW
+    }; // NEW
+    const wait = () => new Promise(setImmediate); // NEW
+    h.users.openInviteDelivery(h.result); await wait(); // NEW
+    const dialog = h.delivery(), expectedDraft = h.preview().value; // NEW
+    async function signIn(id) { // NEW
+        const open = h.button('Sign in to use Gmail'); assert.equal(open.hidden, false); open.click(); await wait(); // NEW
+        dialog.querySelector('select').value = id; // NEW
+        dialog.querySelector('input[type=password]').value = 'test password'; // NEW
+        assert.equal(dialog.querySelector('input[type=checkbox]').checked, true); // NEW
+        h.button('Log in').click(); await wait(); // NEW
+    } // NEW
+    await signIn('wrong'); // NEW
+    assert.match(h.status(), /Log out in Garden Projects and sign in with the identity for this project/); // NEW
+    assert.equal(consentAttempts, 0); assert.equal(h.preview().value, expectedDraft); // NEW
+    session = null; await notify({ session }); // NEW
+    await signIn('owner'); // NEW
+    assert.equal(h.delivery(), dialog); assert.equal(revalidations, 2); // NEW
+    assert.deepEqual(unlocks.map(input => input.identityId), ['wrong', 'owner']); // NEW
+    assert.deepEqual(checked.map(input => input.code), [h.result.code, h.result.code]); // NEW
+    assert.equal(h.button('Connect Gmail').hidden, false); // NEW
+    h.button('Connect Gmail').click(); await wait(); // NEW
+    assert.match(h.status(), /canceled or denied/); assert.equal(h.preview().value, expectedDraft); // NEW
+    h.button('Done').click(); await wait(); // NEW
+    assert.equal(cleared, 1); assert.equal(h.prepared.length, 1); assert.equal(h.launches.length, 0); // NEW
+}); // NEW
+
 test('retained invite delivery retries and copies one full Unicode message without changing the pending invite', async t => { // NEW
     const h = inviteDeliveryFixture(t); // NEW
     const before = JSON.stringify(h.users._test.readStore()); // NEW
     assert.equal(h.users.openInviteDelivery(h.result).ok, true); // NEW
     await new Promise(setImmediate); // NEW
     assert.ok(h.delivery()); // NEW
-    assert.match(h.status(), /Email request handed to your mail app/); // NEW
+    assert.match(h.status(), /Gmail delivery is unavailable in this build/); // CHANGE
     assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.launches.length, 1); // NEW
+    assert.equal(h.launches.length, 0); // CHANGE: only an explicit draft click can open a mail handler.
     assert.equal(h.preview().readOnly, true); // NEW
     assert.match(h.delivery().querySelector('details').textContent, /chrome:\/\/settings\/handlers/); // NEW
     assert.match(h.delivery().querySelector('details').textContent, /Not allowed.*×/); // NEW
     assert.match(h.delivery().querySelector('details').textContent, /cannot.*confirm that a draft appeared/); // NEW
-    h.button('Retry Email').focus(); h.button('Retry Email').click(); // NEW
+    h.button('Open email draft').focus(); h.button('Open email draft').click(); // CHANGE
     assert.equal(h.document.activeElement, h.preview()); // NEW
     await new Promise(setImmediate); // NEW
+    assert.match(h.status(), /Email request handed to your mail app/); // NEW
+    h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
     assert.equal(h.prepared.length, 1); // NEW
     assert.equal(h.launches.length, 2); // NEW
     assert.equal(h.launches[0], h.launches[1]); // NEW
@@ -2613,19 +2767,20 @@ test('email result failures and rejections keep the prepared invitation availabl
     let count = 0; // NEW
     const h = inviteDeliveryFixture(t, { launch() { // NEW
         count++; // NEW
-        if (count === 1) return { ok: false, reason: 'Missing mail handler. Use Copy Invitation.' }; // NEW
+        if (count === 1) return { ok: false, reason: 'This invitation is too long for a Windows email link. Use Copy Invitation.' }; // CHANGE
         if (count === 2) throw new Error('Launch rejected'); // NEW
         return { ok: true }; // NEW
     } }); // NEW
     h.users.openInviteDelivery(h.result); // NEW
     await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Missing mail handler/); // NEW
+    assert.equal(count, 0); h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
+    assert.match(h.status(), /too long for a Windows email link/); // CHANGE
     assert.equal(h.button('Copy Invitation').disabled, false); // NEW
-    h.button('Retry Email').click(); // NEW
+    h.button('Open email draft').click(); // CHANGE
     await new Promise(setImmediate); // NEW
     assert.match(h.status(), /Launch rejected/); // NEW
     assert.match(h.preview().value, /END INVITE/); // NEW
-    h.button('Retry Email').click(); // NEW
+    h.button('Open email draft').click(); // CHANGE
     await new Promise(setImmediate); // NEW
     assert.match(h.status(), /Email request handed/); // NEW
     assert.equal(h.prepared.length, 1); // NEW
@@ -2641,19 +2796,19 @@ test('preparation failure never exposes partial invitation text and retry keeps 
     } }); // NEW
     h.users.openInviteDelivery(h.result); // NEW
     await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Save failed.*Retry Email/); // NEW
+    assert.match(h.status(), /Save failed.*Retry preparation/); // CHANGE
     assert.equal(h.preview().value, ''); // NEW
     assert.equal(h.button('Copy Invitation').disabled, true); // NEW
     assert.equal(h.launches.length, 0); // NEW
-    h.button('Retry Email').click(); h.button('Retry Email').click(); // NEW
-    assert.equal(h.button('Retry Email').disabled, true); // NEW
+    h.button('Retry preparation').click(); h.button('Retry preparation').click(); // CHANGE
+    assert.equal(h.button('Retry preparation').disabled, true); // CHANGE
     assert.equal(h.button('Copy Invitation').disabled, true); // NEW
     assert.equal(count, 2); // NEW
     finish(); // NEW
     await new Promise(setImmediate); // NEW
     assert.equal(h.prepared[0], h.result); assert.equal(h.prepared[1], h.result); // NEW
     assert.match(h.preview().value, new RegExp('FULL SETUP ' + h.result.code)); // NEW
-    assert.equal(h.launches.length, 1); // NEW
+    assert.equal(h.launches.length, 0); // CHANGE
     assert.equal(h.users.listPendingInvites().length, 1); // NEW
 }); // NEW
 
@@ -2675,7 +2830,7 @@ test('clipboard failure selects complete text and preserves editor isolation and
     assert.equal(h.document.activeElement, h.preview()); // NEW
     assert.equal(h.preview().selectionStart, 0); // NEW
     assert.equal(h.preview().selectionEnd, h.preview().value.length); // NEW
-    assert.equal(h.button('Retry Email').disabled, false); // NEW
+    assert.equal(h.button('Open email draft').disabled, false); // CHANGE
     assert.equal(h.button('Copy Invitation').disabled, false); // NEW
 }); // NEW
 
@@ -2699,7 +2854,8 @@ test('closing during email launch or clipboard copy never reopens the view or st
     const h = inviteDeliveryFixture(t, { launch() { return new Promise(resolve => { finishLaunch = () => resolve({ ok: true }); }); }, copy() { return new Promise((resolve, reject) => { failCopy = () => reject(new Error('Clipboard denied')); }); } }); // NEW
     h.users.openInviteDelivery(h.result); // NEW
     await new Promise(setImmediate); // NEW
-    assert.equal(h.button('Retry Email').disabled, true); // NEW
+    h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
+    assert.equal(h.button('Open email draft').disabled, true); // CHANGE
     assert.equal(h.button('Copy Invitation').disabled, false); // CHANGE: prepared text stays available during a slow external launch. // NEW
     h.button('Done').click(); // NEW
     const outside = h.document.createElement('button'); h.document.body.appendChild(outside); outside.focus(); // NEW
@@ -2726,10 +2882,11 @@ test('People & Access Resend renews once and uses the same retained delivery and
     assert.notEqual(renewedHash, previousHash); // NEW
     assert.equal(h.prepared[0].invite.id, h.result.invite.id); // NEW
     assert.notEqual(h.prepared[0].code, h.result.code); // NEW
-    h.button('Retry Email').click(); // NEW
+    assert.equal(h.launches.length, 0); // NEW
+    h.button('Open email draft').click(); // CHANGE
     await new Promise(setImmediate); // NEW
     assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.launches[0], h.launches[1]); // NEW
+    assert.equal(h.launches.length, 1); // CHANGE
     assert.equal(h.users._test.readStore().invites[0].codeHash, renewedHash); // NEW
     h.button('Done').click(); // NEW
     assert.equal(h.users.listPendingInvites().length, 1); // NEW
@@ -2743,7 +2900,7 @@ test('slow invitation preparation reports its stage without retrying or enabling
     const now = Date.now; let elapsed = 0; t.mock.method(Date, 'now', () => now() + elapsed); // NEW
     h.users.openInviteDelivery(h.result); assert.match(h.status(), /Waiting for editing access/); // NEW
     elapsed = 6000; tick(); assert.match(h.status(), /Taking longer than usual.*6 seconds.*Still working/); // NEW
-    assert.equal(h.button('Retry Email').disabled, true); assert.equal(h.button('Copy Invitation').disabled, true); // NEW
+    assert.equal(h.button('Open email draft').disabled, true); assert.equal(h.button('Copy Invitation').disabled, true); // CHANGE
     assert.equal(h.prepared.length, 1); h.button('Done').click(); finish(); await new Promise(setImmediate); assert.equal(h.launches.length, 0); // NEW
 }); // NEW
 

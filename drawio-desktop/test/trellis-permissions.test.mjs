@@ -7,6 +7,7 @@ import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { permissions as C, permissionSnapshot, validatePermissionChanges } from '../src/main/trellis-permission-policy.js'; // NEW
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { transactCurrent } from './helpers/current-transaction.mjs'; // NEW: security protections run through the replacement validator.
+import { invitationPolicyAction } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 const escaped = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); // NEW
 const key = id => JSON.stringify(['', id]); // NEW
 const users = [{ id: 'admin', name: 'Admin', admin: true }, { id: 'owner', name: 'Owner' }, { id: 'gardener', name: 'Gardener' }, { id: 'coordinator', name: 'Coordinator' }, { id: 'visitor', name: 'Visitor' }, { id: 'other', name: 'Other' }, { id: 'disabled', name: 'Disabled', disabled: true }]; // NEW
@@ -33,6 +34,51 @@ function transact(before, after, actor) { // NEW
     const edit = { ...base, ...delta, id: 'edit', kind: 'edit', at: 1001, clock: 2, parents: ['claim'], claimIds: ['claim'] }; // NEW
     return transactCurrent(before, [claim, edit], 2000); // NEW
 } // NEW
+
+test('invitation role ceiling is the intersection of the sender’s selected areas', () => { // CHANGE
+    const snapshot = permissionSnapshot(inspectDiagram(fixture())); // CHANGE
+    const second = { ...snapshot.cells[key('garden')], key: key('second'), id: 'second', attributes: { garden_module: '1', trellis_owner_user_id: 'other', trellis_access_grants_json: JSON.stringify([grant('owner', 'gardener')]) } }; // CHANGE
+    const policy = C.snapshot({ store, cells: [...Object.values(snapshot.cells), second] }); // CHANGE
+    assert.deepEqual(C.invitationOptions(policy, 'owner', [key('garden'), key('second')], 1000).roles, ['visitor']); // CHANGE
+    assert.equal(C.invitationOptions(policy, 'owner', [key('garden'), key('second')], 1000).allowCoordination, false); // CHANGE
+    assert.deepEqual(C.invitationOptions(policy, 'coordinator', [key('garden'), key('board')], 1000).roles, ['visitor', 'gardener']); // CHANGE
+    assert.deepEqual(C.invitationOptions(policy, 'visitor', [key('garden')], 1000).roles, []); // CHANGE
+    assert.deepEqual(C.invitationOptions(policy, 'admin', [key('garden'), key('second')], 1000).roles, ['visitor', 'gardener', 'coordinator']); // CHANGE
+    assert.deepEqual(C.invitationOptions(policy, 'admin', [key('missing')], 1000).roles, []); // CHANGE
+}); // CHANGE
+
+test('pending grants match the invited person and cleanup survives loss of the sender’s access', () => { // CHANGE
+    const before = fixture(), parsed = inspectDiagram(before), garden = parsed.cells.find(cell => cell.id === 'garden').node; // CHANGE
+    const invite = { id: 'invite', pendingUserId: 'new-member', email: 'invite@example.org', preset: 'visitor', capabilities: [], createdBy: 'gardener', scopeCellIds: ['garden'], status: 'pending', expiresAt: 2000, codeSalt: 'salt', codeHash: 'hash' }; // CHANGE
+    const metadata = parsed.cells.find(cell => cell.id === '1').node, priorGrants = JSON.parse(garden.getAttribute('trellis_access_grants_json')); // CHANGE
+    const write = (nextStore, grants) => { metadata.setAttribute('trellis_users_json', JSON.stringify(nextStore)); garden.setAttribute('trellis_access_grants_json', JSON.stringify(grants)); return parsed.document.serialize(); }; // CHANGE
+    const pending = { ...store, invites: [invite], pendingUsers: [{ id: invite.pendingUserId, email: invite.email, invitedBy: 'gardener' }] }; // CHANGE
+    const selected = [...priorGrants, grant(invite.pendingUserId, 'visitor')]; // CHANGE
+    const invited = write(pending, selected); // CHANGE
+    assert.equal(validatePermissionChanges(before, invited, 'gardener', 1000).allowed, true); // CHANGE
+    assert.equal(transact(before, invited, 'gardener').accepted.includes('edit'), true); // CHANGE
+    assert.equal(validatePermissionChanges(before, write(pending, priorGrants), 'gardener', 1000).allowed, false); // CHANGE
+    assert.equal(validatePermissionChanges(before, write(pending, [...priorGrants, grant(invite.pendingUserId, 'gardener')]), 'gardener', 1000).allowed, false); // CHANGE
+    const duplicate = { ...invite, email: 'invite@example.org', pendingUserId: 'other' }; // CHANGE
+    const invalid = { ...pending, invites: [duplicate], pendingUsers: [{ id: 'other', email: duplicate.email, invitedBy: 'gardener' }] }; // CHANGE
+    assert.equal(validatePermissionChanges(before, write(invalid, [...priorGrants, grant('other', 'visitor')]), 'gardener', 1000).allowed, false); // CHANGE
+    const downgraded = selected.filter(entry => entry.userId !== 'gardener'), revokedAuthority = write(pending, downgraded); // CHANGE
+    assert.equal(C.validatePendingInvitation(permissionSnapshot(inspectDiagram(revokedAuthority)), invite, 1000).allowed, false); // CHANGE
+    const cleaned = write({ ...pending, pendingUsers: [], invites: [{ ...invite, status: 'revoked' }] }, downgraded.filter(entry => entry.userId !== invite.pendingUserId)); // CHANGE
+    assert.equal(validatePermissionChanges(revokedAuthority, cleaned, 'gardener', 1000).allowed, true); // CHANGE
+    assert.equal(invitationPolicyAction(revokedAuthority, cleaned, 'gardener', 1000, [key('garden')]), true); // CHANGE
+    assert.equal(invitationPolicyAction(revokedAuthority, cleaned, 'gardener', 1000, [key('board')]), false); // CHANGE
+}); // CHANGE
+
+test('only the garden owner or project admin may change personal coordination eligibility', () => { // CHANGE
+    const before = fixture(), appointment = { ...grant('gardener', 'gardener'), capabilities: [C.COORDINATE] }; // CHANGE
+    const after = fixture({ grants: [appointment, grant('coordinator', 'coordinator'), grant('visitor', 'visitor'), grant('disabled', 'coordinator')] }); // CHANGE
+    assert.equal(validatePermissionChanges(before, after, 'owner', 1000).allowed, true); // CHANGE
+    assert.equal(validatePermissionChanges(before, after, 'admin', 1000).allowed, true); // CHANGE
+    assert.equal(validatePermissionChanges(before, after, 'coordinator', 1000).allowed, false); // CHANGE
+    assert.equal(validatePermissionChanges(after, before, 'coordinator', 1000).allowed, false); // CHANGE
+    assert.deepEqual(C.effectiveCapabilities(permissionSnapshot(inspectDiagram(after)), 'gardener', key('garden'), 1000), C.effectiveCapabilities(permissionSnapshot(inspectDiagram(before)), 'gardener', key('garden'), 1000)); // CHANGE
+}); // CHANGE
 
 test('browser and main cores agree on action permissions for every existing user category', t => { // NEW
     const dom = new JSDOM('', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW

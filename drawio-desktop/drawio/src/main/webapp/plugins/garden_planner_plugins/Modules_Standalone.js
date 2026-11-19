@@ -2664,7 +2664,8 @@ Draw.loadPlugin(function (ui) {
         let changed = false;
         const owner = getValueAttr(gardenCell, ATTR_OWNER);
         if (owner !== getValueAttr(companionCell, ATTR_OWNER)) { setStringValueAttr(companionCell, ATTR_OWNER, owner); changed = true; }
-        const grants = getValueAttr(gardenCell, ATTR_ACCESS_GRANTS);
+        const sourceGrants = getValueAttr(gardenCell, ATTR_ACCESS_GRANTS); // CHANGE
+        const grants = window.TrellisPermissionCore?.companionGrants(sourceGrants) ?? sourceGrants; // CHANGE: companion access does not copy collaboration eligibility.
         if (grants !== getValueAttr(companionCell, ATTR_ACCESS_GRANTS)) { setStringValueAttr(companionCell, ATTR_ACCESS_GRANTS, grants); changed = true; }
         return changed;
     }
@@ -2877,17 +2878,17 @@ Draw.loadPlugin(function (ui) {
         for (const cell of roots) translateModuleGeometry(cell, destination.x - left, destination.y - top); // CHANGE
     } // CHANGE
     /** Keep creation atomic, including starter initialization, final placement, and permission rejection. */ // CHANGE
-    function createModuleCommand(point, type) { // CHANGE
+    function createModuleCommand(point, type, options) { // CHANGE
         const existing = new Set(allTopLevelModules()), previousSelection = graph.getSelectionCells?.() || [], roadmapApi = graph.__trellisRoadmapManager; // CHANGE
         const previousPlacement = creationPlacement; creationPlacement = { existing }; // CHANGE
         const previousCreation = graph.__trellisModuleCreation; graph.__trellisModuleCreation = { actorUserId: window.Trellis?.users?.getCurrentUser?.()?.id || '' }; // CHANGE: collaboration may extend one pending local claim batch for a legitimate creation command; permission checks still validate every change.
         const finish = cell => { if (cell) placeCreatedModules(existing, point); }; // CHANGE
         let result, rejected = false; // CHANGE
         try { // CHANGE
-            if (roadmapApi?.runModelCommand) result = roadmapApi.runModelCommand(() => createModuleAtPoint(point, type, true), { throwOnRejection: true, creation: true, finish, onRejected: () => { rejected = true; } }); // CHANGE
+            if (roadmapApi?.runModelCommand) result = roadmapApi.runModelCommand(() => createModuleAtPoint(point, type, true, options), { throwOnRejection: true, creation: true, finish, onRejected: () => { rejected = true; } }); // CHANGE
             else { // CHANGE
                 model.beginUpdate(); const edit = model.currentEdit, start = edit?.changes?.length || 0; // CHANGE
-                try { result = createModuleAtPoint(point, type, true); finish(result); } // CHANGE
+                try { result = createModuleAtPoint(point, type, true, options); finish(result); } // CHANGE
                 catch (error) { if (edit?.changes) for (const change of edit.changes.splice(start).reverse()) change.execute(); throw error; } // CHANGE
                 finally { model.endUpdate(); rejected = !!edit?.__trellisUsersRejected; } // CHANGE
             } // CHANGE
@@ -2899,10 +2900,10 @@ Draw.loadPlugin(function (ui) {
             graph.__trellisModuleCreation = previousCreation; // CHANGE
         } // CHANGE
     } // CHANGE
-    function createModuleAtPoint(point, type, insideRoadmapCommand) { // CHANGE
+    function createModuleAtPoint(point, type, insideRoadmapCommand, options) { // CHANGE
         const moduleType = normalizeRootModuleType(type);
         const roadmapApi = graph.__trellisRoadmapManager; // NEW
-        if (!insideRoadmapCommand) return createModuleCommand(point, type); // CHANGE
+        if (!insideRoadmapCommand) return createModuleCommand(point, type, options); // CHANGE
         if (moduleType === "roadmap" && !roadmapApiReady()) return null; // NEW: never create an unusable module shell.
         const x = Number(point && point.x) || 0;
         const y = Number(point && point.y) || 0;
@@ -2917,7 +2918,11 @@ Draw.loadPlugin(function (ui) {
             if (moduleType === "garden") { // CHANGE: every new garden initializes its complete starter cluster before selection.
                 setStringValueAttr(mod, 'trellis_reference_pending', '1'); // CHANGE
                 const team = ensureGardenTeamModule(mod, { insideUpdate: true }); // CHANGE
-                bootstrapNewTeamModule(team); // CHANGE
+                const starter = bootstrapNewTeamModule(team); // CHANGE
+                if (options?.starterAdminId) { // NEW: only Garden Project initialization supplies a verified admin.
+                    window.Trellis.users.seedStarterAdminRole(starter?.role, mod, team, options.starterAdminId); // NEW
+                    syncRoleCardSummary(starter.role); // NEW
+                } // NEW
                 const task = ensureGardenTaskModule(mod, { insideUpdate: true, createMainBoard: true }); // CHANGE
                 const roadmap = ensureGardenRoadmapModule(mod); // CHANGE
                 const cells = markStarterAttributionPending([mod, team, task, roadmap]); // CHANGE
@@ -3908,8 +3913,8 @@ Draw.loadPlugin(function (ui) {
         enforceModuleExternalMargins: function (moduleCells) {
             return enforceModuleExternalMarginsFor(moduleCells); // NEW
         },
-        createModuleAtPoint: function (point, type) {
-            return createModuleAtPoint(point, type);
+        createModuleAtPoint: function (point, type, options) { // CHANGE
+            return createModuleCommand(point, type, options); // CHANGE
         },
         createRoleCard: function (moduleCell, x, y) {
             return createRoleCard(graph, moduleCell, x, y);

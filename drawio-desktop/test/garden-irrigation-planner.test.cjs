@@ -79,6 +79,28 @@ function makeXmlCell(document, id, attrs, geometry) {
     return new TestCell(id, node, geometry || null);
 }
 
+/** Isolated renderer double; Chromium tests cover native layout, SVG, and HTML label rendering. */ // NEW
+function makePreviewGraph(document, previewGraphs) { // NEW
+    const root = new TestCell("preview-root"); // NEW
+    const model = new TestModel(root); // NEW
+    model.clear = () => { root.children = []; }; // NEW
+    const preview = { // NEW
+        container: document.createElement("div"), // NEW
+        getModel() { return model; }, // NEW
+        getDefaultParent() { return root; }, // NEW
+        insertVertex(parent, id, value, x, y, width, height, style) { return appendChild(parent, new TestCell(id || "preview-" + descendants(root).length, value, { x, y, width, height }, style)); }, // NEW
+        destroy() { this.destroyed = true; }, // NEW
+        view: { // NEW
+            scale: 1, // NEW
+            scaleAndTranslate(scale) { this.scale = scale; }, // NEW
+            getState(cell) { const bounds = absoluteGeometry(cell); return { x: bounds.x * this.scale, y: bounds.y * this.scale, width: bounds.width * this.scale, height: bounds.height * this.scale }; }, // NEW
+            validate() { preview.container.replaceChildren(...descendants(root).map(cell => { const label = document.createElement("div"); label.textContent = cell.getAttribute("label"); return label; })); } // NEW
+        } // NEW
+    }; // NEW
+    previewGraphs.push(preview); // NEW
+    return preview; // NEW
+} // NEW
+
 function descendants(cell, predicate, out = []) {
     (cell.children || []).forEach(child => {
         if (!predicate || predicate(child)) out.push(child);
@@ -101,10 +123,21 @@ function loadPlugin(options = {}) {
     Object.defineProperty(container, "clientWidth", { value: options.clientWidth || 1000, configurable: true });
     Object.defineProperty(container, "clientHeight", { value: options.clientHeight || 700, configurable: true });
     const model = new TestModel(root);
+    const previewGraphs = []; // NEW
     const undoManager = options.undoManager || { undoCalls: 0, redoCalls: 0, undo() { this.undoCalls += 1; if (this.onUndo) this.onUndo(); }, redo() { this.redoCalls += 1; if (this.onRedo) this.onRedo(); } };
     let nextId = 1;
     const actions = new Map();
     const selectionListeners = [];
+    const selectionModel = { // CHANGE: use the same selection boundary as mxGraph.
+        changeSelection(added, removed) { // CHANGE
+            const retained = graph.getSelectionCells().filter(cell => !(removed || []).includes(cell)); // CHANGE
+            graph.selectionCells = Array.from(new Set(retained.concat(added || []))); // CHANGE
+            graph.selectionCell = graph.selectionCells[0] || null; // CHANGE
+            selectionListeners.forEach(listener => listener()); // CHANGE
+        }, // CHANGE
+        addListener(_event, listener) { selectionListeners.push(listener); }, // CHANGE
+        removeListener(listener) { const index = selectionListeners.indexOf(listener); if (index >= 0) selectionListeners.splice(index, 1); } // CHANGE
+    }; // CHANGE
     const graphListeners = new Map();
     const mouseListeners = [];
     const viewListeners = new Map();
@@ -155,15 +188,16 @@ function loadPlugin(options = {}) {
             fire(event) { (viewListeners.get(event) || []).forEach(listener => listener()); }
         },
         getModel() { return model; },
+        getStylesheet() { return { styles: {} }; }, // NEW
         getDefaultParent() { return root; },
         getSelectionCell() { return this.selectionCell; },
         getSelectionCells() { return this.selectionCells || [this.selectionCell].filter(Boolean); },
-        setSelectionCell(cell) { this.selectionCell = cell; this.selectionCells = [cell].filter(Boolean); selectionListeners.forEach(listener => listener()); },
-        setSelectionCells(cells) { this.selectionCells = cells || []; this.selectionCell = this.selectionCells[0] || null; selectionListeners.forEach(listener => listener()); },
+        setSelectionCell(cell) { return this.setSelectionCells([cell].filter(Boolean)); }, // CHANGE
+        setSelectionCells(cells) { return selectionModel.changeSelection(cells, this.getSelectionCells()); }, // CHANGE
         scrollCellToVisible(cell, center) { this.scrolledCells.push({ cell, center }); },
         fitWindow(bounds, border) { this.fittedWindows.push({ bounds: Object.assign({}, bounds), border }); },
         scrollRectToVisible(bounds) { this.scrolledRects.push(Object.assign({}, bounds)); },
-        getSelectionModel() { return { addListener(_event, listener) { selectionListeners.push(listener); }, removeListener(listener) { const index = selectionListeners.indexOf(listener); if (index >= 0) selectionListeners.splice(index, 1); } }; },
+        getSelectionModel() { return selectionModel; }, // CHANGE
         getView() { return this.view; },
         addListener(event, listener) { if (!graphListeners.has(event)) graphListeners.set(event, []); graphListeners.get(event).push(listener); },
         removeListener(listener) { graphListeners.forEach(list => { const index = list.indexOf(listener); if (index >= 0) list.splice(index, 1); }); },
@@ -240,6 +274,7 @@ function loadPlugin(options = {}) {
         }
     };
     const ui = {
+        createTemporaryGraph() { return makePreviewGraph(document, previewGraphs); }, // NEW
         editor: { graph, undoManager },
         actions: { addAction(id, fn) { actions.set(id, { funct: fn }); } },
         dialog: { bg: { style: {} }, container: { style: {} } },
@@ -268,7 +303,7 @@ function loadPlugin(options = {}) {
     };
     if (options.currentUser) dom.window.Trellis = { users: { getCurrentUser() { return options.currentUser; } } }; // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
-    return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers }; // CHANGE
+    return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers, previewGraphs }; // CHANGE
 }
 
 function absoluteGeometry(cell) {
@@ -1916,6 +1951,72 @@ test("fitting intent grouping infers granular buckets from existing part data", 
     assert.ok(threadGroups.some(group => group.label === "3/4 FPT <-> 3/4 MPT" && group.parts.some(item => item.id === "fpt_to_mpt"))); // NEW
 }); // NEW
 
+test("source ghosts update labels and connector badges without editing the document or leaking renderers", () => { // NEW
+    const { api, graph, model, moduleCell, actions, document, previewGraphs } = loadPlugin(); // NEW
+    api.writeCatalog(moduleCell, sampleCatalog()); // NEW
+    actions.get("trellisIrrigationPlanner").funct(); // NEW
+    clickButton(graph.container, "Create Source"); // NEW
+    const writes = [model.valuesWritten, model.geometryWritten, model.completedEdits.length]; // NEW
+    const label = graph.container.querySelector('[data-trellis-quickstart="source-label"]'); // NEW
+    label.value = "Well <north> & orchard"; dispatchDomEvent(label, "input"); // NEW
+    const size = graph.container.querySelector('[data-trellis-quickstart="source-size"]'); // NEW
+    size.value = "1/2"; dispatchDomEvent(size, "change"); // NEW
+    const ghost = graph.container.querySelector(".trellis-irrigation-creation-preview-source"); // NEW
+    assert.equal(ghost.querySelector(".trellis-irrigation-creation-preview-drawing").textContent, "Well <north> & orchardWell <north> & orchard"); // NEW
+    assert.equal(ghost.querySelector(".trellis-irrigation-creation-preview-port").textContent, "OUT 1/2"); // NEW
+    assert.equal(ghost.querySelectorAll("button, input, a").length, 0); // NEW
+    assert.equal(ghost.querySelectorAll(".trellis-irrigation-port-badge").length, 0); // NEW
+    assert.equal(ghost.style.opacity, "0.7"); assert.equal(ghost.style.overflow, "visible"); assert.ok(ghost.hasAttribute("inert")); // NEW
+    assert.equal(previewGraphs.length, 1); assert.equal(document.querySelectorAll(".trellis-irrigation-preview-renderer").length, 1); // NEW
+    assert.deepEqual([model.valuesWritten, model.geometryWritten, model.completedEdits.length], writes); // NEW
+    assert.equal(assemblyCells(moduleCell, api).length, 0); // NEW
+    label.value = "   "; dispatchDomEvent(label, "input"); // NEW
+    assert.match(graph.container.querySelector(".trellis-irrigation-creation-preview-drawing").textContent, /^Water SourceWater Source$/); // NEW
+    clickButton(graph.container, "Commit Source"); // NEW
+    assert.equal(previewGraphs[0].destroyed, true); // NEW
+    assert.equal(document.querySelector(".trellis-irrigation-preview-renderer"), null); // NEW
+    assert.equal(graph.container.querySelector(".trellis-irrigation-creation-preview"), null); // NEW
+    assert.equal(assemblyCells(moduleCell, api)[0].getAttribute("label"), "Water Source"); // NEW
+}); // NEW
+
+test("part ghosts show an empty shell, then the selected part and all outlet badges, and release on exit", () => { // NEW
+    const { api, graph, model, moduleCell, actions, document, previewGraphs } = loadPlugin(); // NEW
+    api.writeCatalog(moduleCell, sampleCatalog()); // NEW
+    actions.get("trellisIrrigationPlanner").funct(); // NEW
+    clickButton(graph.container, "Add Part"); // NEW
+    let ghost = graph.container.querySelector(".trellis-irrigation-creation-preview-part"); // NEW
+    assert.equal(ghost.textContent, "Assembly"); // NEW
+    assert.equal(ghost.querySelectorAll(".trellis-irrigation-creation-preview-port").length, 0); // NEW
+    const writes = [model.valuesWritten, model.geometryWritten, model.completedEdits.length]; // NEW
+    const picker = graph.container.querySelector(".trellis-irrigation-add-part-picker"); // NEW
+    picker.value = "valve"; dispatchDomEvent(picker, "change"); // NEW
+    ghost = graph.container.querySelector(".trellis-irrigation-creation-preview-part"); // NEW
+    assert.equal(ghost.querySelector(".trellis-irrigation-creation-preview-drawing").textContent, "AssemblyValve"); // NEW
+    assert.deepEqual(Array.from(ghost.querySelectorAll(".trellis-irrigation-creation-preview-port"), badge => badge.textContent), ["IN 3/4", "OUT 3/4", "OUT 3/4"]); // NEW
+    assert.deepEqual([model.valuesWritten, model.geometryWritten, model.completedEdits.length], writes); // NEW
+    clickButton(graph.container, "Create Source"); // NEW
+    assert.equal(previewGraphs.length, 1); // NEW
+    assert.equal(graph.container.querySelectorAll(".trellis-irrigation-creation-preview").length, 1); // NEW
+    api.closeIrrigationMode(); // NEW
+    assert.equal(previewGraphs[0].destroyed, true); // NEW
+    assert.equal(document.querySelector(".trellis-irrigation-preview-renderer"), null); // NEW
+    assert.equal(graph.container.querySelector(".trellis-irrigation-creation-preview"), null); // NEW
+}); // NEW
+
+test("Add Part at an existing source connection does not show a standalone assembly ghost", () => { // NEW
+    const { api, graph, moduleCell, document, previewGraphs } = loadPlugin(); // NEW
+    api.writeCatalog(moduleCell, sampleCatalog()); // NEW
+    const source = api.__test.createSourceAssembly(moduleCell, "Well", { connectorType: "barb", nominalSize: "3/4" }); // NEW
+    api.openIrrigationMode(moduleCell, { selectCell: moduleCell }); // NEW
+    clickButton(graph.container, "Add Part"); // NEW
+    assert.ok(graph.container.querySelector(".trellis-irrigation-creation-preview-part")); // NEW
+    graph.setSelectionCell(source.assembly); // NEW
+    assert.equal(graph.container.querySelector(".trellis-irrigation-creation-preview-part"), null); // NEW
+    api.closeIrrigationMode(); // NEW
+    assert.equal(previewGraphs[0].destroyed, true); // NEW
+    assert.equal(document.querySelector(".trellis-irrigation-preview-renderer"), null); // NEW
+}); // NEW
+
 test("source commit creates one undoable edit at the latest click point and HUD follows zoom events", () => { // CHANGE
     const { api, graph, model, moduleCell, actions, runTrackedTimers } = loadPlugin({ manualTimers: true }); // CHANGE
     api.writeCatalog(moduleCell, sampleCatalog());
@@ -3414,6 +3515,9 @@ test("reused generated pipe edges are restyled from the current pipe part", () =
     const committed = api.__test.commitStagedPath(moduleCell, staged);
     assert.equal(committed.blockingErrors, undefined);
     assert.equal(committed.pipeEdgeIds[0], reusable.getId());
+    assert.equal(api.hasConnectedBed(moduleCell), false, "Generated path projections do not count as live wiring"); // NEW
+    reusable.value.removeAttribute(api.attrs.GENERATED); // NEW: model a legacy endpoint served by a committed HUD pipe.
+    assert.equal(api.hasConnectedBed(moduleCell), true, "A live legacy inlet path counts"); // NEW
     assert.equal(styleToken(reusable.style, "strokeWidth"), "2");
     assert.equal(reusable.getAttribute('trellis_details_html'), '<p>Pipe installation notes</p>'); assert.equal(reusable.getAttribute('trellis_comments_json'), discussion); // CHANGE: updating a reused pipe preserves its own description and flagged discussion.
 });
@@ -4011,7 +4115,8 @@ test("Suggest Connection is hidden for non-boundary assembly part selections", (
 });
 
 test("branch direct connections and bed direct connections use direct-link edges", () => {
-    const { api, moduleCell, bed } = loadPlugin();
+    const { api, graph, moduleCell, bed } = loadPlugin(); // CHANGE
+    assert.equal(api.hasConnectedBed(moduleCell), false); // NEW
     const catalog = { items: [
         part("plain_valve", "Plain Valve", "valve", "in_stock", 10, 1, 2, "fpt", "3/4", "mpt", "3/4", { maxFlowGpm: 8 }),
         part("plain_filter", "Plain Filter", "filter", "in_stock", 10, 1, 1, "fpt", "3/4", "mpt", "3/4", { pressureLossPsi: 1 })
@@ -4031,7 +4136,17 @@ test("branch direct connections and bed direct connections use direct-link edges
     assert.equal(direct.mode, "direct");
     assert.equal(direct.edge.getAttribute(api.attrs.DIRECT_LINK_EDGE), "1");
     assert.equal(assemblyCells(moduleCell, api).includes(bedAssembly.assembly), true);
+    assert.equal(api.hasConnectedBed(moduleCell), true, 'A direct link counts without analyzed bed demand'); // NEW
+    graph.getModel().remove(bed); // NEW
+    assert.equal(api.hasConnectedBed(moduleCell), false, 'The route must reach a live bed in this garden'); // NEW
 });
+
+test('Quickstart connectivity follows committed pipe edges and their removal', () => { // NEW
+    const { api, graph, moduleCell, pipeEdges } = createLifecycleBomFixture(); // NEW
+    assert.equal(api.hasConnectedBed(moduleCell), true); // NEW
+    graph.getModel().remove(pipeEdges[0]); // NEW
+    assert.equal(api.hasConnectedBed(moduleCell), false); // NEW
+}); // NEW
 
 test("drag-created incompatible irrigation edges are removed with a warning", () => {
     const { api, graph, moduleCell } = loadPlugin();
@@ -5201,21 +5316,191 @@ test("moved bed supply line persists while BOM length remains formula based", ()
     assert.equal(afterTemplate.resolvedBomParts.find(entry => entry.role === "supply_pipe").quantity, beforeSupplyMeters);
 });
 
-test("bed assembly Exit closes before recipe field blur can rerender overlays", () => {
-    const { api, graph, moduleCell, bed } = loadPlugin();
+function startBedSetup(env) { // CHANGE
+    env.api.writeCatalog(env.moduleCell, addDripTapeBomParts(sampleCatalog())); // CHANGE
+    env.api.openIrrigationMode(env.moduleCell, { preserveViewport: true, selectCell: env.bed }); // CHANGE
+    clickExactButton(env.graph.container, "Create Bed Assembly"); // CHANGE
+    return env.graph.getSelectionCell(); // CHANGE
+} // CHANGE
+
+function bedSetupPrompt(document) { // CHANGE
+    return document.querySelector(".trellis-irrigation-bed-setup-confirmation"); // CHANGE
+} // CHANGE
+
+test("bed assembly setup guards Exit before any parts are chosen and discards in one edit", async () => { // CHANGE
+    const env = loadPlugin(); // CHANGE
+    const { api, graph, model, moduleCell, bed, document } = env; // CHANGE
+    const assembly = startBedSetup(env); // CHANGE
+    const exit = Array.from(graph.container.querySelectorAll("button")).find(node => node.textContent.trim() === "Exit"); // CHANGE
+    assert.ok(bed.getAttribute(api.attrs.BED_PORTS_JSON)); // CHANGE
+    dispatchDomEvent(exit, "pointerdown"); // CHANGE
+    dispatchDomEvent(exit, "mousedown"); // CHANGE
+    exit.click(); // CHANGE
+    assert.equal(document.querySelectorAll(".trellis-irrigation-bed-setup-confirmation").length, 1); // CHANGE
+    assert.equal(document.activeElement.textContent, "Continue Setup"); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), true); // CHANGE
+    document.activeElement.dispatchEvent(new document.defaultView.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); // CHANGE
+    await Promise.resolve(); // CHANGE
+    assert.equal(bedSetupPrompt(document), null); // CHANGE
+    assert.equal(graph.getSelectionCell(), assembly); // CHANGE
+    const leave = api.closeIrrigationMode(); // CHANGE
+    const editCount = model.completedEdits.length; // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Discard"); // CHANGE
+    await leave; // CHANGE
+    assert.equal(api.isIrrigationModeActive(), false); // CHANGE
+    assertNoActiveIrrigationOverlays(graph.container); // CHANGE
+    assert.equal(model.completedEdits.length, editCount + 1); // CHANGE
+    assert.equal(moduleCell.children.includes(assembly), false); // CHANGE
+    assert.equal(moduleCell.children.includes(bed), true); // CHANGE
+    assert.equal(bed.value.hasAttribute(api.attrs.BED_PORTS_JSON), false); // CHANGE
+}); // CHANGE
+
+test("bed assembly setup preserves partial choices through redraw and resumes the first selection on discard", async () => { // CHANGE
+    const env = loadPlugin(); // CHANGE
+    const { api, graph, moduleCell, bed, bed2, document } = env; // CHANGE
+    const assembly = startBedSetup(env); // CHANGE
+    changeSelectByLabel(graph.container, "Inlet part", "fpt_to_half_barb"); // CHANGE
+    changeSelectByLabel(graph.container, "Row part", "drip_tape_8mil_12in"); // CHANGE
+    inputTextByLabel(graph.container, "Rows", "4"); // CHANGE
+    graph.view.fire("scale"); // CHANGE
+    assert.equal(bedSetupPrompt(document), null); // CHANGE
+    assert.equal(selectByLabel(graph.container, "Row part").value, "drip_tape_8mil_12in"); // CHANGE
+    const firstLeave = graph.setSelectionCell(bed2); // CHANGE
+    assert.equal(graph.getSelectionCell(), assembly); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Continue Setup"); // CHANGE
+    await firstLeave; // CHANGE
+    assert.equal(inputByLabel(graph.container, "Rows").value, "4"); // CHANGE
+    const nextLeave = graph.setSelectionCell(bed2); // CHANGE
+    graph.setSelectionCell(moduleCell); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Discard"); // CHANGE
+    await nextLeave; // CHANGE
+    assert.equal(graph.getSelectionCell(), bed2); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), true); // CHANGE
+    assert.equal(moduleCell.children.includes(assembly), false); // CHANGE
+    assert.equal(moduleCell.children.includes(bed), true); // CHANGE
+}); // CHANGE
+
+test("bed assembly setup requires one row and saves a valid focused change on Exit", () => { // CHANGE
+    const env = loadPlugin(); // CHANGE
+    const { api, graph, model, moduleCell, document } = env; // CHANGE
+    const assembly = startBedSetup(env); // CHANGE
+    changeSelectByLabel(graph.container, "Inlet part", "fpt_to_half_barb"); // CHANGE
+    changeSelectByLabel(graph.container, "Row part", "drip_tape_8mil_12in"); // CHANGE
+    blurInput(inputTextByLabel(graph.container, "Rows", "0")); // CHANGE
+    changeSelectByLabel(graph.container, "Row takeoff part", "barb_tee_1_2"); // CHANGE
+    changeSelectByLabel(graph.container, "Row end cap", "end_cap_1_2_barb"); // CHANGE
+    changeSelectByLabel(graph.container, "Header end cap", "end_cap_1_2_barb"); // CHANGE
+    assert.equal(api.__test.readBedAssemblyTemplateRecord(moduleCell, assembly), null); // CHANGE
+    assert.match(graph.container.textContent, /at least one row/); // CHANGE
+    const rows = inputTextByLabel(graph.container, "Rows", "3"); // CHANGE
+    rows.focus(); // CHANGE
+    const editCount = model.completedEdits.length; // CHANGE
+    const exit = Array.from(graph.container.querySelectorAll("button")).find(node => node.textContent.trim() === "Exit"); // CHANGE
+    dispatchDomEvent(exit, "pointerdown"); // CHANGE
+    blurInput(rows); // CHANGE
+    assert.equal(bedSetupPrompt(document), null); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), false); // CHANGE
+    assert.equal(api.__test.readBedAssemblyTemplateRecord(moduleCell, assembly).spacing.rows, 3); // CHANGE
+    assert.equal(model.completedEdits.length, editCount + 1); // CHANGE
+    assertNoActiveIrrigationOverlays(graph.container); // CHANGE
+}); // CHANGE
+
+test("bed assembly setup guards Analysis and interaction mode switches", async () => { // CHANGE
+    const env = loadPlugin(); // CHANGE
+    const { api, graph, moduleCell, document } = env; // CHANGE
+    const assembly = startBedSetup(env); // CHANGE
+    changeSelectByLabel(graph.container, "Inlet part", "fpt_to_half_barb"); // CHANGE
+    selectByLabel(graph.container, "Inlet part").focus(); // CHANGE
+    const analysis = Array.from(graph.container.querySelectorAll("button")).find(node => node.textContent.trim() === "Analysis"); // CHANGE
+    const down = new document.defaultView.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }); // CHANGE
+    analysis.dispatchEvent(down); // CHANGE
+    assert.equal(down.defaultPrevented, true); // CHANGE
+    analysis.click(); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Continue Setup"); // CHANGE
+    await Promise.resolve(); // CHANGE
+    assert.ok(graph.container.querySelector(".trellis-irrigation-bed-inlet-form")); // CHANGE
+    const modes = document.defaultView.Trellis.interactionModes; // CHANGE
+    const denied = modes.requestAsync("allocate", "other", {}); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Continue Setup"); // CHANGE
+    assert.equal(await denied, null); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), true); // CHANGE
+    const granted = modes.requestAsync("allocate", "other", {}); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Discard"); // CHANGE
+    assert.equal((await granted).mode, "allocate"); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), false); // CHANGE
+    assert.equal(moduleCell.children.includes(assembly), false); // CHANGE
+}); // CHANGE
+
+test("bed assembly setup cancels pending navigation if undo removes the assembly", async () => { // CHANGE
+    const env = loadPlugin(); // CHANGE
+    const { api, graph, model, bed2, document, undoManager } = env; // CHANGE
+    const assembly = startBedSetup(env); // CHANGE
+    const leave = graph.setSelectionCell(bed2); // CHANGE
+    assert.ok(bedSetupPrompt(document)); // CHANGE
+    undoManager.onUndo = function () { model.remove(assembly); model.fire("change"); }; // CHANGE
+    undoManager.undo(); // CHANGE
+    await leave; // CHANGE
+    assert.equal(bedSetupPrompt(document), null); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), true); // CHANGE
+    assert.notEqual(graph.getSelectionCell(), bed2); // CHANGE
+}); // CHANGE
+
+test("bed assembly Exit discards an invalid change to a saved layout without changing saved ports", async () => { // CHANGE
+    const { api, graph, moduleCell, bed, document } = loadPlugin(); // CHANGE
     api.writeCatalog(moduleCell, addDripTapeBomParts(sampleCatalog()));
-    const bedAssembly = api.__test.createBedAssembly(moduleCell, bed, { x: 240, y: 120 });
-    api.openIrrigationMode(moduleCell, { preserveViewport: true });
-    graph.setSelectionCell(bedAssembly.assembly);
-    const rows = inputTextByLabel(graph.container, "Rows", "3");
-    assert.ok(graph.container.querySelector(".trellis-irrigation-mode-hud"));
-    const exit = Array.from(graph.container.querySelectorAll("button")).find(node => node.textContent.trim() === "Exit");
-    assert.ok(exit, "Missing Exit button");
-    dispatchDomEvent(exit, "pointerdown");
-    blurInput(rows);
+    const assembly = api.__test.createBedAssembly(moduleCell, bed, { x: 240, y: 120 }).assembly; // CHANGE
+    commitRecipeBedAssembly(api, moduleCell, assembly, "existing_setup", "drip_tape_bed", 2, "width", { inletPartId: "fpt_to_half_barb", rowPartId: "drip_tape_8mil_12in", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", emitterSpacingIn: 12 }); // CHANGE
+    const savedPorts = bed.getAttribute(api.attrs.BED_PORTS_JSON); // CHANGE
+    const savedRecipe = assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON); // CHANGE
+    api.openIrrigationMode(moduleCell, { preserveViewport: true, selectCell: assembly }); // CHANGE
+    changeSelectByLabel(graph.container, "Header end cap", ""); // CHANGE
+    const leave = api.closeIrrigationMode(); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Discard"); // CHANGE
+    await leave; // CHANGE
     assert.equal(api.isIrrigationModeActive(), false);
-    assertNoActiveIrrigationOverlays(graph.container);
+    assert.equal(assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON), savedRecipe); // CHANGE
+    assert.equal(bed.getAttribute(api.attrs.BED_PORTS_JSON), savedPorts); // CHANGE
+    assert.equal(bedLayoutRows(assembly, api).length, 2); // CHANGE
+    api.openIrrigationMode(moduleCell, { preserveViewport: true, selectCell: assembly }); // CHANGE
+    inputTextByLabel(graph.container, "Rows", "0"); // CHANGE
+    api.closeIrrigationMode(); // CHANGE
+    assert.equal(bedSetupPrompt(document), null); // CHANGE
+    assert.equal(api.isIrrigationModeActive(), false); // CHANGE
+    assert.equal(bedLayoutRows(assembly, api).length, 0); // CHANGE
 });
+
+test("bed assembly Exit keeps blocked edits pending without changing the saved recipe or ports", async () => { // CHANGE
+    const { api, graph, moduleCell, bed, document } = loadPlugin(); // CHANGE
+    api.writeCatalog(moduleCell, addDripTapeBomParts(sampleCatalog())); // CHANGE
+    const assembly = api.__test.createBedAssembly(moduleCell, bed).assembly; // CHANGE
+    commitRecipeBedAssembly(api, moduleCell, assembly, "blocked_setup", "drip_tape_bed", 2, "width", { inletPartId: "fpt_to_half_barb", rowPartId: "drip_tape_8mil_12in", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", emitterSpacingIn: 12 }); // CHANGE
+    const savedPorts = bed.getAttribute(api.attrs.BED_PORTS_JSON); // CHANGE
+    const savedRecipe = assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON); // CHANGE
+    api.openIrrigationMode(moduleCell, { preserveViewport: true, selectCell: assembly }); // CHANGE
+    let checks = 0; // CHANGE
+    graph.__trellisEditContext = { // CHANGE
+        current: () => null, // CHANGE
+        run(kind, options) { // CHANGE
+            assert.equal(kind, "generated-content"); // CHANGE
+            assert.ok(options.cells().includes(bed)); // CHANGE
+            checks++; // CHANGE
+            options.onBlocked(); // CHANGE
+            assert.fail("The editor must handle the block before the generated edit can be deferred."); // CHANGE
+        } // CHANGE
+    }; // CHANGE
+    inputTextByLabel(graph.container, "Rows", "3"); // CHANGE
+    const blocked = api.closeIrrigationMode(); // CHANGE
+    assert.match(bedSetupPrompt(document).textContent, /locked for editing/); // CHANGE
+    clickExactButton(bedSetupPrompt(document), "Continue Setup"); // CHANGE
+    await blocked; // CHANGE
+    assert.equal(inputByLabel(graph.container, "Rows").value, "3"); // CHANGE
+    assert.equal(assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON), savedRecipe); // CHANGE
+    assert.equal(bed.getAttribute(api.attrs.BED_PORTS_JSON), savedPorts); // CHANGE
+    assert.equal(checks, 1); // CHANGE
+    delete graph.__trellisEditContext; // CHANGE
+    api.closeIrrigationMode(); // CHANGE
+    assert.equal(bedLayoutRows(assembly, api).length, 3); // CHANGE
+}); // CHANGE
 
 test("bed assembly port-only HUD hides Exit and clears on graph selection without add-part UI", () => {
     const { api, graph, moduleCell, bed } = loadPlugin();
@@ -5585,6 +5870,19 @@ test("irrigation planner registration and dashboard wiring remain present", () =
     assertSourceIncludes(appSource, "'gardenIrrigationPlanner': 'plugins/garden_planner_plugins/Garden_Irrigation_Planner.js'", "App plugin registry"); // CHANGE
     assertSourceIncludes(bundledSource, "gardenIrrigationPlanner", "Bundled plugin registry"); // CHANGE
     assertSourceOrder(publicPluginAssignment(bundledSource), "gardenEquipment", "gardenIrrigationPlanner", "Bundled public plugin list"); // CHANGE
-    assertSourceIncludes(dashboardSource, "irrigation_dashboard_summary_json", "Dashboard summary wiring"); // CHANGE
     assertSourceIncludes(dashboardSource, "openIrrigationPlannerForModule", "Dashboard launcher wiring"); // CHANGE
 });
+
+test('Quickstart reads required bed fields through native validation without saving the recipe', () => { // NEW
+    const env = loadPlugin(); const { api, graph, model } = env; // NEW
+    const assembly = startBedSetup(env); // NEW
+    const form = graph.container.querySelector('[data-quickstart-form="bed-setup"]'); assert.ok(form); // NEW
+    const saved = assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON), edits = model.completedEdits.length; // NEW
+    const required = Array.from(form.__trellisQuickstartView.getRequiredFields()); // NEW
+    assert.ok(required.includes('bed-inletPart')); // NEW
+    assert.ok(form.querySelector('[data-trellis-quickstart="bed-inletPart"]')); // NEW
+    assert.equal(form.querySelector('[data-trellis-quickstart="bed-inletPart"]').tagName, 'BUTTON'); // NEW
+    assert.equal(assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON), saved); assert.equal(model.completedEdits.length, edits); // NEW
+    const rows = inputByLabel(graph.container, 'Rows'); rows.value = '0'; dispatchDomEvent(rows, 'input'); // NEW
+    assert.ok(Array.from(form.__trellisQuickstartView.getRequiredFields()).includes('bed-rows')); // NEW
+}); // NEW

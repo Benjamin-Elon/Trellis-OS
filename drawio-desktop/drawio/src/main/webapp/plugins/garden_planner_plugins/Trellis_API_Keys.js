@@ -34,20 +34,27 @@ Draw.loadPlugin(function (ui) {
             if (current !== view) return;
             snapshot = result;
             profile.textContent = 'Profile: ' + result.username;
-            for (const [provider, row] of Object.entries(rows)) row.status.textContent = result.providers[provider] === 'configured' ? 'Configured' : result.providers[provider] === 'missing' ? 'Missing' : 'Storage error — remove and replace';
+            for (const [provider, row] of Object.entries(rows)) { // CHANGE
+                const state = result.providers[provider]; // CHANGE
+                row.status.style.color = state === 'configured' || state === 'missing' ? '' : 'var(--trellis-red,#b91c1c)'; // CHANGE
+                row.status.textContent = state === 'configured' ? 'Configured' : state === 'missing' ? 'Missing' : 'Storage error — remove and replace'; // CHANGE
+            } // CHANGE
         }
         async function change(method, provider, input) {
             if (busy || !snapshot || current !== view) return;
             busy = true;
             const payload = { provider, sessionToken: snapshot.sessionToken };
             if (method === 'save') payload.value = input.value;
-            view.clear(); enable(); message.textContent = '';
+            view.clear(); enable(); message.style.color = ''; message.textContent = ''; // CHANGE
             try {
                 const result = await bridge[method](payload);
                 if (current !== view) return;
                 render(result); message.textContent = method === 'save' ? 'Key saved.' : 'Key removed.';
             } catch (_) {
-                if (current === view) message.textContent = 'Key change failed. Check your profile session and secure storage, then reopen this dialog.';
+                if (current === view) { // CHANGE
+                    message.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE
+                    message.textContent = 'Key change failed. Check your profile session and secure storage, then reopen this dialog.'; // CHANGE
+                } // CHANGE
             } finally { delete payload.value; busy = false; if (current === view) enable(); }
         }
         for (const [provider, label] of [['openai', 'OpenAI'], ['fdc', 'FoodData Central']]) {

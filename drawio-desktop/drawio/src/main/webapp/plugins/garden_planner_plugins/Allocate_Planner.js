@@ -2201,11 +2201,12 @@ Draw.loadPlugin(function (ui) {
                 } else { state.draft = null; state.targetFailure = state.noticeMessage; renderHud(state); renderTimelinePreview(state); } // CHANGE
                 const feedback = result.ok ? result.plantCount + ' plants · ' + formatKg(result.demandServedKg) + ' demand served' + (result.partialPlanting ? ' · Partial: bed capacity reached' : '') + (result.offsetNotice ? '\n' + result.offsetNotice : '') + (result.coverageChanges?.length ? '\n' + result.coverageChanges.join('\n') : '') : state.noticeMessage; // CHANGE
                 const neighborCounts = result.ok && state.companionMode ? (preview?.rows || []).filter(row => !row.proposed).map(row => (row.label || row.cellId) + ': ' + row.groupPreview.committedCount + ' → ' + row.groupPreview.actual + ' plants').join('\n') : ''; // CHANGE
-                state.spacingEditorHandle?.setStatus(feedback + (neighborCounts ? '\n' + neighborCounts : '')); // CHANGE: live feedback includes the saved companion's count consequence too.
+                const tone = !result.ok ? 'error' : result.partialPlanting || result.offsetNotice ? 'warning' : undefined; // CHANGE
+                state.spacingEditorHandle?.setStatus(feedback + (neighborCounts ? '\n' + neighborCounts : ''), tone); // CHANGE: live feedback includes the saved companion's count consequence too.
             } catch (error) { // CHANGE
                 if (!isCurrent()) return; // CHANGE
                 state.spacingPending = false; state.spacingValid = false; state.noticeMessage = error.message || 'Unable to fit spacing.'; // CHANGE
-                state.spacingEditorHandle?.setStatus(state.noticeMessage); clearGhost(state); renderHud(state); renderTimelinePreview(state); // CHANGE
+                state.spacingEditorHandle?.setStatus(state.noticeMessage, 'error'); clearGhost(state); renderHud(state); renderTimelinePreview(state); // CHANGE
             } // CHANGE
         } // CHANGE
 

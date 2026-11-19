@@ -22,8 +22,9 @@ All capabilities must be implemented and enabled together in an unpublished cand
 then independently qualified against those exact sources before distribution. <!-- CHANGE -->
 Old community journals are retained without ordinary replay. <!-- CHANGE -->
 
-Authorized coordinators are trusted checkpoint attestors, including future owner,
-gardener and opted-in community backup coordinators. Checkpoint loading verifies
+Authorized coordinators are trusted checkpoint attestors. This includes project admins,
+garden owners, appointees with qualifying personal garden grants, and approved community
+backup devices. Checkpoint loading verifies <!-- CHANGE -->
 the externally pinned signer, authorized epoch, covered position, current object
 versions, attribution, holds, membership and structural consistency. It does not
 independently reconstruct checkpoint-covered authorizations. A compromised
@@ -275,11 +276,22 @@ both the correction and a regression guard for that condition. <!-- CHANGE -->
 
 ## Remaining acceptance boundaries
 
-Future work must preserve the agreed coordinator preference order: admin,
-owner of any garden, gardener in any garden, then an opted-in community backup. Community backup <!-- CHANGE -->
-follows the trusted community coordinator role without granting human editing
-permissions. Automatic takeover permits exceptional divergent branches; it does
-not promise global finality during partitions.
+The coordinator preference order is project admin, owner of any garden, approved
+device associated with a qualifying personal grant, then an approved community backup.
+A personal Coordinator grant on a whole garden qualifies automatically. A Gardener grant
+qualifies only with **Allow this person’s computer to coordinate collaboration** enabled.
+Garden owners and project admins control these grants. Team access, inherited access,
+and grants on beds and boards do not confer device eligibility. If a device loses
+eligibility, the existing handoff or takeover path finds a successor when available. <!-- CHANGE -->
+
+The invitation and eligibility policies require collaboration contract revision 2.
+Use matching builds and fresh shares for qualification. Existing files and private
+recovery data are retained. Earlier registrations remain local and previous Gardener
+grants do not gain an opt-in automatically. <!-- CHANGE -->
+
+Community backup follows the trusted community coordinator role. Editing permissions
+remain tied to the person's project account. Automatic takeover permits exceptional
+divergent branches during partitions. <!-- CHANGE -->
 
 Unavailable scopes become read-only while retaining existing work. Graceful Quit
 must attempt handoff first, then offer **Quit anyway** or **Keep running in the

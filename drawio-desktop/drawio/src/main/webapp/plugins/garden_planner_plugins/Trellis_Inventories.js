@@ -29,7 +29,7 @@
             } // NEW
         }); // NEW
         footer.append(button('Close', close)); dialog.append(heading, body, status, footer); overlay.append(dialog); document.body.append(overlay); footer.firstChild.focus(); // NEW
-        return { body, footer, status, close, destroy, onClose: fn => disposers.push(fn), dirty: fn => { dirty = fn; }, async run(action) { if (busy) return; busy = true; status.textContent = ''; try { return await action(); } catch (error) { status.textContent = error.message; } finally { busy = false; } } }; // NEW
+        return { body, footer, status, close, destroy, onClose: fn => disposers.push(fn), dirty: fn => { dirty = fn; }, async run(action) { if (busy) return; busy = true; status.textContent = ''; status.style.color = ''; try { return await action(); } catch (error) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } finally { busy = false; } } }; // NEW
     } // NEW
     function input(value, change, type = 'text') { // NEW
         const node = element('input'); node.type = type; node.value = value ?? ''; node.defaultValue = node.value; node.style.width = type === 'number' ? '100px' : '150px'; node.style.maxWidth = '100%'; node.addEventListener('input', () => node.setCustomValidity('')); node.addEventListener('change', () => { try { change(node.value); } catch (error) { node.setCustomValidity(error.message); node.reportValidity(); } }); return node; // NEW
@@ -104,7 +104,7 @@
         const source = await provider(options); if (!source) return; // NEW
         const snapshot = await source.read(), view = modal('Seeds inventory', options), items = JSON.parse(JSON.stringify(snapshot.seeds.items)), choices = cropChoices(snapshot.references); // CHANGE
         let baseline = JSON.stringify(items); view.dirty(() => baseline !== JSON.stringify(items) || [...view.body.querySelectorAll('input')].some(node => node.value !== node.defaultValue)); // NEW
-        const warnings = element('div'); warnings.setAttribute('aria-live', 'polite'); view.body.append(warnings); // CHANGE: recompute warnings alongside the editable stock view.
+        const warnings = element('div'); warnings.style.color = 'var(--trellis-warning,#92400e)'; warnings.setAttribute('aria-live', 'polite'); view.body.append(warnings); // CHANGE: recompute warnings alongside the editable stock view.
         view.body.append(element('p', 'Balances are current stock. Gram and packet conversions are estimates. Published sowing needs and accepted trades reduce available surplus.')); // NEW
         const table = element('table'); table.style.cssText = 'width:100%;min-width:630px;border-collapse:collapse;text-align:left;'; const body = element('tbody'); // NEW
         const header = element('tr'); for (const name of ['Crop / variety', 'Unit', 'Seeds per unit', 'Stock', 'Seeds', 'Protected', 'Reserved', 'Available']) { const th = element('th', name); th.scope = 'col'; th.style.cssText = 'padding:8px 8px 8px 0;border-bottom:1px solid var(--trellis-surface-border,#ddd);white-space:nowrap;'; header.append(th); } // NEW
@@ -118,7 +118,7 @@
                 const row = element('tr'), entry = availability.find(entry => S.key(entry) === S.key(item)), name = choices.find(choice => S.key(choice) === S.key(item))?.label || item.label || S.key(item); // NEW
                 row.append(element('td', name)); // NEW
                 const unit = select([{ id: 'seed', label: 'Seeds' }, { id: 'g', label: 'Grams' }, { id: 'packet', label: 'Packets' }], item.unit, value => { item.unit = value; item.seedsPerUnit = value === 'seed' ? 1 : item.seedsPerUnit || 1; render(); }); // NEW
-                const conversion = input(item.seedsPerUnit, value => { if (!(Number(value) > 0)) { view.status.textContent = 'Enter a positive estimated seed count per unit.'; return; } item.seedsPerUnit = Number(value); render(); }, 'number'); conversion.required = true; conversion.min = '0.000001'; conversion.step = 'any'; conversion.disabled = item.unit === 'seed'; // NEW
+                const conversion = input(item.seedsPerUnit, value => { if (!(Number(value) > 0)) { view.status.style.color = 'var(--trellis-red,#b91c1c)'; view.status.textContent = 'Enter a positive estimated seed count per unit.'; return; } item.seedsPerUnit = Number(value); render(); }, 'number'); conversion.required = true; conversion.min = '0.000001'; conversion.step = 'any'; conversion.disabled = item.unit === 'seed'; // NEW
                 const quantity = input(item.seeds / item.seedsPerUnit, value => { const number = Number(value); if (!Number.isFinite(number)) return; item.seeds = Math.sign(number) * S.counts(Math.abs(number), item); render(); }, 'number'); quantity.required = true; quantity.step = 'any'; // NEW
                 for (const [name, control] of Object.entries({ unit, conversion, quantity })) { control.dataset.seedRecoveryKey = S.key(item); control.dataset.seedRecoveryField = name; } // NEW
                 for (const control of [unit, conversion, quantity]) { if (!snapshot.canEdit) control.disabled = true; const cell = element('td'); cell.append(control); row.append(cell); } // NEW
@@ -298,7 +298,7 @@
         const view = modal('The Grand Exchange', options), tabs = element('div'), content = element('div'); view.body.append(tabs, content); // CHANGE
         if (!root.trellisExchange) { content.append(element('p', 'The Exchange service is unavailable in this build.')); return; } // NEW
         const status = checkedStatus || await root.trellisExchange.status(); // CHANGE: direct callers retain the existing status check.
-        view.status.textContent = status.qualified ? '' : status.reason; // NEW
+        view.status.style.color = status.qualified ? '' : 'var(--trellis-red,#b91c1c)'; view.status.textContent = status.qualified ? '' : status.reason; // NEW
         content.append(element('p', status.currency ? 'Your display currency: ' + status.currency : 'Choose your city and confirm a currency before publishing priced records.')); // NEW
         for (const name of ['Seed Library', 'CSA', 'Activity']) tabs.append(button(name, () => view.run(async () => { // NEW
             content.replaceChildren(); content.append(element('h3', name)); // NEW

@@ -9,6 +9,7 @@ import { cityRecord, projectSummary } from './trellis-project-summary.js'; // NE
 import { createCommunityCoordinator } from './trellis-community-coordinator.js'; // NEW
 import { verifyCommunityEvidence, verifyCommunityAuthority } from './trellis-community-current-state.js'; // CHANGE
 import { managesCommunityScope as manages } from './trellis-community-access.js'; // CHANGE
+import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // CHANGE
 import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
 const cryptoProtocol = globalThis.TrellisIdentityProtocol; // NEW
@@ -81,7 +82,14 @@ export function createCommunityTransport(context) { // NEW
         const proof = await optional(path.join(area(canvas), 'evidence.json')); // NEW
         const bootstrap = (await collaborationStore(canvas).snapshot()).community?.bootstrap || null; // CHANGE
         const user = input.identityId ? linked(state, input.identityId) : null; // NEW
-        return { proof, bootstrap, canAdminister: !!user?.admin, scopes: user ? scopeCells(state).filter(c => manages(state, user, c)).map(c => ({ id: c.id, pageId: c.node.ownerDocument.documentElement === state.document.pages[0].doc.documentElement ? state.document.pages[0].container?.getAttribute('id') || '' : state.document.pages.find(p => p.doc === c.node.ownerDocument)?.container?.getAttribute('id') || '', label: c.node.getAttribute('label') || c.node.getAttribute('name') || c.id })) : [] }; // NEW
+        const policy = user && permissionSnapshot(state); // CHANGE
+        const scopes = user ? scopeCells(state).filter(cell => manages(state, user, cell)).map(cell => { // CHANGE
+            const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // CHANGE
+            const key = JSON.stringify([pageId, cell.id]); // CHANGE
+            const canGrantCoordinator = !permissions.wholeGarden(policy.cells[key]) || permissions.canManageCoordination(policy, user.id, key, Date.now()); // CHANGE
+            return { id: cell.id, pageId, label: cell.node.getAttribute('label') || cell.node.getAttribute('name') || cell.id, canGrantCoordinator }; // CHANGE
+        }) : []; // CHANGE
+        return { proof, bootstrap, canAdminister: !!user?.admin, scopes }; // CHANGE
     } // NEW
     async function command(input) { // NEW
         await initialize(); const canvas = context.known(input.shareId); // NEW

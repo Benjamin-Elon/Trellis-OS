@@ -9,7 +9,7 @@ const at = Date.parse('2026-06-01T12:00:00Z'); let sequence = 0; // NEW
 const context = (identityId = 'alice', overrides = {}) => ({ identityId, member: true, can: garden => E.sameGarden(garden, identityId === 'alice' ? source : receiving), operatorHasAccess: () => identityId === 'alice', operatorAuthorized: () => true, reservationsVerified: () => true, releaseVerified: () => true, inventoryReceiptVerified: () => true, capacityVerified: () => true, projectCsa: () => ({ sourceRevision: 'plan-1', supplyByDate: {} }), ...overrides }); // CHANGE: an arbitrary member is not the operator.
 const apply = (state, kind, data = {}, target, actor = context()) => E.apply(state, { id: 'operation-' + ++sequence, at, kind, data, ...(target ? { target } : {}) }, actor); // NEW
 const proposal = (id = 'trade', overrides = {}) => ({ id, parties: ['alice', 'bob'], lines: [{ from: source, to: receiving, cropRef: 'tomato', varietyRef: 'roma', seeds: 20 }], ...overrides }); // NEW
-const program = () => ({ id: 'season', garden: source, year: 2026, name: 'Garden CSA', operator: 'alice', capacity: 1, start: '2026-06-01', end: '2026-06-29', weekday: 1, currency: 'USD', sizes: [{ id: 'half', multiplier: 0.5, price: 12 }, { id: 'base', multiplier: 1, price: 20 }], components: [{ cropKey: 'lettuce', qty: 1, unit: 'plant' }], pickup: { location: 'Private address', start: '16:00', end: '18:00' } }); // NEW
+const program = () => ({ id: 'season', garden: source, year: 2026, name: 'Garden CSA', timeZone: 'America/Los_Angeles', operator: 'alice', capacity: 1, start: '2026-06-01', end: '2026-06-29', weekday: 1, currency: 'USD', sizes: [{ id: 'half', multiplier: 0.5, price: 12 }, { id: 'base', multiplier: 1, price: 20 }], components: [{ cropKey: 'lettuce', qty: 1, unit: 'plant' }], pickup: { location: 'Private address', start: '16:00', end: '18:00' } }); // NEW
 function acceptedTrade(overrides = {}) { // NEW
     let state = apply(E.empty(), 'trade.propose', proposal('trade', overrides)); // NEW
     state = apply(state, 'trade.accept', {}, 'trade', context('bob')); // NEW
@@ -148,9 +148,133 @@ test('members report collections, operators confirm, and completed distributions
     assert.deepEqual(state.programs.season.distributions['2026-06-01'], distribution); // CHANGE
     assert.throws(() => apply(state, 'csa.revise', { distributions: {} }, 'season'), /projection/); // CHANGE
 }); // NEW
-test('operator departure ends future pickups while retaining private settlement history', () => { // NEW
-    let state = acceptedShare(); state = apply(state, 'csa.end', {}, 'season', context('observer', { can: () => false, operatorDepartureVerified: () => true })); // NEW
+test('only the current owner ends future pickups while retaining community-independent settlement history', () => { // NEW
+    let state = acceptedShare(); assert.throws(() => apply(state, 'csa.end', {}, 'season', context('observer', { can: () => false, operatorDepartureVerified: () => true })), /CSA access denied/); state = apply(state, 'csa.end', {}, 'season', context('alice', { member: false })); // CHANGE
     assert.equal(state.programs.season.status, 'ended'); assert.equal(E.discovery(state).programs.length, 0); // NEW
     assert.throws(() => apply(state, 'csa.collect', { date: '2026-06-08' }, 'share', context('bob')), /No allocation/); // NEW
-    state = apply(state, 'message', { text: 'Please settle the outstanding contribution.' }, 'share', context('alice', { can: () => false, member: false, operatorHasAccess: () => false })); assert.equal(state.threads.share.length, 1); // NEW
+    assert.throws(() => apply(state, 'message', { text: 'Past operator has lost garden authority.' }, 'share', context('alice', { can: () => false, member: false, operatorHasAccess: () => false })), /access denied/); // CHANGE: retained obligations do not preserve a former owner's personal authority.
+    state = apply(state, 'message', { text: 'Please settle the outstanding contribution.' }, 'share', context('alice', { member: false })); assert.equal(state.threads.share.length, 1); // CHANGE
 }); // NEW
+
+test('CSA future-date checks use the confirmed pickup timezone across midnight and daylight saving', () => { // NEW
+    assert.equal(A.dayAt(Date.parse('2026-06-02T01:00:00Z'), 'America/Los_Angeles'), '2026-06-01'); // NEW
+    assert.equal(A.dayAt(Date.parse('2026-03-08T09:59:00Z'), 'America/Los_Angeles'), '2026-03-08'); // NEW
+    assert.equal(A.dayAt(Date.parse('2026-03-08T10:01:00Z'), 'America/Los_Angeles'), '2026-03-08'); // NEW
+    assert.throws(() => E.validateProgram({ ...program(), timeZone: 'Invalid/Place' }), /timezone/); // NEW
+    const state = acceptedShare(); // NEW
+    const changed = E.apply(state, { id: 'local-midnight', kind: 'csa.update', target: 'season', at: Date.parse('2026-06-02T01:00:00Z'), data: { effectiveDate: '2026-06-02', terms: { name: 'New terms' } } }, context()); // NEW
+    assert.equal(changed.programs.season.termChanges[0].effectiveDate, '2026-06-02'); // NEW
+}); // NEW
+
+test('only verified inventory coverage pauses or resumes a trade and a pause retains requested quantities', () => { // NEW
+    let state = acceptedTrade(); // NEW
+    assert.throws(() => apply(state, 'trade.coverage', { affectedLines: [0] }, 'trade'), /Verified/); // NEW
+    state = apply(state, 'trade.coverage', { affectedLines: [0] }, 'trade', context('alice', { coverageVerified: () => true })); // NEW
+    assert.equal(state.trades.trade.status, 'paused'); assert.equal(E.matches(state, { id: 'other', seeds: 20, garden: receiving, cropRef: 'tomato' }).remaining, 20); // NEW
+    assert.throws(() => apply(state, 'trade.handover', { line: 0 }, 'trade'), /accepted seed line/); // NEW
+    state = apply(state, 'trade.coverage', { affectedLines: [] }, 'trade', context('alice', { coverageVerified: () => true })); // NEW
+    assert.equal(state.trades.trade.status, 'accepted'); assert.equal(state.trades.trade.lines[0].seeds, 20); // NEW
+}); // NEW
+
+test('proposed amendments preserve original terms and reservations until both owners and local stock validate', () => { // CHANGE
+    let state = acceptedTrade(); const acceptedOrder = state.trades.trade.acceptedOrder; // CHANGE
+    state = apply(state, 'trade.coverage', { affectedLines: [0] }, 'trade', context('alice', { coverageVerified: () => true })); // CHANGE
+    const revised = { lines: [{ ...state.trades.trade.lines[0], seeds: 30 }] }; // CHANGE
+    state = apply(state, 'trade.amend', revised, 'trade', context('alice', { releaseVerified: () => false })); // CHANGE: proposing a revision never releases the original obligations.
+    const proposalId = state.trades.trade.amendment.id; assert.equal(state.trades.trade.status, 'paused'); assert.equal(state.trades.trade.lines[0].seeds, 20); // CHANGE
+    assert.deepEqual(state.trades.trade.approvals, ['alice', 'bob']); assert.equal(state.trades.trade.termHistory, undefined); // CHANGE
+    assert.throws(() => apply(state, 'trade.amend.commit', { proposalId }, 'trade', context('alice', { amendmentReservationsVerified: () => true })), /Both owners/); // CHANGE
+    state = apply(state, 'trade.amend.accept', { proposalId }, 'trade', context('bob')); assert.equal(state.trades.trade.lines[0].seeds, 20); // CHANGE
+    assert.throws(() => apply(state, 'trade.amend.commit', { proposalId }, 'trade'), /durable local reservations/); // CHANGE
+    state = apply(state, 'trade.amend.commit', { proposalId }, 'trade', context('alice', { amendmentReservationsVerified: () => true })); // CHANGE
+    assert.equal(state.trades.trade.status, 'accepted'); assert.equal(state.trades.trade.lines[0].seeds, 30); assert.equal(state.trades.trade.acceptedOrder, acceptedOrder); // CHANGE
+    assert.equal(state.trades.trade.termHistory[0].lines[0].seeds, 20); assert.equal(state.trades.trade.amendmentHistory[0].decision, 'accepted'); // CHANGE
+}); // CHANGE
+
+test('declining or withdrawing an amendment preserves the original agreement and records the decision', () => { // CHANGE
+    for (const kind of ['trade.amend.decline', 'trade.amend.withdraw']) { // CHANGE
+        let state = acceptedTrade(); state = apply(state, 'trade.amend', { lines: [{ ...state.trades.trade.lines[0], seeds: 30 }] }, 'trade'); const proposalId = state.trades.trade.amendment.id; // CHANGE
+        state = apply(state, kind, { proposalId }, 'trade', context(kind.endsWith('decline') ? 'bob' : 'alice')); // CHANGE
+        assert.equal(state.trades.trade.lines[0].seeds, 20); assert.equal(state.trades.trade.status, 'accepted'); assert.equal(state.trades.trade.amendment, undefined); assert.equal(state.trades.trade.amendmentHistory.length, 1); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('accepted handover intent serializes amendments and cancellation and requires an exact source outcome', () => { // CHANGE
+    let state = acceptedTrade(); state = apply(state, 'trade.amend', { lines: [{ ...state.trades.trade.lines[0], seeds: 30 }] }, 'trade'); // CHANGE
+    state = apply(state, 'trade.handover.intent', { line: 0, termsDigest: 'reviewed-terms' }, 'trade', context('alice', { termsVerified: () => true })); // CHANGE
+    const intentId = state.trades.trade.handoverIntent.id; assert.equal(state.trades.trade.lines[0].seeds, 20); assert.equal(state.trades.trade.amendmentHistory[0].decision, 'superseded-by-handover'); // CHANGE
+    assert.throws(() => apply(state, 'trade.cancel', {}, 'trade'), /pending/); assert.throws(() => apply(state, 'trade.amend', { lines: state.trades.trade.lines }, 'trade'), /pending handover/); // CHANGE
+    assert.throws(() => apply(state, 'trade.handover.abort', { intentId }, 'trade'), /exact source outcome/); // CHANGE
+    assert.throws(() => apply(state, 'trade.handover', { line: 0, intentId: 'another' }, 'trade'), /accepted handover intent/); // CHANGE
+    state = apply(state, 'trade.handover', { line: 0, intentId }, 'trade', context('alice', { requiresHandoverIntent: true })); // CHANGE
+    assert.deepEqual(state.trades.trade.handovers, [0]); assert.equal(state.trades.trade.handoverIntent, undefined); // CHANGE
+}); // CHANGE
+
+test('paused accepted trades continue counting against an outstanding seed request', () => { // NEW
+    let state = apply(E.empty(), 'want.publish', { id: 'want', garden: receiving, cropRef: 'tomato', seeds: 20 }, null, context('bob')); // NEW
+    state = apply(state, 'trade.propose', proposal('trade', { wantId: 'want' })); // NEW
+    state = apply(state, 'trade.accept', {}, 'trade', context('bob')); state = apply(state, 'trade.commit', {}, 'trade'); // NEW
+    state = apply(state, 'trade.coverage', { affectedLines: [0] }, 'trade', context('alice', { coverageVerified: () => true })); // NEW
+    assert.equal(E.matches(state, state.wants.want).remaining, 0); assert.equal(E.matches(state, state.wants.want).committed, 20); // NEW
+}); // NEW
+
+test('original participants lose trade history and command access when their garden authority is revoked', () => { // NEW
+    const state = acceptedTrade(), revoked = context('alice', { can: () => false, member: true }); // NEW
+    assert.throws(() => apply(state, 'message', { text: 'No longer permitted.' }, 'trade', revoked), /access denied/); // NEW
+    assert.throws(() => apply(state, 'trade.cancel', {}, 'trade', revoked), /access denied/i); // NEW
+    assert.throws(() => apply(state, 'trade.accept', {}, 'trade', revoked), /access denied/i); // NEW
+}); // NEW
+
+test('partial closure needs both current representatives and durable release, and preserves physical handovers', () => { // NEW
+    const lines = [proposal().lines[0], { from: receiving, to: source, cropRef: 'lettuce', seeds: 10 }]; // NEW
+    let state = acceptedTrade({ lines }); state = apply(state, 'trade.handover', { line: 0 }, 'trade'); // NEW
+    state = apply(state, 'trade.close.propose', {}, 'trade'); const proposalId = state.trades.trade.closure.id; // NEW
+    assert.deepEqual(state.trades.trade.closure.lines, [1]); // NEW
+    assert.throws(() => apply(state, 'trade.handover', { line: 1 }, 'trade', context('bob')), /closure/); // NEW
+    assert.throws(() => apply(state, 'trade.close.commit', {}, 'trade'), /Both sides/); // NEW
+    assert.throws(() => apply(state, 'trade.close.accept', { proposalId: 'old-proposal' }, 'trade', context('bob')), /changed/); // NEW
+    state = apply(state, 'trade.close.accept', { proposalId }, 'trade', context('bob')); // NEW
+    assert.throws(() => apply(state, 'trade.close.commit', {}, 'trade', context('alice', { releaseVerified: () => false })), /release/); // NEW
+    state = apply(state, 'trade.close.commit', {}, 'trade'); // NEW
+    assert.equal(state.trades.trade.status, 'closed-partial'); assert.deepEqual(state.trades.trade.closedLines, [1]); // NEW
+    const repeated = apply(state, 'trade.close.commit', {}, 'trade'); assert.equal(repeated.trades.trade.closedAt, state.trades.trade.closedAt); assert.equal(repeated.events.length, state.events.length); // NEW
+    assert.throws(() => apply(state, 'trade.close.accept', { proposalId, accept: false }, 'trade', context('bob')), /changed/); // NEW
+    state = apply(state, 'trade.receive', { line: 0 }, 'trade', context('bob')); // NEW
+    assert.equal(state.trades.trade.status, 'closed-partial'); assert.deepEqual(state.trades.trade.handovers, [0]); assert.deepEqual(state.trades.trade.receipts, [0]); // NEW
+    assert.throws(() => apply(state, 'trade.handover', { line: 1 }, 'trade', context('bob')), /No accepted/); // NEW
+}); // NEW
+
+test('either current side can decline a closure without changing seed terms or transfers', () => { // NEW
+    let state = acceptedTrade({ lines: [proposal().lines[0], { ...proposal().lines[0], seeds: 5 }] }); // NEW
+    state = apply(state, 'trade.handover', { line: 0 }, 'trade'); state = apply(state, 'trade.close.propose', {}, 'trade'); // NEW
+    state = apply(state, 'trade.close.accept', { proposalId: state.trades.trade.closure.id, accept: false }, 'trade', context('bob')); // NEW
+    assert.equal(state.trades.trade.closure, undefined); assert.equal(state.trades.trade.lines[1].seeds, 5); // NEW
+    assert.equal(apply(state, 'trade.handover', { line: 1 }, 'trade').trades.trade.handovers.length, 2); // NEW
+}); // NEW
+
+test('discovery allowlists advertised fields even when a caller supplies private fields and publicPickup', () => { // NEW
+    const offer = { id: 'offer', garden: source, cropRef: 'tomato', seeds: 50, area: 'North district', terms: { kind: 'sale', price: { amount: 5, currency: 'USD' }, negotiated: 'private' }, pickup: 'Secret address', publicPickup: true, privateNotes: 'Secret note' }; // NEW
+    let state = apply(E.empty(), 'offer.publish', offer); const publicOffer = E.discovery(state).offers[0]; // NEW
+    assert.deepEqual(publicOffer.terms, { kind: 'sale', price: { amount: 5, currency: 'USD' } }); assert.equal(publicOffer.area, 'North district'); // NEW
+    for (const field of ['pickup', 'publicPickup', 'privateNotes']) assert.equal(publicOffer[field], undefined); // NEW
+    state = apply(state, 'csa.publish', { ...program(), publicPickup: true }); assert.equal(E.discovery(state).programs[0].pickup, undefined); // NEW
+}); // NEW
+
+test('a current garden representative can renew approval of a paused trade without changing terms or acceptance order', () => { // NEW
+    let state = acceptedTrade(); state = apply(state, 'trade.coverage', { affectedLines: [0] }, 'trade', context('alice', { coverageVerified: () => true })); // NEW
+    const before = structuredClone(state.trades.trade); // NEW
+    state = apply(state, 'trade.accept', { party: 'alice' }, 'trade', context('delegate', { can: garden => E.sameGarden(garden, source), canRepresent: (_trade, party) => party === 'alice' })); // NEW
+    assert.equal(state.trades.trade.status, 'paused'); assert.equal(state.trades.trade.approvalActors.alice, 'delegate'); // NEW
+    assert.deepEqual(state.trades.trade.lines, before.lines); assert.equal(state.trades.trade.acceptedOrder, before.acceptedOrder); // NEW
+}); // NEW
+
+/** A transfer requires explicit review while preserving accepted enrollment and physical pickup history. */ // CHANGE
+test('the new garden owner reviews a CSA before managing it and a former operator has no authority', () => { // CHANGE
+    const original = acceptedShare(), nextOwner = context('new-owner', { can: garden => E.sameGarden(garden, source), operatorHasAccess: () => false }); // CHANGE
+    assert.throws(() => apply(original, 'csa.revise', {}, 'season', nextOwner), /access denied/); // CHANGE
+    const reviewed = apply(original, 'csa.review', {}, 'season', nextOwner); // CHANGE
+    assert.equal(reviewed.programs.season.operator, 'new-owner'); assert.deepEqual(reviewed.enrollments, original.enrollments); assert.deepEqual(reviewed.programs.season.completed, original.programs.season.completed); // CHANGE
+    assert.equal(reviewed.programs.season.operatorHistory[0].identityId, 'alice'); // CHANGE
+    assert.throws(() => apply(reviewed, 'csa.revise', {}, 'season', context('alice', { can: () => false, operatorHasAccess: () => true })), /access denied/); // CHANGE
+    assert.equal(apply(reviewed, 'csa.revise', {}, 'season', nextOwner).programs.season.operator, 'new-owner'); // CHANGE
+}); // CHANGE

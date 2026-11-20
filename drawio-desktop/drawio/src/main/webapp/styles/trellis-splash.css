@@ -77,6 +77,8 @@
 .trellis-home-open .trellis-home-list { max-height:330px; } /* NEW */
 .trellis-garden-loading { position:fixed;inset:0;z-index:2000000001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(27,39,29,.4);box-sizing:border-box;font:14px Arial,sans-serif;color:#253c2d; } /* NEW */
 .trellis-garden-loading[hidden] { display:none; } /* NEW */
+.trellis-garden-loading [hidden] { display:none!important; } /* NEW: shared button/progress display styles must honor starter and recovery visibility. */
+.trellis-garden-loading-starter { background:#fffdf6; } /* NEW: never expose an unfinished garden through the loading cover. */
 .trellis-garden-loading .trellis-home-panel { width:440px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.2); } /* NEW */
 .trellis-garden-loading h2 { margin:0 0 16px;font-size:20px; } /* NEW */
 .trellis-garden-loading ol { margin:0 0 16px;padding-left:24px;line-height:1.9; } /* NEW */

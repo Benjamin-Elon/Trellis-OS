@@ -21,25 +21,28 @@ app.whenReady().then(async () => { // NEW
         await run(String.raw` // NEW
             window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;window.ui={editor:{graph}}; // NEW
             window.Draw={loadPlugin:callback=>callback(ui)};window.alerts=[];window.alert=message=>alerts.push(message);window.confirm=()=>false; // NEW
-            const value=mxUtils.createXmlDocument().createElement('object');value.setAttribute('garden_module','1');value.setAttribute('label','Kitchen garden'); // NEW
+            const value=mxUtils.createXmlDocument().createElement('object');value.setAttribute('garden_module','1');value.setAttribute('label','Kitchen garden');value.setAttribute('trellis_owner_user_id','owner'); // CHANGE
+            graph.__trellisUsers={isEnabled:()=>true,getCurrentUser:()=>({id:'owner'})}; // CHANGE // NEW
             window.garden=graph.insertVertex(null,'garden',value,20,20,900,500,''); // NEW
         `); // NEW
-        for (const filename of ['js/trellis-reference-core.js', 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
+        for (const filename of ['js/trellis-reference-core.js', 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
         await run(String.raw` // NEW
+            window.fixtureSetup=(async()=>{ // CHANGE
             window.fixtureCounter=0;window.references=TrellisReferenceCore.capture({schema:{Plants:{columns:[{name:'plant_id',type:'INTEGER',pk:1},{name:'plant_name',type:'TEXT',pk:0}],pk:['plant_id'],foreignKeys:[]}},tables:{Plants:[{plant_id:1,plant_name:'Tomato'}]}},null,{},()=> 'fixture-'+ ++fixtureCounter); // NEW
             window.cropRef=Object.keys(references.bindings)[0];garden.value.setAttribute('trellis_references_json',JSON.stringify(references)); // NEW
-            garden.value.setAttribute('trellis_seeds_json',JSON.stringify(TrellisSeedsCore.normalize({version:1,initialized:true,items:[{cropRef,seeds:100}]}))); // NEW
-            garden.value.setAttribute('plan_year_json',JSON.stringify({2026:{year:2026,crops:[{cropRef,seedsReq:40}]}})); // NEW
+            window.workspace=await TrellisOwnerWorkspace.open(ui,garden); await workspace.save({kind:'seeds.save',items:[{cropRef,seeds:100,unit:'seed',seedsPerUnit:1}]}); // CHANGE // NEW
+            await workspace.save({kind:'plan.publish',year:2026,plan:{year:2026,crops:[{cropRef,seedsReq:40}]}}); // CHANGE // NEW
             document.getElementById('plan').focus(); // NEW
             TrellisInventories.showMenu(document.getElementById('inventory'),{ui,garden}); // NEW
-            [...document.querySelector('[role=menu]').querySelectorAll('button')].find(button=>button.textContent==='Seeds').click(); // NEW
+            [...document.querySelector('[role=menu]').querySelectorAll('button')].find(button=>button.textContent==='Seeds').click();
+            })(); void 0; // CHANGE // NEW
         `); // NEW
-        await delay(100); assert.equal(await run('!!document.querySelector("[role=dialog]")'), true); // NEW
+        await run('fixtureSetup'); await delay(100); assert.equal(await run('!!document.querySelector("[role=dialog]")'), true); // CHANGE // NEW
         await run(`window.quantity=document.querySelectorAll('tbody tr input')[1];quantity.focus();quantity.select();void 0;`); // NEW
         await win.webContents.insertText('75'); // NEW
         assert.equal(await run('document.activeElement===quantity'), true); // NEW
         await run(`quantity.dispatchEvent(new Event('change'));[...document.querySelectorAll('button')].find(button=>button.textContent==='Save').click();void 0;`); await delay(100); // NEW
-        assert.equal(await run('JSON.parse(garden.value.getAttribute("trellis_seeds_json")).items[0].seeds'), 75); // NEW
+        assert.equal(await run('graph.__trellisOwnerWorkspace.snapshot.seeds.items[0].seeds'), 75); // NEW
         assert.equal(await run('document.getElementById("plan").value'), 'Unsaved Year Planner draft'); // NEW
         await capture('inventory-desktop'); win.setSize(780, 780); await delay(100); await capture('inventory-compact'); // NEW
         const layout = await run(`(()=>{const dialog=document.querySelector('[role=dialog]'),rect=dialog.getBoundingClientRect();return {viewport:innerWidth,left:rect.left,right:rect.right,width:rect.width,close:[...dialog.querySelectorAll('button')].find(button=>button.textContent==='Close').getBoundingClientRect().right};})()`); // NEW
@@ -48,7 +51,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('document.activeElement.id'), 'inventory'); // NEW: return to the launcher after its popup is removed. // NEW
         await run(String.raw` // NEW
             window.homeCalls=[];window.gardenRef={diagramId:'project',pageId:'page',gardenId:'garden'}; // NEW
-            window.trellisInventories={list:async()=>({gardens:[{...gardenRef,name:'Kitchen garden'}]}),read:async()=>({garden:gardenRef,seeds:JSON.parse(garden.value.getAttribute('trellis_seeds_json')),plans:JSON.parse(garden.value.getAttribute('plan_year_json')),references,canEdit:true}),saveSeeds:async input=>{homeCalls.push(input);garden.value.setAttribute('trellis_seeds_json',JSON.stringify({...input.base,items:input.items}));}}; // NEW
+            window.trellisInventories={list:async()=>({gardens:[{...gardenRef,name:'Kitchen garden'}]}),read:async()=>({garden:gardenRef,...graph.__trellisOwnerWorkspace.snapshot,references,canEdit:true}),saveSeeds:async input=>{homeCalls.push(input);await graph.__trellisOwnerWorkspace.save({kind:'seeds.save',items:input.items});}}; // NEW
             TrellisInventories.openSeeds(); // NEW
         `); await delay(100); // NEW
         assert.equal(await run(`document.querySelectorAll('tbody tr input')[1].value`), '75'); // NEW

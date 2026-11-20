@@ -4347,7 +4347,7 @@ test("invalid enabled CSA auto-expands CSA and Plan Check", async t => {
     const csaStrip = findCsaStrip(harness.document);
     assert.ok(csaStrip);
     assert.equal(csaStrip.getAttribute("aria-expanded"), "true");
-    assert.match(csaStrip.textContent, /Boxes\/week\s*0/);
+    assert.match(csaStrip.textContent, /Base shares per pickup\s*0/); // CHANGE: recurring pickup calendars use the approved cadence-neutral label.
     assert.ok(Array.from(csaStrip.parentElement.querySelectorAll("button")).find(button => button.textContent === "Manage packages")); // CHANGE
     assert.equal(findStripHeader(harness.document, "plan-check").getAttribute("aria-expanded"), "true");
     assert.match(harness.document.body.textContent, /CSA enabled but boxes\/week is not set/);
@@ -4373,7 +4373,7 @@ test("CSA summary updates as controls and components change", async t => {
     await addFirstTransferPackage(harness, Array.from(csaBox.querySelectorAll("button")).find(button => button.textContent === "Manage packages")); // CHANGE
 
     csaStrip = findCsaStrip(harness.document);
-    assert.match(csaStrip.textContent, /Boxes\/week\s*25/);
+    assert.match(csaStrip.textContent, /Base shares per pickup\s*25/); // CHANGE
     assert.match(csaStrip.textContent, /Jun 01[-–]Sep 30/);
     assert.match(csaStrip.textContent, /Components\s*1/);
 
@@ -4474,7 +4474,8 @@ test("CSA date controls reject reversed ranges and retain harvest-window clampin
     assert.equal(dates[2].value, "2026-09-20");
     assert.equal(dates[3].value, "2026-09-30");
     assert.match(harness.document.body.textContent, /CSA component start date cannot be after end date/);
-    assert.doesNotMatch(harness.document.querySelector(".yp-plan-check-summary").textContent, /Target\s*0\.0 kg/);
+    assert.equal(session.plan.csa.start, "2026-07-01"); assert.equal(session.plan.csa.end, "2026-08-01"); // NEW
+    assert.match(harness.document.querySelector(".yp-plan-check-summary").textContent, /Target\s*0\.0 kg/); // CHANGE: the September component falls after the final eligible pickup; harvest clamping cannot create off-calendar demand.
 });
 
 test("Harvest date controls reject reversed ranges and allow same-day windows", async t => {

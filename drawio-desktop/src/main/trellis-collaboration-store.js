@@ -4,19 +4,27 @@ import { readJson } from './trellis-input-policy.js'; // NEW
  * materialized XML and rejected proposals remain local. // NEW */
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
+import { AsyncLocalStorage } from 'node:async_hooks'; // NEW
 import { naming, withProjectName, validateProjectNameChange } from './trellis-project-naming.js'; // NEW
-import { SYNC_PROTOCOL, digest, makeId, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
+import { SYNC_PROTOCOL, digest, makeId, safeId, signRecord, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
 import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationAcceptance, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { createCurrentStateStore } from './trellis-current-state.js'; // CHANGE: accepted state replaces historical arbitration.
 import { createObjectViews } from './trellis-object-views.js'; // CHANGE
 import { permissions, permissionSnapshot, validatePermissionChanges } from './trellis-permission-policy.js'; // NEW
 import { reviewDraft, resolveDraft } from './trellis-draft-conflicts.js'; // NEW
-import { prepareSeedTransaction } from './trellis-seed-effects.js'; // NEW
+import { prepareSeedTransaction, inventoryChanged } from './trellis-seed-effects.js'; // NEW
+import { applyInventoryMaintenance, inventoryContext, principalAuthorized } from './trellis-inventory-commands.js'; // CHANGE
 import { createReferenceSnapshots } from './trellis-reference-snapshots.js'; // NEW
 import { analyzeDocument } from './trellis-analysis-worker.js'; // NEW
 import { documentContentHash, changedEditingInputs } from './trellis-collaboration-protocol.js'; // CHANGE
+import { prepareEditorRecovery } from './trellis-editor-recovery.js'; // NEW
+import { attestExchangeAuthority, exchangeGardenPrincipals } from './trellis-exchange-evidence.js'; // CHANGE
+import { createExchangeArchive } from './trellis-exchange-archive.js'; // NEW
+import { amendmentCommandIdentity } from './trellis-trade-amendment.js'; // CHANGE
+import { createOwnerWorkspaces, ownerFacts, workspacePrincipal } from './trellis-owner-workspace.js'; // CHANGE
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
-export function createCollaborationStore({ canvas, deviceId, keys, profile, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], validateActor = () => {}, acceptMembership, acquireEditing, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+export function createCollaborationStore({ canvas, deviceId, keys, profile, workspaceTransport, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], inventoryAvailable = () => true, beforeAccept = () => {}, validateActor = () => {}, acceptMembership, acquireEditing, beforeCoordinatorReady, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+    const operationOwner = new AsyncLocalStorage(); // NEW: private acceptance may recheck read-only local authority without reentering its own queue.
     let nextOperationId = 0, activeOperationId = 0; // NEW
     const timing = sample => { try { onTiming({ operationId: activeOperationId, ...sample }); } catch (_) {} }; // NEW: observers cannot fail a durable operation.
     const sessions = new Map(); // CHANGE
@@ -25,7 +33,8 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
         if (!snapshots || typeof snapshots !== 'object' || Array.isArray(snapshots)) throw new Error('Unsupported reference dependencies.'); // CHANGE
         for (const [hash, value] of Object.entries(snapshots)) { if (references.resolve(hash)) continue; if (!/^[a-f0-9]{64}$/.test(hash) || digest(globalThis.TrellisReferenceCore.canonical(value)) !== hash) throw new Error('Reference snapshot failed content verification.'); await references.publish(value); } // CHANGE: ignored retransmissions cannot replace previously verified immutable bytes.
     } // NEW
-    const current = createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, onPublish, now, onTiming: timing, validateRemote: async proposal => { const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, proposal.targets || []); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
+    const ownerWorkspaces = workspaceTransport ? createOwnerWorkspaces({ canvas, transport: workspaceTransport, writeImmutable }) : null; // CHANGE
+    const current = createCurrentStateStore({ prepareWorkspaceEffects: async (previous, changed, proposal, acceptedAt) => { if (!ownerWorkspaces && (proposal.kind === 'workspace-command' || previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'save')) throw new Error('Private owner accounting is unavailable.'); return ownerWorkspaces?.prepare(previous, changed, proposal, acceptedAt); }, canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, beforeCoordinatorReady, beforeAccept, onPublish, now, onTiming: timing, validateRemote: async (proposal, previous) => { if (!inventoryAvailable() && (proposal.kind === 'inventory-command' || proposal.kind === 'inventory-maintenance' || proposal.kind === 'save' && inventoryChanged(previous.xml, applyChanges(previous.xml, proposal.changes)))) throw Object.assign(new Error('Inventory changes await the active coordinator and community backup.'), { code: 'PEER_DEPENDENCY_PENDING' }); const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, proposal.targets || []); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
     let queue = Promise.resolve(), latest = null, recoveryPaths = []; // NEW
     const views = createObjectViews({ profile, canvas, writeAtomic, now }); // NEW: private, serialized by this store's existing journal queue.
     const checkpointRetries = new Map(); // NEW: a failed private write must not republish an already accepted local edit on retry.
@@ -34,7 +43,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
     let pendingRefresh = null; // NEW: only adjacent refresh requests may share work.
     function serialized(operation, kind = 'action') { // CHANGE
         const queued = performance.now(), operationId = ++nextOperationId, generation = verificationGeneration; if (kind !== 'refresh') pendingRefresh = null; // CHANGE: mutations fence refresh coalescing.
-        const next = queue.then(() => references.run(async () => { assertGeneration(generation); const started = performance.now(); activeOperationId = operationId; try { return await withDiagramInspectionCache(operation); } finally { timing({ phase: 'queue', kind, waitMs: started - queued, durationMs: performance.now() - started }); activeOperationId = 0; } })); // CHANGE: cache validated XML only for this operation; current authority, dependency reads and independent mutable DOMs remain unchanged.
+        const next = queue.then(() => references.run(async () => { assertGeneration(generation); const started = performance.now(); activeOperationId = operationId; try { return await withDiagramInspectionCache(() => operationOwner.run(true, operation)); } finally { timing({ phase: 'queue', kind, waitMs: started - queued, durationMs: performance.now() - started }); activeOperationId = 0; } })); // CHANGE: cache validated XML only for this operation; current authority, dependency reads and independent mutable DOMs remain unchanged.
         queue = next.catch(() => {}); return next; // CHANGE
     } // CHANGE
     let verificationGeneration = 0; // NEW
@@ -154,6 +163,17 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 for (const hold of state.holds) if (hold.deviceId === deviceId && !active.has(hold.sessionId)) abandoned.set(hold.sessionId, hold); // NEW
                 for (const hold of abandoned.values()) { await current.append(hold, 'release', {}); state = await read(); } // NEW
             } // NEW
+            if (input.kind === 'recover-editor') { // NEW
+                const view = await views.open(actor, state); // NEW
+                if (documentContentHash(view.xml) !== documentContentHash(input.viewXml)) throw new Error('The saved view changed. Retry recovery with the current view.'); // NEW
+                let prepared; try { prepared = prepareEditorRecovery(input, state.xml, userId, now()); } catch (error) { return { ok: false, code: 'RECOVERY_REVIEW_REQUIRED', reason: error.message, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
+                if (input.targets.some(key => !prepared.creationKeys.includes(key) && authorityFor(state.xml, key, userId, authorityContext) < 1)) return { ok: false, code: 'PERMISSION_DENIED', reason: 'Your editing access changed.', collaboration: publicState(state, actor.sessionId) }; // NEW
+                if (!acquireEditing) throw new Error('Editing access cannot be confirmed.'); // NEW
+                const receipt = await views.prepareRecovery(actor, state, prepared.baseXml); // CHANGE: prepare all fallible view work before acquiring fresh ownership.
+                const result = await acquireEditing(actor, input); actor.assertActive(); // NEW
+                if (!result.ok) return { ...result, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
+                return { ...prepared, ok: true, receipt, collaboration: { ...publicState(state, actor.sessionId), ...result.collaboration } }; // NEW
+            } // NEW
             if (input.kind === 'resume-holds') { // CHANGE: compare against accepted content and acquire inside the same local content queue.
                 const changed = changedEditingInputs(input.baseXml, state.xml, input.targets, input.dependencies, input.scope); // CHANGE
                 if (changed.length) return { ok: false, code: 'EDITING_INPUTS_CHANGED', targets: changed, reason: 'This object or its required inputs changed. Review the current changes before continuing.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
@@ -230,6 +250,10 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 if (input.kind === 'save') { const started = performance.now(); input = { ...input, xml: await prepareXml(input.xml) }; timing({ phase: 'assets', durationMs: performance.now() - started }); } // CHANGE
                 assertActor(actor, generation); // NEW
                 if (input.kind === 'save') input = { ...input, xml: prepareSeedTransaction(input.baseXml, input.xml) }; // NEW: derived seed effects join the signed, held transaction.
+                if (input.kind === 'save' && !inventoryAvailable() && inventoryChanged(input.baseXml, input.xml)) { // CHANGE
+                    const reason = 'Inventory changes are saved locally and remain pending until coordinator contact is restored.', recoveryPath = await preserve(input.xml, reason, input.editorDrafts || []); // CHANGE
+                    return { ok: false, code: 'PEER_DEPENDENCY_PENDING', submissionStatus: 'awaiting', localComplete: false, inventoryPending: true, reason, recoveryPath, collaboration: publicState(state, actor.sessionId) }; // CHANGE
+                } // CHANGE
                 if (input.xml) { // CHANGE
                     const parsed = inspectDiagram(input.xml); // NEW
                     for (const cell of parsed.cells) { const raw = cell.node.getAttribute('trellis_references_json'); if (raw && !globalThis.TrellisReferenceCore.externalReference(JSON.parse(raw))) throw new Error('New-format projects require content-addressed reference snapshots.'); } // NEW
@@ -330,7 +354,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
                 await writeAtomic(path.join(profile, 'recovery', canvas.shareId, 'index.json'), JSON.stringify(retained)); // NEW
                 recoveryPaths = retained; await fs.unlink(stagedRecovery); // NEW
             } // NEW
-            return { ok: true, ...(input.kind === 'save' ? { submissionStatus: 'accepted', localComplete: true } : {}), projection, resolution: input.resolution, xml: input.explicitRefresh ? undefined : state.xml, objectViews: 1, collaboration: publicState(state, actor.sessionId, input.kind === 'get' ? 'reset' : input.kind === 'save') }; // CHANGE: accepted intent is cleared only after projection and view persistence.
+            return { ok: true, ...(input.kind === 'save' ? { submissionStatus: 'accepted', localComplete: true } : {}), ...(input.kind === 'get' ? { acceptedPosition: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash } } : {}), projection, resolution: input.resolution, xml: input.explicitRefresh ? undefined : state.xml, objectViews: 1, collaboration: publicState(state, actor.sessionId, input.kind === 'get' ? 'reset' : input.kind === 'save') }; // CHANGE: bind trusted read consumers to the exact accepted revision.
             } catch (error) { // CHANGE
                 if (!['CONFLICT', 'PEER_REJECTED', 'PEER_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) throw error; // CHANGE: unexpected storage and programming failures are not terminal domain outcomes.
                 state = await read(); // CHANGE: review uses the newly verified coordinator position.
@@ -350,9 +374,219 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, capa
             if (actor.userId) serialized(async () => { const state = await read(); if ([...state.holds.flatMap(hold => [hold, ...hold.requesters]), ...state.presence].some(value => value.userId === actor.userId && value.sessionId === actor.sessionId && value.deviceId === deviceId)) await current.append(actor, 'release', {}); }).catch(() => {}); // CHANGE: closing an unauthenticated or hold-free session must not occupy a durable peer slot.
         } // NEW
     } // NEW
+    /** Main-process typed commands never acquire long-lived editor holds or accept renderer-authored accounting. */ // NEW
+    async function inventoryCommand(callerId, userId, command, operationId) { // NEW
+        const inventory = structuredClone(command), actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // NEW
+        actor.assertActive = () => assertActor(actor, generation); // NEW
+        return serialized(async () => { // NEW
+            await read(); actor.assertActive(); // NEW
+            if (!inventoryAvailable()) throw Object.assign(new Error('Inventory changes await coordinator contact.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
+            await current.append(actor, 'inventory-command', { id: operationId, inventory }); // NEW
+            const state = await read(); await materialize(state); latest = state; onVerified(state); // NEW
+            return { state, receipt: await current.signedReceipt(operationId) }; // NEW
+        }, 'inventory-command'); // NEW
+    } // NEW
+    /** Reuse the original encrypted member intake across lost replies and reopened application sessions. */ // NEW
+    async function exchangeSubmission(callerId, userId, submission, operationId, assertAvailable = () => {}) { // NEW
+        const captured = structuredClone(submission), actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // NEW
+        actor.assertActive = () => { assertActor(actor, generation); assertAvailable(); }; // NEW
+        return serialized(async () => { // NEW
+            await read(); actor.assertActive(); const accepted = await current.signedReceipt(operationId), original = accepted?.payload.proposal || await current.pendingProposal(operationId); // NEW
+            if (original) { // NEW
+                const p = original.payload, intent = value => ({ agreementId: value.agreementId, garden: value.garden, intentHash: value.intentHash }); // NEW
+                if (p.kind !== 'exchange-submission' || p.userId !== userId || p.deviceId !== deviceId || canonical(intent(p.submission)) !== canonical(intent(captured))) throw new Error('Private submission ID was reused with a different author or intent.'); // NEW
+            } // NEW
+            await current.append(actor, 'exchange-submission', { id: operationId, submission: original?.payload.submission || captured }); // NEW
+            const state = await read(); latest = state; onVerified(state); // NEW
+            return { state, receipt: await current.signedReceipt(operationId) }; // NEW
+        }, 'exchange-submission'); // NEW
+    } // NEW
+    async function finishExchangeSubmission(deliveryId, assertAvailable) { // CHANGE
+        return serialized(async () => { // CHANGE
+            const state = await read(); assertAvailable(); // CHANGE
+            if (!state.exchangeSubmissions?.[deliveryId]) return; // CHANGE
+            const id = 'exchange-intake-complete-' + digest(deliveryId); // CHANGE
+            await current.append({ userId: 'coordination', sessionId: 'exchange-intake', assertActive: assertAvailable }, 'exchange-submission-complete', { id, deliveryId }); // CHANGE
+            latest = await read(); onVerified(latest); // CHANGE
+        }, 'exchange-submission-complete'); // CHANGE
+    } // CHANGE
+    /** Owner reads use accepted ciphertext only, then recheck the same live caller after decryption. */ // CHANGE
+    async function workspaceRead(callerId, userId, assertAvailable = () => {}) { // CHANGE
+        const actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // CHANGE
+        return serialized(async () => { // CHANGE
+            if (!ownerWorkspaces) throw new Error('Private owner accounting is unavailable.'); // CHANGE
+            const state = await read(); assertActor(actor, generation); const principal = workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
+            assertAvailable(); const result = await ownerWorkspaces.read(state, principal.scope, canvas.coordinatorDeviceId !== deviceId); assertActor(actor, generation); assertAvailable(); workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
+            return { ...result, owner: principal.scope, sourceXml: state.xml, acceptedPosition: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash } }; // CHANGE: internal forecast callers bind public planting facts and private plan to one accepted revision.
+        }, 'workspace-read'); // CHANGE
+    } // CHANGE
+    /** Signed private commands keep their original envelope and logical identity through unknown outcomes. */ // CHANGE
+    async function workspaceCommand(callerId, userId, input, operationId, recipients, assertAvailable = () => {}) { // CHANGE
+        const actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration, captured = structuredClone(input); // CHANGE
+        actor.assertActive = () => { assertActor(actor, generation); assertAvailable(); }; // CHANGE
+        return serialized(async () => { // CHANGE
+            if (!ownerWorkspaces || !workspaceTransport) throw new Error('Private owner accounting is unavailable.'); // CHANGE
+            const state = await read(); actor.assertActive(); const principal = workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
+            const intent = { version: 2, scope: principal.scope, command: captured.command, baseRevision: captured.baseRevision }, intentHash = digest(canonical(intent)); // CHANGE
+            const accepted = await current.signedReceipt(operationId), original = accepted?.payload.proposal || await current.pendingProposal(operationId); // CHANGE
+            if (original && (original.payload.kind !== 'workspace-command' || original.payload.userId !== userId || original.payload.deviceId !== deviceId || original.payload.workspace?.intentHash !== intentHash || (original.payload.submission?.intentHash || null) !== (captured.submission?.intentHash || null))) throw new Error('Owner operation ID was reused with different contents or author.'); // CHANGE
+            if (!accepted) { // CHANGE
+                const own = await workspaceTransport.endpoint(), delivery = [...new Map([...recipients, own].map(endpoint => [endpoint.payload.deviceId, endpoint])).values()]; // CHANGE: the submitting device can resolve its own private command without receiving the coordinator vault.
+                const workspace = original?.payload.workspace || { scope: principal.scope, intentHash, ...(captured.command.kind === 'seed-request.withdraw' ? { withdrawal: { deliveryId: captured.command.deliveryId } } : {}), envelope: await workspaceTransport.seal(intent, delivery, 'workspace-intent-' + canvas.shareId) }; actor.assertActive(); // CHANGE
+                try { await current.append(actor, 'workspace-command', { id: operationId, workspace, ...(captured.submission ? { submission: original?.payload.submission || captured.submission } : {}) }); } // CHANGE
+                catch (error) { // CHANGE
+                    if (captured.submission && ['EXCHANGE_WANTED_CAPACITY', 'EXCHANGE_COMMAND_REJECTED', 'OWNER_WORKSPACE_REJECTED', 'PEER_REJECTED'].includes(error.code)) await current.rejectSeedRequest(operationId, error); // CHANGE
+                    throw error; // CHANGE
+                } // CHANGE // CHANGE
+            } // CHANGE
+            const next = await read(); latest = next; onVerified(next); actor.assertActive(); // CHANGE
+            const receipt = accepted || await current.signedReceipt(operationId); await current.acknowledge(operationId); // CHANGE: pending intent is bounded; the original signed command remains in its receipt and indexed encrypted outcome.
+            return { state: 'accepted', receipt }; // CHANGE
+        }, 'workspace-command'); // CHANGE
+    } // CHANGE
+    /** Device-only Exchange publication stays in the project queue and inherits exact-operation recovery. */ // NEW
+    async function commitExchange(operationId, requestHash, prepare, assertAvailable = () => {}) { // CHANGE
+        const generation = verificationGeneration; // NEW
+        return serialized(async () => { // NEW
+            const previous = await read(); assertAvailable(); const accepted = await current.signedReceipt(operationId); // CHANGE
+            if (accepted) { if (accepted.payload.proposal.payload.exchangeRecord?.requestHash !== requestHash) throw new Error('Exchange operation ID was reused with different contents.'); return { receipt: accepted, state: previous }; } // NEW
+            if (canvas.coordinatorDeviceId !== deviceId) throw new Error('The originating garden coordinator is unavailable.'); // NEW
+            const pending = await current.pendingProposal(operationId); // NEW
+            if (pending && pending.payload.kind !== 'exchange-record') throw new Error('Exchange operation ID was reused for another command.'); // NEW
+            const exchangeRecord = pending?.payload.exchangeRecord || await prepare(structuredClone(previous)); assertGeneration(generation); assertAvailable(); // CHANGE
+            if (exchangeRecord.requestHash !== requestHash) throw new Error('Exchange preparation changed its immutable request.'); // NEW
+            await current.append({ userId: 'coordination', sessionId: 'exchange', assertActive: () => { assertGeneration(generation); assertAvailable(); } }, 'exchange-record', { id: operationId, exchangeRecord }); // CHANGE: connection loss during private preparation cannot become a deferred offline submission.
+            const state = await read(); latest = state; onVerified(state); // NEW
+            return { state, receipt: await current.signedReceipt(operationId) }; // NEW
+        }, 'exchange'); // NEW
+    } // NEW
+    /** Derive maintenance under the same owner as saves; never impersonate the reservation's original principal. */ // NEW
+    async function maintainInventory(maintenance, operationId, assertAvailable = () => {}) { // CHANGE
+        if (canvas.coordinatorDeviceId !== deviceId || canvas.revoked || canvas.pending || canvas.projectRetired || canvas.projectFenced || canvas.localRemoved) throw new Error('Current garden coordinator authority is required.'); // NEW
+        const previous = await read(); assertAvailable(); // CHANGE
+        if (operationId) { // NEW
+            const accepted = await current.signedReceipt(operationId); // NEW
+            if (accepted) { const original = accepted.payload.proposal.payload; if (!['inventory-maintenance', 'workspace-maintenance'].includes(original.kind) || canonical(amendmentCommandIdentity(original.maintenance)) !== canonical(amendmentCommandIdentity(maintenance))) throw new Error('Inventory recovery ID was reused with different contents.'); return { changed: false, state: previous, receipt: accepted }; } // NEW
+            if (maintenance.agreementId && previous.exchangeArchiveRoot) { // NEW: direct internal retries cannot resurrect an operation with an accepted terminal source rejection.
+                const id = 'source-outcome-' + digest(canonical([maintenance.agreementId, operationId])), archive = createExchangeArchive({ directory: path.join(canvas.folderPath, '.trellis', 'exchange-archive'), writeImmutable }); // NEW
+                const address = (await archive.lookup(previous.exchangeArchiveRoot, id)).value; // NEW
+                if (address) { const head = await archive.readHead(address); if (head.type !== 'source-outcome' || head.requestHash !== digest(canonical(amendmentCommandIdentity(maintenance)))) throw Object.assign(new Error('Source operation ID was reused with different contents.'), { code: 'EXCHANGE_SOURCE_INVALID' }); throw Object.assign(new Error('This source operation already has an accepted rejection.'), { code: 'EXCHANGE_SOURCE_REJECTED' }); } // NEW
+            } // NEW
+        } // NEW
+        const proposal = { ...(operationId ? { id: operationId } : {}), deviceId, userId: 'coordination', at: now(), maintenance }; let next; // CHANGE
+        if (previous.ownerWorkspaceProtocol === 2) { // CHANGE
+            if (!ownerWorkspaces) throw new Error('Private owner accounting is unavailable.'); // CHANGE
+            const result = await ownerWorkspaces.maintained(previous, maintenance, { ...proposal, id: operationId }), changed = canonical(result.next) !== canonical(result.current.value); // CHANGE
+            if (!changed && !operationId) return { changed: false, state: previous, receipt: null }; // CHANGE
+            const id = operationId || 'workspace-maintenance-' + digest(canonical({ maintenance, position: { epoch: previous.epoch, sequence: previous.sequence, hash: previous.headHash } })); // CHANGE
+            const pending = await current.pendingProposal(id); // CHANGE
+            if (pending && canonical(amendmentCommandIdentity(pending.payload.maintenance)) !== canonical(amendmentCommandIdentity(maintenance))) throw new Error('Inventory recovery ID was reused with different contents.'); // CHANGE
+            const acceptedInput = pending?.payload.maintenance || await ownerWorkspaces.sealMaintenance(previous, maintenance); // CHANGE
+            await current.append({ userId: 'coordination', sessionId: 'workspace-maintenance', assertActive: assertAvailable }, 'workspace-maintenance', { id, maintenance: acceptedInput }); // CHANGE
+            const state = await read(); latest = state; onVerified(state); return { changed, state, receipt: await current.signedReceipt(id) }; // CHANGE
+        } // CHANGE
+        try { next = applyInventoryMaintenance(previous, proposal, canvas); } catch (error) { if (!error.code) { error.code = 'EXCHANGE_SOURCE_REJECTED'; error.sourcePosition = { epoch: previous.epoch, sequence: previous.sequence, hash: previous.headHash }; } throw error; } // NEW: only pure validation failures are definitive; source I/O and acceptance errors retain their original retryable classification.
+        if (next.xml === previous.xml && next.inventoryProtocol === previous.inventoryProtocol && !operationId) return { changed: false, state: previous, receipt: null }; // CHANGE
+        const id = operationId || 'inventory-maintenance-' + digest(canonical({ maintenance, epoch: previous.epoch, sequence: previous.sequence })); // NEW
+        assertAvailable(); await current.append({ userId: 'coordination', sessionId: 'inventory-maintenance', assertActive: assertAvailable }, 'inventory-maintenance', { id, maintenance }); // CHANGE
+        const state = await read(); await materialize(state); latest = state; onVerified(state); // NEW
+        return { changed: state.xml !== previous.xml, state, receipt: await current.signedReceipt(id) }; // NEW
+    } // NEW
+    /** Read policy and coordinator ancestry under the existing source owner, with no renderer-authored authority. */ // NEW
+    async function exchangeAuthority(gardens, capabilities) { // CHANGE
+        if (canvas.coordinatorDeviceId !== deviceId || canvas.revoked || canvas.pending || canvas.projectRetired || canvas.projectFenced || canvas.localRemoved) throw new Error('Current source-garden coordinator authority is required.'); // NEW
+        const state = await read(), coordination = await current.coordinationEvidence(); // NEW
+        return attestExchangeAuthority({ parsed: inspectDiagram(state.xml), canvas, state, coordination, deviceId, privateKey: keys.privateKey, at: now(), gardens, capabilities }); // CHANGE
+    } // NEW
+    /** Join public authority facts and private accounting inside the existing serialized project owner. */ // CHANGE
+    async function acceptedInventoryContext(state, garden, at) { // CHANGE
+        const context = inventoryContext(state.xml, garden, null, at); // CHANGE
+        if (state.ownerWorkspaceProtocol === 2) { // CHANGE
+            const owner = context.parsed.store.users.find(user => user.id === context.cell.node.getAttribute('trellis_owner_user_id')); // CHANGE
+            if (!owner?.portableIdentityId) throw new Error('The private source owner is unavailable.'); // CHANGE
+            const account = await ownerWorkspaces.read(state, { projectId: canvas.diagramId, ownerIdentityId: owner.portableIdentityId }); context.inventory = account.value.seeds; context.plans = account.value.plans; context.references = ownerFacts(state.xml, owner.portableIdentityId).references; // CHANGE
+        } // CHANGE
+        return context; // CHANGE
+    } // CHANGE
+    /** Internal source attestations select only one agreement's accepted accounting, never its private garden document. */ // NEW
+    async function inventoryEvidence(garden, agreementId, termsDigest) { // NEW
+        safeId(agreementId); if (!/^[a-f0-9]{64}$/.test(termsDigest)) throw new Error('Choose immutable agreement terms for source evidence.'); // NEW
+        await maintainInventory({ kind: 'revalidate', garden }); // NEW: principal/device revocations and garden-first shortages precede evidence in the same source queue.
+        const state = await read(), context = await acceptedInventoryContext(state, garden, now()), coordination = await current.coordinationEvidence(); // CHANGE
+        const position = { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }; // NEW
+        if (canonical(coordination.authority.payload.parent) !== canonical(position)) throw new Error('Source authority changed while inventory evidence was prepared.'); // NEW
+        const fields = ['lineId', 'generation', 'order', 'status', 'reason', 'principalUserId', 'principalIdentityId', 'approvalDeviceId', 'approvalId', 'approvalDigest', 'approvalPosition', 'authorizationPosition', 'authorizationOperationId', 'acceptedPosition', 'transferLines', 'replacesReservationId', 'replacedBy']; // NEW
+        const reservations = Object.entries(context.inventory.reservations).filter(([, row]) => row.agreementId === agreementId && row.termsDigest === termsDigest).map(([reservationId, row]) => ({ reservationId, ...Object.fromEntries(fields.filter(field => Object.hasOwn(row, field)).map(field => [field, structuredClone(row[field])])) })).sort((left, right) => left.order - right.order || left.reservationId.localeCompare(right.reservationId, 'en')); // NEW
+        const record = signRecord({ schema: 1, kind: 'exchange-inventory-evidence', shareId: canvas.shareId, diagramId: canvas.diagramId, garden, agreementId, termsDigest, position, reservations }, keys.privateKey); // NEW
+        const gardenEvidence = attestExchangeAuthority({ parsed: context.parsed, canvas, state, coordination, deviceId, privateKey: keys.privateKey, at: now(), gardens: [garden], capabilities: ['manage_seed_exchange'] }).evidence; // CHANGE
+        return { record, coordination, gardenEvidence }; // CHANGE
+    } // NEW
+    /** Exact source lookup cannot return another agreement's accounting or a private garden-save receipt. */ // NEW
+    async function inventoryOutcome(input) { // NEW
+        safeId(input.operationId); safeId(input.agreementId); const snapshot = await read(); // CHANGE
+        const exact = await current.signedReceipt(input.operationId), prepared = exact?.payload.proposal || await current.pendingProposal(input.operationId); // CHANGE
+        if (prepared?.payload.kind === 'workspace-command' && ownerWorkspaces) { // CHANGE
+            const proposal = prepared.payload, scope = proposal.workspace.scope; // CHANGE
+            const intent = exact && canvas.coordinatorDeviceId === deviceId ? await ownerWorkspaces.outcome(snapshot, scope, input.operationId) : await workspaceTransport.open(proposal.workspace.envelope, 'workspace-intent-' + canvas.shareId); // CHANGE
+            if (!intent || digest(canonical(intent)) !== proposal.workspace.intentHash) throw Object.assign(new Error('The exact source outcome is waiting for its authenticated private dependencies.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
+            const command = intent.command?.kind === 'inventory' && intent.command.inventory; // CHANGE
+            if (!command || command.agreementId !== input.agreementId || command.termsDigest !== input.termsDigest || canonical(command.garden) !== canonical(input.garden)) return { state: 'unknown' }; // CHANGE
+            return { state: exact ? 'accepted' : 'pending', command: structuredClone(command), workspaceIntent: intent, ...(exact ? { receipt: exact } : {}) }; // CHANGE: disclose only the selected agreement command, never another owner edit.
+        } // CHANGE
+        const gardenMatches = garden => garden?.diagramId === input.garden?.diagramId && (garden?.pageId || '') === (input.garden?.pageId || '') && garden?.gardenId === input.garden?.gardenId; // NEW
+        const matches = proposal => { // NEW
+            const value = ['inventory-maintenance', 'workspace-maintenance'].includes(proposal?.kind) ? proposal.maintenance : proposal?.kind === 'inventory-command' ? proposal.inventory : null; // NEW
+            if (value) return value.agreementId === input.agreementId && value.termsDigest === input.termsDigest && gardenMatches(value.garden); // NEW
+            const head = proposal?.kind === 'exchange-record' && proposal.exchangeRecord; // NEW
+            return head?.type === 'source-outcome' && head.id === 'source-outcome-' + digest(canonical([input.agreementId, input.operationId])) && gardenMatches(head.garden); // NEW
+        }; // NEW
+        const receipt = await current.signedReceipt(input.operationId); // NEW
+        if (receipt) return matches(receipt.payload.proposal.payload) ? { state: 'accepted', receipt } : { state: 'unknown' }; // NEW
+        const pending = await current.pendingProposal(input.operationId); // NEW
+        if (!pending || !matches(pending.payload)) return { state: 'unknown' }; // NEW
+        return { state: 'pending', ...(['inventory-maintenance', 'workspace-maintenance'].includes(pending.payload.kind) ? { maintenance: structuredClone(pending.payload.maintenance) } : pending.payload.kind === 'inventory-command' ? { command: structuredClone(pending.payload.inventory) } : {}) }; // NEW: only the scoped main source service may finish this original signed intent.
+    } // NEW
+    /** Report only this agreement's accepted owner authority and line coverage; no stock balances or private terms leave the source. */ // CHANGE
+    async function inventoryCoverage(gardens, agreementId) { // CHANGE
+        safeId(agreementId); const unavailable = new Set(); // CHANGE
+        for (const garden of gardens) { try { await maintainInventory({ kind: 'revalidate', garden }); } catch (error) { if (error.code !== 'EXCHANGE_SOURCE_REJECTED') throw error; unavailable.add(canonical(garden)); } } // CHANGE: source-owned accounting resumes covered lines without requiring an Exchange dialog.
+        const state = await read(), at = now(), sources = []; // CHANGE
+        for (const garden of gardens) { // CHANGE
+            let context; try { context = await acceptedInventoryContext(state, garden, at); } catch (_) { sources.push({ garden, terms: [] }); continue; } // CHANGE
+            const owner = context.parsed.store.users.find(user => user.id === context.cell.node.getAttribute('trellis_owner_user_id') && !user.disabled); // CHANGE
+            const pins = Object.values(context.inventory.receipts).filter(row => row.kind === 'agreement-authorization' && row.agreementId === agreementId); // CHANGE
+            const terms = pins.map(pin => { // CHANGE
+                const approvals = Object.values(pin.approvals || {}).filter(approval => principalAuthorized(context, { ...approval, approvalDeviceId: approval.deviceId }, at, canvas)); // CHANGE
+                return { termsDigest: pin.termsDigest, ownerIdentityId: owner?.portableIdentityId || null, authorityValid: approvals.length > 0, approvalRevision: digest(canonical(approvals.map(row => [row.id, row.acceptedPosition]))), lines: Object.entries(context.inventory.reservations).filter(([, row]) => row.agreementId === agreementId && row.termsDigest === pin.termsDigest && row.status !== 'released' && !row.replacedBy).map(([reservationId, row]) => ({ reservationId, lineId: row.lineId, covered: row.status === 'handed-over' || !unavailable.has(canonical(garden)) && row.status === 'reserved' && principalAuthorized(context, row, at, canvas) })) }; // CHANGE
+            }); // CHANGE
+            sources.push({ garden, terms }); // CHANGE
+        } // CHANGE
+        return { position: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }, sources }; // CHANGE
+    } // CHANGE
+    /** Poll only current active commitments; terminal reservations never trigger historical work. */ // NEW
+    async function revalidateInventories() { // NEW
+        return serialized(async () => { // NEW
+            const previous = await read(), parsed = inspectDiagram(previous.xml), results = []; // NEW
+            for (const cell of parsed.cells) { // NEW
+                if (cell.node.getAttribute('garden_module') !== '1' && cell.node.getAttribute('trellis_garden_module') !== '1') continue; // NEW
+                const owner = parsed.store.users?.find(user => user.id === cell.node.getAttribute('trellis_owner_user_id')); // CHANGE
+                const value = previous.ownerWorkspaceProtocol === 2 && owner?.portableIdentityId ? JSON.stringify((await ownerWorkspaces.read(previous, { projectId: canvas.diagramId, ownerIdentityId: owner.portableIdentityId })).value.seeds.reservations) : cell.node.getAttribute('trellis_seeds_json'); if (!value || !/"status"\s*:\s*"(?:reserved|paused)"/.test(value)) continue; // CHANGE
+                const pageId = parsed.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
+                results.push(await maintainInventory({ kind: 'revalidate', garden: { diagramId: canvas.diagramId, pageId, gardenId: cell.id } })); // NEW
+            } // NEW
+            return results; // NEW
+        }, 'inventory-maintenance'); // NEW
+    } // NEW
+    let inventoryCommitmentsCache = { xml: null, active: false }; // NEW
+    /** An idle transport can check current commitments without cloning the full accepted project. */ // NEW
+    function hasInventoryCommitments() { // NEW
+        const xml = latest?.xml || ''; // NEW
+        if (inventoryCommitmentsCache.xml !== xml) inventoryCommitmentsCache = { xml, active: /trellis_seeds_json="[^"]*(?:reserved|paused)/.test(xml) }; // NEW
+        return inventoryCommitmentsCache.active; // NEW
+    } // NEW
     async function submitMembership(callerId, userId, fields) { // NEW
         const captured = structuredClone(fields), actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; actor.assertActive = () => assertActor(actor, generation); // NEW
         return serialized(async () => { actor.assertActive(); return current.submitMembership(actor, captured); }); // NEW
     } // NEW
-    return { updateBackup: (backup, userId) => serialized(async () => { await current.updateBackup(backup, userId); const state = await read(); latest = state; onVerified(state); return state.backupConsents || []; }), acceptedReceipt: current.signedReceipt, applyAccess: grant => serialized(async () => { await current.applyAccess(grant); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), applyDeparture: (departure, stage) => serialized(async () => { await current.applyDeparture(departure, stage); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), processReconciliation: (record, budget) => serialized(async () => { const result = await current.processReconciliation(record, budget); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileCoordinator: record => serialized(async () => { const before = await read(); await preserve(before.xml, 'Coordinator branch retained before deterministic reconciliation.'); const result = await current.reconcileCoordinator(record); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileSources: (sources, recoveryXml) => serialized(async () => { if (recoveryXml) await preserve(recoveryXml, 'Divergent coordinator edits retained before reconciliation.'); const result = await current.reconcileSources(sources); const state = await read(); await materialize(state); return result; }), submitCommunityCommand: (userId, command) => serialized(() => current.submitCommunityCommand({ userId, sessionId: 'community-command' }, command)), coordinationEvidence: current.coordinationEvidence, submitMembership, submissionPage: current.submissionPage, initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, coordinationPosition: current.coordinationPosition, coordinatorReadiness: current.readyForCoordinator, beginCoordinatorHandoff: current.beginCoordinatorHandoff, adoptCoordinator: record => serialized(async () => { const state = await current.adoptCoordinator(record); await materialize(state); latest = state; onVerified(state); return publicState(state); }), cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, saveRecovery: (xml, editorDrafts = []) => serialized(async () => { await read(); const recoveryPath = await preserve(xml, 'Manually saved recovery copy.', editorDrafts); return { recoveryPath, filename: path.basename(recoveryPath), editorDataPath: recoveryPaths.at(-1).editorDataPath }; }), flush: () => queue, forget }; // CHANGE
+    return { csaWorkAvailable: () => Object.values(latest?.exchangeRecords || {}).some(head => head.csa || head.csaCalendar === 1), heartbeatState: () => latest && { epoch: latest.epoch, xml: latest.xml, backupConsents: structuredClone(latest.backupConsents || []) }, workspaceRead, workspaceCommand, pendingOwnerProposal: current.pendingProposal, rejectedSeedRequest: current.rejectedSeedRequest, workspaceOutcome: (scope, id) => serialized(async () => ownerWorkspaces.outcome(await read(), scope, id, true), 'workspace-outcome'), finishExchangeSubmission, inventoryCoverage: (gardens, agreementId) => { const selected = structuredClone(gardens); return serialized(() => inventoryCoverage(selected, agreementId), 'inventory-coverage'); }, inOperation: () => operationOwner.getStore() === true, exchangePrincipals: (gardens, capabilities) => latest ? exchangeGardenPrincipals(inspectDiagram(latest.xml), canvas, now(), gardens, capabilities) : null, exchangeSubmission, inventoryOutcome: input => { const captured = structuredClone(input); return serialized(() => inventoryOutcome(captured), 'inventory-outcome'); }, exchangeAuthority: (gardens, capabilities) => { const captured = gardens === undefined ? undefined : structuredClone(gardens), selected = capabilities === undefined ? undefined : structuredClone(capabilities); return operationOwner.getStore() === true ? exchangeAuthority(captured, selected) : serialized(() => exchangeAuthority(captured, selected), 'exchange-authority'); }, hasExchangeKeys: () => !!latest?.exchangeVault, inventoryEvidence: (garden, agreementId, termsDigest) => { const captured = structuredClone(garden); return serialized(() => inventoryEvidence(captured, agreementId, termsDigest), 'inventory-evidence'); }, hasInventoryCommitments, revalidateInventories, inventoryMaintenance: (maintenance, operationId, assertAvailable) => { const captured = structuredClone(maintenance); return serialized(() => maintainInventory(captured, operationId, assertAvailable), 'inventory-maintenance'); }, commitExchange, inventoryCommand, updateBackup: (backup, userId) => serialized(async () => { await current.updateBackup(backup, userId); const state = await read(); latest = state; onVerified(state); return state.backupConsents || []; }), acceptedReceipt: current.signedReceipt, applyAccess: grant => serialized(async () => { await current.applyAccess(grant); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), applyDeparture: (departure, stage) => serialized(async () => { await current.applyDeparture(departure, stage); const state = await read(); await materialize(state); latest = state; onVerified(state); return state; }), processReconciliation: (record, budget) => serialized(async () => { const result = await current.processReconciliation(record, budget); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileCoordinator: record => serialized(async () => { const before = await read(); await preserve(before.xml, 'Coordinator branch retained before deterministic reconciliation.'); const result = await current.reconcileCoordinator(record); const state = await read(); await materialize(state); latest = state; onVerified(state); return result; }), reconcileSources: (sources, recoveryXml) => serialized(async () => { if (recoveryXml) await preserve(recoveryXml, 'Divergent coordinator edits retained before reconciliation.'); const result = await current.reconcileSources(sources); const state = await read(); await materialize(state); return result; }), submitCommunityCommand: (userId, command) => serialized(() => current.submitCommunityCommand({ userId, sessionId: 'community-command' }, command)), coordinationEvidence: current.coordinationEvidence, submitMembership, submissionPage: current.submissionPage, initialize: xml => serialized(() => initialize(xml)), stageReferences: snapshots => serialized(() => stageReferences(snapshots)), refresh, action, coordinationPosition: current.coordinationPosition, coordinatorReadiness: current.readyForCoordinator, beginCoordinatorHandoff: current.beginCoordinatorHandoff, adoptCoordinator: record => serialized(async () => { const state = await current.adoptCoordinator(record); await materialize(state); latest = state; onVerified(state); return publicState(state); }), cancelVerification, prioritizeVerification: current.prioritizeVerification, readiness: () => latest ? 'ready' : 'deferred', read: options => serialized(() => read(options)), checkpoint: () => serialized(current.checkpoint, 'checkpoint'), sessionFor, peek: () => latest && structuredClone(latest), snapshot: options => serialized(() => read(options)), runExclusive: serialized, saveRecovery: (xml, editorDrafts = []) => serialized(async () => { await read(); const recoveryPath = await preserve(xml, 'Manually saved recovery copy.', editorDrafts); return { recoveryPath, filename: path.basename(recoveryPath), editorDataPath: recoveryPaths.at(-1).editorDataPath }; }), flush: () => queue, forget }; // CHANGE
 } // NEW

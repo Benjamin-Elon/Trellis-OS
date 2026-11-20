@@ -90,6 +90,17 @@ test('real paired desktops download a garden and resume an interrupted signed fi
     await until(async () => { await b.library.processLifecycle(identityId); return (await b.library.lifecycle(identityId, garden.entry.diagramId)).state === 'purged'; }, 'Paired permanent deletion'); // NEW
     assert.equal((await b.library.list()).gardens.length, 0); assert.equal((await b.library.listTrash()).gardens.length, 0); // NEW
     t.diagnostic('Native paired lifecycle: Trash, Restore, permanent deletion, retained catalog identity, and no resurrection.'); // NEW
+    const revocationGarden = await a.library.create({ name: 'Native device revocation' }); // NEW
+    await until(async () => (await b.library.list()).gardens.some(entry => entry.diagramId === revocationGarden.entry.diagramId), 'Revocation garden catalog'); // NEW
+    await b.library.download({ diagramId: revocationGarden.entry.diagramId }); // NEW
+    await until(async () => { await a.library.processDownloads(identityId); return (await b.library.list()).gardens.find(entry => entry.diagramId === revocationGarden.entry.diagramId)?.available; }, 'Revocation garden download'); // NEW
+    const origin = await a.identities.transport(identityId), revokedDevice = request.payload.device.syncthingId; // NEW
+    assert.ok((await origin.libraryDescriptor(revocationGarden.entry.shareId)).members.some(member => member.deviceId === revokedDevice)); // NEW
+    await a.identities.removeDevice({ deviceId: request.payload.device.id }); // NEW
+    await until(async () => { const result = await a.library.processDownloads(identityId); return result.pendingDeviceRevocations.length === 0 && !(await origin.libraryDescriptor(revocationGarden.entry.shareId)).members.some(member => member.deviceId === revokedDevice); }, 'Accepted linked-device retirement'); // NEW
+    const current = await origin.communities.garden({ shareId: revocationGarden.entry.shareId, identityId }); assert.equal(current.proof.payload.members.some(member => member.devices.some(device => device.deviceId === revokedDevice)), false); // NEW
+    await assert.rejects(origin.approveLibraryDevice({ shareId: revocationGarden.entry.shareId, userId: revocationGarden.entry.workerId, deviceId: revokedDevice, publicKey: request.payload.device.sharingPublicKey }), /was revoked/); // NEW
+    t.diagnostic('Native linked-device removal: accepted identity revocation retired garden membership and future eligibility, fenced late enrollment, and retained earlier lifecycle settlements.'); // NEW
     await a.identities.lock(); // CHANGE: await completion of device-local credential cleanup.
-    assert.equal((await b.library.list()).gardens.length, 0); // CHANGE
+    assert.equal((await b.library.list()).gardens.some(entry => entry.diagramId === garden.entry.diagramId), false); // CHANGE
 });

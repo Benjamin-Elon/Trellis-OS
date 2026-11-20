@@ -1,7 +1,7 @@
 /** Backup policy belongs to accepted project state; directory proof updates never confer editing rights. */ // NEW
 import { canonical, digest, inspectDiagram, verifyRecord, safeId } from './trellis-share-protocol.js'; // NEW
 import { verifyCommunityAuthority } from './trellis-community-current-state.js'; // NEW
-import { communityCoordinatorCandidates, communityDevices, verifyBackupConsent } from './trellis-coordinator-policy.js'; // NEW
+import { communityCoordinatorCandidates, communityDevices, verifyBackupConsent, automaticBackupApproval } from './trellis-coordinator-policy.js'; // NEW
 
 export function applyBackupPolicy(previous, proposal, canvas) { // NEW
     const update = proposal.backup, approval = update?.approval, p = approval?.payload, existing = (previous.backupConsents || []).find(consent => consent.approval.payload.communityId === p?.communityId), parsed = inspectDiagram(previous.xml); // NEW
@@ -17,7 +17,8 @@ export function applyBackupPolicy(previous, proposal, canvas) { // NEW
         return { ...previous, backupConsents: previous.backupConsents.map(policy => policy === existing ? { ...policy, communityProof: update.communityProof, acceptance: null, eligible: false, detached: true } : policy) }; // CHANGE
     } // CHANGE
     const admin = canvas.members.find(member => member.deviceId === p.deviceId && parsed.store.users?.some(user => user.id === member.userId && user.admin && !user.disabled)); // NEW
-    if (!admin || !verifyRecord(approval, admin.publicKey)) throw new Error('Current project-administrator approval is required for backup.'); // NEW
+    if (!(automaticBackupApproval(approval, canvas) || admin && verifyRecord(approval, admin.publicKey))) throw new Error('Current project-administrator approval is required for backup.'); // NEW
+    if (p.automatic === true && canonical(existing?.approval) !== canonical(approval) && (proposal.deviceId !== canvas.coordinatorDeviceId || p.deviceId !== canvas.coordinatorDeviceId)) throw new Error('Only the current coordinator may establish automatic community backup.'); // CHANGE
     const revision = p.revision ?? 0, priorRevision = existing?.approval.payload.revision ?? 0; // CHANGE: previously accepted development data starts at revision zero.
     const sameApproval = existing && canonical(existing.approval) === canonical(approval); // CHANGE
     if (!Number.isSafeInteger(revision) || revision < 0 || existing && !sameApproval && (revision !== priorRevision + 1 || proposal.deviceId !== p.deviceId)) throw new Error('Backup approval regressed, diverged or lacks its administrator relay.'); // CHANGE

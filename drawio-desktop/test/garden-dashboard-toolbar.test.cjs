@@ -21,6 +21,7 @@ test('Grand Exchange toolbar resolves current garden, dismisses on hide, and dis
     window.trellisIdentity = { getSession: async () => ({ identityId: 'alice' }), onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }, onLocked() {} }; // NEW
     window.trellisExchange = { status: async () => finish === null ? new Promise(resolve => { finish = resolve; }) : { qualified, reason: 'Exchange is not ready.' } }; // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
+    const permanentListeners = new Set(listeners); assert.equal(permanentListeners.size, 1); // NEW: the window-lifetime draft identity guardian survives graph disposal.
     const original = window.TrellisInventories, opened = []; window.TrellisInventories = { ...original, bindExchangeButton(button, getOptions) { return original.bindExchangeButton(button, () => { const options = getOptions(); opened.push(options); return options; }); } }; // NEW
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), button = [...toolbar.wrap.querySelectorAll('button')].find(node => node.textContent === 'The Grand Exchange'); // NEW
     button.getClientRects = () => toolbar.wrap.style.display === 'none' ? [] : [{}]; await toolbar.exchangeControl.refresh(); button.focus(); assert.match(window.document.querySelector('[role="tooltip"]').textContent, /not ready/); // NEW
@@ -29,7 +30,7 @@ test('Grand Exchange toolbar resolves current garden, dismisses on hide, and dis
     finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(opened[0].garden.id, 'current'); assert.ok(window.document.querySelector('[role="dialog"]')); // NEW
     [...window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Close').click(); finish = null; button.click(); await new Promise(resolve => setTimeout(resolve, 0)); // NEW
     // Closing the graph while its entry check is pending cannot open a detached Exchange. // NEW
-    window.exchangeDashboard.destroy(); finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(window.document.querySelector('[role="dialog"]'), null); assert.equal(listeners.size, 0); // NEW
+    window.exchangeDashboard.destroy(); finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(window.document.querySelector('[role="dialog"]'), null); assert.deepEqual(listeners, permanentListeners); // CHANGE: every surface listener must be removed, leaving only the exact original guardian.
 }); // NEW
 
 // Execute production context/search functions against a replaceable current-page model. // NEW

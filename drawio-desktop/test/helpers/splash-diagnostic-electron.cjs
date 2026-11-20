@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** NEW: Diagnose the real splash with normal GPU/network defaults and parent-bounded cleanup.
  * Run scripts/run-production-smoke.cjs with TRELLIS_SPLASH_DIAGNOSTIC=1. // NEW

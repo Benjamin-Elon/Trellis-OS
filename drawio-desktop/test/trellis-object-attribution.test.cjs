@@ -6,7 +6,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const webapp = path.resolve(__dirname, '../drawio/src/main/webapp');
 
-function fixture(t) { // NEW
+function fixture(t, legacyGarden = false) { // CHANGE
     const dom = new JSDOM('<!doctype html><body><div id="graph"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://trellis.test' });
     const w = dom.window; t.after(() => w.close());
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null;
@@ -16,12 +16,13 @@ function fixture(t) { // NEW
     graph.isSpecialColor = () => false;
     graph.convertValueToString = cell => cell?.getAttribute?.('label') || '';
     const editor = new w.mxEventSource(); Object.assign(editor, { graph, undoManager: undo });
-    const actions = new Map(), menu = { funct() {} }, file = {};
+    const actions = new Map(), menu = { funct() {} }, menuItems = [], file = {}; // CHANGE: inspect the composed menu, which other production plugins also extend.
     const ui = { editor, getCurrentFile: () => file, getFileData: () => w.mxUtils.getXml(new w.mxCodec().encode(model)), hideDialog() {},
         actions: { get: key => actions.get(key), addAction(key, funct) { const action = { funct, setToggleAction() {}, setSelectedCallback(fn) { action.selected = fn; } }; actions.set(key, action); return action; } },
-        menus: { get: () => menu, addMenuItems() {} } };
+        menus: { get: () => menu, addMenuItems(_menu, items) { menuItems.push(...items); } } }; // CHANGE
     w.Draw = { loadPlugin: callback => callback(ui) };
     load('js/trellis-permission-core.js'); // NEW: mirror the production dependency order.
+    if (legacyGarden) { const node = w.mxUtils.createXmlDocument().createElement('object'); node.setAttribute('garden_module', '1'); node.setAttribute('label', 'legacy-garden'); graph.insertVertex(graph.getDefaultParent(), 'legacy-garden', node, 30, 30, 100, 60); } // CHANGE: load a genuine unowned baseline before enabling the permission observer.
     load('plugins/garden_planner_plugins/Trellis_Users.js');
     const users = w.Trellis.users; assert.equal(users.enableUsers('Alice', '1234').ok, true);
     load('plugins/garden_planner_plugins/Created_Change_Map.js');
@@ -30,7 +31,7 @@ function fixture(t) { // NEW
     const value = attrs => { const node = w.mxUtils.createXmlDocument().createElement('object'); for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val)); return node; };
     const create = (id, attrs = {}, parent) => graph.insertVertex(parent || graph.getDefaultParent(), id, value({ label: id, ...attrs }), 30, 30, 100, 60);
     const patch = (cell, attrs) => { const node = cell.value.cloneNode(true); for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val)); model.setValue(cell, node); };
-    return { w, graph, model, undo, users, ui, actions, create, patch, context: graph.__trellisEditContext, badge: graph.__trellisObjectAttribution, advance(ms = 60000) { time += ms; }, load };
+    return { w, graph, model, undo, users, ui, actions, menu, menuItems, create, patch, context: graph.__trellisEditContext, badge: graph.__trellisObjectAttribution, advance(ms = 60000) { time += ms; }, load }; // CHANGE
 }
 
 test('unselected content edits share Change Map facts, while maintenance and no-ops preserve them', t => { // NEW
@@ -91,12 +92,15 @@ test('deferred automation is coalesced and canceled when its actor or object dis
 test('attribution toggle is local per user; badges are bounded, escaped and read-only', t => { // NEW
     const h = fixture(t), cell = h.create('object', { label: '<img src=x>' }); h.graph.setSelectionCell(cell);
     const before = h.ui.getFileData(), action = h.actions.get('trellisShowObjectAttribution'); h.badge.render();
+    h.menu.funct({}, null); assert.equal(h.menuItems.includes('trellisShowObjectAttribution'), false); assert.equal(action.label, 'Show authorship'); // NEW: the retained action has no duplicate menu entry.
+    let notifications = 0; h.graph.addListener('trellisObjectAttributionChanged', () => { notifications++; assert.equal(action.selected(), h.badge.enabled()); }); // NEW
     assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 1);
     assert.match(h.w.document.querySelector('[data-trellis-attribution]').textContent, /Created by Alice/);
     assert.match(h.w.document.querySelector('[data-trellis-attribution]').getAttribute('aria-label'), /Last edited by Alice/);
     action.funct(); assert.equal(h.badge.enabled(), false); assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 0);
     h.w.dispatchEvent(new h.w.CustomEvent('trellisUsersSessionChanged')); assert.equal(h.badge.enabled(), false);
     action.funct(); assert.equal(h.badge.enabled(), true); assert.equal(h.ui.getFileData(), before);
+    assert.equal(notifications, 2); // NEW: consumers refresh after each completed preference update.
     assert.equal(h.w.TrellisObjectAttribution.relativeTime(null), 'time unknown');
     cell.value.removeAttribute('createdByUserId'); cell.value.removeAttribute('lastEditedByUserId');
     assert.match(h.badge.description(cell)[0], /Unknown/);
@@ -175,11 +179,10 @@ test('generated presentation children use their logical parent badge and age ref
     h.advance(120000); h.badge.render(); assert.match(h.w.document.querySelector('[data-trellis-attribution]').textContent, /2 minutes ago/); assert.equal(h.ui.getFileData(), before);
 });
 
-test('editing an old unowned module can assign ownership without inventing creation attribution', t => { // NEW
-    const h = fixture(t), cell = h.create('legacy-garden', { garden_module: '1' }); // NEW
-    for (const key of ['createdAt', 'createdByUserId', h.users.attrs.owner, 'lastEditedAt', 'lastEditedByUserId']) cell.value.removeAttribute(key); // CHANGE
+test('editing an old unowned module can assign ownership without inventing creation attribution', t => { // CHANGE
+    const h = fixture(t, true), cell = h.model.getCell('legacy-garden'); // CHANGE: existing state is distinct from creating an ownerless garden after login.
     h.advance(); h.patch(cell, { label: 'Updated legacy garden' }); // NEW
-    assert.equal(cell.getAttribute(h.users.attrs.owner), h.users.getCurrentUser().id); // CHANGE
+    assert.equal(cell.getAttribute(h.users.attrs.owner), h.users.getCurrentUser().id); // CHANGE: first binding of an unowned baseline remains distinct from forbidden reassignment.
     assert.equal(h.badge.read(cell).createdAt, null); assert.equal(h.badge.read(cell).createdBy, ''); // NEW
     assert.match(h.badge.description(cell)[0], /Created by Unknown time unknown/); assert.match(h.badge.description(cell)[1], /Last edited by Alice/); // NEW
 }); // NEW
@@ -275,10 +278,12 @@ test('rejected first edits restore suppression and remote saved state controls b
 }); // NEW
 
 test('production garden creation suppresses attribution before selection and marks starter descendants', t => { // NEW
-    const h = fixture(t); h.ui.alert = () => {}; // NEW
+    const h = fixture(t), errors = []; h.ui.alert = message => errors.push(message); // CHANGE
+    h.w.__TRELLIS_USERS_DEBUG__ = true; // NEW
     h.load('plugins/garden_planner_plugins/Modules_Standalone.js'); // NEW
     let creation; h.model.addListener(h.w.mxEvent.CHANGE, (_sender, event) => { creation = event.getProperty('edit'); }); // NEW
     const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden'); // NEW
+    assert.ok(garden, JSON.stringify({ errors, rejected: h.w.__trellisRejectedEdits })); // CHANGE
     h.badge.render(); assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 0); // NEW
     const roots = [garden, h.model.getCell(garden.getAttribute('trellis_team_module_id')), h.model.getCell(garden.getAttribute('trellis_task_module_id'))]; // NEW
     const metadataTargets = new Set(creation.changes.filter(change => h.context.kindOf(change) === 'attribution').map(change => change.cell)); // NEW

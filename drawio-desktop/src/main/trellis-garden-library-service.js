@@ -14,7 +14,9 @@ import { referenceCore as references } from './trellis-reference-database.js'; /
 import { referenceEditor } from './trellis-reference-policy.js'; // NEW
 import { portableProjectXml, projectReference } from './trellis-reference-snapshots.js'; // NEW
 import { initializeCopiedSeedInventories } from './trellis-seed-effects.js'; // NEW
+import { LOCAL_WORKSPACE_ATTR } from './trellis-owner-workspace-import.js'; // NEW: reuse the existing explicit owner-binding and copy/reset formats.
 import { projectLifecycle } from './trellis-project-trash.js'; // NEW
+import { linkedIdentityRevocations } from './trellis-linked-device-revocations.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
 const uuid = () => crypto.randomUUID();
@@ -27,6 +29,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     const privatePath = identityId => path.join(identities.identityRoot(identityId), 'local-gardens');
     const catalogPath = identityId => path.join(identities.metadataRoot(identityId), 'catalog');
     const own = () => { const session = identities.session(); if (!session) throw new Error('Log in to Garden library first.'); return session; };
+    function assertIdentitySession(expected) { const current = identities.session(); if (current?.identityId !== expected.identityId || current?.generation !== expected.generation) throw new Error('The active identity changed during project setup.'); } // NEW: private copy/import work remains bound across asynchronous reads and acceptance.
     const virtualCaller = identityId => 'identity-library:' + identityId;
     const summaries = new Map(); // NEW: process-local observations; authorization still uses current signed identity state.
     let summaryLogin = ''; // NEW
@@ -205,26 +208,29 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     /** Import only a saved diagram that explicitly links this authenticated identity. */
     async function importCurrent(input) {
         const session = own(); await identities.requireSession();
+        const assertCurrent = () => assertIdentitySession(session); assertCurrent(); // NEW
         const xml = await readBounded(input.path, LIMITS.diagram) /* CHANGE */, diagram = inspectDiagram(xml);
         const retirement = input.diagramId ? await lifecycle.lifecycle(session.identityId, input.diagramId) : { state: 'active' }; // CHANGE
         if (retirement.state !== 'left' && input.diagramId) await lifecycle.assertActive(session.identityId, input.diagramId); // NEW
-        const user = (diagram.store.users || []).find(entry => entry.id === input.userId && entry.portableIdentityId === session.identityId && !entry.disabled);
-        if (!user || !hasCanvasAccess(diagram, user.id)) throw new Error('Log in to the diagram and link your identity before importing it.');
+        let user = (diagram.store.users || []).find(entry => entry.id === input.userId && entry.portableIdentityId === session.identityId && !entry.disabled); // CHANGE: existing managed membership still requires its linked account.
         const legacy = await legacyService(), legacyList = await legacy.listCanvases();
         const identityDaemon = await identities.transport(session.identityId), identityList = await identityDaemon.listCanvases(); // NEW
         const matchesPath = entry => entry.available && !entry.pending && !entry.revoked && path.resolve(entry.path) === path.resolve(input.path); // NEW
         const legacyExisting = legacyList.find(matchesPath), identityExisting = identityList.find(matchesPath), existing = legacyExisting || identityExisting; // CHANGE
         if (retirement.state === 'left' && (!existing?.rejoined || existing.diagramId !== input.diagramId)) throw new Error('Rejoin through a fresh approved invitation before adding this project again.'); // NEW
         let daemon, managed, descriptor;
+        if (existing && (!user || !hasCanvasAccess(diagram, user.id))) throw new Error('Log in with the linked project identity before importing it.'); // CHANGE
+        if (!existing && diagram.cells.some(cell => cell.node.hasAttribute('trellis_managed_project_json'))) throw new Error('Restore or duplicate the registered project explicitly; a managed copy cannot become a standalone import.'); // CHANGE
+        if (!existing) { input = { ...input, diagramId: input.diagramId || uuid() }; user = { id: uuid(), portableIdentityId: session.identityId, name: session.username }; } // CHANGE: explicit managed setup binds the sole local owner to this authenticated identity.
         if (existing?.localOnly) throw new Error('Sharing is disabled for this old project. Open and save its local file instead.'); // CHANGE
         if (existing) { daemon = legacyExisting ? legacy : identityDaemon; descriptor = await daemon.libraryDescriptor(existing.shareId); } // CHANGE
         else {
             daemon = await identities.transport(session.identityId);
             daemon.setContext(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, userId: user.id });
-            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }); // CHANGE: newly managed imports use the local-projection transport.
+            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }, { localOwner: { userId: user.id, identityId: session.identityId, name: session.username }, assertCurrent }); // CHANGE: verified owner setup and its accepted private import share the original identity generation.
             descriptor = await daemon.libraryDescriptor(managed.shareId);
         }
-        const entry = { ...descriptor, workerId: user.id, shared: !!existing, ownerIdentityId: session.identityId };
+        assertCurrent(); const entry = { ...descriptor, workerId: user.id, shared: !!existing, ownerIdentityId: session.identityId }; // CHANGE
         await setLocalSource(session.identityId, entry.diagramId, { legacy: !!legacyExisting, keepOffline: true }); // CHANGE
         await publish(entry);
         if (retirement.state === 'left') await lifecycle.completeRejoin(entry); // NEW
@@ -266,13 +272,22 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     /** Copies retain attribution but gain fresh document/cell/task identities. */
     async function duplicate(input) {
         const session = own(), entry = await getEntry(input.diagramId);
+        const assertCurrent = () => assertIdentitySession(session); assertCurrent(); // NEW
         const local = (await list()).gardens.find(item => item.diagramId === entry.diagramId);
+        assertCurrent(); // NEW
         if (!local.available) throw new Error('Download the garden before duplicating it.');
-        const xml = await portableProjectXml(await readBounded(local.path, LIMITS.diagram), path.dirname(local.path)), document = diagramDocument(xml), diagramId = uuid(); // CHANGE: duplicates carry definitions into their new project without moving the source.
+        const xml = await portableProjectXml(await readBounded(local.path, LIMITS.diagram), path.dirname(local.path)), parsedCopy = inspectDiagram(xml), document = parsedCopy.document, diagramId = uuid(); // CHANGE: reuse the parsed layer and portable definitions without assuming a particular page/layer ID.
+        const daemon = await identities.transport(session.identityId), caller = virtualCaller(session.identityId); // NEW
+        daemon.setContext(caller, { diagramPath: local.path, diagramId: entry.diagramId, userId: entry.workerId }); // NEW
+        const account = await daemon.workspaceAction(caller, { shareId: entry.shareId }, assertCurrent), W = globalThis.TrellisOwnerWorkspaceCore; assertCurrent(); // CHANGE: recipient authority is checked again after private decryption.
+        const copiedWorkspace = W.normalize(account.value); copiedWorkspace.scope = { projectId: 'standalone-project', ownerIdentityId: W.LOCAL_OWNER }; // NEW
+        const layer = parsedCopy.cells.find(cell => cell.parentId === '0')?.node; // CHANGE
+        if (!layer) throw new Error('The project copy has no owner-workspace layer.'); layer.setAttribute(LOCAL_WORKSPACE_ATTR, JSON.stringify(copiedWorkspace)); // NEW: transient in-memory setup data is reset below, then accepted encrypted.
         for (const page of document.pages) {
             const objects = Array.from(page.doc.getElementsByTagName('*')), replacement = new Map(); // CHANGE: xmldom collections are array-like, not iterables.
             for (const node of objects) if (node.hasAttribute('id') && !['0', '1'].includes(node.getAttribute('id'))) replacement.set(node.getAttribute('id'), uuid());
             for (const node of objects) {
+                node.removeAttribute('equipment_inventory_json'); // CHANGE: portable export materializes this catalog; definitions remain in references and copied private status is reset.
                 if (node.hasAttribute('trellis_seeds_json')) node.setAttribute('trellis_seeds_json', JSON.stringify(globalThis.TrellisSeedsCore.reset(node.getAttribute('trellis_seeds_json')))); // NEW
                 for (const name of ['trellis_exchange_bindings_json', 'trellis_csa_program_json']) node.removeAttribute(name); // NEW: a copy cannot inherit agreement bindings.
                 for (const attr of Array.from(node.attributes)) { // CHANGE
@@ -290,10 +305,10 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 }
             }
         }
-        const daemon = await identities.transport(session.identityId);
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: entry.workerId });
         const copyName = naming.projectName(input.name || Array.from(local.projectName || entry.projectName || entry.name).slice(0, 115).join('') + ' copy'); // NEW
-        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }); // CHANGE
+        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
+        assertCurrent(); // NEW: a late reply cannot publish another identity's private copy into the new session.
         const copy = { ...(await daemon.libraryDescriptor(managed.shareId)), name: copyName, projectName: copyName, workerId: entry.workerId, shared: false, ownerIdentityId: session.identityId }; // CHANGE
         await publish(copy); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
         return { ok: true, entry: copy, path: managed.diagramPath };
@@ -335,14 +350,29 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             const descriptor = await daemon.libraryDescriptor(replacement?.shareId || entry.shareId).catch(() => null); // NEW
             if (descriptor && (replacement || descriptor.coordinatorDeviceId !== entry.coordinatorDeviceId)) { Object.assign(entry, descriptor, { name: entry.name }); if (identities.session()?.identityId === identityId) await publish(entry); } // NEW
         } // NEW
-        for (const record of await verifiedRecords(identityId, path.join(identities.metadataRoot(identityId), 'downloads'))) {
+        const identity = await identities.state(identityId), revocations = linkedIdentityRevocations(identity), pendingDeviceRevocations = []; // NEW
+        if (revocations.length) for (const entry of entries.filter(entry => SYNC_PROTOCOL.supportedGardens.includes(entry.protocolVersion))) { // NEW
+            const retirement = await lifecycle.lifecycle(identityId, entry.diagramId); if (retirement.state !== 'active' || retirement.pending) continue; // NEW
+            const source = await localSource(identityId, entry.diagramId); if (!source) continue; // NEW
+            const daemon = await sourceService(identityId, source); // NEW
+            try { // NEW
+                for (let offset = 0; offset < revocations.length; offset += 128) { // NEW: long-lived identities still fit the existing bounded membership-command envelope.
+                    const result = await daemon.retireLibraryDevices({ shareId: entry.shareId, userId: entry.workerId, identityId, revocations: revocations.slice(offset, offset + 128) }); // CHANGE
+                    if (!result.ok) pendingDeviceRevocations.push({ diagramId: entry.diagramId, reason: result.reason }); // CHANGE
+                } // NEW
+            } catch (error) { // NEW
+                if (!/current approved garden device/.test(error.message)) throw error; // NEW
+                pendingDeviceRevocations.push({ diagramId: entry.diagramId, reason: error.message }); // NEW: an unapproved replacement cannot impersonate a removed device to change a private garden.
+            } // NEW
+        } // NEW
+        for (const record of await verifiedRecords(identityId, path.join(identities.metadataRoot(identityId), 'downloads'), undefined, identity)) { // CHANGE
             const request = record.payload, entry = entries.find(item => item.diagramId === request.diagramId && item.workerId === request.workerId);
             if (!entry || request.kind !== 'garden-download') continue;
             const retirement = await lifecycle.lifecycle(identityId, entry.diagramId); // NEW
             if (retirement.state !== 'active' || retirement.pending) continue; // NEW
             const local = await localSource(identityId, entry.diagramId);
             if (!local) continue;
-            const current = await identities.state(identityId), device = current.devices.find(item => item.id === request.device?.id);
+            const device = identity.devices.find(item => item.id === request.device?.id); // CHANGE
             if (!device || device.kind !== 'desktop' || p.canonical(device) !== p.canonical(request.device)) continue;
             const daemon = await sourceService(identityId, local);
             try { await daemon.approveLibraryDevice({ shareId: entry.shareId, userId: entry.workerId, deviceId: device.syncthingId, publicKey: device.sharingPublicKey }); }
@@ -354,6 +384,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             const summary = summaries.get(identityId + ':' + entry.diagramId); // NEW
             if (summary && JSON.stringify({ ...summary, updatedAt: 0 }) !== JSON.stringify({ ...entry.summary, updatedAt: 0 })) await publish({ ...entry, summary, shared: summary.classification === 'shared' }); // CHANGE: summaries cannot finish starter setup.
         } // NEW
+        return { pendingDeviceRevocations }; // NEW
     }
     /** Internal community integration resolves only signed library entries. */ // NEW
     async function communitySource(identityId, diagramId) { // NEW

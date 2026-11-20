@@ -2,6 +2,8 @@
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW
 import { verifyProjectAuthority } from './trellis-coordinator-policy.js'; // CHANGE
+import { applyExchangeAdvertisement } from './trellis-exchange-discovery.js'; // NEW
+import { applyExchangeReference } from './trellis-exchange-directory.js'; // NEW
 
 export const COMMUNITY_VERSION = SYNC_PROTOCOL.community; // NEW
 export const COMMUNITY_PRESETS = Object.freeze({ visitor: [], gardener: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details'], coordinator: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details', 'manage_scope_content', 'manage_access'] }); // NEW
@@ -16,6 +18,7 @@ export function verifyGardenEvidence(record, anchor) { // NEW
     const p = record?.payload, descriptor = p?.descriptor; // NEW
     if (p?.schema !== COMMUNITY_VERSION || p.kind !== 'garden-evidence' || !descriptor || descriptor.shareId !== anchor.shareId || descriptor.diagramId !== anchor.diagramId || !Number.isSafeInteger(p.revision) || p.revision < 1 || !Array.isArray(p.members)) throw new Error('Invalid garden eligibility evidence.'); // NEW
     safeId(descriptor.shareId); safeId(descriptor.diagramId); // NEW
+    if (p.privateAuthority !== undefined && p.privateAuthority !== true) throw new Error('Unsupported private garden authority evidence.'); // NEW
     const { coordinatorPublicKey: key, membershipVersion: version, members } = verifyProjectAuthority(p.coordination, anchor); // CHANGE: live directory authority requires the current epoch contract.
     if (!version || descriptor.membershipVersion !== version || descriptor.coordinatorPublicKey !== key || !verifyRecord(record, key)) throw new Error('Garden evidence is not signed by its coordinator.'); // NEW
     const identities = new Set(); // NEW
@@ -26,6 +29,9 @@ export function verifyGardenEvidence(record, anchor) { // NEW
         if (identities.has(member.identityId) || !Array.isArray(member.devices)) throw new Error('Duplicate or invalid garden identity.'); // NEW
         identities.add(member.identityId); // NEW
         for (const device of member.devices) if (!members.some(d => d.deviceId === device.deviceId && d.publicKey === device.publicKey && d.userId === member.userId)) throw new Error('Unapproved garden device in eligibility evidence.'); // NEW
+    } // NEW
+    if (p.exchangeScopes !== undefined) { // NEW
+        if (!Array.isArray(p.exchangeScopes) || new Set(p.exchangeScopes.map(scope => canonical([scope.identityId, scope.pageId || '', scope.gardenId]))).size !== p.exchangeScopes.length || p.exchangeScopes.some(scope => !identities.has(scope.identityId) || typeof scope.gardenId !== 'string' || !scope.gardenId || typeof (scope.pageId || '') !== 'string' || !Array.isArray(scope.capabilities) || scope.capabilities.some(capability => !['manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(capability)))) throw new Error('Invalid garden Exchange authority evidence.'); // NEW
     } // NEW
     return p; // NEW
 } // NEW
@@ -59,15 +65,20 @@ export function compareIds(a, b) { return a < b ? -1 : a > b ? 1 : 0; } // NEW
 
 /** Replay only authorized changes. Invalid parents cannot lend authority to their children. */ // NEW
 export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed = null, deviceAuthority = null) { // CHANGE: only the verified directory owner may relay evidence without a personal identity.
+    if (seed?.exchangeDiscoveryProtocol !== undefined && seed.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
+    if (seed?.exchangeDirectoryProtocol !== undefined && seed.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
     const sorted = seed ? { ordered: records, rejected: [], pending: [] } : orderedCommunityRecords(records); // NEW
     const accepted = [], rejected = [...sorted.rejected], evidence = new Map(seed?.evidence || []), gardens = new Map((seed?.gardens || []).map(garden => [garden.anchor.diagramId, structuredClone(garden)])), admissions = new Map((seed?.admissions || []).filter(admission => admission.status === 'pending').map(admission => [admission.record.payload.id, structuredClone(admission)])), proofIndex = new Map(evidenceRecords.map(r => [communityHash(r), r])); // CHANGE
     let community = seed?.community ? structuredClone(seed.community) : null, administrators = [...(seed?.administrators || [])], automaticSuccessor = null; // CHANGE
     const predecessorHeads = new Set(seed?.heads || []); // NEW
+    let exchangeListings = structuredClone(seed?.exchangeListings || {}); // NEW
+    let exchangeReferences = structuredClone(seed?.exchangeReferences || {}); // NEW
     const detachments = new Map((seed?.detachments || []).map(item => [item.anchor.diagramId, structuredClone(item)])); // NEW: only unapplied garden-side detach work survives in current metadata.
     const installEvidence = (record, anchor) => { // NEW
         const previous = evidence.get(anchor.shareId); // NEW
         if (previous === record) return; // NEW
         verifyGardenEvidence(record, anchor); // CHANGE
+        if (record.payload.privateAuthority === true) throw new Error('A scoped private authority proof cannot replace the public community roster.'); // NEW
         if (!previous || record.payload.revision > previous.payload.revision || record.payload.revision === previous.payload.revision && compareIds(communityHash(record), communityHash(previous)) > 0) evidence.set(anchor.shareId, record); // NEW
     }; // NEW
     const refreshEvidence = () => { for (const garden of gardens.values()) for (const record of evidenceRecords.filter(r => r?.payload?.descriptor?.shareId === garden.anchor.shareId)) { try { installEvidence(record, garden.anchor); } catch (_) { /* Invalid evidence cannot change eligibility. */ } } }; // NEW
@@ -104,10 +115,10 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
             if (!community) { // NEW
                 if (p.kind !== 'create' || p.parents.length || communityHash(record) !== genesisHash) throw new Error('Community genesis does not match its garden invitation.'); // NEW
                 const proof = verifyGardenEvidence(d.evidence, d.anchor); // NEW
-                if (proof.binding?.communityId !== p.communityId || !evidenceSigner(d.evidence, record, true)) throw new Error('Create a community with a garden you administer.'); // NEW
+                if (proof.privateAuthority === true || proof.binding?.communityId !== p.communityId || !evidenceSigner(d.evidence, record, true)) throw new Error('Create a community with a full public proof for a garden you administer.'); // CHANGE
                 community = { id: p.communityId, name: communityText(d.name, 120, true), description: communityText(d.description || '', 1000) }; // NEW
                 administrators = [p.actorIdentityId]; installEvidence(d.evidence, d.anchor); // NEW
-                gardens.set(d.anchor.diagramId, { anchor: d.anchor, bindingGeneration: proof.binding.generation, name: proof.name, description: d.gardenDescription || '', order: p.clock }); // CHANGE
+                gardens.set(d.anchor.diagramId, { anchor: d.anchor, bindingGeneration: proof.binding.generation, name: typeof proof.name === 'string' ? proof.name : 'Garden project', description: d.gardenDescription || '', order: p.clock }); // CHANGE: minimal valid proofs must not sign undefined fields that disappear when a checkpoint is persisted.
             } else { // NEW
                 if (p.communityId !== community.id) throw new Error('Community identifier mismatch.'); // NEW
                 const memberBeforeEvidence = [...gardens.values()].some(garden => { const proof = evidence.get(garden.anchor.shareId); return associated(garden, proof?.payload) && evidenceSigner(proof, record); }); // CHANGE: a previously verified device may relay authoritative revocation evidence even when it removes its own membership.
@@ -119,7 +130,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                     if (!memberBeforeEvidence && !cleanupRelay && !directoryRelay || !Array.isArray(p.evidenceHashes) || !p.evidenceHashes.length || Object.keys(d).length) throw new Error('Only verified member devices may relay current garden evidence.'); // CHANGE
                 } else if (p.kind === 'admission') { // CHANGE
                     verifyGardenEvidence(d.evidence, d.anchor); // NEW
-                    if (d.evidence.payload.binding?.communityId !== community.id || !evidenceSigner(d.evidence, record, true)) throw new Error('Garden administrator approval is required.'); // NEW
+                    if (d.evidence.payload.privateAuthority === true || d.evidence.payload.binding?.communityId !== community.id || !evidenceSigner(d.evidence, record, true)) throw new Error('Garden administrator approval with full public evidence is required.'); // CHANGE
                     if (gardens.has(d.anchor.diagramId) || [...admissions.values()].some(a => a.status === 'pending' && a.record.payload.data.anchor.diagramId === d.anchor.diagramId)) throw new Error('This garden already has an association or pending admission.'); // NEW
                     admissions.set(p.id, { record, status: 'pending' }); // NEW
                 } else if (p.kind === 'admit' || p.kind === 'deny-admission') { // NEW
@@ -129,7 +140,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                     if (p.kind === 'deny-admission') { const source = admission.record.payload.data; detachments.set(source.anchor.diagramId, { anchor: source.anchor, generation: source.evidence.payload.binding.generation }); } // NEW
                     if (p.kind === 'admit') { // NEW
                         const source = admission.record.payload.data; installEvidence(source.evidence, source.anchor); // NEW
-                        gardens.set(source.anchor.diagramId, { anchor: source.anchor, bindingGeneration: source.evidence.payload.binding.generation, name: source.evidence.payload.name, description: communityText(source.description || '', 1000), order: p.clock }); // CHANGE
+                        gardens.set(source.anchor.diagramId, { anchor: source.anchor, bindingGeneration: source.evidence.payload.binding.generation, name: typeof source.evidence.payload.name === 'string' ? source.evidence.payload.name : 'Garden project', description: communityText(source.description || '', 1000), order: p.clock }); // CHANGE
                     } // NEW
                 } else if (p.kind === 'detach') { // NEW
                     const garden = gardens.get(d.diagramId); // NEW
@@ -143,6 +154,11 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                     const members = memberIdentities(); // NEW
                     if (!isAdmin || !Array.isArray(d.identityIds) || !d.identityIds.length || d.identityIds.some(id => !members.has(id))) throw new Error('Choose current community members as administrators.'); // NEW
                     administrators = [...new Set(d.identityIds)].sort(compareIds); // NEW
+                } else if (p.kind === 'exchange-agreement') { // NEW
+                    exchangeReferences = applyExchangeReference(exchangeReferences, d, record, [...gardens.values()], evidence); // NEW
+                } else if (p.kind === 'exchange-listing') { // NEW
+                    if (!(p.actorIdentityId === null && d.type === 'program') && !signedMember(record)) throw new Error('Current community membership is required for Exchange publication.'); // CHANGE // NEW
+                    exchangeListings = applyExchangeAdvertisement(exchangeListings, d, record, [...gardens.values()], evidence); // NEW
                 } else if (p.kind === 'garden-description') { // NEW
                     const garden = gardens.get(d.diagramId); // NEW
                     if (!garden || !evidenceSigner(evidence.get(garden.anchor.shareId), record, true)) throw new Error('Garden administrator access is required.'); // NEW
@@ -157,8 +173,14 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     if (seed) { const retained = new Set([...gardens.values(), ...detachments.values()].map(item => item.anchor.shareId).concat([...admissions.values()].filter(item => item.status === 'pending').map(item => item.record.payload.data.anchor.shareId))); for (const id of evidence.keys()) if (!retained.has(id)) evidence.delete(id); } // NEW: completed detachments do not accumulate lifetime evidence tombstones.
     const members = memberIdentities(), effectiveAdmins = eligibleAdministrators(); // NEW
     const activeGardens = [...gardens.values()].filter(g => { const p = evidence.get(g.anchor.shareId)?.payload; return !p?.deleted && associated(g, p); }); // CHANGE
+    exchangeListings = Object.fromEntries(Object.entries(exchangeListings).filter(([, listing]) => { // NEW: revoked source scopes and departed gardens cannot leave active advertisements behind.
+        const garden = activeGardens.find(garden => garden.anchor.diagramId === listing.garden.diagramId), proof = garden && evidence.get(garden.anchor.shareId)?.payload; // NEW
+        const capability = listing.type === 'program' ? 'publish_csa' : 'manage_seed_exchange'; // NEW
+        return !!proof && (listing.type !== 'program' || proof.members.some(member => member.identityId === listing.operator)) && (proof.exchangeScopes || []).some(scope => scope.gardenId === listing.garden.gardenId && (scope.pageId || '') === (listing.garden.pageId || '') && scope.capabilities.includes(capability) && proof.members.some(member => member.identityId === scope.identityId && member.devices.length)); // NEW
+    })); // NEW
     const referenced = new Set(accepted.flatMap(r => r.payload.parents)); // NEW
-    return { community, gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE
+    exchangeReferences = Object.fromEntries(Object.entries(exchangeReferences).filter(([, reference]) => activeGardens.some(garden => canonical(garden.anchor) === canonical(reference.originAnchor)))); // NEW: departure removes public discovery routing; private registrations retain agreement access.
+    return { community, ...(seed?.exchangeDirectoryProtocol || accepted.some(record => record.payload.kind === 'exchange-agreement') ? { exchangeDirectoryProtocol: 1, exchangeReferences } : {}), exchangeListings, ...(seed?.exchangeDiscoveryProtocol || accepted.some(record => record.payload.kind === 'exchange-listing') ? { exchangeDiscoveryProtocol: 1 } : {}), gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE
 } // NEW
 /** One authorized community event retains domain checks without retaining accepted historical records. */ // NEW
 export function applyCommunityDecision(previous, record, genesisHash, evidenceRecords = [], deviceAuthority = null) { // CHANGE

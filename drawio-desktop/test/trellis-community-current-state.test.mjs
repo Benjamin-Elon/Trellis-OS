@@ -9,6 +9,20 @@ import { signRecord, digest, canonical } from '../src/main/trellis-share-protoco
 import { applyCommunityDecision, reduceCommunity, communityHash } from '../src/main/trellis-community-protocol.js'; // NEW
 import { createCommunityCurrentState, verifyCommunityEvidence } from '../src/main/trellis-community-current-state.js'; // CHANGE
 
+/** Replace only coordinator-attested garden capabilities through a real incremental directory decision. */ // NEW
+async function exchangeAuthority(f, capabilities, gardenId = 'module') { // NEW
+    const before = (await f.store.read()).state, previous = before.evidence.get(f.anchor.shareId); // NEW
+    const proof = signRecord({ ...previous.payload, revision: previous.payload.revision + 1, exchangeScopes: [{ identityId: 'identity', gardenId, pageId: '', capabilities }] }, f.keys.privateKey); // NEW
+    const p = f.record('exchange-authority-' + proof.payload.revision, 'evidence-refresh', {}, before.clock + 1, before.heads).payload; // NEW
+    await f.store.accept(signRecord({ ...p, evidenceHashes: [communityHash(proof)] }, f.keys.privateKey), [proof]); // NEW
+    return (await f.store.read()).state; // NEW
+} // NEW
+
+function seedAdvertisement(overrides = {}) { // NEW
+    const garden = { diagramId: 'diagram', gardenId: 'module' }; // NEW
+    return { id: 'seed-offer', type: 'offer', garden, listing: { id: 'seed-offer', communityId: 'community', garden, cropRef: 'carrot', seeds: 50, owner: 'identity', terms: { kind: 'gift' }, area: 'North district', ...overrides } }; // NEW
+} // NEW
+
 async function fixture(t, overrides = {}) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-current-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-current-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
@@ -24,6 +38,55 @@ async function fixture(t, overrides = {}) { // NEW
     const create = extra => createCommunityCurrentState({ ...parameters, ...extra }), store = create(); await store.initialize(genesis); // NEW
     return { root, keys, proof, anchor, genesis, genesisHash, record, store, create, parameters }; // NEW
 } // NEW
+
+test('authorized public seed advertisements survive checkpoints and exact-operation retries without private fields', async t => { // NEW
+    const f = await fixture(t), state = await exchangeAuthority(f, ['manage_seed_exchange']), data = seedAdvertisement(); // NEW
+    const publication = f.record('publish-seeds', 'exchange-listing', data, state.clock + 1, state.heads), receipt = await f.store.accept(publication); // NEW
+    assert.deepEqual(await f.store.accept(publication), receipt); // NEW
+    await f.store.checkpoint(); const restarted = f.create(), current = await restarted.read(); // NEW
+    assert.deepEqual(current.state.exchangeListings['seed-offer'], { ...data.listing, type: 'offer' }); // NEW
+    const portable = verifyCommunityEvidence(await restarted.exportEvidence(), { id: 'community', genesis: f.genesis, genesisHash: f.genesisHash }); // NEW
+    assert.deepEqual(portable.exchangeListings, current.state.exchangeListings); // NEW
+    await restarted.accept(f.record('withdraw-seeds', 'exchange-listing', { id: data.id, type: data.type, garden: data.garden, withdraw: true }, current.state.clock + 1, current.state.heads)); // NEW
+    assert.equal(Object.keys((await restarted.read()).state.exchangeListings).length, 0); // NEW
+}); // NEW
+
+test('community administration and another garden scope cannot publish or withdraw seed advertisements', async t => { // NEW
+    const f = await fixture(t), data = seedAdvertisement(); let state = (await f.store.read()).state; // NEW
+    await assert.rejects(f.store.accept(f.record('admin-only', 'exchange-listing', data, state.clock + 1, state.heads)), /source-garden Exchange authority/); // NEW
+    state = await exchangeAuthority(f, ['manage_seed_exchange'], 'another-module'); // NEW
+    await assert.rejects(f.store.accept(f.record('wrong-module', 'exchange-listing', data, state.clock + 1, state.heads)), /source-garden Exchange authority/); // NEW
+    state = await exchangeAuthority(f, ['manage_seed_exchange']); await f.store.accept(f.record('authorized-seeds', 'exchange-listing', data, state.clock + 1, state.heads)); // NEW
+    state = await exchangeAuthority(f, []); // NEW
+    await assert.rejects(f.store.accept(f.record('revoked-withdrawal', 'exchange-listing', { id: data.id, type: data.type, garden: data.garden, withdraw: true }, state.clock + 1, state.heads)), /source-garden Exchange authority/); // NEW
+}); // NEW
+
+test('public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices', async t => { // NEW
+    const f = await fixture(t), state = await exchangeAuthority(f, ['manage_seed_exchange']); // NEW
+    const invalid = [{ pickup: 'Secret address' }, { terms: { kind: 'gift', privateNote: 'Secret agreement' } }, { seeds: -1 }, { terms: { kind: 'sale', price: { amount: 3 } } }, { terms: { kind: 'sale', price: { amount: 3, currency: 'USD', privateNote: 'Secret' } } }, { garden: { diagramId: 'diagram', gardenId: 'module', privateCanvas: 'Secret' } }]; // NEW
+    for (const [index, changes] of invalid.entries()) await assert.rejects(f.store.accept(f.record('private-or-invalid-' + index, 'exchange-listing', seedAdvertisement(changes), state.clock + 1, state.heads))); // NEW
+    assert.equal(Object.keys((await f.store.read()).state.exchangeListings).length, 0); // NEW
+}); // NEW
+
+test('CSA advertisement needs publication authority, a valid calendar and only advertised share fields', async t => { // NEW
+    const f = await fixture(t); let state = await exchangeAuthority(f, ['manage_csa']); // NEW
+    const garden = { diagramId: 'diagram', gardenId: 'module' }, data = { id: 'season', type: 'program', garden, listing: { id: 'season', communityId: 'community', garden, year: 2026, start: '2026-06-01', end: '2026-06-29', weekday: 1, timeZone: 'America/Los_Angeles', currency: 'USD', capacity: 10, operator: 'identity', sizes: [{ id: 'base', multiplier: 1, price: 20 }] } }; // NEW
+    await assert.rejects(f.store.accept(f.record('routine-manager', 'exchange-listing', data, state.clock + 1, state.heads)), /source-garden Exchange authority/); // NEW
+    state = await exchangeAuthority(f, ['publish_csa']); // NEW
+    for (const [index, changes] of [{ start: '2026-02-30' }, { timeZone: '' }, { sizes: [{ id: 'base', multiplier: 1, price: 20, privateMembers: ['Secret'] }] }].entries()) await assert.rejects(f.store.accept(f.record('invalid-program-' + index, 'exchange-listing', { ...data, listing: { ...data.listing, ...changes } }, state.clock + 1, state.heads))); // NEW
+    await f.store.accept(f.record('valid-season', 'exchange-listing', data, state.clock + 1, state.heads)); // NEW
+    assert.equal((await f.store.read()).state.exchangeListings.season.currency, 'USD'); // NEW
+}); // NEW
+
+test('current discovery removes advertisements when the source loses trading authority or leaves the community', async t => { // NEW
+    const f = await fixture(t); let state = await exchangeAuthority(f, ['manage_seed_exchange']); // NEW
+    await f.store.accept(f.record('publish-before-revocation', 'exchange-listing', seedAdvertisement(), state.clock + 1, state.heads)); // NEW
+    state = await exchangeAuthority(f, []); assert.deepEqual(state.exchangeListings, {}); // NEW
+    state = await exchangeAuthority(f, ['manage_seed_exchange']); await f.store.accept(f.record('republish-before-departure', 'exchange-listing', seedAdvertisement(), state.clock + 1, state.heads)); // NEW
+    state = (await f.store.read()).state; await f.store.accept(f.record('detach-source', 'detach', { diagramId: 'diagram' }, state.clock + 1, state.heads)); // NEW
+    assert.deepEqual((await f.store.read()).state.exchangeListings, {}); // NEW
+    assert.equal((await f.store.receipt('publish-before-revocation')).record.payload.actorIdentityId, 'identity', 'discovery cleanup retains the exact historical operation receipt'); // NEW
+}); // NEW
 test('incremental community decisions match legacy domain semantics without retaining the accepted journal', async t => { // NEW
     const f = await fixture(t), records = [f.genesis]; let current = applyCommunityDecision(null, f.genesis, f.genesisHash); // NEW
     for (let index = 1; index <= 40; index++) { // NEW
@@ -90,4 +153,18 @@ test('authoritative evidence can remove its relaying member without admitting fu
     const relay = signRecord({ ...f.record('revocation', 'evidence-refresh', {}, state.clock + 1, state.heads).payload, evidenceHashes: [communityHash(proof)] }, f.keys.privateKey); // NEW
     await f.store.accept(relay, [proof]); const revoked = (await f.store.read()).state; assert.equal(revoked.members.size, 0); // NEW
     await assert.rejects(f.store.accept(f.record('after-revocation', 'details', { name: 'Unauthorized', description: '' }, revoked.clock + 1, revoked.heads)), /administrator/); // NEW
+}); // NEW
+
+test('minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name', async t => { // NEW
+    const f = await fixture(t), { name, ...payload } = f.proof.payload, proof = signRecord(payload, f.keys.privateKey), genesis = f.record('minimal-genesis', 'create', { name: 'Community', description: '', evidence: proof, anchor: f.anchor }, 1, []), genesisHash = communityHash(genesis); // NEW
+    const parameters = { ...f.parameters, genesisHash, directory: path.join(f.root, 'minimal'), profile: path.join(f.root, 'minimal-private') }, store = createCommunityCurrentState(parameters); // NEW
+    await store.initialize(genesis); await store.checkpoint(); const reopened = createCommunityCurrentState(parameters), state = (await reopened.read()).state; assert.equal(state.gardens[0].name, 'Garden project'); // NEW
+    assert.equal(verifyCommunityEvidence(await reopened.exportEvidence(), { id: 'community', genesis, genesisHash }).gardens[0].name, 'Garden project'); // NEW
+}); // NEW
+
+test('scoped private source authority cannot replace public community membership or initialize public discovery', async t => { // NEW
+    const f = await fixture(t), before = (await f.store.read()).state, privateProof = signRecord({ ...f.proof.payload, revision: f.proof.payload.revision + 1, privateAuthority: true }, f.keys.privateKey), original = f.record('reject-private-roster', 'evidence-refresh', {}, before.clock + 1, before.heads); // NEW
+    await assert.rejects(f.store.accept(signRecord({ ...original.payload, evidenceHashes: [communityHash(privateProof)] }, f.keys.privateKey), [privateProof]), /scoped private authority/); // NEW
+    assert.deepEqual((await f.store.read()).state.evidence.get(f.anchor.shareId), before.evidence.get(f.anchor.shareId)); // NEW
+    const genesis = f.record('private-genesis', 'create', { name: 'Community', description: '', evidence: privateProof, anchor: f.anchor }, 1, []); assert.throws(() => applyCommunityDecision(null, genesis, communityHash(genesis)), /full public proof/); // NEW
 }); // NEW

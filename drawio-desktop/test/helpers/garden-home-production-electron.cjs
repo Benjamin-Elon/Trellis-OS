@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Smoke the real main process, preload, index, plugin loader, and home controls in an isolated profile. */ // NEW
 const assert = require('node:assert/strict');
@@ -94,7 +95,7 @@ async function run() {
         console.log('FILE_OPEN_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW
     if (process.env.TRELLIS_FIRST_OPEN_TEST === '1') { // NEW
-        window.webContents.debugger.attach('1.3'); await window.webContents.debugger.sendCommand('Page.enable'); // NEW: fail explicitly if a hidden native JavaScript dialog blocks the integration fixture.
+        if(!window.webContents.debugger.isAttached())window.webContents.debugger.attach('1.3'); await window.webContents.debugger.sendCommand('Page.enable'); // CHANGE: reuse the hidden-focus session and still fail explicitly on blocking native dialogs.
         let unexpectedDialog = null; window.webContents.debugger.on('message', (_event, method, details) => { if (method === 'Page.javascriptDialogOpening') { unexpectedDialog = details.message; console.error('FIRST_OPEN_NATIVE_DIALOG:', details.message); window.webContents.debugger.sendCommand('Page.handleJavaScriptDialog', { accept: false }).catch(() => {}); } }); // NEW
         await require('./first-open-production.cjs')({ window, until }); assert.equal(unexpectedDialog, null, 'Unexpected native dialog: ' + unexpectedDialog); console.log('FIRST_OPEN_PROJECT_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW
@@ -355,7 +356,7 @@ async function preparePhysicalDesktop(seed = true) { // CHANGE
 } // NEW
 run().catch(async error => { // CHANGE: preserve public fixture pixels and vector data before the shared owned-resource cleanup.
     console.error(error); // CHANGE
-    try { const state = await Promise.race([window?.webContents.executeJavaScript('({rejected:window.smokeRejected,status:smokeUi.editor.status,modified:smokeUi.getCurrentFile()?.isModified(),saving:smokeUi.getCurrentFile()?.savingFile,editable:smokeUi.getCurrentFile()?.isEditable?.(),loggedIn:Trellis.users?.isLoggedIn(),liveTaskNote:smokeUi.editor.graph.model.getCell(window.smokeTaskId)?.getAttribute("card_note"),projectPath:smokeUi.getCurrentFile()?.fileObject?.path,projectStatus:smokeUi.__trellisGardenHome?.projectsStatus?.textContent,creationError:document.querySelector(".trellis-home-open")?.textContent,diagnostics:TrellisContentPolicy?.diagnostics()})'), new Promise(resolve => setTimeout(resolve, 2000))]); console.error('PRODUCTION_FAILURE_STATE:', JSON.stringify(state)); } catch (_) {} // CHANGE: operation diagnostics omit credentials and user document content.
+    try { const state = await Promise.race([window?.webContents.executeJavaScript('({rejected:window.smokeRejected,status:smokeUi.editor.status,modified:smokeUi.getCurrentFile()?.isModified(),saving:smokeUi.getCurrentFile()?.savingFile,editable:smokeUi.getCurrentFile()?.isEditable?.(),loggedIn:Trellis.users?.isLoggedIn(),liveTaskNote:smokeUi.editor.graph.model.getCell(window.smokeTaskId)?.getAttribute("card_note"),projectPath:smokeUi.getCurrentFile()?.fileObject?.path,projectStatus:smokeUi.__trellisGardenHome?.projectsStatus?.textContent,creationError:document.querySelector(".trellis-home-open")?.textContent,dialogText:smokeUi.dialog?.container?.innerText?.slice(-2500),sharingInfo:Trellis.sharing.getInfo(),sharingStatus:Trellis.sharing.getStatus(),diagnostics:TrellisContentPolicy?.diagnostics()})'), new Promise(resolve => setTimeout(resolve, 2000))]); console.error('PRODUCTION_FAILURE_STATE:', JSON.stringify(state)); } catch (_) {} // CHANGE: operation diagnostics omit credentials and user document content.
     try { const preview = await Promise.race([window?.webContents.executeJavaScript('({svg:window.smokePreviewSvg,png:window.smokePreviewPng})'), new Promise(resolve => setTimeout(resolve, 2000))]); if (preview?.svg) fs.writeFileSync(path.join(output, 'failed-preview.svg'), preview.svg); if (preview?.png) fs.writeFileSync(path.join(output, 'failed-preview.png'), Buffer.from(preview.png.split(',')[1], 'base64')); } catch (_) {} // CHANGE
     if (diagnosticMode) { clearTimeout(timeout); setTimeout(() => { void cleanup(1); }, 180000).unref(); } else void cleanup(1); // CHANGE
 }); // CHANGE

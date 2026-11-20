@@ -8,7 +8,7 @@ const asar = require('@electron/asar'); // NEW
 const { app, BrowserWindow, session } = require('electron'); // NEW
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-narration-native-'))); // NEW
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: retain the original sandbox; native checks run outside the tool's outer process restriction.
 app.whenReady().then(async () => { // NEW
     const remote = []; // NEW
     session.defaultSession.webRequest.onBeforeRequest((details, respond) => { const blocked = /^https?:/i.test(details.url); if (blocked) remote.push(details.url); respond({ cancel: blocked }); }); // NEW
@@ -20,11 +20,11 @@ app.whenReady().then(async () => { // NEW
         const scripts = ['js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js'].map(name => '<script src="' + pathToFileURL(path.join(webapp, name)).href + '"></script>').join(''); // NEW
         fs.writeFileSync(host, '<!doctype html><body><section id="owner"></section>' + scripts + '</body>'); // NEW
         await win.loadFile(host); // NEW
-        await run("window.mediaEvents=[];window.fallbacks=0;window.NativeAudio=window.Audio;window.Audio=function(src){const a=new NativeAudio(src);a.addEventListener('playing',()=>mediaEvents.push({event:'playing',src,duration:a.duration}));a.addEventListener('ended',()=>mediaEvents.push({event:'ended',src}));return a;};speechSynthesis.speak=()=>{fallbacks++;throw new Error('Unexpected system fallback')};void 0"); // NEW
+        await run("window.mediaEvents=[];window.fallbacks=0;window.NativeAudio=window.Audio;window.Audio=function(src){const a=new NativeAudio(src);a.addEventListener('playing',()=>mediaEvents.push({event:'playing',src,duration:a.duration}));a.addEventListener('ended',()=>mediaEvents.push({event:'ended',src}));a.addEventListener('error',()=>mediaEvents.push({event:'error',src,code:a.error?.code,error:a.error?.message}));const play=a.play.bind(a);a.play=()=>{const pending=play();pending?.catch(error=>mediaEvents.push({event:'rejected',src,name:error.name,error:error.message}));return pending;};return a;};speechSynthesis.speak=()=>{fallbacks++;throw new Error('Unexpected system fallback')};void 0"); // CHANGE: retain native decoder and URL failures before fallback clears the media element.
         const played = []; // NEW
         for (const id of ['settings-name', 'confirmThePlanningYearThenUseAdd', 'oath']) { // NEW
             const result = await run("new Promise(resolve=>{const started=performance.now(),timer=setTimeout(()=>resolve({ok:false,error:'Native playback timed out'}),45000);TrellisNarration.play({owner:document.getElementById('owner'),text:TrellisNarrationCatalog.text(" + JSON.stringify(id) + "),onEnd:()=>{clearTimeout(timer);resolve({ok:true,elapsed:performance.now()-started})},onError:error=>{clearTimeout(timer);resolve({ok:false,error:error.message})}})})"); // NEW
-            assert.equal(result.ok, true, id + ': ' + JSON.stringify(result)); played.push({ id, ...result }); // NEW
+            assert.equal(result.ok, true, id + ': ' + JSON.stringify({result,media:await run('mediaEvents')})); played.push({ id, ...result }); // CHANGE
         } // NEW
         const events = await run('({events:mediaEvents,fallbacks})'); // NEW
         assert.equal(events.fallbacks, 0); assert.equal(events.events.filter(event => event.event === 'ended').length, 3); assert.deepEqual(remote, []); // NEW

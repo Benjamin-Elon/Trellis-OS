@@ -2024,21 +2024,28 @@ Draw.loadPlugin(function (ui) {
         Object.assign(trigger.style, { minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }); // CHANGE: preserve the full accessible name while narrowing the visible label.
         popover.className = 'trellis-canvas-view-options'; popover.hidden = true; popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', 'Canvas view options'); // NEW
         popover.style.cssText = 'position:fixed;box-sizing:border-box;z-index:10030;padding:10px;background:#fff;color:#111827;border:1px solid #c7c7cc;border-radius:6px;box-shadow:0 2px 10px #0003;font:12px Arial,sans-serif;overflow:auto;'; // NEW
-        const harvestLabel = document.createElement('label'), linksLabel = document.createElement('label'), lengthsLabel = document.createElement('label'); // NEW
-        const harvestSizeInput = document.createElement('input'), linksInput = document.createElement('input'), lengthsInput = document.createElement('input'); // NEW
-        for (const [label, input, text] of [[harvestLabel, harvestSizeInput, 'Show harvest size'], [linksLabel, linksInput, 'Show links'], [lengthsLabel, lengthsInput, 'Show structure side lengths']]) { // NEW
+        const harvestLabel = document.createElement('label'), linksLabel = document.createElement('label'), lengthsLabel = document.createElement('label'), authorshipLabel = document.createElement('label'); // CHANGE
+        const harvestSizeInput = document.createElement('input'), linksInput = document.createElement('input'), lengthsInput = document.createElement('input'), authorshipInput = document.createElement('input'); // CHANGE
+        for (const [label, input, text] of [[harvestLabel, harvestSizeInput, 'Show harvest size'], [linksLabel, linksInput, 'Show links'], [lengthsLabel, lengthsInput, 'Show structure side lengths'], [authorshipLabel, authorshipInput, 'Show authorship']]) { // CHANGE
             label.style.cssText = 'display:flex;align-items:center;gap:6px;padding:5px 0;'; input.type = 'checkbox'; label.append(input, document.createTextNode(text)); popover.appendChild(label); // NEW
         } // NEW
         harvestSizeInput.dataset.trellisHarvestSize = '1'; linksInput.dataset.trellisShowLinks = '1'; lengthsInput.dataset.trellisShowStructureLengths = '1'; // NEW
         linksLabel.title = 'Show selection-link connector lines and labels throughout the editor. Linked-object highlights and roadmap dependency arrows remain visible.'; // NEW
         lengthsLabel.title = 'Show side lengths for every structure on the current page. This is your personal view preference.'; // NEW
+        authorshipInput.dataset.trellisShowAuthorship = '1'; // NEW
+        authorshipLabel.title = 'Show who created and last edited selected or hovered objects. This is your personal view preference.'; // NEW
         const note = document.createElement('div'); note.textContent = 'Side lengths are always shown while editing a footprint.'; note.style.cssText = 'margin-top:6px;color:#4b5563;line-height:1.4;'; popover.appendChild(note); // NEW
         harvestSizeInput.addEventListener('change', () => { if (activeToolbarModule) graph.__trellisPlantingGroup?.growth?.setShowHarvestSize(activeToolbarModule, harvestSizeInput.checked); }); // NEW
         linksInput.addEventListener('change', () => graph.__trellisPlantingLinking?.setShowLinks(linksInput.checked)); // NEW
         lengthsInput.addEventListener('change', () => graph.__trellisStructures?.setShowSideLengths(lengthsInput.checked)); // NEW
+        authorshipInput.addEventListener('change', () => { // NEW: use the existing action rather than creating a second preference writer.
+            const attribution = graph.__trellisObjectAttribution, action = ui.actions?.get?.('trellisShowObjectAttribution'); // NEW
+            if (attribution && typeof action?.funct === 'function' && attribution.enabled() !== authorshipInput.checked) action.funct(); // NEW
+            refreshCanvasViewControls(); // NEW: restore the actual value if the controller became unavailable.
+        }); // NEW
         trigger.addEventListener('click', () => { // NEW
             const opening = popover.hidden; refreshCanvasViewControls(); popover.hidden = !opening; trigger.setAttribute('aria-expanded', String(opening)); // NEW
-            if (opening) { positionCanvasViewOptions(); [harvestSizeInput, linksInput, lengthsInput].find(input => !input.disabled)?.focus(); } // NEW
+            if (opening) { positionCanvasViewOptions(); [harvestSizeInput, linksInput, lengthsInput, authorshipInput].find(input => !input.disabled)?.focus(); } // CHANGE
         }); // NEW
         const isolate = event => event.stopPropagation(); // NEW
         for (const node of [wrap, popover]) for (const type of ['pointerdown', 'mousedown', 'click', 'keydown', 'keyup']) node.addEventListener(type, isolate); // NEW
@@ -2048,7 +2055,7 @@ Draw.loadPlugin(function (ui) {
         document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside); window.addEventListener('resize', positionCanvasViewOptions); // CHANGE
         wrap.appendChild(trigger); document.body.appendChild(popover); // NEW
         if (typeof MutationObserver !== 'undefined') { canvasToolbarObserver = new MutationObserver(refreshCanvasViewControls); canvasToolbarObserver.observe(container, { childList: true }); } // NEW
-        return { wrap, trigger, popover, harvestLabel, harvestSizeInput, linksInput, lengthsInput, dispose() { // NEW
+        return { wrap, trigger, popover, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput, dispose() { // CHANGE
             closeCanvasViewOptions(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('focusin', outside); window.removeEventListener('resize', positionCanvasViewOptions); wrap.remove(); popover.remove(); // CHANGE
         } }; // NEW
     } // NEW
@@ -2058,13 +2065,14 @@ Draw.loadPlugin(function (ui) {
         if (dashboardDisposed) return; // NEW
         const container = ui.toolbar && ui.toolbar.container; if (!container?.querySelector) return; // CHANGE
         if (!canvasViewControls) canvasViewControls = createCanvasViewControls(container); // CHANGE
-        const { wrap, harvestLabel, harvestSizeInput, linksInput, lengthsInput } = canvasViewControls; // CHANGE
+        const { wrap, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput } = canvasViewControls; // CHANGE
         const growth = graph.__trellisPlantingGroup?.growth, linking = graph.__trellisPlantingLinking, structures = graph.__trellisStructures; // CHANGE
         harvestSizeInput.checked = !!activeToolbarModule && growth?.getShowHarvestSize(activeToolbarModule) === true; // NEW
         harvestSizeInput.disabled = !activeToolbarModule || !growth; // NEW
         harvestLabel.title = activeToolbarModule ? 'Show dashed blue harvest-size outlines for ' + gardenLabel(activeToolbarModule) + '. Black circles estimate growth for today independently of the selected year.' : 'Select an active garden to show harvest-size outlines.'; // NEW
         linksInput.checked = linking?.getShowLinks() !== false; linksInput.disabled = !linking; // NEW
         lengthsInput.checked = structures?.getShowSideLengths() === true; lengthsInput.disabled = !structures || !graph.__gardenScaleController?.formatLengthFromUnits; // NEW
+        authorshipInput.checked = graph.__trellisObjectAttribution?.enabled() === true; authorshipInput.disabled = !graph.__trellisObjectAttribution || typeof ui.actions?.get?.('trellisShowObjectAttribution')?.funct !== 'function'; // NEW: authorship is independent of the active garden and edit permission.
         const zoom = container.querySelector('.geZoomInput'); // NEW
         if (!zoom || !wrap.isConnected) closeCanvasViewOptions(); // NEW
         if (zoom && zoom.nextSibling !== wrap) { container.style.minWidth = '0'; zoom.style.flexShrink = '0'; container.insertBefore(wrap, zoom.nextSibling); } // NEW
@@ -2518,10 +2526,10 @@ Draw.loadPlugin(function (ui) {
     window.addEventListener("trellisUsersStoreChanged", scheduleViewportToolbarRefresh);
     window.addEventListener("trellisUsersSessionChanged", scheduleViewportToolbarRefresh); // NEW: switch both personal checkbox values with the signed-in user.
     window.addEventListener("trellisPlantGrowthReady", scheduleViewportToolbarRefresh); // NEW
-    function handleCanvasPreferenceStorage(event) { if (event.key == null || event.key.startsWith('trellis.harvestSize.v1:') || event.key.startsWith('trellis.showLinks.v1:') || event.key.startsWith('trellis.structureSideLengths.v1:')) scheduleViewportToolbarRefresh(); } // NEW: another editor window can update this device's personal preferences.
+    function handleCanvasPreferenceStorage(event) { if (event.key == null || event.key.startsWith('trellis.harvestSize.v1:') || event.key.startsWith('trellis.showLinks.v1:') || event.key.startsWith('trellis.structureSideLengths.v1:') || event.key.startsWith('trellis.objectAttribution:')) scheduleViewportToolbarRefresh(); } // CHANGE: include authorship changes from another editor window.
     window.addEventListener('storage', handleCanvasPreferenceStorage); // NEW
     graph.addListener('trellisPlantingLinkingReady', scheduleViewportToolbarRefresh); // NEW: plugin loading order must not leave Show links disabled.
-    for (const event of ['trellisStructuresReady', 'trellisGardenScaleReady', 'trellisStructureLengthsChanged']) graph.addListener(event, scheduleViewportToolbarRefresh); // NEW
+    for (const event of ['trellisStructuresReady', 'trellisGardenScaleReady', 'trellisStructureLengthsChanged', 'trellisObjectAttributionChanged']) graph.addListener(event, scheduleViewportToolbarRefresh); // CHANGE
     function closeCanvasOptionsForNavigation() { closeCanvasViewOptions(); scheduleViewportToolbarRefresh(); } // NEW
     for (const event of ['fileLoaded', 'pageSelected']) ui.editor?.addListener?.(event, closeCanvasOptionsForNavigation); // NEW
     const destroyDashboardGraph = graph.destroy; // NEW

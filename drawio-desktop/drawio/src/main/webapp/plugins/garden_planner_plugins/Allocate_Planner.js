@@ -1429,6 +1429,7 @@ Draw.loadPlugin(function (ui) {
         }
 
         async function open(moduleCell, year) {
+            if (window.TrellisOwnerWorkspace) await window.TrellisOwnerWorkspace.open(ui, moduleCell); // CHANGE: allocation reads the shared owner plan before selecting a physical destination.
             const ownerId = "allocate:" + cellId(moduleCell);
             const modes = ensureInteractionModes(), hooks = { close: () => close("mode-closed") }; // CHANGE
             const granted = await (modes.requestAsync ? modes.requestAsync(MODE_ID, ownerId, hooks) : modes.request(MODE_ID, ownerId, hooks)); // NEW

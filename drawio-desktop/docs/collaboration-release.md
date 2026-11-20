@@ -1,5 +1,7 @@
 # Collaboration release execution
 
+Exchange/Inventories completion status and remaining work are authoritative in [inventories-exchange.md](inventories-exchange.md#authoritative-completion-checklist--phase-1). The Phase 1 source capture and focused/native checks do not replace complete collaboration, performance or release qualification. Earlier Exchange-related milestone lists and reports in this document are historical where superseded by that checklist. <!-- CHANGE -->
+
 Integration began from revision `dd2d6ba76daef18ef3215659f6a586d2eef60268` in the retained `collaboration-release` worktree, on branch `codex/collaboration-integration`. The combined implementation preserves main’s loading, settings, editor-draft and canvas improvements and enables peer delivery, communities, takeover, backup and handoff together under garden protocol 5 and community protocol 2. Historical candidates and reports remain retained. <!-- CHANGE -->
 
 ## Integration qualification <!-- CHANGE -->

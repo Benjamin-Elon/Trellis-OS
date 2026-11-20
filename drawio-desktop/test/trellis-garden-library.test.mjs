@@ -186,11 +186,27 @@ test('shared names and personal filenames preserve identity while suffixes stay 
     assert.equal((await restoredController.list()).gardens.find(row => row.diagramId === id).suffix, 'Volunteer: west'); // NEW
     const cleared = await f.library.setSuffix({ diagramId: id, suffix: '' }); assert.equal(cleared.filename, 'New Garden.drawio'); // NEW
 }); // NEW
+for (const boundary of ['private read', 'destination setup']) test('project copy fences identity logout at ' + boundary, async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Private source' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
+    const before = await daemon.listCanvases(); // NEW
+    if (boundary === 'private read') { // NEW
+        const read = daemon.workspaceAction.bind(daemon); // NEW
+        t.mock.method(daemon, 'workspaceAction', async (...args) => { const result = await read(...args); await f.identities.lock(); return result; }); // NEW
+    } else { // NEW
+        const setup = daemon.setupCanvas.bind(daemon); // NEW
+        t.mock.method(daemon, 'setupCanvas', async (...args) => { await f.identities.lock(); return setup(...args); }); // NEW
+    } // NEW
+    await assert.rejects(f.library.duplicate({ diagramId: created.entry.diagramId }), /active identity changed/); // NEW
+    assert.deepEqual((await daemon.listCanvases()).map(canvas => canvas.shareId), before.map(canvas => canvas.shareId)); // NEW: no destination is accepted or registered under a stale identity.
+    await f.identities.unlock({ identityId: session.identityId, password: 'library-password' }); // NEW
+    assert.equal((await f.library.catalog(session.identityId)).length, 1); // NEW
+}); // NEW
+
 test('forged rename actor fields cannot elevate a regular identity-linked member', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Protected' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
     state.store.users[0].admin = false; state.store.users.push({ id: 'other-admin', admin: true }); // NEW
     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // CHANGE
-    const document = state.document.pages[0].doc, module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'accessible-garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_access_open', '1'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // NEW: access belongs to a real scope, not the metadata layer.
+    const document = state.document.pages[0].doc, module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'accessible-garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('trellis_access_open', '1'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE: the disclosed creator owns the new scope; forged rename fields still confer no privilege.
     await saveProject(f, created, state.document.serialize()); // NEW
     await assert.rejects(f.library.rename({ diagramId: created.entry.diagramId, name: 'Forged', userId: 'other-admin', identityId: 'other' }), /administrator/); // NEW
     const personalized = await f.library.setSuffix({ diagramId: created.entry.diagramId, suffix: 'Gardener' }); assert.equal(personalized.projectName, 'Protected'); assert.equal(personalized.canRename, false); // NEW
@@ -218,6 +234,32 @@ test('paired identity metadata carries suffix changes between controllers withou
     await peerLibrary.setSuffix({ diagramId: created.entry.diagramId, suffix: 'Updated role' }); // NEW
     await fs.cp(peer.metadataRoot(identityId), f.identities.metadataRoot(identityId), { recursive: true }); // NEW
     const local = (await f.library.list()).gardens[0]; assert.equal(local.suffix, 'Updated role'); assert.equal(local.projectName, 'Paired garden'); assert.equal(local.filename, 'Paired garden - Updated role.drawio'); // NEW
+}); // NEW
+
+test('accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Device removal garden' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId); // NEW
+    const pair = crypto.generateKeyPairSync('ed25519'), sharingPublicKey = pair.publicKey.export({ type: 'spki', format: 'pem' }), sharingDeviceId = Array(8).fill('BBBBBBB').join('-'); // NEW
+    const peer = createIdentityService({ root: path.join(f.root, 'device-removal-peer'), transportFactory: async () => ({ getTransportIdentity: async () => ({ deviceId: sharingDeviceId, publicKey: sharingPublicKey }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const request = await peer.createPairRequest({ deviceName: 'Device to retire' }); await f.identities.approvePairRequest({ request: request.request }); // NEW
+    await daemon.approveLibraryDevice({ shareId: created.entry.shareId, userId: created.entry.workerId, deviceId: sharingDeviceId, publicKey: sharingPublicKey }); // NEW
+    assert.ok((await daemon.libraryDescriptor(created.entry.shareId)).members.some(member => member.deviceId === sharingDeviceId)); // NEW
+    await f.identities.removeDevice({ deviceId: request.request.payload.device.id }); const maintained = await f.library.processDownloads(identityId); // NEW
+    assert.deepEqual(maintained.pendingDeviceRevocations, []); const descriptor = await daemon.libraryDescriptor(created.entry.shareId); assert.equal(descriptor.members.some(member => member.deviceId === sharingDeviceId), false); // NEW
+    const proof = await daemon.communities.garden({ shareId: created.entry.shareId, identityId }); assert.equal(proof.proof.payload.members.some(member => member.devices.some(device => device.deviceId === sharingDeviceId)), false); // NEW
+    await f.library.processDownloads(identityId); assert.equal((await daemon.libraryDescriptor(created.entry.shareId)).membershipVersion, descriptor.membershipVersion); // NEW
+    const later = await f.library.create({ name: 'Later garden' }); await f.library.processDownloads(identityId); // NEW
+    await assert.rejects(daemon.approveLibraryDevice({ shareId: later.entry.shareId, userId: later.entry.workerId, deviceId: sharingDeviceId, publicKey: sharingPublicKey }), /was revoked/); // NEW
+}); // NEW
+
+test('library device cleanup uses bounded commands for a long accepted removal history without dropping later devices', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Long removal history' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId), current = await f.identities.state(identityId), sharing = await daemon.getTransportIdentity(); // NEW
+    const devices = Array.from({ length: 130 }, (_, index) => ({ id: 'personal-old-' + index, syncthingId: 'sharing-old-' + index, sharingPublicKey: sharing.publicKey })); // NEW
+    const recorded = [...current.records, ...devices.flatMap((device, index) => [{ payload: { kind: 'add-device', id: 'enrollment-' + index, device } }, { payload: { kind: 'remove-device', id: 'removal-' + index, deviceId: device.id } }])]; // NEW
+    t.mock.method(f.identities, 'state', async () => ({ ...current, records: recorded, revoked: devices.map(device => device.id) })); // NEW: exercise only maintenance batching; identity cryptographic acceptance has separate real pairing/removal coverage.
+    const retire = daemon.retireLibraryDevices, sizes = []; t.mock.method(daemon, 'retireLibraryDevices', input => { sizes.push(input.revocations.length); return retire(input); }); // NEW
+    assert.deepEqual((await f.library.processDownloads(identityId)).pendingDeviceRevocations, []); assert.deepEqual(sizes, [128, 2]); // NEW
+    await assert.rejects(daemon.approveLibraryDevice({ shareId: created.entry.shareId, userId: created.entry.workerId, deviceId: devices.at(-1).syncthingId, publicKey: sharing.publicKey }), /was revoked/); // NEW
+    const descriptor = await daemon.libraryDescriptor(created.entry.shareId); assert.equal(descriptor.coordination.authority.payload.retiredMembers.filter(member => member.identityRevocation).length, 130); // NEW
 }); // NEW
 test('coordinator replacement retains the identity library worker and follows the new local project', async t => { // CHANGE
     const f = await fixture(t), created = await f.library.create({ name: 'Community' }); // NEW
@@ -278,7 +320,7 @@ test('summaries reclassify joined users, persist locations, and retain details a
     const f = await fixture(t, { listCities: async () => [city] }), created = await f.library.create({ name: 'Shared fixture' }); // NEW
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'joined', admin: true }); // NEW
     const document = parsed.document.pages[0].doc, root = document.getElementsByTagName('root')[0], module = document.createElement('object'), cell = document.createElement('mxCell'); // NEW
-    module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); module.appendChild(cell); root.appendChild(module); // NEW
+    module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); module.appendChild(cell); root.appendChild(module); // CHANGE: match production creator ownership.
     document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
     await f.library.setReferenceCity({ cityId: 'city' }); // NEW
     let project = (await f.library.list()).gardens[0]; assert.equal(project.classification, 'shared'); assert.equal(project.userCount, 2); assert.equal(project.distanceKm, 0); // NEW
@@ -329,7 +371,7 @@ test('signed location snapshots survive a missing city catalog and revoked proje
     let catalog = [{ city_id: 'city', city_name: 'Known city', latitude: 0, longitude: 0 }]; // NEW
     const f = await fixture(t, { listCities: async () => catalog }), created = await f.library.create({ name: 'Cached geography' }); // NEW
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), document = parsed.document.pages[0].doc; // NEW
-    const module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // NEW
+    const module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE
     await saveProject(f, created, parsed.document.serialize()); await f.library.setReferenceCity({ cityId: 'city' }); assert.equal((await f.library.list()).gardens[0].distanceKm, 0); // NEW
     catalog = []; const cached = (await f.library.list()).gardens[0]; assert.equal(cached.moduleCities[0].name, 'Known city'); assert.equal(cached.metadataStale, true); assert.equal(cached.distanceKm, 0); // NEW
     parsed.store.users[0].disabled = true; parsed.store.users.push({ id: 'replacement-admin', admin: true }); document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
@@ -341,7 +383,7 @@ test('starter completion survives later empty saves and verifies the registered 
     assert.equal((await f.library.list()).gardens[0].starterPending, true); // NEW
     await assert.rejects(f.library.completeStarter({ path: created.path }), /Save the starter garden/); // NEW
     const xml = await fs.readFile(created.path, 'utf8'); // NEW
-    await saveProject(f, created, xml.replace('</root>', '<object id="garden" garden_module="1"><mxCell parent="1" vertex="1"/></object></root>')); // NEW
+    await saveProject(f, created, xml.replace('</root>', '<object id="garden" garden_module="1" trellis_owner_user_id="'+created.entry.workerId+'"><mxCell parent="1" vertex="1"/></object></root>')); // CHANGE
     assert.equal((await f.library.list()).gardens[0].starterPending, true); // CHANGE: a saved starter still needs durable completion.
     const copy = path.join(f.root, 'copy.drawio'); await fs.copyFile(created.path, copy); // NEW
     await assert.rejects(f.library.completeStarter({ path: copy }), /registered garden project/); // NEW
@@ -442,27 +484,61 @@ test('Home inventories use authenticated accepted saves, reject stale stock, and
     const cropRef = Object.entries(store.bindings).find(([, row]) => row.table === 'Plants')[0], S = globalThis.TrellisSeedsCore; // NEW
     const node = page.doc.createElement('object'), modelCell = page.doc.createElement('mxCell'); modelCell.setAttribute('vertex', '1'); modelCell.setAttribute('parent', '1'); node.appendChild(modelCell); // NEW
     const initial = S.normalize({ version: 1, initialized: false, items: [{ cropRef, seeds: 100, unit: 'packet', seedsPerUnit: 25 }] }); // NEW
-    for (const [key, value] of Object.entries({ id: 'inventory-garden', garden_module: '1', trellis_owner_user_id: created.entry.workerId, [references.ATTR]: store, [S.ATTR]: initial, plan_year_json: { 2026: { year: 2026, crops: [{ cropRef, seedsReq: 50 }] } }, equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'Rake', status: 'owned' }] } })) node.setAttribute(key, typeof value === 'object' ? JSON.stringify(value) : value); // NEW
-    for (const name of ['task_type_registry_json', 'equipment_capability_registry_json']) node.setAttribute(name, JSON.stringify(references.catalog(store, name))); // NEW
+    for (const [key, value] of Object.entries({ id: 'inventory-garden', garden_module: '1', trellis_owner_user_id: created.entry.workerId, [references.ATTR]: store })) node.setAttribute(key, typeof value === 'object' ? JSON.stringify(value) : value); // CHANGE: public XML contains definitions; owner balances and plans use their authenticated facade.
     page.doc.getElementsByTagName('root')[0].appendChild(node); await saveProject(f, created, document.serialize()); // NEW
     const service = createInventoryService({ identities: f.identities, library: f.library }), garden = { diagramId: created.entry.diagramId, pageId: page.container.getAttribute('id'), gardenId: 'inventory-garden' }; // NEW
+    await service.saveSeeds({ garden, baseRevision: (await service.read({ garden })).revision, items: initial.items }); // NEW
+    await service.savePlan({ garden, baseRevision: (await service.read({ garden })).revision, kind: 'plan.publish', year: 2026, plan: { year: 2026, crops: [{ plantId: '1', cropRef, seedsReq: 50, germRate: 1 }] } }); // NEW
+    await service.saveEquipment({ garden, baseRevision: (await service.read({ garden })).revision, catalogs: { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'Rake', status: 'owned' }] } } }); // CHANGE: operational edits preserve the accepted definition.
     assert.equal((await service.list()).gardens[0].gardenId, garden.gardenId); // NEW
     const first = await service.read({ garden }); assert.equal(first.seeds.items[0].seeds, 100); assert.equal(first.availability[0].available, 50); assert.equal(first.canTrade, true); // NEW
-    await service.saveSeeds({ garden, base: first.seeds, items: [{ ...first.seeds.items[0], seeds: 30 }], actorIdentityId: 'forged-actor' }); // NEW
+    await service.saveSeeds({ garden, baseRevision: first.revision, items: [{ ...first.seeds.items[0], seeds: 30 }], actorIdentityId: 'forged-actor' }); // CHANGE
     const saved = await service.read({ garden }); assert.equal(saved.seeds.items[0].seeds, 30); assert.equal(saved.availability[0].shortage, 20); // NEW
-    await assert.rejects(service.saveSeeds({ garden, base: first.seeds, items: first.seeds.items }), /changed/); // NEW
-    await assert.rejects(service.saveEquipment({ garden, catalogs: { plan_year_json: {} } }), /Unsupported/); // NEW
-    await service.saveEquipment({ garden, base: { equipment: saved.equipment, taskTypes: saved.taskTypes, capabilities: saved.capabilities, manifest: saved.references.current }, catalogs: { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'New rake name', status: 'rented' }] } } }); // NEW
+    await assert.rejects(service.saveSeeds({ garden, baseRevision: first.revision, items: first.seeds.items }), /changed/); // CHANGE
+    await assert.rejects(async () => service.saveEquipment({ garden, catalogs: { plan_year_json: {} } }), /Unsupported/); // CHANGE: the argument guard rejects synchronously before accepted submission.
+    await assert.rejects(service.saveEquipment({ garden, baseRevision: saved.revision, catalogs: { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'New rake name', status: 'rented' }] } } }), /Accept new or changed equipment definitions/); // NEW
+    await service.saveEquipment({ garden, baseRevision: saved.revision, catalogs: { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'Rake', status: 'rented' }] } } }); // CHANGE
     const latest = await service.read({ garden }); assert.equal(latest.equipment.items[0].name, 'Rake', 'definitions still require reference review'); assert.equal(latest.equipment.items[0].status, 'rented'); // NEW
     await assert.rejects(service.read({ garden: { ...garden, pageId: 'other' } }), /missing or ambiguous/); // NEW
     const copied = await f.library.duplicate({ diagramId: created.entry.diagramId }), copyXml = inspectDiagram(await fs.readFile(copied.path, 'utf8')); // NEW
-    const copiedSeeds = S.normalize(copyXml.cells.find(cell => cell.node.hasAttribute(S.ATTR)).node.getAttribute(S.ATTR)); assert.equal(copiedSeeds.items[0].seeds, 0); assert.equal(copiedSeeds.items[0].seedsPerUnit, 25); assert.deepEqual(copiedSeeds.usage, {}); // NEW
+    const copiedGarden = (await service.list()).gardens.find(row => row.diagramId === copied.entry.diagramId), copiedAccount = await service.read({ garden: copiedGarden }); // NEW
+    assert.equal(copyXml.cells.some(cell => cell.node.hasAttribute(S.ATTR) || cell.node.hasAttribute('trellis_owner_workspaces_json')), false); // NEW: managed copies never expose the transient private import payload.
+    assert.equal(copiedAccount.seeds.items[0].seeds, 0); assert.equal(copiedAccount.seeds.items[0].seedsPerUnit, 25); assert.deepEqual(copiedAccount.seeds.usage, {}); assert.deepEqual(copiedAccount.equipment.items.filter(item => item.status), []); // CHANGE
     assert.equal((await service.read({ garden })).seeds.items[0].seeds, 30, 'copying preserves the original garden'); // NEW
     const legacy = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
     legacy.cells.find(cell => cell.id === garden.gardenId).node.setAttribute('plan_year_json', JSON.stringify({ 2026: { year: 2026, crops: [{ plantId: 'unmapped', seedsReq: 10 }] } })); // NEW
-    await saveProject(f, created, legacy.document.serialize()); const unknown = await service.read({ garden }); // NEW
-    assert.equal(unknown.protectionKnown, false); assert.equal(unknown.availability[0].available, null); assert.equal(unknown.seeds.items[0].seeds, 30); // NEW
-    assert.match(unknown.warnings[0], /protection is unavailable/); // NEW
+    await assert.rejects(saveProject(f, created, legacy.document.serialize()), /private accepted workspace records/); const unchanged = await service.read({ garden }); // CHANGE: a public graph edit cannot replace an accepted private plan.
+    assert.equal(unchanged.protectionKnown, true); assert.equal(unchanged.availability[0].shortage, 20); assert.equal(unchanged.seeds.items[0].seeds, 30); // CHANGE
+}); // NEW
+
+test('authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Saved CSA source' }), parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = parsed.document.pages[0]; // NEW
+    const store = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }), cropRef = Object.keys(store.bindings)[0]; // NEW
+    const plan = { year: 2024, weekStartDow: 1, crops: [{ id: 'basil', plantId: '1', cropRef, kgPerPlant: 1, seedsReq: 20, shelfLifeDays: 0, packages: [{ unit: 'kg', baseType: 'kg', baseQty: 1 }] }], demandChannels: [], demands: [], csa: { enabled: true, boxesPerWeek: 10, start: '2024-06-03', end: '2024-06-09', components: [{ cropId: 'basil', qty: 1, unit: 'kg' }] } }; // NEW
+    function addCell(id, parent, attrs) { const node = page.doc.createElement('object'), model = page.doc.createElement('mxCell'); model.setAttribute('vertex', '1'); model.setAttribute('parent', parent); node.appendChild(model); for (const [name, value] of Object.entries({ id, ...attrs })) node.setAttribute(name, typeof value === 'object' ? JSON.stringify(value) : value); page.doc.getElementsByTagName('root')[0].appendChild(node); } // NEW
+    addCell('csa-source', '1', { garden_module: '1', trellis_owner_user_id: created.entry.workerId, [references.ATTR]: store }); // CHANGE
+    addCell('saved-planting', 'csa-source', { tiler_group: '1', trellis_owner_user_id: created.entry.workerId, plant_id: '1', plant_count: '14', season_start_year: '2024', harvest_start: '2024-06-03', harvest_end: '2024-06-09' }); // NEW
+    await saveProject(f, created, parsed.document.serialize()); // NEW
+    const service = createInventoryService({ identities: f.identities, library: f.library }), garden = { diagramId: created.entry.diagramId, pageId: page.container.getAttribute('id'), gardenId: 'csa-source' }; // NEW
+    await service.savePlan({ garden, baseRevision: (await service.read({ garden })).revision, kind: 'plan.publish', year: 2024, plan }); // NEW
+    await service.savePlan({ garden, baseRevision: (await service.read({ garden })).revision, kind: 'plan.draft', year: 2024, plan: { ...plan, csa: { enabled: false } } }); // NEW: the preview must select the saved plan despite a newer private draft.
+    const preview = await service.csaPreview({ garden, year: 2024, sourceRevision: 'forged', distributions: { '2024-06-03': 9000 } }); // NEW
+    assert.equal(preview.year, 2024); assert.equal(preview.capacity, 10); assert.equal(preview.components[0].qty, 1); assert.notEqual(preview.sourceRevision, 'forged'); assert.ok(preview.sourcePosition.sequence > 0); // NEW
+    const program = { garden, year: 2024, start: '2024-06-03', end: '2024-06-09', weekday: 1, timeZone: 'America/Los_Angeles', components: preview.components }; // NEW
+    const before = await service.projectCsa(program, Date.parse('2024-01-01T00:00:00Z')); assert.equal(before.supplyByDate['2024-06-03'].basil, 10); // NEW
+    const next = inspectDiagram(await fs.readFile(created.path, 'utf8')); next.cells.find(cell => cell.id === 'saved-planting').node.setAttribute('plant_count', '7'); await saveProject(f, created, next.document.serialize()); // NEW
+    const after = await service.projectCsa(program, Date.parse('2024-01-01T00:00:00Z')); assert.equal(after.supplyByDate['2024-06-03'].basil, 7); assert.notEqual(after.sourceRevision, before.sourceRevision); // NEW
+    await assert.rejects(service.csaPreview({ garden, year: 2026 }), /Save a valid yearly plan/); await f.identities.lock(); await assert.rejects(service.csaPreview({ garden, year: 2024 }), /Log in/); // NEW
+}); // NEW
+
+test('standalone import rebinds the verified owner before authorization and encrypts the existing local workspace', async t => { // NEW
+    const f = await fixture(t), W = globalThis.TrellisOwnerWorkspaceCore, identityId = f.identities.session().identityId; // NEW
+    const definitions = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }), cropRef = Object.keys(definitions.bindings)[0]; // NEW
+    const parsed = inspectDiagram('<mxGraphModel><root><mxCell id="0"/><object id="1"><mxCell parent="0"/></object><object id="local-garden" garden_module="1" trellis_owner_user_id="standalone-owner"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>'), value = W.empty({ projectId: 'standalone-project', ownerIdentityId: W.LOCAL_OWNER }); // NEW
+    value.seeds.items = [{ cropRef, seeds: 41, unit: 'seed', seedsPerUnit: 1 }];parsed.cells.find(cell => cell.id === '1').node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(value));parsed.cells.find(cell => cell.id === 'local-garden').node.setAttribute(references.ATTR, JSON.stringify(definitions)); // NEW
+    const filename = path.join(f.root, 'Standalone.drawio');await fs.writeFile(filename, parsed.document.serialize());const imported = await f.library.importCurrent({ path: filename }); // NEW
+    assert.equal(imported.entry.ownerIdentityId, identityId);const service = createInventoryService({ identities: f.identities, library: f.library }), garden = (await service.list()).gardens.find(row => row.diagramId === imported.entry.diagramId);assert.equal((await service.read({ garden })).seeds.items[0].seeds, 41); // NEW
+    const accepted = inspectDiagram(await fs.readFile(imported.path, 'utf8'));assert.equal(accepted.cells.find(cell => cell.id === 'local-garden').node.getAttribute('trellis_owner_user_id'), imported.entry.workerId);assert.equal(accepted.cells.some(cell => cell.node.hasAttribute('trellis_owner_workspaces_json') || cell.node.hasAttribute('trellis_seeds_json')), false); // NEW
 }); // NEW
 
 test('preparation observers share work, receive its latest progress, and detach independently', async t => { // NEW

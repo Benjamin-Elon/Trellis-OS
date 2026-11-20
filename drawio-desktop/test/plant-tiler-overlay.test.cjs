@@ -109,23 +109,17 @@ test('Garden Settings can open with an empty city table so City Manager can add 
     assert.match(source, /Empty city lists are allowed so the City Manager can create the first scheduler-ready city/);
 });
 
-test('Garden Settings starts new garden dimensions from whole-number unit presets', () => { // NEW
-    const source = readPlantTilerSource(); // NEW
-    const dialogSource = sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel'); // NEW
-
-    assert.match(source, /const DEFAULT_METRIC_GARDEN_WIDTH_CM = 4 \* CM_PER_METER;/); // NEW
-    assert.match(source, /const DEFAULT_METRIC_GARDEN_LENGTH_CM = 8 \* CM_PER_METER;/); // NEW
-    assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_WIDTH_CM = 12 \* CM_PER_FOOT;/); // NEW
-    assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_LENGTH_CM = 24 \* CM_PER_FOOT;/); // NEW
-    assert.match(source, /function shouldUseNewGardenDimensionPresets\(moduleCell\) \{[\s\S]*isDefaultCreatedGardenGeometry\(moduleCell\)[\s\S]*return !city && !units && !getSavedDefaultBedDimensionsCm\(moduleCell\);/); // NEW
-    assert.match(dialogSource, /const useNewGardenDimensionPresets = shouldUseNewGardenDimensionPresets\(moduleCell\);/); // NEW
-    assert.match(dialogSource, /const curGardenDimsCm = useNewGardenDimensionPresets \? null : geometryDimensionsCm\(moduleCell\);/); // NEW
-    assert.match(dialogSource, /const nextDims = priorDims \|\| curGardenDimsCm \|\| defaultGardenDimensionsCmForUnits\(nextUnits\);/); // NEW
-    assert.match(dialogSource, /setGardenInputsFromCm\(enabled \? nextDims : null, nextUnits, \{ roundWhole: !!\(priorDims && priorUnits !== nextUnits\) \}\);/); // NEW
-    assert.match(dialogSource, /gardenWidthInput\.step = "0\.1";[\s\S]*gardenLengthInput\.step = "0\.1";/); // CHANGE
+test('Garden Settings initializes size only for pending gardens and exposes no garden dimension fields', () => { // CHANGE
+    const source = readPlantTilerSource(); // CHANGE
+    const dialogSource = sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel'); // CHANGE
+    assert.match(source, /const DEFAULT_METRIC_GARDEN_WIDTH_CM = 4 \* CM_PER_METER;/); // CHANGE
+    assert.match(source, /const DEFAULT_METRIC_GARDEN_LENGTH_CM = 8 \* CM_PER_METER;/); // CHANGE
+    assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_WIDTH_CM = 12 \* CM_PER_FOOT;/); // CHANGE
+    assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_LENGTH_CM = 24 \* CM_PER_FOOT;/); // CHANGE
+    assert.doesNotMatch(dialogSource, /gardenWidthInput|gardenLengthInput|settings-width|settings-length|saved\.geometry/); // CHANGE
     assert.match(dialogSource, /bedWidthInput\.step = "0\.1";[\s\S]*bedLengthInput\.step = "0\.1";/); // CHANGE
     assert.match(dialogSource, /widthInput\.step = "0\.1";[\s\S]*moduleExternalMarginInput\.step = "0\.1";/); // CHANGE
-});
+}); // CHANGE
 
 test('Garden module and bed overlays expose exclusive mode launchers', () => { // CHANGE
     const source = readPlantTilerSource();
@@ -155,8 +149,8 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.doesNotMatch(source, /mxEvent\.addListener\(marginBtn, "click"/);
     assert.doesNotMatch(source, /function promptSetModuleMarginForModule\(moduleCell\)/);
     assert.doesNotMatch(source, /new mxEventObject\("usl:requestPromptSetModuleMargin", "cell", moduleCell\)/);
-    assert.match(source, /const gardenWidthRow = row\("Garden width:", gardenWidthInput\);/); // CHANGE
-    assert.match(source, /const gardenLengthRow = row\("Garden length:", gardenLengthInput\);/); // CHANGE
+    assert.doesNotMatch(dialogSource, /Garden width:|Garden length:/); // CHANGE
+    assert.match(dialogSource, /Default bed width:|Default bed length:/); // CHANGE
     assert.doesNotMatch(source, /row\("Internal margin:/); // CHANGE
     assert.match(source, /const moduleExternalMarginRow = row\("External margin:", moduleExternalMarginInput\);/); // NEW
     assert.match(source, /function getGardenModuleMargin\(moduleCell\) \{[\s\S]*return 0; \/\/ CHANGE: garden modules no longer expose or honor internal margins\./); // CHANGE
@@ -165,9 +159,6 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.match(source, /const chosenModuleExternalMargin = readModuleMarginInput\(moduleExternalMarginInput, chosenUnits\);/); // NEW
     assert.doesNotMatch(source, /Internal margin must be a non-negative number\./); // CHANGE
     assert.match(source, /External margin must be a non-negative number\./); // NEW
-    assert.match(source, /Garden dimensions must be at least \$\{width\} by \$\{length\} \$\{bedDisplayUnitLabel\(units\)\} to fit existing contents\./); // CHANGE
-    assert.match(source, /nextGeo\.width = chosenGardenWidthUnits;/); // CHANGE
-    assert.match(source, /nextGeo\.height = chosenGardenHeightUnits;/); // CHANGE
     assert.doesNotMatch(dialogSource, /setGardenModuleMargin\(moduleCell,/); // CHANGE
     assert.match(source, /setGardenModuleExternalMargin\(moduleCell, chosenModuleExternalMargin\);/); // NEW
     assert.match(source, /if \(!toolbar \|\| !labelInputWrap \|\| !settingsBtn \|\| !addBedBtn \|\| !schedulePlantingBtn \|\| !allocateModeBtn \|\| !irrigationModeBtn \|\| !moduleCell\) return;/); // CHANGE
@@ -190,7 +181,7 @@ test('Garden Settings exposes fixed path width presets with explicit enablement'
     assert.match(dialogSource, /const chosenPathPresetsCm = readPathWidthInputsAsCm\(chosenUnits\);/); // NEW
     assert.match(dialogSource, /Enabled path widths must be positive numbers\./); // NEW
     assert.match(dialogSource, /pathAttrs\[pathPresetEnabledAttr\(preset\.id\)\] = preset\.enabled \? "1" : "0";[\s\S]*pathAttrs\[pathPresetWidthAttr\(preset\.id\)\] = formatBedCmAttr\(preset\.widthCm\);/); // NEW
-    assert.match(dialogSource, /ui\.showDialog\(div, 460, 640, true, !starter, notifyClose\);/); // CHANGE: required setup has no close button.
+    assert.match(dialogSource, /ui\.showDialog\(div, 460, 576, true, !starter, notifyClose\);/); // CHANGE: shorter settings retain required setup behavior.
 }); // NEW
 
 test('Garden bed path snapping evaluates direct neighbors and closest path presets', () => { // NEW

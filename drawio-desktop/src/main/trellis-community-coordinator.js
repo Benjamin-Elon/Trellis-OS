@@ -8,7 +8,7 @@ import { createPeerSubmissions } from './trellis-peer-submissions.js'; // NEW
 import { createCoordinatorController } from './trellis-coordinator-controller.js'; // CHANGE
 import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
 
-export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, writeAtomic, writeImmutable, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), availableDevices = () => [] }) { // CHANGE
+export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, writeAtomic, writeImmutable, announceFiles = async () => {}, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), availableDevices = () => [], prepareBackup }) { // CHANGE
     const registryFile = path.join(profile, 'community-coordinators.json'), instances = new Map(); let entries = null, queue = Promise.resolve(), generation = 0; // NEW
     const assertGeneration = expected => { if (expected !== generation) throw Object.assign(new Error('Community coordination was canceled.'), { code: 'ABORT_ERR' }); }; // NEW
     const run = operation => { const expected = generation, next = queue.then(() => { assertGeneration(expected); return operation(expected); }); queue = next.catch(() => {}); return next; }; // CHANGE
@@ -37,10 +37,11 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         if (instances.has(entry.id)) return instances.get(entry.id); // NEW
         const pinned = registration(entry), directory = path.join(dataRoot, safeId(entry.id)), id = deviceId(), pair = keys(), expected = generation; // CHANGE
         const assertActive = () => { if (expected !== generation) throw Object.assign(new Error('Community coordination was canceled.'), { code: 'ABORT_ERR' }); }; // NEW
-        const canvas = { protocolVersion: 2, shareId: entry.id, diagramId: entry.id, folderPath: directory, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, members: [], genesis: entry.genesis }; // CHANGE
-        const peers = createPeerSubmissions({ canvas, deviceId: id, keys: pair, profile, writeAtomic, writeImmutable, assertActive }); // CHANGE
-        const store = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, deviceId: id, keys: pair, directory, profile, writeAtomic, writeImmutable, capabilities, assertActive, canvas, peerCursors: peers.cursorSnapshot, inheritCursors: peers.inheritCursors }); // CHANGE
-        const controller = createCoordinatorController({ canvas, deviceId: id, keys: pair, store, writeAtomic, writeImmutable, capabilities, monotonic, candidatesFor: snapshot => communityCoordinatorCandidates(canvas, snapshot.state), handoffDevices: () => new Set(canvas.members.map(member => member.deviceId)) }); // CHANGE: readiness must prove availability before planned publication.
+        const canvas = { protocolVersion: 2, shareId: entry.id, diagramId: entry.id, folderId: 'trellis-community-' + entry.id, folderPath: directory, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, members: [], genesis: entry.genesis }; // CHANGE
+        const onPublish = filenames => announceFiles(canvas, filenames); // NEW
+        const peers = createPeerSubmissions({ canvas, deviceId: id, keys: pair, profile, writeAtomic, writeImmutable, assertActive, onPublish }); // CHANGE
+        const store = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: pinned.coordinatorDeviceId, coordinatorPublicKey: pinned.coordinatorPublicKey, deviceId: id, keys: pair, directory, profile, writeAtomic, writeImmutable, capabilities, assertActive, canvas, peerCursors: peers.cursorSnapshot, inheritCursors: peers.inheritCursors, onPublish }); // CHANGE
+        const controller = createCoordinatorController({ canvas, deviceId: id, keys: pair, store, writeAtomic, writeImmutable, capabilities, monotonic, candidatesFor: snapshot => communityCoordinatorCandidates(canvas, snapshot.state), handoffDevices: () => new Set(canvas.members.map(member => member.deviceId)), onPublish }); // CHANGE: readiness must prove availability before planned publication.
         const value = { entry, directory, canvas, store, peers, controller, initial: pinned.initial, generation, ready: false }; instances.set(entry.id, value); return value; // CHANGE
     } // NEW
     function setMembers(value, state) { // NEW
@@ -71,30 +72,55 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         if (value.canvas.coordinatorDeviceId !== deviceId() || (capabilities.handoff || capabilities.takeover) && !coordination.available) return { ...snapshot, coordination }; // CHANGE: ineligible directory owners cannot process personal commands.
         const diagnostics = await value.peers.process(async envelope => { // NEW
             const p = envelope.payload; // NEW
-            if (p.kind !== 'community' || p.record?.payload?.authorDeviceId !== p.deviceId || p.record.payload.actorIdentityId !== p.userId) return { status: 'rejected', code: 'INVALID_COMMUNITY_AUTHOR', reason: 'Community submission identity mismatch.' }; // NEW
+            const systemReference = p.record?.payload?.kind === 'exchange-agreement' && p.record.payload.actorIdentityId === null; // NEW
+            if (p.kind !== 'community' || p.record?.payload?.authorDeviceId !== p.deviceId || !systemReference && p.record.payload.actorIdentityId !== p.userId) return { status: 'rejected', code: 'INVALID_COMMUNITY_AUTHOR', reason: 'Community submission identity mismatch.' }; // CHANGE: source-system authority is independently checked by the reference reducer.
             const prior = await value.store.receipt(p.id); // NEW
             if (prior) return prior.requestHash === communityHash(p.record) ? { status: 'accepted' } : { status: 'rejected', code: 'PROPOSAL_ID_COLLISION', reason: 'Community proposal ID was reused.' }; // NEW
             const current = await read(value); // NEW
             try { applyDirectoryDecision(current.state, p.record, value.entry.genesisHash, p.evidence || [], { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }); } catch (error) { return { status: /changed while/.test(error.message) ? 'conflict' : 'rejected', code: 'COMMUNITY_REJECTED', reason: error.message }; } // NEW
             await value.store.accept(p.record, p.evidence || []); return { status: 'accepted' }; // NEW: I/O errors leave the slot pending.
-        }); // NEW
-        return { ...await read(value), diagnostics }; // NEW
+        }, { includeLocal: true }); // CHANGE: Exchange uses the existing local-stream option for durable terminal outcomes.
+        const current = await read(value); // CHANGE
+        if (capabilities.backup && prepareBackup) for (const garden of current.state.gardens) { // CHANGE
+            const proof = current.state.evidence.get(garden.anchor.shareId), approval = proof?.payload.backupApproval, p = approval?.payload; // CHANGE
+            if (p?.automatic !== true || p.enabled !== true || p.communityId !== value.entry.id || p.generation !== value.entry.genesisHash || p.bindingGeneration !== garden.bindingGeneration) continue; // CHANGE
+            try { // CHANGE
+                verifyGardenEvidence(proof, garden.anchor); // CHANGE
+                let consent = await acceptBackup(value, approval, true); // CHANGE: signed participation is established before initial replication.
+                const prepared = await prepareBackup({ entry: value.entry, approval, consent, communityProof: await value.store.exportEvidence(), descriptor: proof.payload.descriptor }); // CHANGE
+                if (typeof prepared?.ready === 'boolean' && prepared.ready !== (consent.payload.ready === true)) consent = await acceptBackup(value, approval, true, prepared.ready); // CHANGE: readiness follows successful accepted-state verification.
+            } catch (error) { await acceptBackup(value, approval, true, false); diagnostics.push({ reason: 'Community backup is not ready: ' + error.message }); } // CHANGE
+        } // CHANGE
+        return { ...current, diagnostics }; // CHANGE
     } // NEW
+    /** Persist idempotent signed backup participation and verified readiness in the existing consent channel. */ // CHANGE
+    async function acceptBackup(value, approval, enabled, ready) { // CHANGE
+        const hash = digest(canonical(approval)), filename = path.join(profile, 'community-backup-consents', hash + '.json'), previous = await optional(filename); // CHANGE
+        if (previous && (!verifyRecord(previous, keys().publicKey) || previous.payload.approvalHash !== hash)) throw new Error('Invalid private backup consent position.'); // CHANGE
+        const isReady = enabled && (ready === true || ready === undefined && previous?.payload.ready === true); // CHANGE
+        const record = previous?.payload.enabled === enabled && !!previous.payload.ready === isReady ? previous : signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: hash, deviceId: deviceId(), enabled, ready: isReady, revision: (previous?.payload.revision || 0) + 1 }, keys().privateKey); // CHANGE
+        await writeAtomic(filename, JSON.stringify(record)); await writeAtomic(path.join(value.directory, 'current-v2/backup-consents', hash + '.json'), JSON.stringify(record)); // CHANGE
+        return record; // CHANGE
+    } // CHANGE
+
     async function current(input, expected) { // CHANGE
         requireCapability(); const entry = await register(input.entry, expected), value = instance(entry); // CHANGE
+        if (input.operation === 'availability') { // NEW: fresh signed coordinator health, rather than roster presence, gates online Exchange actions.
+            const snapshot = await read(value), coordination = snapshot.pending ? { available: false, reason: 'Waiting for current community state.' } : await value.controller.tick(new Set(availableDevices())); // NEW
+            assertGeneration(expected); return { online: coordination.available === true, coordinatorDeviceId: value.canvas.coordinatorDeviceId, reason: coordination.available ? '' : coordination.reason || 'The community coordinator is unavailable.' }; // NEW
+        } // NEW
         if (input.operation === 'evidence') { // NEW
             const snapshot = await read(value), garden = [...snapshot.state.gardens, ...(snapshot.state.detachments || [])].find(garden => garden.anchor.shareId === input.proof?.payload?.descriptor?.shareId); if (!garden) throw new Error('Evidence belongs to an unassociated garden.'); // CHANGE
             verifyGardenEvidence(input.proof, garden.anchor); assertGeneration(expected); await writeAtomic(path.join(value.directory, 'current-v2/evidence-heads', safeId(garden.anchor.shareId) + '.json'), JSON.stringify(input.proof)); assertGeneration(expected); return { ok: true }; // CHANGE
         } // NEW
         if (input.operation === 'receipt') { const snapshot = await read(value), receipt = await value.store.receipt(input.id); return !snapshot.pending && receipt && receipt.sequence <= snapshot.sequence ? receipt : null; } // CHANGE
+        if (input.operation === 'submission') { await read(value); return (await value.peers.page({ id: safeId(input.id) })).entries[0] || null; } // NEW: exact private lookup includes durable rejection and conflict outcomes, not just accepted receipts.
         if (input.operation === 'proof') return value.store.exportEvidence(); // NEW
         if (input.operation === 'backupConsent') { // CHANGE: only the current eligible directory device can opt in or withdraw.
             const snapshot = await read(value), approval = input.approval?.payload; // CHANGE
+            if (approval?.automatic === true && input.enabled === false && snapshot.state.gardens.some(garden => garden.anchor.shareId === approval.shareId && garden.bindingGeneration === approval.bindingGeneration)) throw new Error('Community backup is automatic for admitted projects. Remove the project from the community to end backup authority.'); // CHANGE
             if (!capabilities.backup || value.canvas.coordinatorDeviceId !== deviceId() || !communityCoordinatorCandidates(value.canvas, snapshot.state).some(candidate => candidate.deviceId === deviceId()) || approval?.communityId !== entry.id || approval.generation !== entry.genesisHash || approval.role !== 'community-coordinator' || approval.enabled !== true || typeof input.enabled !== 'boolean') throw new Error('Current community-coordinator consent is required.'); // CHANGE
-            const hash = digest(canonical(input.approval)), filename = path.join(profile, 'community-backup-consents', hash + '.json'), previous = await optional(filename); // CHANGE
-            if (previous && (!verifyRecord(previous, keys().publicKey) || previous.payload.approvalHash !== hash)) throw new Error('Invalid private backup consent position.'); // CHANGE
-            const record = previous?.payload.enabled === input.enabled ? previous : signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: hash, deviceId: deviceId(), enabled: input.enabled, revision: (previous?.payload.revision || 0) + 1 }, keys().privateKey); // CHANGE
-            await writeAtomic(filename, JSON.stringify(record)); await writeAtomic(path.join(value.directory, 'current-v2/backup-consents', hash + '.json'), JSON.stringify(record)); return { consent: record, communityProof: await value.store.exportEvidence() }; // CHANGE
+            return { consent: await acceptBackup(value, input.approval, input.enabled), communityProof: await value.store.exportEvidence() }; // CHANGE
         } // CHANGE
         if (input.operation === 'reviews') { // CHANGE
             const snapshot = await read(value); // CHANGE
@@ -106,12 +132,21 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         if (input.operation === 'handoff') { await read(value); return value.controller.requestHandoff(new Set(value.canvas.members.map(member => member.deviceId)), input.targetDeviceId); } // CHANGE
         if (input.operation === 'read') return refreshOne(value); // NEW
         if (input.operation === 'snapshot') return read(value); // CHANGE: cached browsing verifies the current head without running maintenance or scanning source gardens.
+        if (input.operation === 'stageExchangeBootstrap') { // CHANGE
+            const hash = input.bootstrapHash; // CHANGE
+            if (!/^[a-f0-9]{64}$/.test(hash) || digest(canonical(input.bootstrap)) !== hash) throw new Error('Invalid immutable Exchange bootstrap.'); // CHANGE
+            const filename = path.join(value.directory, 'exchange-bootstrap', hash + '.json'); // CHANGE
+            await writeImmutable(filename, input.bootstrap); assertGeneration(expected); // CHANGE
+            await announceFiles(value.canvas, [filename]); // CHANGE
+            return { bootstrapHash: hash }; // CHANGE
+        } // CHANGE
         if (input.operation !== 'submit') throw new Error('Unsupported incremental community operation.'); // NEW
         const snapshot = await read(value); if (snapshot.pending) throw Object.assign(new Error('Waiting for the current community directory.'), { code: 'COMMUNITY_PENDING' }); // NEW
         if (input.record?.payload?.communityId !== entry.id || input.record.payload.authorDeviceId !== deviceId() || !verifyRecord(input.record, keys().publicKey)) throw new Error('Community command must be signed by this authenticated device.'); // NEW
-        if (value.canvas.coordinatorDeviceId === deviceId()) return value.store.accept(input.record, input.evidence || []); // NEW
-        const p = input.record.payload, wrapper = signRecord({ schema: 2, shareId: entry.id, diagramId: entry.id, id: p.id, deviceId: deviceId(), userId: p.actorIdentityId, sessionId: 'community', kind: 'community', at: 0, record: input.record, evidence: input.evidence || [] }, keys().privateKey); // NEW
+        if (value.canvas.coordinatorDeviceId === deviceId() && !['exchange-listing', 'exchange-agreement'].includes(input.record.payload.kind)) return value.store.accept(input.record, input.evidence || []); // CHANGE
+        const p = input.record.payload, wrapperUser = ['exchange-agreement', 'exchange-listing'].includes(p.kind) && p.actorIdentityId === null ? value.canvas.members.find(member => member.deviceId === deviceId())?.userId : p.actorIdentityId, wrapper = signRecord({ schema: 2, shareId: entry.id, diagramId: entry.id, id: p.id, deviceId: deviceId(), userId: wrapperUser, sessionId: 'community', kind: 'community', at: 0, record: input.record, evidence: input.evidence || [] }, keys().privateKey); // NEW
         const submission = await value.peers.enqueue(wrapper), deadline = performance.now() + 30000; // NEW
+        if (value.canvas.coordinatorDeviceId === deviceId()) await refreshOne(value); // NEW: local Exchange submissions use the same durable outcomes and immutable IDs as peer delivery.
         while (performance.now() < deadline) { // NEW
             if (value.generation !== generation) throw Object.assign(new Error('Community submission was canceled; its signed intent is preserved.'), { code: 'ABORT_ERR' }); // NEW
             const outcome = await value.peers.outcome(submission); if (outcome && outcome.status !== 'accepted') throw Object.assign(new Error(outcome.reason || 'Community proposal rejected.'), { code: outcome.code }); // NEW
@@ -120,5 +155,15 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         } // NEW
         throw Object.assign(new Error('Community command remains preserved and awaits coordinator acceptance.'), { code: 'COMMUNITY_PENDING' }); // NEW
     } // NEW
-    return { current: input => { const captured = structuredClone(input); return run(expected => current(captured, expected)); }, refresh: () => run(async expected => { if (!capabilities.communities) return []; const errors = []; for (const entry of await load()) { assertGeneration(expected); try { await refreshOne(instance(entry)); } catch (error) { errors.push({ communityId: entry.id, code: error.code || 'COMMUNITY_UNAVAILABLE', reason: error.message }); } } return errors; }), cancel() { generation++; instances.clear(); } }; // CHANGE
+    /** Only current directory heads are inspected; lifetime journal files never drive private channel discovery. */ // NEW
+    async function exchangeReferences(expected) { // NEW
+        if (!capabilities.communities) return []; const directories = []; // NEW
+        for (const entry of await load()) { // NEW
+            assertGeneration(expected); const value = instance(entry), snapshot = await read(value); if (snapshot.pending || snapshot.state.archived || !Object.keys(snapshot.state.exchangeReferences || {}).length) continue; // NEW
+            const health = await value.controller.tick(new Set(availableDevices())); assertGeneration(expected); if (!health.available) continue; // NEW
+            directories.push({ entry, proof: await value.store.exportEvidence(), directory: value.directory }); // NEW
+        } // NEW
+        return directories; // NEW
+    } // NEW
+    return { exchangeReferences: () => run(exchangeReferences), current: input => { const captured = structuredClone(input); return run(expected => current(captured, expected)); }, refresh: () => run(async expected => { if (!capabilities.communities) return []; const errors = []; for (const entry of await load()) { assertGeneration(expected); try { await refreshOne(instance(entry)); } catch (error) { errors.push({ communityId: entry.id, code: error.code || 'COMMUNITY_UNAVAILABLE', reason: error.message }); } } return errors; }), cancel() { generation++; instances.clear(); } }; // CHANGE
 } // NEW

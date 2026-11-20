@@ -339,6 +339,10 @@ test('field guidance uses Back and Next without editing values in a body-level c
     assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body); assert.ok(f.api.getCompanion(dialog)); assert.ok(name.classList.contains('trellis-quickstart-target')); // CHANGE
     f.press('Next'); await f.flush(); assert.ok(city.classList.contains('trellis-quickstart-target')); assert.equal(name.value, 'My value');
     f.press('Back'); await f.flush(); assert.ok(name.classList.contains('trellis-quickstart-target'));
+    const units = f.target('settings-units', 'select', dialog), bedWidth = f.target('settings-bed-width', 'input', dialog), save = f.target('settings-save', 'button', dialog); // CHANGE
+    f.press('Next'); f.press('Next'); await f.flush(); assert.ok(units.classList.contains('trellis-quickstart-target')); // CHANGE
+    f.press('Next'); await f.flush(); assert.ok(bedWidth.classList.contains('trellis-quickstart-target')); // CHANGE: garden width and length no longer interrupt guidance.
+    f.state().progress.positions.settings = 99; f.api.refresh(); await f.flush(); assert.ok(save.classList.contains('trellis-quickstart-target')); // CHANGE: old saved indices clamp to the remaining save step.
     f.ui.dialog = null; dialog.remove(); await f.flush(); assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body);
 });
 

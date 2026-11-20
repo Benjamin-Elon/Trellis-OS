@@ -2,6 +2,40 @@
 (function (root) { // NEW
     'use strict'; // NEW
     const intersects = (a, b) => a.includes('*') || b.includes('*') || a.some(key => b.includes(key)); // NEW
+    const recoveryOpeners = new Map(); // NEW
+    const copy = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value)); // NEW
+    const stable = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item); // NEW
+    const equal = (a, b) => stable(a) === stable(b); // CHANGE: object property order cannot turn unchanged saved values into conflicts.
+    /** Current saved changes win; only stable identified collections can merge item by item. */ // NEW
+    function mergeFields(opening, draft, current, groups = []) { // NEW
+        const updated = [], displaced = []; // NEW
+        const identity = value => value && typeof value === 'object' && (value.id ?? value.key ?? value.cellId ?? value.seedId ?? value.seed_id); // NEW
+        function merge(base, mine, saved, path) { // NEW
+            if (equal(base, saved)) return copy(mine); // NEW
+            if (equal(mine, saved)) return copy(saved); // NEW
+            const group = groups.find(fields => fields.includes(path)); // NEW
+            if (!group && base && mine && saved && !Array.isArray(base) && !Array.isArray(mine) && !Array.isArray(saved) && typeof base === 'object' && typeof mine === 'object' && typeof saved === 'object') { // NEW
+                const result = {}; // NEW
+                for (const key of new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(saved)])) { const value = merge(base[key], mine[key], saved[key], path ? path + '.' + key : key); if (value !== undefined) Object.defineProperty(result, key, { value, writable: true, enumerable: true, configurable: true }); } // CHANGE
+                return result; // NEW
+            } // NEW
+            if (!group && [base, mine, saved].every(Array.isArray) && [base, mine, saved].every(list => list.every(item => identity(item) != null) && new Set(list.map(identity)).size === list.length)) { // NEW
+                const maps = [base, mine, saved].map(list => new Map(list.map(item => [identity(item), item]))), result = []; // NEW
+                for (const id of new Set([...maps[2].keys(), ...maps[1].keys(), ...maps[0].keys()])) { const value = merge(maps[0].get(id), maps[1].get(id), maps[2].get(id), path + '[' + id + ']'); if (value !== undefined) result.push(value); } // NEW
+                return result; // NEW
+            } // NEW
+            updated.push(path); if (!equal(base, mine)) displaced.push({ field: path, previous: copy(mine), current: copy(saved) }); // NEW
+            return copy(saved); // NEW
+        } // NEW
+        const effective = copy(current); // NEW
+        // A changed coupled input replaces the entire domain group, even unchanged individual members. // NEW
+        const result = merge(opening, draft, effective, ''); // NEW
+        for (const group of groups) if (group.some(key => !equal(opening?.[key], current?.[key]))) for (const key of group) { // NEW
+            result[key] = copy(current?.[key]); if (!equal(draft?.[key], current?.[key]) && !updated.includes(key)) updated.push(key); // NEW
+            if (!equal(opening?.[key], draft?.[key]) && !equal(draft?.[key], current?.[key]) && !displaced.some(item => item.field === key)) displaced.push({ field: key, previous: copy(draft?.[key]), current: copy(current?.[key]) }); // NEW
+        } // NEW
+        return { values: result, updated, displaced }; // NEW
+    } // NEW
     /** Freeze the original surface without disabling text selection or allowing its event handlers to submit. */ // CHANGE
     function freezeElement(element, reason) { // CHANGE
         if (!element) return null; // CHANGE
@@ -76,11 +110,23 @@
         let transitionTask = null, resolving = null, nextEditorId = 0, closeDecision = null; // CHANGE: one dirty section owns the window, independently of registration and persistence.
         const elementOf = entry => typeof entry.element === 'function' ? entry.element() : entry.element; // CHANGE
         const snapshot = entry => JSON.parse(JSON.stringify(entry.capture?.() || {})); // CHANGE
+        const recoverySnapshot = entry => copy((entry.recovery?.capture || entry.capture)?.() || {}); // NEW
+        const recoveryFields = entry => typeof entry.recovery?.fields === 'function' ? entry.recovery.fields() : entry.recovery?.fields || {}; // NEW
+        function recoveryFocus(entry) { // NEW
+            const field = entry.lastFocus, name = Object.entries(recoveryFields(entry)).find(([, control]) => control === field || control?.nodeType && control.contains(field))?.[0]; // NEW
+            return name ? { field: name, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection } : undefined; // NEW
+        } // NEW
+        function recoveryRecord(entry) { // NEW
+            if (!entry.recovery?.id) return undefined; // NEW
+            const baseline = options.captureRecovery?.(entry, targetsOf(entry)) || entry.resumeBaseline; if (!baseline?.baseXml || !entry.recoveryOpening) return undefined; // NEW
+            return { version: 1, adapter: entry.recovery.id, context: copy(entry.recovery.context || {}), sources: copy(entry.recoverySources || []), focus: recoveryFocus(entry), opening: copy(entry.recoveryOpening), values: recoverySnapshot(entry), baseline }; // CHANGE
+        } // NEW
         const dirty = entry => !entry.frozen && (entry.isDirty ? !!entry.isDirty() : entry.baseline != null ? JSON.stringify(snapshot(entry)) !== JSON.stringify(entry.baseline) : entry.changed); // CHANGE
         /** Keep the model baseline until an actual Commit; a tab refresh cannot bless stale controls. */ // CHANGE
         function checkpoint(entry, refreshTarget = false) { // CHANGE
             try { // CHANGE
                 entry.baseline = snapshot(entry); // CHANGE
+                if (refreshTarget || entry.recoveryOpening === undefined || !entry.editing && !entry.changed) entry.recoveryOpening = recoverySnapshot(entry); // CHANGE: lazy editors checkpoint once their initial controls have mounted.
                 if (refreshTarget || !entry.targetState) { // CHANGE
                     const targets = typeof entry.targets === 'function' ? entry.targets() : entry.targets; // CHANGE
                     entry.targetState = new Map((targets || []).map(key => [key, options.targetState?.(key)])); // CHANGE
@@ -109,6 +155,7 @@
         /** Wait for an in-flight claim and release only when no newer editor owns its targets. */ // CHANGE
         function finish(entry, applied = true, refreshTarget = true) { // CHANGE
             entry.editing = false; if (applied) checkpoint(entry, refreshTarget); // CHANGE
+            if (applied) for (const source of entry.recoverySources || []) options.recoveryCommitted?.(source); // CHANGE
             const epoch = ++entry.epoch, pending = entry.pending, initialTargets = targetsOf(entry); // CHANGE
             const release = async () => { // CHANGE
                 if (pending) { try { await pending; } catch (_) { /* A refused claim cannot create a hold to release. */ } } // CHANGE
@@ -200,16 +247,21 @@
                 freeze: reason => freeze(targetsOf(entry), reason), // CHANGE: failed compensation uses the existing recoverable frozen surface.
                 acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry), complete: () => finish(entry), // CHANGE
                 transition: operation => transition(entry, operation, true), // CHANGE
-                touch() { entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE
+                touch() { if (entry.restoring) return; entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE
                 dispose(release = false) { if (!registered()) return; entries.delete(entry); entry.frozenView?.dispose(); if (release && !entry.frozen && !entry.handingOff) void finish(entry, false); }, // CHANGE
             }; return entry.handle; // CHANGE
         } // CHANGE
         /** Adapt known object-bound forms to baseline restoration without serializing unrelated dialogs. */ // CHANGE
         function registerForm(config) { // CHANGE
             const fields = () => [...config.element.querySelectorAll('input,textarea,select,[contenteditable="true"]')].filter(field => !['password', 'file', 'hidden'].includes(field.type) && !/password|secret|token|credential/i.test(field.name + ' ' + field.id)); // CHANGE
+            const named = () => typeof config.recovery?.fields === 'function' ? config.recovery.fields() : config.recovery?.fields || {}; // NEW
+            const recovery = config.recovery && { ...config.recovery, capture: config.recovery.capture || (() => Object.fromEntries(Object.entries(named()).filter(([, field]) => field).map(([key, field]) => [key, ['checkbox', 'radio'].includes(field.type) ? field.checked : field.value ?? field.innerHTML]))), apply: config.recovery.apply || (async values => { // CHANGE
+                await config.recovery.prepare?.(values); // NEW: asynchronous definition selection finishes before restoring dependent fields.
+                for (const [key, field] of Object.entries(named())) { if (!field || !Object.hasOwn(values, key)) continue; const checked = ['checkbox', 'radio'].includes(field.type), previous = checked ? field.checked : field.value ?? field.innerHTML; if (equal(previous, values[key])) continue; if (checked) field.checked = values[key]; else if ('value' in field) field.value = values[key] ?? ''; else field.innerHTML = values[key] ?? ''; field.dispatchEvent(new root.Event('change', { bubbles: true })); field.dispatchEvent(new root.Event('input', { bubbles: true })); } // CHANGE
+            }) }; // NEW
             const handle = register({ ...config, kind: 'object-form', capture: config.capture || (() => ({ controls: fields().map(field => ({ value: field.value ?? field.innerHTML, checked: field.checked })) })), restore: config.restore || (draft => { // CHANGE
                 draft?.controls.forEach((saved, index) => { const field = fields()[index]; if (!field) return; if ('value' in field) field.value = saved.value; else field.innerHTML = saved.value; field.checked = saved.checked; field.dispatchEvent(new root.Event('change', { bubbles: true })); }); // CHANGE
-            }) }); // CHANGE
+            }), recovery }); // CHANGE
             const touch = () => handle.touch(); config.element.addEventListener('input', touch); config.element.addEventListener('change', touch); // CHANGE
             const dispose = handle.dispose; handle.dispose = release => { config.element.removeEventListener('input', touch); config.element.removeEventListener('change', touch); dispose(release); }; return handle; // CHANGE
         } // CHANGE
@@ -237,13 +289,13 @@
         const composition = event => { for (const entry of entries) if (elementOf(entry)?.contains(event.target)) entry.composing = event.type === 'compositionstart'; }; // CHANGE
         document.addEventListener('compositionstart', composition, true); document.addEventListener('compositionend', composition, true); // CHANGE
         function capture(targets) { // NEW
-            return matching(targets).filter(entry => entry.frozen || entry.editing || dirty(entry)).map(entry => entry.frozenCapture || ({ kind: entry.kind, targets: targetsOf(entry), ...entry.capture() })); // CHANGE
+            return matching(targets).filter(entry => entry.frozen || entry.editing || dirty(entry)).map(entry => entry.frozenCapture || ({ kind: entry.kind, targets: targetsOf(entry), ...entry.capture(), recovery: recoveryRecord(entry) })); // CHANGE
         } // NEW
         /** Capture once before editor callbacks or graph reconciliation can change its draft. */ // CHANGE
         function freeze(targets, reason) { // CHANGE
             for (const entry of matching(targets)) { // CHANGE
                 if (entry.frozen) continue; // CHANGE
-                entry.frozenCapture = JSON.parse(JSON.stringify({ kind: entry.kind, targets: targetsOf(entry), ...entry.capture() })); entry.frozen = true; // CHANGE
+                entry.frozenCapture = JSON.parse(JSON.stringify({ kind: entry.kind, targets: targetsOf(entry), ...entry.capture(), recovery: recoveryRecord(entry) })); entry.frozen = true; // CHANGE
                 const element = elementOf(entry); entry.frozenView = freezeElement(element, reason); entry.freeze?.(reason); entry.epoch++; // CHANGE
             } // CHANGE
         } // CHANGE
@@ -254,7 +306,8 @@
         /** The controller owns preservation and authority; adapters own domain lifecycle and reopening. */ // CHANGE
         function recoveryEditors(targets) { // CHANGE
             return matching(targets).filter(entry => entry.frozen).map(entry => ({ // CHANGE
-                title: entry.title || entry.kind, kind: entry.kind, element: entry.frozenView?.element, targets: targetsOf(entry), baseline: entry.resumeBaseline && { ...entry.resumeBaseline, targets: targetsOf(entry) }, draft: entry.frozenCapture, claimIds: [...entry.heldClaims.values()], // CHANGE
+                title: entry.title || entry.kind, kind: entry.kind, element: entry.frozenView?.element, targets: targetsOf(entry), baseline: entry.frozenCapture?.recovery?.baseline || entry.resumeBaseline && { ...entry.resumeBaseline, targets: targetsOf(entry) }, draft: entry.frozenCapture, claimIds: [...entry.heldClaims.values()], // CHANGE
+                recoverable: !!entry.recovery?.id, // NEW
                 canResume: !!entry.resume && !!entry.resumeBaseline, canReopen: !!entry.reopen, connected: () => entries.has(entry) && entry.frozen && entry.frozenView?.element.isConnected, // CHANGE
                 setActions: (actions, detail) => entry.frozenView?.setActions(actions, detail), focus: () => entry.frozenView?.focus(), // CHANGE
                 retire() { if (entries.has(entry) && entry.frozen) { entry.handle.dispose(); entry.discard(); } }, // CHANGE
@@ -269,8 +322,61 @@
                     entry.frozenView?.thaw(); entry.frozenView = null; entry.frozenCapture = null; // CHANGE
                 }, // CHANGE
                 reopen: async () => { if (!entries.has(entry) || !entry.frozen) throw new Error('This editor is no longer available.'); const cell = options.prepareReopen?.(entry); entry.handle.dispose(); entry.discard(); await entry.reopen(cell); }, // CHANGE
+                reconstruct: async result => { // NEW
+                    if (!entries.has(entry) || !entry.frozen) throw new Error('This editor is no longer available.'); // NEW
+                    const retained = entry.frozenCapture, cell = options.prepareReopen?.(entry), previousFocus = document.activeElement, keepFocus = !elementOf(entry)?.contains(previousFocus); // CHANGE
+                    entry.handle.dispose(); if (entry.recovery.retire) entry.recovery.retire(); else entry.discard(); // CHANGE
+                    await (entry.reopen ? entry.reopen(cell) : recoveryOpeners.get(entry.recovery.id)?.(retained, cell)); // NEW
+                    const restored = await restoreEditor(retained, result); if (keepFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true }); return restored; // CHANGE
+                }, // NEW
             })); // CHANGE
         } // CHANGE
+        /** Reopened domain editors supply current values before retained entries are merged. */ // NEW
+        async function restoreEditor(draft, result) { // NEW
+            const record = draft.recovery; // NEW
+            if (record?.version !== 1) throw new Error('This draft is available for review and copying only.'); // NEW
+            const entry = [...entries].find(item => !item.frozen && item.recovery?.id === record.adapter && (targetsOf(item).some(key => draft.targets.includes(key)) || snapshot(item).objectId === draft.objectId)); // CHANGE
+            if (!entry) throw new Error('The editor could not be reopened. Your entries remain in Recovery copies.'); // NEW
+            const current = recoverySnapshot(entry), merged = mergeFields(record.opening, record.values, current, entry.recovery.groups || []); // NEW
+            entry.restoring = true; // NEW
+            try { await (entry.recovery.apply || entry.restore)?.(merged.values); } catch (error) { entry.restoring = false; entry.handle.freeze('The recovered values need review. Your original entries remain in Recovery copies.'); throw error; } finally { entry.restoring = false; } // CHANGE
+            if (!entries.has(entry) || entry.generation !== generation) throw new Error('The editor changed during recovery.'); // NEW
+            const requested = [...new Set([...targetsOf(entry), ...draft.targets])], live = result.collaboration.holds.filter(hold => hold.sessionId === sessionId && requested.includes(hold.key)); // NEW
+            if (requested.some(key => !live.some(hold => hold.key === key))) { entry.handle.freeze('Editing access could not be confirmed. Your entries are kept.'); throw new Error('Editing access could not be confirmed.'); } // NEW
+            entry.recoveryOpening = current; entry.resumeBaseline = { ...options.captureBaseline?.(entry, targetsOf(entry)), actions: record.baseline?.actions || [] }; // CHANGE
+            entry.recoverySources = [...(record.sources || []), ...(draft.recoverySource?.draftId ? [draft.recoverySource] : [])].filter((source, index, sources) => sources.findIndex(item => item.draftId === source.draftId && item.draftHash === source.draftHash && item.editorId === source.editorId) === index); // CHANGE
+            entry.held = true; entry.heldTargets = live.map(hold => hold.key); entry.heldClaims = new Map(live.map(hold => [hold.key, hold.claimId])); entry.editing = true; entry.changed = true; // NEW
+            showUpdates(entry, merged, record.values); // NEW
+            const validation = await entry.recovery.validate?.(merged.values); // CHANGE
+            if (validation === false || typeof validation === 'string') { entry.handle.freeze(typeof validation === 'string' ? validation : 'Review the recovered values before continuing.'); throw new Error('Review the recovered values before continuing.'); } // NEW
+            const focus = record.focus, control = focus && recoveryFields(entry)[focus.field]; // NEW
+            if (control?.focus) { control.focus({ preventScroll: true }); if (Number.isInteger(focus.start) && control.setSelectionRange) try { control.setSelectionRange(focus.start, focus.end, focus.direction); } catch (_) { /* Number/date controls do not expose text selections. */ } } // NEW
+            return entry.handle; // NEW
+        } // NEW
+        /** Text and field annotations explain current-value replacements without stealing focus. */ // NEW
+        function showUpdates(entry, merged, previous) { // CHANGE
+            const element = elementOf(entry); if (!element || !merged.updated.length) return; // NEW
+            const remaining = new Set(merged.updated), fields = typeof entry.recovery.fields === 'function' ? entry.recovery.fields() : entry.recovery.fields || {}; // NEW
+            const message = document.createElement('details'), summary = document.createElement('summary'); message.dataset.trellisRecoveryUpdates = ''; message.appendChild(summary); // NEW
+            const describe = name => entry.recovery.labels?.[name] || name.replace(/([a-z])([A-Z])/g, '$1 $2'); // NEW
+            const update = () => { summary.textContent = remaining.size ? 'Updated from saved work: ' + [...remaining].map(describe).join(', ') : 'Previous entries are available for reference'; }; update(); // NEW
+            const label = document.createElement('div'); label.textContent = 'View previous entries'; // NEW
+            const text = document.createElement('pre'); text.textContent = JSON.stringify(merged.displaced.length ? merged.displaced : previous, null, 2); text.style.cssText = 'white-space:pre-wrap;max-height:180px;overflow:auto'; message.append(label, text); element.prepend(message); // NEW
+            for (const name of merged.updated) { // NEW
+                const rootName = name.split(/[.\[]/)[0], names = entry.recovery.fieldGroups?.[rootName] || [name, rootName]; // NEW
+                const controls = new Set(names.flatMap(key => { const field = fields[key]; return !field ? [] : field.nodeType ? [field] : [...field]; })); // NEW
+                for (const field of controls) { // NEW
+                    const prior = field.getAttribute('aria-description'), outline = field.style.outline; // NEW
+                    field.dataset.trellisUpdatedFromSaved = ''; field.setAttribute('aria-description', 'Updated from saved work'); field.style.outline = '2px solid #b7791f'; // NEW
+                    const clear = () => { delete field.dataset.trellisUpdatedFromSaved; field.style.outline = outline; if (prior == null) field.removeAttribute('aria-description'); else field.setAttribute('aria-description', prior); remaining.delete(name); update(); field.removeEventListener('input', clear); field.removeEventListener('change', clear); }; // NEW
+                    field.addEventListener('input', clear); field.addEventListener('change', clear); // NEW
+                } // NEW
+            } // NEW
+        } // NEW
+        async function openRecovered(draft, cell, result) { // NEW
+            const open = recoveryOpeners.get(draft.recovery?.adapter); if (!open) throw new Error('This editor is not available. Your entries remain available for copying.'); // NEW
+            await open(draft, cell); return restoreEditor(draft, result); // NEW
+        } // NEW
         async function handoff(targets) { // NEW
             const capturedGeneration = generation, editors = matching(targets); // NEW
             const claims = new Map(holds.filter(hold => hold.sessionId === sessionId && targets.includes(hold.key)).map(hold => [hold.key, hold.claimId])); // CHANGE
@@ -364,7 +470,7 @@
         root.addEventListener('resize', resize); // NEW
         function reset() { generation++; closeDecision?.(); transitionTask = null; resolving = null; for (const entry of entries) if (entry.frozen) { entry.frozenView?.dispose(); entry.discard(); entry.frozenView?.element.remove(); } entries.clear(); holds = []; sessionId = null; expiring.clear(); removePopup(); } // CHANGE
         root.addEventListener('beforeunload', () => { reset(); root.clearInterval(timer); root.removeEventListener('resize', resize); }); // NEW
-        return { register, registerForm, capture, freeze, preservation, discard, handoff, recoveryEditors, frozenTargets: () => [...new Set([...entries].filter(entry => entry.frozen).flatMap(targetsOf))], pinnedTargets: activeTargets, transition: operation => transition(null, operation), activeTargets, update(next, session) { holds = next || []; sessionId = session; render(); }, reset }; // CHANGE
+        return { register, registerForm, capture, freeze, preservation, discard, handoff, recoveryEditors, openRecovered, restoreEditor, setRecoverySource(targets, source) { for (const entry of matching(targets)) if (entry.frozenCapture) entry.frozenCapture.recoverySource = { ...source, editorId: source.editors?.find(editor => editor.adapter === entry.recovery?.id && equal(editor.context || {}, entry.recovery?.context || {}) && editor.targets.some(key => targetsOf(entry).includes(key)))?.id }; }, savedBaselines() { for (const entry of entries) if (!entry.frozen) entry.resumeBaseline = options.captureBaseline?.(entry, targetsOf(entry)); }, frozenTargets: () => [...new Set([...entries].filter(entry => entry.frozen).flatMap(targetsOf))], pinnedTargets: activeTargets, transition: operation => transition(null, operation), activeTargets, update(next, session) { holds = next || []; sessionId = session; render(); }, reset }; // CHANGE
     } // NEW
-    root.TrellisEditingHolds = { create, freezeElement }; // CHANGE
+    root.TrellisEditingHolds = { create, freezeElement, mergeFields, defineRecoveryAdapter: (id, open) => recoveryOpeners.set(id, open), canRecover: draft => draft.recovery?.version === 1 && recoveryOpeners.has(draft.recovery.adapter) }; // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

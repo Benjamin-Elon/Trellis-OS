@@ -11,12 +11,13 @@ test('nearest distance handles multiple cities, zero, missing data and the date 
 test('people counts deduplicate devices and portable identities without disclosing identities', () => { // NEW
     const members = [{ identityId: 'alice', userId: 'a', devices: [{ deviceId: 'local' }, { deviceId: 'phone' }] }, { identityId: 'bob', userId: 'b', devices: [{ deviceId: 'remote' }] }]; // NEW
     const telemetry = { available: true, deviceId: 'local', connections: { phone: { connected: true }, remote: { connected: false } } }; // NEW
-    const first = projectPeople(members, 'viewer', telemetry), second = projectPeople([{ ...members[0], userId: 'different-project-user' }], 'viewer', telemetry); // NEW
+    const tokens = new Map(); // CHANGE: one browse can project the same identity across different gardens.
+    const first = projectPeople(members, 'viewer', telemetry, members.length, tokens), second = projectPeople([{ ...members[0], userId: 'different-project-user' }], 'viewer', telemetry, 1, tokens); // CHANGE
     assert.equal(first.userCount, 2); assert.equal(first.onlineCount, 1); assert.equal(first.presenceComplete, true); assert.equal(first.memberKeys[0], second.memberKeys[0]); // NEW
     assert.equal(projectPeople(members, 'viewer', { ...telemetry, paused: true }).onlineCount, 1); // NEW: transfer state is separate from connectivity.
-    assert.notEqual(first.memberKeys[0], projectPeople(members, 'other-viewer', telemetry).memberKeys[0]); assert.doesNotMatch(JSON.stringify(first), /alice|bob/); // NEW
+    assert.notEqual(first.memberKeys[0], projectPeople(members, 'other-viewer', telemetry, members.length, tokens).memberKeys[0]); assert.doesNotMatch(JSON.stringify(first), /alice|bob/); // NEW
     const partial = projectPeople(members, 'viewer', { ...telemetry, connections: {} }); assert.equal(partial.onlineCount, 1); assert.equal(partial.presenceComplete, false); // NEW
-    const unavailable = projectPeople(members, 'viewer', { available: false }); assert.equal(unavailable.onlineCount, null); assert.equal(unavailable.presenceComplete, false); // NEW
+    const unavailable = projectPeople(members, 'viewer', { available: false }, members.length, tokens); assert.deepEqual(unavailable.memberKeys, first.memberKeys); assert.equal(unavailable.onlineCount, null); assert.equal(unavailable.presenceComplete, false); // CHANGE
     assert.equal(projectPeople([{ userId: 'legacy', devices: [] }], 'viewer', telemetry).membershipComplete, false); // NEW
 }); // NEW
 function diagram(users, modules = [], pending = []) { // NEW

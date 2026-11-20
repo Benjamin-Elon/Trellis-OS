@@ -7,7 +7,7 @@ const { pathToFileURL } = require('node:url'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-quickstart-drag-')); // NEW
-app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: retain native sandboxing and actual clip completion assertions.
 
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW

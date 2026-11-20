@@ -34,6 +34,35 @@ test('safe resume preserves unfinished fields and original disabled policy under
     assert.equal(resumed, 1); assert.equal(saves, 0); assert.equal(editor.frozen(), false); assert.equal(panel.querySelector('input').value, 'unfinished'); assert.equal(panel.querySelector('input').readOnly, false); assert.equal(panel.querySelector('select').disabled, true); assert.equal(panel.hasAttribute('data-trellis-frozen'), false); // CHANGE
     assert.equal(f.instance.recoveryEditors([key('garden')]).length, 0); // CHANGE
 }); // CHANGE
+test('reconstructed named forms merge against current values, show replacements and remain unapplied', async t => { // NEW
+    const f = fixture(t, { captureBaseline: () => ({ baseXml: 'saved', targets: [key('garden')] }) }); let submits = 0, current = { name: 'Garden', width: '4' }, panel, handle; // NEW
+    function open() { // NEW
+        panel = f.window.document.createElement('section'); panel.innerHTML = '<input name="name"><input name="width">'; f.window.document.body.append(panel); // NEW
+        const fields = Object.fromEntries([...panel.querySelectorAll('input')].map(field => [field.name, field])); for (const [name, field] of Object.entries(fields)) field.value = current[name]; // NEW
+        const ownPanel = panel; handle = f.instance.registerForm({ recovery: { id: 'settings-test', fields }, resume() {}, reopen: open, kind: 'object-form', element: panel, targets: [key('garden')], save() { submits++; }, discard() { ownPanel.remove(); } }); // NEW
+    } // NEW
+    open(); panel.querySelector('[name=name]').value = 'Kitchen'; panel.querySelector('[name=width]').value = '6'; await handle.acquire(); f.instance.freeze([key('garden')], 'Offline'); // NEW
+    const retained = f.instance.capture([key('garden')])[0]; assert.equal(retained.recovery.version, 1); assert.equal(retained.recovery.opening.name, 'Garden'); // NEW
+    current = { name: 'Garden', width: '8' }; const holds = [{ key: key('garden'), sessionId: 'local', claimId: 'new', expiresAt: null }]; f.instance.update(holds, 'local'); // NEW
+    await f.instance.recoveryEditors([key('garden')])[0].reconstruct({ collaboration: { holds } }); // NEW
+    assert.equal(panel.querySelector('[name=name]').value, 'Kitchen'); assert.equal(panel.querySelector('[name=width]').value, '8'); assert.equal(submits, 0); assert.equal(handle.dirty(), true); // NEW
+    assert.match(panel.textContent, /Updated from saved work/); assert.ok(panel.querySelector('[name=width]').hasAttribute('data-trellis-updated-from-saved')); // NEW
+    panel.querySelector('[name=width]').dispatchEvent(new f.window.Event('input', { bubbles: true })); assert.equal(panel.querySelector('[name=width]').hasAttribute('data-trellis-updated-from-saved'), false); // NEW
+}); // NEW
+test('versioned editor entries can reopen through a fresh adapter without reviving the old registration', async t => { // NEW
+    const f = fixture(t, { captureBaseline: () => ({ baseXml: 'saved', targets: [key('garden')] }) }); let panel, handle; // NEW
+    function open() { panel = f.window.document.createElement('section'); panel.innerHTML = '<input name="name" value="Garden">'; f.window.document.body.append(panel); handle = f.instance.registerForm({ recovery: { id: 'restart-test', fields: { name: panel.querySelector('input') } }, resume() {}, element: panel, targets: [key('garden')], save() {}, discard() { panel.remove(); } }); } // NEW
+    open(); panel.querySelector('input').value = 'Retained'; await handle.acquire(); const draft = JSON.parse(JSON.stringify(f.instance.capture([key('garden')])[0])); handle.dispose(); panel.remove(); // NEW
+    f.window.TrellisEditingHolds.defineRecoveryAdapter('restart-test', open); const holds = [{ key: key('garden'), sessionId: 'fresh-session', claimId: 'fresh-claim', expiresAt: null }]; f.instance.update(holds, 'fresh-session'); // NEW
+    assert.equal(f.window.TrellisEditingHolds.canRecover(draft), true); await f.instance.openRecovered(draft, {}, { collaboration: { holds } }); // NEW
+    assert.equal(panel.querySelector('input').value, 'Retained'); assert.equal(handle.dirty(), true); // NEW
+}); // NEW
+test('retained editor sources distinguish years on the same garden target', t => { // NEW
+    const f = fixture(t, { captureBaseline: () => ({ baseXml: 'saved', targets: [key('garden')] }) }); // NEW
+    for (const year of [2026, 2027]) { const panel = f.window.document.createElement('section'); f.window.document.body.append(panel); f.instance.register({ kind: 'year-planner', recovery: { id: 'year-plan', context: { year } }, element: panel, targets: [key('garden')], capture: () => ({ year }), resume() {}, save() {}, discard() {} }); } // NEW
+    f.instance.freeze([key('garden')], 'Offline'); f.instance.setRecoverySource([key('garden')], { draftId: 'draft', draftHash: 'hash', editors: [2026, 2027].map(year => ({ id: String(year), targets: [key('garden')], adapter: 'year-plan', context: { year } })) }); // NEW
+    const entries = f.instance.capture([key('garden')]); assert.equal(entries[0].recoverySource.editorId, '2026'); assert.equal(entries[1].recoverySource.editorId, '2027'); // NEW
+}); // NEW
 test('recovery controls retain focus through updates, coalesce clicks and keep failures beside the action', async t => { // CHANGE
     const f = fixture(t), panel = f.window.document.createElement('section'); panel.innerHTML = '<textarea>draft</textarea>'; f.window.document.body.append(panel); // CHANGE
     const view = f.window.TrellisEditingHolds.freezeElement(panel, 'Hold ended'); let release, calls = 0; // CHANGE

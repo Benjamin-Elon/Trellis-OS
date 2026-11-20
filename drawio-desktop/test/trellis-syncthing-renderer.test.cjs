@@ -79,7 +79,7 @@ function harness(t, options = {}) {
         window.TrellisBackgroundSaving = { ...window.TrellisBackgroundSaving, create(settings) { options.background.observers.push(settings.onStatusChange); const controller = create({ ...settings, ...options.background.options }); options.background.controllers.push(controller); return controller; } }; // NEW
     } // NEW
     options.configure?.({ users, bridge, history, graph, ui, info }); // NEW: readiness checks control real asynchronous classification boundaries.
-    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE
+    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, alert: message => calls.push({ alert: message }), Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE: record the production standalone guidance without opening a native dialog.
     return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: () => statusListener([state]), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
 }
 
@@ -135,6 +135,26 @@ test('released Year Planner resumes unchanged entries with a new hold and an act
     const request = h.calls.find(call => call.collaboration?.kind === 'resume-holds').collaboration; assert.equal(request.baseXml, '<mxGraphModel><root/></mxGraphModel>'); assert.deepEqual(Array.from(request.claimIds), ['claim-a']); // CHANGE
     assert.equal(h.calls.filter(call => call.collaboration?.kind === 'resume-holds').length, 1); // CHANGE
 }); // CHANGE
+test('versioned forms resume automatically, keep independent entries, and highlight current-value replacements', async t => { // NEW
+    let revision = 0, holds = [activeHold()], losses = [], savedWidth = '4', panel, submissions = 0, currentCell = null; // CHANGE
+    const snapshot = () => observation(++revision, holds, { losses }), cell = { id: 'a', getAttribute: () => '' }; // NEW
+    const model = { addListener() {}, getRoot: () => null, getCell: id => id === 'a' ? currentCell : null, getParent: () => null }; // CHANGE
+    const h = harness(t, { explicitRefresh: true, editingHolds: true, model, activity: async () => ({ ok: true, collaboration: snapshot() }), recovery: async () => ({ ok: true, drafts: [] }) }); await settle(); // NEW
+    function open() { // NEW
+        const body = h.window.document.createElement('section'); body.innerHTML = '<input name="name" value="Garden"><input name="width">'; body.querySelector('[name=width]').value = savedWidth; h.window.document.body.append(body); panel = body; // NEW
+        return h.sharing.registerObjectForm({ recovery: { id: 'settings-test', fields: { name: body.querySelector('[name=name]'), width: body.querySelector('[name=width]') } }, resume() {}, reopen: open, element: body, targets: [activeHold().key], save() { submissions++; }, discard() { body.remove(); } }); // NEW
+    } // NEW
+    const editor = open(); panel.querySelector('[name=name]').value = 'Kitchen'; panel.querySelector('[name=width]').value = '6'; await editor.acquire(); // NEW
+    h.bridge.collaborationAction = async input => { // NEW
+        h.calls.push({ collaboration: input }); // NEW
+        if (input.kind === 'recover-editor') { currentCell = cell; holds = [{ ...activeHold(), claimId: 'fresh' }]; losses = []; return { ok: true, baseXml: h.ui.getFileData(), xml: h.ui.getFileData(), targets: [activeHold().key], creationKeys: [], collaboration: snapshot() }; } // CHANGE
+        return { ok: true, xml: h.ui.getFileData(), discardedKeys: [], collaboration: snapshot() }; // NEW
+    }; // NEW
+    savedWidth = '8'; holds = []; losses = [{ key: activeHold().key, claimId: 'claim-a', code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); await settle(); // NEW
+    assert.equal(h.calls.filter(call => call.collaboration?.kind === 'recover-editor').length, 1, JSON.stringify(h.calls.filter(call => call.status || call.collaboration).map(call => call.status || call.collaboration.kind))); assert.equal(submissions, 0); // CHANGE
+    assert.equal(panel.querySelector('[name=name]').value, 'Kitchen'); assert.equal(panel.querySelector('[name=width]').value, '8'); assert.match(panel.textContent, /Updated from saved work/); assert.equal(panel.hasAttribute('data-trellis-frozen'), false); // NEW
+}); // NEW
 test('changed inputs or another hold refuse resume without losing entries and retain review actions', async t => { // CHANGE
     for (const code of ['EDITING_INPUTS_CHANGED', 'EDITING_BUSY']) await t.test(code, async t => { // CHANGE
         const h = await releasedEditorHarness(t, { resume: async (_input, snapshot) => ({ ok: false, code, reason: 'Review the current object before continuing.', blocked: code === 'EDITING_BUSY' ? [{ key: activeHold().key, sessionId: 'peer' }] : [], collaboration: snapshot() }) }); // CHANGE
@@ -679,7 +699,7 @@ test('old diagrams retain native local editing, watching and assets while review
     assert.equal(h.graph.getImage({ image: 'assets/0123456789abcdef.png' }), 'file:///C:/shared/assets/0123456789abcdef.png'); // CHANGE
     const reviews = []; h.bridge.reshareCanvas = async input => { reviews.push(input.operation); assert.equal(input.operation, 'preview'); return { assetCount: 1, reviewToken: 'reviewed-source' }; }; h.ui.confirm = (_message, _approve, cancel) => cancel(); // CHANGE
     await assert.rejects(h.sharing.ensureManaged(), /Re-sharing cancelled/); await assert.rejects(h.sharing.prepareInvite({}), /Sharing is disabled/); assert.deepEqual(reviews, ['preview']); // CHANGE: cancellation never commits a new share or invitation.
-    await h.sharing.showSharingDialog(); assert.match(h.window.document.body.textContent, /Sharing is disabled/); // CHANGE
+    await h.sharing.showSharingDialog(); assert.match(h.calls.findLast(call => call.alert)?.alert, /Create a managed project in Garden Projects/); // CHANGE: standalone controls explain the supported project-creation route.
     assert.equal([...h.window.document.querySelectorAll('button')].some(button => /Pause syncing|Resume syncing|Add another computer|Approve a computer/.test(button.textContent)), false); // CHANGE
 }); // CHANGE
 

@@ -310,6 +310,7 @@ App.pluginRegistry = {    'trellisUpdatesLinks': 'plugins/garden_planner_plugins
     'trellisAllocationCore': 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', // NEW
     'trellisSeedsCore': 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', // NEW
     'trellisExchangeCore': 'plugins/garden_planner_plugins/Trellis_Exchange_Core.js', // NEW
+    'trellisPlannerCore': 'plugins/garden_planner_plugins/Trellis_Planner_Core.js', // NEW
     'trellisInventories': 'plugins/garden_planner_plugins/Trellis_Inventories.js', // NEW
     'gardenDashboard': 'plugins/garden_planner_plugins/Garden_Dashboard.js',                     // NEW
     'gardenPlanner': 'plugins/garden_planner_plugins/Year_Planner.js',                           // CHANGE
@@ -1472,7 +1473,7 @@ App.loadInventoryPlugin = function(pluginId) { // NEW
     if (App.pluginsLoaded[target]) return; // NEW
     App.pluginsLoaded[target] = true; App.embedModePluginsCount++; // NEW
     App.inventoryDependencies = App.inventoryDependencies || {}; // NEW
-    var dependencies = [['Trellis_Allocation_Core.js', 'TrellisAllocationCore'], ['Trellis_Seeds_Core.js', 'TrellisSeedsCore'], ['Trellis_Exchange_Core.js', 'TrellisExchangeCore']]; // NEW
+    var dependencies = [['Trellis_Allocation_Core.js', 'TrellisAllocationCore'], ['Trellis_Seeds_Core.js', 'TrellisSeedsCore'], ['Trellis_Owner_Workspace_Core.js', 'TrellisOwnerWorkspaceCore'], ['Trellis_Owner_Workspace.js', 'TrellisOwnerWorkspace'], ['Trellis_Exchange_Core.js', 'TrellisExchangeCore'], ['Trellis_Planner_Core.js', 'TrellisPlannerCore']]; // CHANGE: inventory and planner entrypoints share one owner adapter.
     function fail(error) { delete App.pluginsLoaded[target]; App.embedModePluginsCount--; console.error('Inventories dependency unavailable:', error); } // NEW
     function next(index) { // NEW
         if (index === dependencies.length) { mxscript(target, null, null, null, true, fail); return; } // NEW

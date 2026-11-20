@@ -14,7 +14,10 @@ function sourceInventory(project) { // NEW
     } // NEW
     for (const [prefix, directory] of Object.entries({ main: 'src/main', 'browser-js': 'drawio/src/main/webapp/js', plugins: 'drawio/src/main/webapp/plugins/garden_planner_plugins', helpers: 'test/helpers', 'qualification-scripts': 'scripts' })) visit(path.join(project, directory), prefix); // NEW
     for (const entry of fs.readdirSync(path.join(project, 'test'), { withFileTypes: true })) if (entry.isFile() && /\.test\.(?:cjs|mjs)$/.test(entry.name)) inventory.set('qualification-tests/' + entry.name, path.join(project, 'test', entry.name)); // CHANGE: bind every executable root test, including canvas, naming and native regressions.
-    for (const [relative, filename] of Object.entries({ 'package.json': 'package.json', 'package-lock.json': 'package-lock.json', 'mxClient.js': 'drawio/src/main/webapp/mxgraph/mxClient.js', 'index.html': 'drawio/src/main/webapp/index.html' })) inventory.set(relative, path.join(project, filename)); // NEW
+    for (const [relative, filename] of Object.entries({ 'package.json': 'package.json', 'mxClient.js': 'drawio/src/main/webapp/mxgraph/mxClient.js', 'index.html': 'drawio/src/main/webapp/index.html' })) inventory.set(relative, path.join(project, filename)); // CHANGE
+    const locks = ['yarn.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml'].filter(name => fs.existsSync(path.join(project, name))); // NEW
+    if (!locks.length) throw new Error('Qualification requires the checkout dependency lockfile.'); // NEW
+    for (const name of locks) inventory.set(name, path.join(project, name)); // NEW: freeze every actual dependency lock; additions, removals and changed bytes invalidate the candidate.
     /** Preserve existing frozen aliases while covering every other editor resource and plugin. */ // CHANGE
     function resources(directory, prefix = '') { // CHANGE
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) { // CHANGE

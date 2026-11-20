@@ -11,10 +11,10 @@ test('profile API key OS encryption survives a fresh Electron process', { timeou
     for (const mode of ['write', 'read']) {
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
         const result = await new Promise((resolve, reject) => {
-            const child = spawn(require('electron'), [path.join(__dirname, 'helpers/api-keys-storage-electron.cjs'), mode, root], { env, windowsHide: true });
+            const child = spawn(require('electron'), [path.join(__dirname, 'helpers/api-keys-storage-electron.cjs'), mode, root], { env, windowsHide: true, signal: t.signal }); // CHANGE: a failed test cannot leave its own Electron process alive.
             let output = '';
             child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
-            child.once('error', reject); child.once('exit', code => resolve({ code, output }));
+            child.once('error', error => { t.diagnostic(output); reject(error); }); child.once('close', code => resolve({ code, output })); // CHANGE: drain owned output before profile cleanup.
         });
         assert.equal(result.code, 0, result.output);
         assert.match(result.output, /OS encrypted profile key verified/);

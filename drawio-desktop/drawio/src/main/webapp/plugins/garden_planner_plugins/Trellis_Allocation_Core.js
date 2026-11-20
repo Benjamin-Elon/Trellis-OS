@@ -52,16 +52,77 @@
         if (!Number.isFinite(result.getTime()) || result.toISOString().slice(0, 10) !== value) throw new Error('Invalid calendar date.'); // NEW
         return result; // NEW
     } // NEW
-    /** UTC arithmetic avoids daylight-saving shifts while retaining date-only pickup identities. */ // NEW
-    function pickupDates(start, end, weekday) { // NEW
-        const first = date(start), last = date(end); // NEW
-        if (start > end || start.slice(0, 4) !== end.slice(0, 4)) throw new Error('A CSA season must stay within one plan year.'); // NEW
-        if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error('Choose a pickup weekday.'); // NEW
-        first.setUTCDate(first.getUTCDate() + (weekday - first.getUTCDay() + 7) % 7); // NEW
-        const dates = []; // NEW
-        for (let cursor = first; cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + 7)) dates.push(cursor.toISOString().slice(0, 10)); // NEW
-        return dates; // NEW
+    /** Resolve the pickup location's calendar date independently of the viewer's timezone. */ // NEW
+    function dayAt(at, timeZone) { // NEW
+        if (typeof timeZone !== 'string' || !timeZone || !Number.isFinite(at)) throw new Error('Confirm a valid pickup-location timezone.'); // NEW
+        let parts; // NEW
+        try { parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(at)); } // NEW
+        catch (_) { throw new Error('Confirm a valid pickup-location timezone.'); } // NEW
+        const fields = Object.fromEntries(parts.map(part => [part.type, part.value])); // NEW
+        return fields.year + '-' + fields.month + '-' + fields.day; // NEW
     } // NEW
+    const dayMs = 24 * 60 * 60 * 1000; // CHANGE
+    /** Numeric weekdays preserve the weekly schedule of existing callers. */ // CHANGE
+    function pickupDates(start, end, recurrence) { // CHANGE
+        const first = date(start), last = date(end); // CHANGE
+        if (start > end || start.slice(0, 4) !== end.slice(0, 4)) throw new Error('A CSA season must stay within one plan year.'); // CHANGE
+        const { weekday, frequency, ordinal } = typeof recurrence === 'number' ? { weekday: recurrence, frequency: 'weekly' } : recurrence || {}; // CHANGE
+        if (!['weekly', 'biweekly', 'monthly'].includes(frequency)) throw new Error('Choose weekly, every two weeks, or monthly pickups.'); // CHANGE
+        if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error('Choose a pickup weekday.'); // CHANGE
+        const dates = []; // CHANGE
+        if (frequency !== 'monthly') { // CHANGE
+            const step = frequency === 'weekly' ? 7 : 14; // CHANGE
+            first.setUTCDate(first.getUTCDate() + (weekday - first.getUTCDay() + 7) % 7); // CHANGE
+            for (let cursor = first; cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + step)) dates.push(cursor.toISOString().slice(0, 10)); // CHANGE
+            return dates; // CHANGE
+        } // CHANGE
+        if (![1, 2, 3, 4, 'last'].includes(ordinal)) throw new Error('Choose the first, second, third, fourth or last pickup weekday.'); // CHANGE
+        const month = new Date(first); month.setUTCDate(1); // CHANGE
+        for (; month <= last; month.setUTCMonth(month.getUTCMonth() + 1)) { // CHANGE
+            const pickup = new Date(month); // CHANGE
+            if (ordinal === 'last') { // CHANGE
+                pickup.setUTCMonth(month.getUTCMonth() + 1, 0); // CHANGE
+                pickup.setUTCDate(pickup.getUTCDate() - (pickup.getUTCDay() - weekday + 7) % 7); // CHANGE
+            } else pickup.setUTCDate(1 + (weekday - month.getUTCDay() + 7) % 7 + (ordinal - 1) * 7); // CHANGE
+            if (pickup >= first && pickup <= last) dates.push(pickup.toISOString().slice(0, 10)); // CHANGE
+        } // CHANGE
+        return dates; // CHANGE
+    } // CHANGE
+    /** Validate the chosen recurrence against the selected saved plan year. */ // CHANGE
+    function planPickupDates(plan) { // CHANGE
+        const { start, end, recurrence } = plan.csa; // CHANGE
+        if (String(start).slice(0, 4) !== String(plan.year) || String(end).slice(0, 4) !== String(plan.year)) throw new Error('A CSA season must stay within the plan year.'); // CHANGE
+        const dates = pickupDates(start, end, recurrence); // CHANGE
+        if (!dates.length) throw new Error('Choose a season with at least one pickup.'); // CHANGE
+        return dates; // CHANGE
+    } // CHANGE
+    /** Component dates are interpreted on the original scheduled pickup day. */ // CHANGE
+    function componentOccurs(day, component, start, end) { // CHANGE
+        const from = component.start || start, to = component.end || end; // CHANGE
+        return day >= from && day <= to && Math.floor((date(day) - date(from)) / (7 * dayMs)) % Math.max(1, Number(component.everyNWeeks) || 1) === 0; // CHANGE
+    } // CHANGE
+    /** Keep ambiguous local windows continuous across a fall-back clock change. */ // CHANGE
+    function pickupWindow(day, timeZone, start, end) { // CHANGE
+        date(day); // CHANGE
+        const hhmm = /^(?:[01]\d|2[0-3]):[0-5]\d$/; // CHANGE
+        if (!hhmm.test(start) || !hhmm.test(end) || start >= end) throw new Error('Choose a pickup opening time before closing on the same day.'); // CHANGE
+        if (typeof timeZone !== 'string' || !timeZone) throw new Error('Confirm a valid pickup-location timezone.'); // CHANGE
+        let formatter; // CHANGE
+        try { formatter = new Intl.DateTimeFormat('en-US-u-ca-iso8601-nu-latn', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); } // CHANGE
+        catch (_) { throw new Error('Confirm a valid pickup-location timezone.'); } // CHANGE
+        function wallTime(instant) { // CHANGE
+            const local = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value])); // CHANGE
+            return Date.parse(local.year.padStart(4, '0') + '-' + local.month + '-' + local.day + 'T' + local.hour + ':' + local.minute + ':' + local.second + 'Z'); // CHANGE
+        } // CHANGE
+        function boundary(time) { // CHANGE
+            const target = Date.parse(day + 'T' + time + ':00Z'); // CHANGE
+            const nearby = [target - 2 * dayMs, target, target + 2 * dayMs]; // CHANGE
+            const instants = nearby.map(instant => target - (wallTime(instant) - instant)).filter(instant => wallTime(instant) === target); // CHANGE
+            if (!instants.length) throw new Error('The pickup window uses a skipped local time. Choose a time that occurs on the pickup day.'); // CHANGE
+            return instants; // CHANGE
+        } // CHANGE
+        return { opensAt: Math.min(...boundary(start)), closesAt: Math.max(...boundary(end)) }; // CHANGE
+    } // CHANGE
     /** Accepted changes apply prospectively; the original enrollment remains available for historical dates. */ // NEW
     function enrollmentAt(enrollment, day) { // NEW
         let result = { ...enrollment }; // NEW
@@ -150,5 +211,5 @@
         } // NEW
         return distributions; // NEW
     } // NEW
-    root.TrellisAllocationCore = Object.freeze({ priorities, allocate, fairWhole, memberQuantity, pickupDates, programDates, programAt, enrollmentAt, quote, capacity, schedule }); // CHANGE
+    root.TrellisAllocationCore = Object.freeze({ priorities, allocate, fairWhole, memberQuantity, dayAt, pickupDates, planPickupDates, componentOccurs, pickupWindow, programDates, programAt, enrollmentAt, quote, capacity, schedule }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

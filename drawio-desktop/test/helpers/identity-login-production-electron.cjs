@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Real main/preload/Home persistence checks; all files and credentials belong to an isolated test profile. */ // NEW
 const assert = require('node:assert/strict'); // NEW

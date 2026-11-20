@@ -13758,7 +13758,30 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (!allocationDraftContext) { // CHANGE: bed-first editors also own their actual draft. // NEW: recover planting editors only; other scheduler workflows keep their existing behavior.
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             tabsContainer.dataset.trellisCollaborativeEditor = 'planting'; // NEW
+            const recoveryScheduleFields = { // NEW
+                plant: plantSel, variety: varietySel, methodCategory: methodCategorySel, method: methodSel, start: startInput, end: seasonEndInput, year: seasonYearInput, sowingSeason: sowingSeasonSel, growthStage: growthStageSel, harvestWindow: harvestWindowInput, minimumYield: minYieldMultInput, transplantOverride: transplantDaysOverrideChk, transplantDays: transplantDaysInput, // NEW
+                layoutTemplate: layoutTemplateSel, spacingX: layoutSpacingXInput, spacingY: layoutSpacingYInput, offsetX: layoutOffsetXInput, offsetY: layoutOffsetYInput, saveDefault: saveDefaultChk, saveLayoutDefault: saveLayoutDefaultChk, saveClimateDefault: setAsGardenClimateDefaultChk, saveTaskRecipe: saveTaskRecipeChk, // NEW
+                ...Object.fromEntries(Object.entries(climateControlByKey).flatMap(([key, control]) => [['climateDefault_' + key, control.defaultChk], ['climate_' + key, control.input]])) // NEW
+            }; // NEW
+            /** Capture actual editable inputs, excluding transient simulation results and DOM identities. */ // NEW
+            function captureScheduleRecovery() { // NEW
+                syncStateFromControls(); // NEW
+                const rows = readCompanionGroupLayoutDraftFromEditor()?.rows || []; // NEW
+                return { schedule: { values: Object.fromEntries(Object.entries(recoveryScheduleFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.value])), rows: rows.map(({ cell, ...row }) => row) }, taskRules: JSON.parse(JSON.stringify(taskRules)), recipeName: taskRecipeNameInput.value, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice() }; // NEW
+            } // NEW
+            /** Reuse awaitable crop/method loading before recalculating the recovered schedule. */ // NEW
+            async function applyScheduleRecovery(draft) { // NEW
+                const values = draft.schedule.values; // NEW
+                if (String(plantSel.value) !== String(values.plant)) { plantSel.value = values.plant; await handleSchedulePlantChange({ preferVarietyId: values.variety }); } // NEW
+                if (String(varietySel.value) !== String(values.variety)) { varietySel.value = values.variety; await handleScheduleVarietyChange(); } // NEW
+                methodCategorySel.value = values.methodCategory; await resetMethodOptionsForMethodCategory(values.methodCategory, { preferMethodId: values.method }); // NEW
+                for (const [key, field] of Object.entries(recoveryScheduleFields)) { if (field.type === 'checkbox') field.checked = values[key]; else field.value = values[key]; } // NEW
+                for (const row of companionLayoutEditorState?.rows || []) { const saved = draft.schedule.rows.find(item => item.cellId === row.cellId); if (saved) { writeLayoutRowControls(row, saved); row.changed = saved.changed; } } // NEW
+                handleClimateModelControlChanged(); syncCombinedMethodControl(); await recomputeAll('recovery'); // NEW
+                taskRules = JSON.parse(JSON.stringify(draft.taskRules)); taskDirty = true; recipeSaveMethodIds = draft.recipeMethods.slice(); recipeSaveGrowthStageKeys = draft.recipeStages.slice(); taskRecipeNameInput.value = draft.recipeName; renderTasksList(); await refreshTasksTabUI(); // NEW
+            } // NEW
             collaborationEditor = window.Trellis?.sharing?.registerEditor?.({ // NEW
+                recovery: { id: 'planting-schedule', fields: recoveryScheduleFields, fieldGroups: { schedule: Object.keys(recoveryScheduleFields) }, groups: [['schedule', 'taskRules']], capture: captureScheduleRecovery, apply: applyScheduleRecovery, validate: draft => Object.entries(recoveryScheduleFields).every(([key, field]) => field.tagName !== 'SELECT' || !draft.schedule.values[key] || String(field.value) === String(draft.schedule.values[key])) || 'Some schedule choices are no longer available. Review the recovered values.' }, // NEW
                 kind: 'planting', title: 'Planting schedule', targets: () => [JSON.stringify([pageId, String(cell.id)])], // NEW
                 resume() { allocationDialogClosed = false; }, reopen: currentCell => openScheduleDialogForTarget(ui, currentCell, { editTransitionResolved: true }), // CHANGE
                 element: tabsContainer, freeze() { allocationDialogClosed = true; allocationFitVersion++; taskRecipePickerRequestId++; taskPreviewVersion++; climateTipVersion++; scheduleRelationshipVersion++; companionLayoutEditorLoadToken++; schedulerCropPickerRefreshVersion++; }, // CHANGE: invalidate pending computations without closing or discarding the editor.
@@ -18870,5 +18893,6 @@ Draw.loadPlugin(function (ui) { // NEW
     facade.taskPlanning = { resolveType: rootApi.taskPlanning.resolveType, prepareSeries: (group, card, patch) => forGarden(group).taskPlanning.prepareSeries(group, card, patch) }; // NEW
     facade.taskGuide = { ...rootApi.taskGuide, resolveContext: (group, card) => forGarden(group).taskGuide.resolveContext(group, card), readRecipes: cell => forGarden(cell).taskGuide.readRecipes(cell), saveRecipe: (cell, ...args) => forGarden(cell).taskGuide.saveRecipe(cell, ...args) }; // NEW
     window.USL.scheduler = facade; window.openUSLScheduleDialog = facade.openScheduleDialog; // NEW
+    window.TrellisEditingHolds?.defineRecoveryAdapter('planting-schedule', (_draft, cell) => facade.openScheduleDialog(ui, cell, { editTransitionResolved: true })); // NEW
 }); // NEW
 })(); // NEW

@@ -1,15 +1,23 @@
 /** Coordinator eligibility and health are independent of human editing permissions and wall clocks. */ // NEW
-import { canonical, digest, inspectDiagram, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
+import { canonical, digest, inspectDiagram, safeId, signRecord, verifyRecord, SYNC_PROTOCOL } from './trellis-share-protocol.js'; // CHANGE
 import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
 
 export const TAKEOVER_DELAY_MS = 60000; // NEW
 export const QUIT_HANDOFF_MS = 30000; // NEW
 export const COORDINATION_VERSION = 1; // NEW
+/** Authenticate automatic association-bound backup approval against the accepted coordinator lineage. */ // CHANGE
+export function automaticBackupApproval(approval, canvas) { // CHANGE
+    const p = approval?.payload; // CHANGE
+    if (p?.automatic !== true || p.role !== 'community-coordinator' || p.enabled !== true || !p.bindingGeneration) return false; // CHANGE
+    const signers = [{ deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey }, ...(canvas.coordinatorHistory || []), ...((canvas.coordinatorAncestry || []).length ? [{ deviceId: canvas.coordinatorAncestry[0].authority.payload.deviceId, publicKey: canvas.genesisCoordinatorPublicKey }] : []), ...(canvas.coordinatorAncestry || []).map(frame => ({ deviceId: frame.transition.payload.successorDeviceId, publicKey: frame.transition.payload.successorPublicKey }))]; // CHANGE
+    return signers.some(signer => signer.deviceId === p.deviceId && signer.publicKey && verifyRecord(approval, signer.publicKey)); // CHANGE
+} // CHANGE
+
 /** Backup consent is scoped to this project, community generation and exact receiving device key. */ // NEW
 export function verifyBackupConsent(consent, canvas, xml) { // NEW
     const approval = consent?.approval, acceptance = consent?.acceptance, p = approval?.payload, a = acceptance?.payload; // NEW
     const admin = canvas.members.find(member => member.deviceId === p?.deviceId), parsed = inspectDiagram(xml); // NEW
-    if (!p || p.kind !== 'backup-approval' || p.version !== COORDINATION_VERSION || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || !parsed.store.users?.some(user => user.id === admin?.userId && user.admin && !user.disabled) || !verifyRecord(approval, admin.publicKey)) throw new Error('Project-administrator approval is required for community backup.'); // NEW
+    if (!p || p.kind !== 'backup-approval' || p.version !== COORDINATION_VERSION || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || !(automaticBackupApproval(approval, canvas) || parsed.store.users?.some(user => user.id === admin?.userId && user.admin && !user.disabled) && verifyRecord(approval, admin.publicKey))) throw new Error('Project-administrator approval is required for community backup.'); // NEW
     safeId(p.communityId); safeId(p.generation); // CHANGE
     const selected = p.role === 'community-coordinator' ? consent.role : { deviceId: p.backupDeviceId, publicKey: p.backupPublicKey }; safeId(selected?.deviceId); // CHANGE: accepted role evidence follows directory succession, while each receiving device must consent.
     if (typeof selected.publicKey !== 'string' || p.enabled !== true || a?.kind !== 'backup-acceptance' || a.version !== COORDINATION_VERSION || a.approvalHash !== digest(canonical(approval)) || a.enabled !== true && p.role === 'community-coordinator' || a.deviceId !== selected.deviceId || !verifyRecord(acceptance, selected.publicKey)) throw new Error('The selected community coordinator must consent to backup.'); // CHANGE
@@ -43,6 +51,12 @@ export function communityDevices(state) { // CHANGE
         if (previous && (previous.publicKey !== device.publicKey || previous.userId !== member.identityId)) throw new Error('Community device has conflicting identity bindings.'); // CHANGE
         members.set(device.deviceId, { deviceId: device.deviceId, userId: member.identityId, publicKey: device.publicKey }); // CHANGE
     } // CHANGE
+    for (const proof of state.evidence.values()) { // NEW: project coordinators and accepted successors relay routing as systems, without receiving personal community roles.
+        const p = proof.payload, garden = state.gardens.find(garden => garden.anchor.shareId === p.descriptor.shareId); // NEW
+        if (!garden || p.binding?.communityId !== state.community?.id || p.binding.generation !== garden.bindingGeneration || p.deleted) continue; // NEW
+        const authority = p.coordination.authority.payload, candidates = [...authority.candidates, { deviceId: authority.deviceId, publicKey: p.descriptor.coordinatorPublicKey }]; // NEW
+        for (const device of candidates) { const previous = members.get(device.deviceId); if (previous && previous.publicKey !== device.publicKey) throw new Error('Community coordinator has conflicting device keys.'); if (!previous) members.set(device.deviceId, { deviceId: device.deviceId, publicKey: device.publicKey, userId: 'coordination' }); } // NEW
+    } // NEW
     return [...members.values()]; // CHANGE
 } // CHANGE
 /** Call response only after validating a response to a fresh challenge from the pinned coordinator. */ // NEW
@@ -61,17 +75,23 @@ export function chooseCoordinator(candidates, incumbent, healthy, available) { /
     return candidates.find(candidate => available.has(candidate.deviceId)) || null; // NEW
 } // NEW
 const position = state => ({ epoch: state.epoch, sequence: state.sequence, hash: state.headHash }); // NEW
+/** Domain use is durable project state, independent of whichever client currently attempts succession. */ // NEW
+export function requiredCoordinatorExtensions(state, canvas) { // CHANGE
+    return { ...(state.csaSeasonProtocol === 1 ? { csaSeasons: 2 } : {}), ...(state.csaCalendarProtocol === 1 ? { csaCalendar: 1 } : {}), ...(state.ownerSettlementProtocol === 1 ? { ownerSettlements: 1 } : {}), ...(state.ownerAccountingProtocol === 1 ? { ownerAccounting: 1 } : {}), ...(state.seedRequestProtocol === 1 ? { seedRequests: 1, seedRequestRecovery: 1 } : {}), ...(state.seedRequestWithdrawalProtocol === 1 ? { seedRequestWithdrawal: 1 } : {}), ...(state.ownerWorkspaceProtocol === 2 ? { ownerWorkspaces: 2 } : {}), ...(state.exchangeVault?.keyFormat === 2 ? { boundedExchange: 1 } : {}), ...(state.ownerInventoryProtocol || state.backupConsents?.some(policy => policy.approval.payload.automatic === true) ? { ownerInventories: 1 } : {}), ...(state.exchangeSubmissionProtocol ? { exchangeInbox: state.exchangeSubmissionProtocol } : {}), ...(state.state?.exchangeDirectoryProtocol ? { exchangeDirectory: state.state.exchangeDirectoryProtocol } : {}), ...(state.inventoryProtocol ? { inventory: state.inventoryProtocol } : {}), ...(state.exchangeProtocol ? { privateCoordination: state.exchangeProtocol } : {}), ...(state.state?.exchangeDiscoveryProtocol ? { exchangeDiscovery: state.state.exchangeDiscoveryProtocol } : {}), ...(canvas?.retiredMembers?.some(member => member.identityRevocation) ? { deviceRevocation: 1 } : {}) }; // CHANGE
+} // NEW
 /** Construct a successor's readiness proof after it has independently verified the exact predecessor checkpoint. */ // NEW
-export function coordinatorReadiness(canvas, state, checkpointId, successor, privateKey) { // NEW
-    return signRecord({ version: COORDINATION_VERSION, kind: 'coordinator-ready', shareId: canvas.shareId, diagramId: canvas.diagramId, parent: position(state), checkpointId, deviceId: successor.deviceId, publicKey: successor.publicKey }, privateKey); // NEW
+export function coordinatorReadiness(canvas, state, checkpointId, successor, privateKey, extensions = SYNC_PROTOCOL.coordinatorExtensions) { // CHANGE
+    return signRecord({ version: COORDINATION_VERSION, kind: 'coordinator-ready', shareId: canvas.shareId, diagramId: canvas.diagramId, parent: position(state), checkpointId, deviceId: successor.deviceId, publicKey: successor.publicKey, extensions: { ...extensions } }, privateKey); // CHANGE
 } // NEW
 /** Verify an epoch transition only against externally verified predecessor state, never its own claimed authority. */ // NEW
-export function verifyCoordinatorTransition(record, { canvas, state, checkpointId, backupConsents = [], eligibleCandidates }) { // CHANGE
+export function verifyCoordinatorTransition(record, { canvas, state, checkpointId, backupConsents = [], eligibleCandidates, requiredExtensions = requiredCoordinatorExtensions(state, canvas) }) { // CHANGE
     const p = record?.payload, candidates = eligibleCandidates || coordinatorCandidates(canvas, state.xml, state.backupConsents || backupConsents), successor = candidates.find(candidate => candidate.deviceId === p?.successorDeviceId); // CHANGE: eligibility belongs to the verified predecessor, including its then-current backup consent.
     if (!p || p.version !== COORDINATION_VERSION || p.kind !== 'coordinator-transition' || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || canonical(p.parent) !== canonical(position(state)) || p.checkpointId !== checkpointId || !successor || p.successorPublicKey !== successor.publicKey || p.rank !== successor.rank || !['planned', 'takeover'].includes(p.mode)) throw new Error('Invalid coordinator transition scope, parent or eligibility.'); // NEW
     if (p.authority && (!verifyRecord(p.authority, canvas.coordinatorPublicKey) || p.authority.payload.kind !== 'project-authority' || p.authority.payload.shareId !== canvas.shareId || p.authority.payload.diagramId !== canvas.diagramId || canonical(p.authority.payload.parent) !== canonical(p.parent) || p.authority.payload.checkpointId !== checkpointId)) throw new Error('Invalid predecessor authority attestation.'); // CHANGE
     const readiness = p.readiness?.payload; // NEW
     if (readiness?.kind !== 'coordinator-ready' || readiness.version !== COORDINATION_VERSION || readiness.shareId !== canvas.shareId || readiness.diagramId !== canvas.diagramId || canonical(readiness.parent) !== canonical(p.parent) || readiness.checkpointId !== checkpointId || readiness.deviceId !== successor.deviceId || readiness.publicKey !== successor.publicKey || !verifyRecord(p.readiness, successor.publicKey)) throw new Error('The successor has not verified this handoff checkpoint.'); // NEW
+    if (readiness.extensions !== undefined && (!readiness.extensions || typeof readiness.extensions !== 'object' || Array.isArray(readiness.extensions) || Object.values(readiness.extensions).some(version => !Number.isSafeInteger(version) || version < 1))) throw new Error('Invalid coordinator extension readiness.'); // NEW
+    if (Object.entries(requiredExtensions).some(([name, version]) => !readiness.extensions || !Object.hasOwn(readiness.extensions, name) || readiness.extensions[name] !== version)) throw new Error('The successor does not support this project’s required coordinator extensions.'); // CHANGE
     const signer = p.mode === 'planned' ? canvas.coordinatorPublicKey : successor.publicKey; // NEW
     if (p.authorDeviceId !== (p.mode === 'planned' ? canvas.coordinatorDeviceId : successor.deviceId) || !verifyRecord(record, signer)) throw new Error('Invalid coordinator transition authorization.'); // NEW
     return { epoch: 'epoch-' + digest(canonical(record)), deviceId: successor.deviceId, publicKey: successor.publicKey, rank: successor.rank, parent: p.parent, record }; // NEW
@@ -83,27 +103,39 @@ export function compareCoordinatorTransitions(left, right) { // NEW
 } // NEW
 /** Compact state attestation carries no project XML; its signer is an already trusted checkpoint attestor. */ // CHANGE
 export function projectAuthority(canvas, state, checkpointId, deviceId, privateKey) { // CHANGE
-    return signRecord({ version: COORDINATION_VERSION, kind: 'project-authority', shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId, parent: position(state), checkpointId, membershipVersion: canvas.membershipVersion || 0, members: canvas.members, candidates: coordinatorCandidates(canvas, state.xml, state.backupConsents || canvas.backupConsents || []) }, privateKey); // CHANGE
+    return signRecord({ version: COORDINATION_VERSION, kind: 'project-authority', shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId, parent: position(state), checkpointId, requiredExtensions: requiredCoordinatorExtensions(state, canvas), membershipVersion: canvas.membershipVersion || 0, members: canvas.members, retiredMembers: canvas.retiredMembers || [], candidates: coordinatorCandidates(canvas, state.xml, state.backupConsents || canvas.backupConsents || []) }, privateKey); // CHANGE
 } // CHANGE
 /** Verify successive eligibility attestations from the original trust anchor, without replaying project archives. */ // CHANGE
 export function verifyProjectAuthority(evidence, anchor) { // CHANGE
-    let publicKey = anchor.genesisCoordinatorPublicKey || anchor.coordinatorPublicKey, deviceId = null, epoch = null, floor = 0, boundaryHash = null; // CHANGE
+    let publicKey = anchor.genesisCoordinatorPublicKey || anchor.coordinatorPublicKey, deviceId = null, epoch = null, floor = 0, boundaryHash = null; const retirementFences = new Map(); // CHANGE
     const verifyAuthority = record => { // CHANGE
         const p = record?.payload; // CHANGE
         if (p?.version !== COORDINATION_VERSION || p.kind !== 'project-authority' || p.shareId !== anchor.shareId || p.diagramId !== anchor.diagramId || !verifyRecord(record, publicKey) || !Number.isSafeInteger(p.parent?.sequence) || p.parent.sequence < 0 || !/^[a-f0-9]{64}$/.test(p.parent.hash) || !/^[a-f0-9]{64}$/.test(p.checkpointId) || !Number.isSafeInteger(p.membershipVersion) || p.membershipVersion < 0 || !Array.isArray(p.members) || !Array.isArray(p.candidates)) throw new Error('Invalid project authority attestation.'); // CHANGE
+        if (p.requiredExtensions !== undefined && (!p.requiredExtensions || typeof p.requiredExtensions !== 'object' || Array.isArray(p.requiredExtensions) || Object.values(p.requiredExtensions).some(version => !Number.isSafeInteger(version) || version < 1))) throw new Error('Invalid required coordinator extensions.'); // NEW
         safeId(p.deviceId); safeId(p.parent.epoch); // CHANGE
         if (deviceId === null) { deviceId = p.deviceId; epoch = 'initial-' + deviceId; } // CHANGE
         if (p.deviceId !== deviceId || p.parent.epoch !== epoch || new Set(p.members.map(member => member.deviceId)).size !== p.members.length || new Set(p.candidates.map(member => member.deviceId)).size !== p.candidates.length) throw new Error('Project authority epoch or device bindings diverged.'); // CHANGE
         if (p.parent.sequence < floor || p.parent.sequence === floor && boundaryHash && p.parent.hash !== boundaryHash) throw new Error('Project authority regressed from its predecessor transition.'); // CHANGE
         for (const member of [...p.members, ...p.candidates]) { safeId(member.deviceId); if (typeof member.publicKey !== 'string' || !member.publicKey) throw new Error('Invalid authority device key.'); } // CHANGE
+        const retiredMembers = p.retiredMembers || []; if (!Array.isArray(retiredMembers)) throw new Error('Invalid retired device authority.'); // NEW
+        for (const member of retiredMembers) { // NEW
+            safeId(member.deviceId); safeId(member.userId); safeId(member.epoch); // NEW
+            if (typeof member.publicKey !== 'string' || !member.publicKey || !Number.isSafeInteger(member.acceptedThrough) || member.acceptedThrough < 0) throw new Error('Invalid retired device cutoff.'); // NEW
+            if (member.identityRevocation) { // NEW
+                safeId(member.identityRevocation.identityId); safeId(member.identityRevocation.revocationId); // NEW
+                if (Object.keys(member.identityRevocation).some(key => !['identityId', 'revocationId'].includes(key)) || p.requiredExtensions?.deviceRevocation !== 1 || p.members.some(current => current.deviceId === member.deviceId && current.userId === member.userId)) throw new Error('Linked-device retirement requires enforcing coordinator support and excludes re-enrollment.'); // NEW
+            } // NEW
+        } // NEW
+        for (const fence of retirementFences.values()) if (!retiredMembers.some(member => canonical(member) === canonical(fence))) throw new Error('Project authority dropped an accepted linked-device retirement.'); // NEW
+        for (const member of retiredMembers.filter(member => member.identityRevocation)) retirementFences.set(canonical([member.deviceId, member.userId, member.identityRevocation.identityId]), member); // NEW
         for (const candidate of p.candidates) if (![1, 2, 3, 4].includes(candidate.rank) || candidate.rank > 1 && !p.members.some(member => member.deviceId === candidate.deviceId && member.publicKey === candidate.publicKey)) throw new Error('Invalid attested coordinator eligibility.'); // CHANGE
         return p; // CHANGE
     }; // CHANGE
     if (!evidence || !Array.isArray(evidence.ancestry)) throw new Error('Missing project authority ancestry.'); // CHANGE
     for (const frame of evidence.ancestry) { // CHANGE
         const p = verifyAuthority(frame.authority), canvas = { ...anchor, coordinatorDeviceId: deviceId, coordinatorPublicKey: publicKey, members: p.members }, state = { epoch, sequence: p.parent.sequence, headHash: p.parent.hash }; // CHANGE
-        const transition = verifyCoordinatorTransition(frame.transition, { canvas, state, checkpointId: p.checkpointId, eligibleCandidates: p.candidates }); // CHANGE
+        const transition = verifyCoordinatorTransition(frame.transition, { canvas, state, checkpointId: p.checkpointId, eligibleCandidates: p.candidates, requiredExtensions: p.requiredExtensions || {} }); // CHANGE
         epoch = transition.epoch; deviceId = transition.deviceId; publicKey = transition.publicKey; floor = transition.parent.sequence; boundaryHash = digest(canonical(frame.transition)); // CHANGE
     } // CHANGE
-    const authority = verifyAuthority(evidence.authority); return { ...authority, coordinatorDeviceId: deviceId, coordinatorPublicKey: publicKey, epoch }; // CHANGE
+    const authority = verifyAuthority(evidence.authority); return { ...authority, retiredMembers: structuredClone(authority.retiredMembers || []), coordinatorDeviceId: deviceId, coordinatorPublicKey: publicKey, epoch }; // CHANGE
 } // CHANGE

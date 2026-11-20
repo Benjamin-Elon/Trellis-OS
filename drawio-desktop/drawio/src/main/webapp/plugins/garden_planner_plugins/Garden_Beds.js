@@ -911,11 +911,12 @@ Draw.loadPlugin(function (ui) {
         footer.appendChild(buttonRow);
         div.appendChild(footer);
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
-        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({ title: 'Bed conditions', element: div, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: () => ui.hideDialog() }); // CHANGE
+        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({ recovery: { id: 'bed-conditions', fields: controls, groups: [Object.keys(controls).filter(key => key !== 'userBedName')] }, resume() {}, reopen: cell => showConditionEditorDialog(cell, true), title: 'Bed conditions', element: div, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: () => ui.hideDialog() }); // CHANGE
         ui.showDialog(div, 520, dialogHeight, true, true, () => conditionsHold?.dispose(true)); // CHANGE
         elevateBedConditionsDialog();
     }
 
+    window.TrellisEditingHolds?.defineRecoveryAdapter('bed-conditions', (_draft, cell) => showConditionEditorDialog(cell, true)); // NEW
     function isOverlayDisplayValue(key, value) {
         if (!value || value === "unknown") return false;
         if (key === "trellis" && value === "none") return false;

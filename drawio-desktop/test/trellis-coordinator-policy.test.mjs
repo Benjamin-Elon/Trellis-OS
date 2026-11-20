@@ -2,7 +2,7 @@
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import crypto from 'node:crypto'; // NEW
-import { coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, coordinatorReadiness, verifyCoordinatorTransition, verifyBackupConsent, compareCoordinatorTransitions, projectAuthority, verifyProjectAuthority } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
+import { coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, coordinatorReadiness, verifyCoordinatorTransition, verifyBackupConsent, compareCoordinatorTransitions, projectAuthority, verifyProjectAuthority, requiredCoordinatorExtensions, automaticBackupApproval } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
 import { signRecord, canonical, digest } from '../src/main/trellis-share-protocol.js'; // NEW
 
 function fixture() { // NEW
@@ -14,6 +14,60 @@ function fixture() { // NEW
     const transition = (successorDeviceId, mode = 'planned') => { const successor = canvas.members.find(member => member.deviceId === successorDeviceId), rank = coordinatorCandidates(canvas, xml).find(member => member.deviceId === successorDeviceId).rank; return signRecord({ version: 1, kind: 'coordinator-transition', shareId: canvas.shareId, diagramId: canvas.diagramId, parent: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }, checkpointId, successorDeviceId, successorPublicKey: successor.publicKey, rank, mode, authorDeviceId: mode === 'planned' ? 'A' : successorDeviceId, readiness: coordinatorReadiness(canvas, state, checkpointId, successor, pairs[successorDeviceId].privateKey) }, pairs[mode === 'planned' ? 'A' : successorDeviceId].privateKey); }; // NEW
     return { canvas, state, pairs, checkpointId, transition }; // NEW
 } // NEW
+
+test('inventory-enabled gardens require matching signed successor support without changing plain-garden compatibility', () => { // NEW
+    const f = fixture(), current = f.transition('B'), payload = { ...current.payload.readiness.payload }; delete payload.extensions; // NEW
+    const legacy = signRecord({ ...current.payload, readiness: signRecord(payload, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
+    assert.equal(verifyCoordinatorTransition(legacy, f).deviceId, 'B'); // NEW
+    f.state.inventoryProtocol = 1; assert.deepEqual(requiredCoordinatorExtensions(f.state), { inventory: 1 }); // NEW
+    assert.throws(() => verifyCoordinatorTransition(legacy, f), /required coordinator extensions/); // NEW
+    assert.equal(verifyCoordinatorTransition(f.transition('B'), f).deviceId, 'B'); // NEW
+    f.state.exchangeProtocol = 1; const privateReady = f.transition('B'), extensions = { ...privateReady.payload.readiness.payload.extensions }; delete extensions.privateCoordination; // CHANGE
+    const unsupported = signRecord({ ...privateReady.payload, readiness: signRecord({ ...privateReady.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // CHANGE
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // CHANGE
+    assert.equal(verifyCoordinatorTransition(privateReady, f).deviceId, 'B'); // CHANGE
+}); // NEW
+
+test('private directory routing retains its coordinator requirement after active references are withdrawn', () => { // NEW
+    const f = fixture(); f.state.state = { exchangeDirectoryProtocol: 1, exchangeReferences: {} }; // NEW
+    assert.deepEqual(requiredCoordinatorExtensions(f.state), { exchangeDirectory: 1 }); assert.equal(verifyCoordinatorTransition(f.transition('B'), f).deviceId, 'B'); // NEW
+    const transition = f.transition('B'), readiness = { ...transition.payload.readiness.payload, extensions: { inventory: 1, exchangeDiscovery: 1, deviceRevocation: 1 } }; // NEW
+    const unsupported = signRecord({ ...transition.payload, readiness: signRecord(readiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
+}); // NEW
+
+test('portable coordinator ancestry retains the predecessor’s required inventory implementation', () => { // NEW
+    const f = fixture(); f.state.inventoryProtocol = 1; const authority = projectAuthority(f.canvas, f.state, f.checkpointId, 'A', f.pairs.A.privateKey), transition = f.transition('B'); // NEW
+    const nextCanvas = { ...f.canvas, coordinatorDeviceId: 'B', coordinatorPublicKey: f.pairs.B.publicKey }, nextState = { ...f.state, epoch: 'epoch-' + digest(canonical(transition)), headHash: digest(canonical(transition)) }; // NEW
+    const proof = { ancestry: [{ authority, transition }], authority: projectAuthority(nextCanvas, nextState, f.checkpointId, 'B', f.pairs.B.privateKey) }, anchor = { shareId: 'garden', diagramId: 'diagram', genesisCoordinatorPublicKey: f.pairs.A.publicKey }; // NEW
+    assert.equal(verifyProjectAuthority(proof, anchor).coordinatorDeviceId, 'B'); // NEW
+    const readiness = { ...transition.payload.readiness.payload }; delete readiness.extensions; // NEW
+    const incompatible = signRecord({ ...transition.payload, readiness: signRecord(readiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey), incompatibleState = { ...nextState, epoch: 'epoch-' + digest(canonical(incompatible)), headHash: digest(canonical(incompatible)) }; // NEW
+    assert.throws(() => verifyProjectAuthority({ ancestry: [{ authority, transition: incompatible }], authority: projectAuthority(nextCanvas, incompatibleState, f.checkpointId, 'B', f.pairs.B.privateKey) }, anchor), /required coordinator extensions/); // NEW
+}); // NEW
+
+test('linked-device retirement survives portable authority and succession and blocks unsupported readiness or dropped fences', () => { // NEW
+    const f = fixture(), retired = { deviceId: 'E', userId: 'C', publicKey: f.pairs.E.publicKey, epoch: f.state.epoch, acceptedThrough: 4, retiredAt: 1, identityRevocation: { identityId: 'C-identity', revocationId: 'removed-personal-device' } }; // NEW
+    f.canvas.retiredMembers = [retired]; assert.deepEqual(requiredCoordinatorExtensions(f.state, f.canvas), { deviceRevocation: 1 }); // NEW
+    const authority = projectAuthority(f.canvas, f.state, f.checkpointId, 'A', f.pairs.A.privateKey), transition = f.transition('B'), anchor = { shareId: 'garden', diagramId: 'diagram', genesisCoordinatorPublicKey: f.pairs.A.publicKey }; // NEW
+    assert.deepEqual(verifyProjectAuthority({ ancestry: [], authority }, anchor).retiredMembers, [retired]); // NEW
+    const readiness = { ...transition.payload.readiness.payload, extensions: { inventory: 1, exchangeDiscovery: 1 } }, unsupported = signRecord({ ...transition.payload, readiness: signRecord(readiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
+    const nextCanvas = { ...f.canvas, coordinatorDeviceId: 'B', coordinatorPublicKey: f.pairs.B.publicKey }, nextState = { ...f.state, epoch: 'epoch-' + digest(canonical(transition)), headHash: digest(canonical(transition)) }; // NEW
+    const nextAuthority = projectAuthority(nextCanvas, nextState, f.checkpointId, 'B', f.pairs.B.privateKey), proof = { ancestry: [{ authority, transition }], authority: nextAuthority }; // NEW
+    assert.deepEqual(verifyProjectAuthority(proof, anchor).retiredMembers, [retired]); // NEW
+    const dropped = signRecord({ ...nextAuthority.payload, retiredMembers: [] }, f.pairs.B.privateKey); assert.throws(() => verifyProjectAuthority({ ...proof, authority: dropped }, anchor), /dropped.*retirement/); // NEW
+    const readded = signRecord({ ...nextAuthority.payload, members: [...nextAuthority.payload.members, { deviceId: retired.deviceId, userId: retired.userId, publicKey: retired.publicKey }] }, f.pairs.B.privateKey); assert.throws(() => verifyProjectAuthority({ ...proof, authority: readded }, anchor), /excludes re-enrollment/); // NEW
+    const malformed = signRecord({ ...authority.payload, retiredMembers: [{ ...retired, acceptedThrough: -1 }] }, f.pairs.A.privateKey); assert.throws(() => verifyProjectAuthority({ ancestry: [], authority: malformed }, anchor), /retired device cutoff/); // NEW
+}); // NEW
+
+test('directories retain their discovery support requirement even after the last advertisement is withdrawn', () => { // NEW
+    const f = fixture(); f.state.state = { exchangeDiscoveryProtocol: 1, exchangeListings: {} }; // NEW
+    assert.deepEqual(requiredCoordinatorExtensions(f.state), { exchangeDiscovery: 1 }); // NEW
+    const transition = f.transition('B'); assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // NEW
+    const readiness = signRecord({ ...transition.payload.readiness.payload, extensions: { inventory: 1 } }, f.pairs.B.privateKey); // NEW
+    const unsupported = signRecord({ ...transition.payload, readiness }, f.pairs.A.privateKey); assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
+}); // NEW
 test('any-garden owner and gardener qualify without promoting a visitor or changing edit permissions', () => { // NEW
     const f = fixture(); assert.deepEqual(coordinatorCandidates(f.canvas, f.state.xml).map(value => [value.deviceId, value.rank]), [['A', 4], ['B', 3], ['C', 2]]); // NEW
     assert.equal(chooseCoordinator(coordinatorCandidates(f.canvas, f.state.xml), 'C', true, new Set(['A', 'B', 'C'])).deviceId, 'C'); // NEW
@@ -67,3 +121,113 @@ test('unchanged coordinator challenges produce one stable signed response', asyn
     await controller.tick(); await controller.tick(); assert.equal(responses, 1); // CHANGE
     await writeAtomic(path.join(root, 'challenges/B.json'), JSON.stringify(challenge('two'))); await controller.tick(); assert.equal(responses, 2); // CHANGE
 }); // CHANGE
+
+/** Default trust binds the system role to the accepted project and authenticated coordinator lineage. */ // CHANGE
+test('automatic backup trusts coordinator approval without granting personal ownership and requires successor support', () => { // CHANGE
+    const f = fixture(), approval = signRecord({ version: 1, kind: 'backup-approval', shareId: 'garden', diagramId: 'diagram', deviceId: 'B', communityId: 'community', generation: 'generation', bindingGeneration: 'association', role: 'community-coordinator', automatic: true, enabled: true, revision: 1 }, f.pairs.B.privateKey); // CHANGE
+    assert.equal(automaticBackupApproval(approval, f.canvas), false); // CHANGE
+    const canvas = { ...f.canvas, coordinatorDeviceId: 'B', coordinatorPublicKey: f.pairs.B.publicKey }; // CHANGE
+    assert.equal(automaticBackupApproval(approval, canvas), true); // CHANGE
+    const acceptance = signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: digest(canonical(approval)), deviceId: 'E', enabled: true, ready: true, revision: 1 }, f.pairs.E.privateKey); // CHANGE
+    assert.equal(verifyBackupConsent({ approval, acceptance, role: { deviceId: 'E', publicKey: f.pairs.E.publicKey } }, canvas, f.state.xml).rank, 1); // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ backupConsents: [{ approval }] }), { ownerInventories: 1 }); // CHANGE
+    const successor = f.transition('B'), legacyReadiness = { ...successor.payload.readiness.payload, extensions: { inventory: 1 } }; // CHANGE
+    assert.throws(() => verifyCoordinatorTransition(signRecord({ ...successor.payload, readiness: signRecord(legacyReadiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey), { ...f, state: { ...f.state, ownerInventoryProtocol: 1 } }), /required coordinator extensions/); // CHANGE
+}); // CHANGE
+
+test('accepted owner settlement requires successor support for archived local fences', () => { // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ ownerSettlementProtocol: 1 }), { ownerSettlements: 1 }); // CHANGE
+}); // CHANGE
+
+test('coordinator succession rejects a successor without archived owner accounting support', () => { // CHANGE
+    const f = fixture(); f.state.ownerAccountingProtocol = 1; f.state.ownerSettlementProtocol = 1; // CHANGE
+    const transition = f.transition('B'), extensions = { ...transition.payload.readiness.payload.extensions }; delete extensions.ownerAccounting; // CHANGE
+    const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // CHANGE
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // CHANGE
+}); // CHANGE
+
+/** A departure may poll repeatedly before the successor can read the offered checkpoint. */ // CHANGE
+test('unchanged planned handoff preserves its offer until the successor can acknowledge', async t => { // CHANGE
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // CHANGE
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'); // CHANGE
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-stable-offer-')); f.canvas.folderPath = folder; // CHANGE
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // CHANGE
+    let checkpoints = 0; // CHANGE
+    const store = { snapshot: async () => f.state, checkpoint: async () => { checkpoints++; }, coordinationPosition: async () => ({ epoch: f.state.epoch, sequence: f.state.sequence, hash: f.state.headHash, checkpointId: f.checkpointId }) }; // CHANGE
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable }); // CHANGE
+    const filename = path.join(folder, '.trellis/collaboration-v5/coordination/offers/A.json'), devices = new Set(['B']); // CHANGE
+    assert.equal((await controller.requestHandoff(devices, 'B')).pending, true); // CHANGE
+    const first = await fs.readFile(filename, 'utf8'); // CHANGE
+    assert.equal((await controller.requestHandoff(devices, 'B')).pending, true); // CHANGE
+    assert.equal(await fs.readFile(filename, 'utf8'), first); // CHANGE
+    assert.equal(checkpoints, 1); // CHANGE
+    assert.equal(controller.status().draining, true); // CHANGE
+    f.state.sequence++; f.state.headHash = digest('new accepted key wrap'); // CHANGE
+    assert.equal((await controller.requestHandoff(devices, 'B')).pending, true); // CHANGE
+    assert.notEqual(await fs.readFile(filename, 'utf8'), first); // CHANGE
+    assert.equal(checkpoints, 2); // CHANGE
+}); // CHANGE
+
+
+test('seed request succession requires support for recovering the accepted original intent', () => { // CHANGE
+    const f = fixture(); f.state.seedRequestProtocol = 1; // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ seedRequestProtocol: 1 }), { seedRequests: 1, seedRequestRecovery: 1 }); // CHANGE
+    const transition = f.transition('B'), extensions = { ...transition.payload.readiness.payload.extensions }; delete extensions.seedRequestRecovery; // CHANGE
+    const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // CHANGE
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // CHANGE
+    assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // CHANGE
+}); // CHANGE
+
+
+/** A long domain read must not turn a live, verified coordinator into an exceptional takeover candidate. */ // CHANGE
+test('independent signed heartbeats prevent takeover while the coordinator domain queue is blocked', async t => { // CHANGE
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // CHANGE
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'); // CHANGE
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-heartbeat-regression-')); f.canvas.folderPath = folder; // CHANGE
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); assert.ok(path.basename(folder).startsWith('trellis-heartbeat-regression-')); await fs.rm(folder, { recursive: true, force: true }); }); // CHANGE
+    let clock = 0, blocked = false, release, entered; const gate = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { entered = resolve; }); // CHANGE
+    const store = { peek: () => f.state, snapshot: async () => { if (blocked) { entered(); await gate; } return f.state; }, coordinationPosition: async () => ({ checkpointId: f.checkpointId }), coordinatorReadiness: async () => { throw new Error('A live coordinator must not be replaced.'); } }; // CHANGE
+    const owner = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable, monotonic: () => clock }); // CHANGE
+    const peer = createCoordinatorController({ canvas: { ...f.canvas }, deviceId: 'B', keys: f.pairs.B, store: { ...store, snapshot: async () => f.state }, writeAtomic, writeImmutable, monotonic: () => clock }); // CHANGE
+    await owner.tick(); await peer.tick(); await owner.pulse(); await peer.pulse(); assert.equal((await peer.tick()).available, true); // CHANGE
+    blocked = true; const processing = owner.tick(); await waiting; // CHANGE
+    try { // CHANGE
+        for (let index = 0; index < 15; index++) { // CHANGE
+            clock += 5000; await peer.pulse(); await owner.pulse(); await peer.pulse(); // CHANGE
+            assert.equal((await peer.tick()).available, true); // CHANGE
+        } // CHANGE
+        assert.equal(f.canvas.coordinatorDeviceId, 'A'); // CHANGE
+    } finally { release(); await processing; } // CHANGE
+}); // CHANGE
+
+
+test('heartbeat caching retains custom accepted coordinator eligibility facts', async t => { // CHANGE
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // CHANGE
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'); // CHANGE
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-scope-heartbeat-')); f.canvas.folderPath = folder; // CHANGE
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); assert.ok(path.basename(folder).startsWith('trellis-scope-heartbeat-')); await fs.rm(folder, { recursive: true, force: true }); }); // CHANGE
+    const state = { ...f.state, state: { administrators: ['A'] } }; let reads = 0; // CHANGE
+    const store = { snapshot: async () => { reads++; return state; }, coordinationPosition: async () => ({ checkpointId: f.checkpointId }) }; // CHANGE
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable, candidatesFor: accepted => f.canvas.members.filter(member => accepted.state.administrators.includes(member.userId)) }); // CHANGE
+    await controller.tick(); await controller.pulse(); assert.equal(reads, 1); assert.equal(controller.status().available, true); // CHANGE
+}); // CHANGE
+
+test('accepted CSA seasons require enforcing successors for private enrollment and recovery decisions', () => { // NEW
+    const f = fixture(); f.state.csaSeasonProtocol = 1;
+    assert.deepEqual(requiredCoordinatorExtensions(f.state).csaSeasons, 2); // CHANGE: compact-contact routing requires an enforcing successor.
+    const transition = f.transition('B'), extensions = { ...transition.payload.readiness.payload.extensions }; delete extensions.csaSeasons;
+    const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey);
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/);
+    assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B');
+});
+
+test('CSA handoff rejects a predecessor client that cannot route compact retained contacts', () => { // NEW
+    const f = fixture(); f.state.csaSeasonProtocol = 1; const transition = f.transition('B'); // NEW
+    const extensions = { ...transition.payload.readiness.payload.extensions, csaSeasons: 1 }; // NEW
+    const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
+    assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
+    assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // NEW
+}); // NEW

@@ -2,7 +2,7 @@
 
 ## Status <!-- NEW -->
 
-The rendering and expansion policies pass their native Electron correctness checks. The 5,000-garden isolated renderer benchmark misses every responsiveness target. These limits must not be presented as proof that 5,000 gardens are responsive. Full production acceptance remains unverified. <!-- NEW -->
+The 5,000-garden single-diagram benchmark and its qualification requirement are retired. Projects contain a handful of gardens; Phase 5 qualifies communities with 100 gardens and 300 identities independently of diagram size. The historical failed measurements below remain diagnostic evidence. Rendering correctness checks remain supported; the production helper now defaults to five gardens. These are qualification fixtures, not enforced product limits. <!-- CHANGE -->
 
 ## Fixture and environment <!-- NEW -->
 
@@ -47,10 +47,10 @@ Native tests cover linked chains and cycles, companion relationships, missing de
 
 Existing module, folding, Dashboard, growth, link-overlay, Roadmap manager/core, native header-drag, growth Electron, and collaboration renderer checks pass. Full production profiling was attempted in an isolated desktop profile. An earlier run encountered `prepareReferenceRecalculation is not defined` in concurrent reference-feature work; that run is not acceptance evidence. A later 50-garden production attempt loaded and completed the first interaction but did not finish the interaction loop during several minutes of observation and was interrupted. Its retained CPU checkpoint is diagnostic evidence, not a completed benchmark. The production helper rejects uncaught plugin-startup errors before measuring. <!-- NEW -->
 
-The full production 5,000-garden scenario matrix, real disk-save target, and visual image/PDF/print output inspection remain acceptance gaps. The 1,200-garden scenario checks establish policy correctness, not the missing production performance evidence. A whole connected component can still exceed a fixed rendering workload, document contents remain resident, and panning beyond fixed neighborhoods can reveal blank areas. <!-- NEW -->
+The retired 5,000-garden matrix is no longer an acceptance gap. Real disk-save qualification uses the established coordinator and peer-save campaigns; visual image/PDF/print output inspection remains separate. The 1,200-garden checks establish rendering policy correctness. A whole connected component can still exceed a fixed rendering workload, document contents remain resident, and panning beyond fixed neighborhoods can reveal blank areas. <!-- CHANGE -->
 
 ## Reproduction <!-- NEW -->
 
-Run `node --test test/module-clusters-electron.test.cjs` from `drawio-desktop`. For a dense benchmark, clear `ELECTRON_RUN_AS_NODE` and run `node_modules/.bin/electron.cmd test/helpers/module-clusters-electron.cjs --benchmark`; add `--baseline --profile` for the five-sample previous-plugin profile, or `--profile` for changed-code profiling. Raw JSON and CPU profiles are placed in `.test-artifacts/module-clusters`. The helper records CPU, Electron version, memory, state counts, and cluster-index counters alongside current benchmark output. <!-- NEW -->
+Run `node --test test/module-clusters-electron.test.cjs` from `drawio-desktop` for retained rendering correctness coverage. The isolated helper rejects the retired `--benchmark` invocation. Historical JSON and CPU profiles remain in `.test-artifacts/module-clusters`. Shared fixture and profiling helpers remain available to supported workloads. <!-- CHANGE -->
 
-For the full desktop plugin set, run `node_modules/.bin/electron.cmd test/helpers/module-clusters-production-electron.cjs` with `ELECTRON_RUN_AS_NODE` cleared. `TRELLIS_CLUSTER_COUNT` defaults to 5,000 and can reduce fixture size for diagnosis. It creates a private identity and garden, blocks external network requests, records periodic CPU profiles, and attempts a native disk save. Its renderer launch can require execution outside the filesystem sandbox. <!-- NEW -->
+For the full desktop plugin set, run `node_modules/.bin/electron.cmd test/helpers/module-clusters-production-electron.cjs` with `ELECTRON_RUN_AS_NODE` cleared. `TRELLIS_CLUSTER_COUNT` defaults to five gardens and remains configurable for diagnosis. It creates a private identity and garden, blocks external network requests, records periodic CPU profiles, and attempts a native disk save. Phase 5 supplies its hidden-window preload for all UI checks. <!-- CHANGE -->

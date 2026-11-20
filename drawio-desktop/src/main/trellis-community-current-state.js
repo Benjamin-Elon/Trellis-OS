@@ -13,6 +13,8 @@ function verifyBundle(proof, entry, coordinator, epoch) { // CHANGE: an already 
     const verify = (record, kind) => { const p = record?.payload; if (p?.schema !== 2 || p.communityId !== entry.id || p.epoch !== epoch || p.kind !== kind || !verifyRecord(record, coordinator.publicKey)) throw new Error('Invalid community evidence scope or signature.'); return p; }; // CHANGE
     if (proof?.version !== 2 || proof.genesisHash !== entry.genesisHash || !Array.isArray(proof.decisions)) throw new Error('Unsupported community current-state evidence.'); // NEW
     const head = verify(proof.head, 'community-head'), cp = verify(proof.checkpoint, 'community-checkpoint'); // NEW
+    if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
+    if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
     if (!Number.isSafeInteger(head.sequence) || !Number.isSafeInteger(head.checkpointSequence) || head.checkpointSequence < 0 || head.sequence < head.checkpointSequence || head.sequence - head.checkpointSequence > 30 || proof.decisions.length !== head.sequence - head.checkpointSequence || cp.sequence !== head.checkpointSequence || cp.genesisHash !== entry.genesisHash || communityHash(proof.checkpoint) !== head.checkpointId || cp.state?.community?.id !== entry.id || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid bounded community checkpoint evidence.'); // NEW
     let state = decode(cp.state), hash = cp.hash, sequence = cp.sequence; // NEW
     for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], coordinator); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
@@ -70,14 +72,14 @@ export function verifyCommunityAuthority(proof, entry) { // CHANGE
 } // CHANGE
 export function verifyCommunityEvidence(proof, entry) { return verifyCommunityAuthority(proof, entry).state; } // CHANGE: existing domain consumers retain the current-state interface.
 /** The caller pins the coordinator from verified registration evidence; checkpoints cannot appoint their own signer. */ // NEW
-export function createCommunityCurrentState({ communityId, genesisHash, coordinatorDeviceId, coordinatorPublicKey, deviceId, keys, directory, profile, writeAtomic, writeImmutable, capabilities = SYNC_PROTOCOL.capabilities, assertActive = () => {}, canvas = { shareId: communityId, diagramId: communityId, coordinatorDeviceId, coordinatorPublicKey }, peerCursors = async () => [], inheritCursors = async () => {} }) { // CHANGE
+export function createCommunityCurrentState({ communityId, genesisHash, coordinatorDeviceId, coordinatorPublicKey, deviceId, keys, directory, profile, writeAtomic, writeImmutable, capabilities = SYNC_PROTOCOL.capabilities, assertActive = () => {}, canvas = { shareId: communityId, diagramId: communityId, coordinatorDeviceId, coordinatorPublicKey }, peerCursors = async () => [], inheritCursors = async () => {}, onPublish = async () => {} }) { // CHANGE
     safeId(communityId); const root = path.join(directory, 'current-v2'), positionFile = path.join(profile, 'community-positions', communityId + '.json'), adoptionFile = path.join(profile, 'community-coordinator-positions', communityId + '.json'); // CHANGE
     let epoch = 'initial-' + coordinatorDeviceId, ancestry = [], adoption = null, restored = false; // CHANGE
     const epochRoot = selected => selected.startsWith('initial-') ? root : path.join(root, 'epochs', safeId(selected)); // CHANGE
     const headFile = () => path.join(epochRoot(epoch), 'heads', safeId(coordinatorDeviceId) + '.json'); // CHANGE
     let current = null, head = null, position = null, loaded = false, transitionProofId = null, queue = Promise.resolve(); // NEW
     const run = operation => { const next = queue.then(async () => { assertActive(); await restore(); return operation(); }); queue = next.catch(() => {}); return next; }; // CHANGE
-    const atomic = async (filename, record) => { assertActive(); await writeAtomic(filename, JSON.stringify(record)); assertActive(); }; // NEW: cancellation fences publication after any in-flight filesystem operation completes.
+    const atomic = async (filename, record) => { assertActive(); await writeAtomic(filename, JSON.stringify(record)); assertActive(); if (filename.startsWith(root + path.sep)) await onPublish([filename]); }; // NEW: cancellation fences publication after any in-flight filesystem operation completes.
     const scoped = fields => ({ schema: 2, communityId, epoch, ...fields }); // CHANGE
     const optional = filename => readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
     const decisionFile = (sequence, selected = epoch) => path.join(epochRoot(selected), 'decisions', String(sequence).padStart(12, '0') + '.json'); // CHANGE
@@ -87,7 +89,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         const p = envelope?.payload; if (p?.schema !== 2 || p.communityId !== communityId || p.kind !== kind || !verifyRecord(envelope, publicKey)) throw new Error('Invalid community current-state signature or scope.'); return p; // NEW
     } // NEW
     async function immutable(filename, record) { // NEW
-        assertActive(); try { await writeImmutable(filename, record); } catch (error) { if (error.code !== 'EEXIST' || canonical(await readJson(filename, LIMITS.record)) !== canonical(record)) throw error; } assertActive(); // CHANGE
+        assertActive(); try { await writeImmutable(filename, record); } catch (error) { if (error.code !== 'EEXIST' || canonical(await readJson(filename, LIMITS.record)) !== canonical(record)) throw error; } assertActive(); if (filename.startsWith(root + path.sep)) await onPublish([filename]); // CHANGE
     } // NEW
     const signed = fields => signRecord(scoped(fields), keys.privateKey); // NEW
     async function publishHead(next) { await atomic(headFile(), signed({ kind: 'community-head', deviceId, ...next })); head = next; } // CHANGE
@@ -110,10 +112,16 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
             if (candidate) { if (candidate.payload?.sequence > frame.transition.payload.parent.sequence) continue; record = candidate; signer = frame.parentEvidence.head.payload.deviceId === coordinatorDeviceId ? coordinatorPublicKey : frame.coordinator.publicKey; } // CHANGE
         } // CHANGE
         if (!record) return null; const p = verify(record, 'community-receipt', signer); // CHANGE
-        if (p.id !== id || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || typeof p.requestHash !== 'string') throw new Error('Invalid community receipt.'); return p; // NEW
+        if (p.id !== id || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || typeof p.requestHash !== 'string' || p.record && (p.record.payload?.id !== id || communityHash(p.record) !== p.requestHash)) throw new Error('Invalid community receipt.'); return p; // CHANGE
     } // NEW
     async function recordReceipt(record) { // NEW
-        const p = record.payload; await immutable(receiptFile(p.record.payload.id), signed({ kind: 'community-receipt', deviceId, id: p.record.payload.id, sequence: p.sequence, hash: communityHash(record), requestHash: communityHash(p.record) })); // NEW
+        const p = record.payload, previous = await optional(receiptFile(p.record.payload.id)); // CHANGE
+        if (previous) { // NEW: interrupted older candidates may already have written the original compact receipt.
+            const receipt = verify(previous, 'community-receipt', keys.publicKey); // NEW
+            if (receipt.id !== p.record.payload.id || receipt.sequence !== p.sequence || receipt.hash !== communityHash(record) || receipt.requestHash !== communityHash(p.record)) throw new Error('Community receipt diverged from its accepted decision.'); // NEW
+            return; // NEW
+        } // NEW
+        await immutable(receiptFile(p.record.payload.id), signed({ kind: 'community-receipt', deviceId, id: p.record.payload.id, sequence: p.sequence, hash: communityHash(record), requestHash: communityHash(p.record), record: p.record })); // CHANGE: exact lookup binds the accepted command to its original authenticated author and immutable contents.
     } // NEW
     async function checkpoint() { // NEW
         if (deviceId !== coordinatorDeviceId) throw new Error('Only the community coordinator may checkpoint.'); // NEW
@@ -137,6 +145,8 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         let next = current; // NEW
         if (!next || incoming.checkpointSequence > next.sequence) { // NEW
             const record = await readJson(path.join(root, 'checkpoints', incoming.checkpointId + '.json'), LIMITS.record), cp = verify(record, 'community-checkpoint'); // NEW
+            if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
+            if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
             if (communityHash(record) !== incoming.checkpointId || cp.genesisHash !== genesisHash || cp.sequence !== incoming.checkpointSequence || cp.state?.community?.id !== communityId || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid community checkpoint.'); // NEW
             next = { state: decode(cp.state), sequence: cp.sequence, hash: cp.hash }; // NEW
         } // NEW

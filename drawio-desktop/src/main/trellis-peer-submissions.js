@@ -94,7 +94,7 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
         } // NEW
     } // NEW
     /** Process at most 32 new slots per approved device per pass, retaining immutable rejection evidence. */ // NEW
-    async function process(accept, { includeLocal = false } = {}) { // CHANGE
+    async function process(accept, { includeLocal = false, onTerminal = async () => {} } = {}) { // CHANGE
         if (deviceId !== canvas.coordinatorDeviceId) throw new Error('Only the coordinator may process peer proposals.'); // NEW
         const diagnostics = []; // NEW
         for (const member of canvas.members.filter(member => includeLocal || member.deviceId !== deviceId)) { // CHANGE
@@ -123,8 +123,9 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
                         if (prior.epoch !== currentEpoch() || prior.deviceId !== deviceId || prior.authorDeviceId !== member.deviceId || prior.proposalId !== proposal.id) throw new Error('Invalid retained peer terminal identity.'); // CHANGE
                         result = prior.payloadHash === digest(canonical(p.proposal)) ? { status: prior.status, ...(prior.code ? { code: prior.code } : {}), ...(prior.reason ? { reason: prior.reason } : {}) } : { status: 'rejected', code: 'PROPOSAL_ID_COLLISION', reason: 'Proposal ID was reused with different contents.' }; // NEW
                     } else if (proposal.userId !== member.userId) result = { status: 'rejected', code: 'PEER_REJECTED', reason: 'The signed proposal does not belong to this device’s approved user.' }; // CHANGE: a valid device signature permits durable rejection, never borrowing another user or blocking its later slots.
-                    else result = await accept(p.proposal); // NEW: dependency and storage failures throw without advancing.
+                    else result = await accept(p.proposal, { authorDeviceId: member.deviceId, sequence, previous: p.previous, hash: digest(canonical(record)) }); // CHANGE: the owner may accept this verified cursor with its private state; storage/dependency failures leave the slot pending.
                     if (!result || !['accepted', 'rejected', 'conflict'].includes(result.status)) throw new Error('Invalid coordinator outcome.'); // NEW
+                    await onTerminal(p.proposal, { authorDeviceId: member.deviceId, sequence, previous: p.previous, hash: digest(canonical(record)) }, structuredClone(result)); // NEW: private owners accept rejection-only cursor floors before publication; failures preserve the pending slot.
                     const outcome = signRecord(scoped({ kind: 'peer-outcome', epoch: currentEpoch(), deviceId, authorDeviceId: member.deviceId, sequence, proposalId: proposal.id, payloadHash: digest(canonical(p.proposal)), ...result }), keys.privateKey); // CHANGE
                     if (!terminal) await immutable(terminalFile(member.deviceId, proposal.id), priorOutcome || outcome); // NEW
                     await immutable(outcomeFile(member.deviceId, sequence), priorOutcome || outcome); // CHANGE
@@ -154,5 +155,11 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
         } // NEW
         return { entries, nextBefore: sequence > 0 ? sequence + 1 : null }; // NEW
     } // NEW
-    return { enqueue, outcome, process, cursorSnapshot, inheritCursors, page }; // CHANGE
+    /** Recover one original signed delivery before rebuilding randomized ciphertext or inspecting its coordinator outcome. */ // NEW
+    async function restore(id) { // NEW
+        safeId(id); assertActive(); const position = await recoverOutgoing(), record = await optional(path.join(privateRoot, 'ids', id + '.json')); if (!record) return null; // NEW
+        const submission = verify(record, keys.publicKey, 'peer-submission'); if (submission.deviceId !== deviceId || submission.proposal?.payload?.id !== id || submission.sequence > position.sequence || !verifyRecord(submission.proposal, keys.publicKey)) throw new Error('Invalid original local peer delivery.'); // NEW
+        assertActive(); return { submission, hash: digest(canonical(record)) }; // NEW
+    } // NEW
+    return { restore, enqueue, outcome, process, cursorSnapshot, inheritCursors, page }; // CHANGE
 } // NEW

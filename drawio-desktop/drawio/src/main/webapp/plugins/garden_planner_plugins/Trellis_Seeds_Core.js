@@ -83,19 +83,27 @@
     /** Protect all accepted published plan requirements, without counting completed sowings twice. */ // NEW
     /** Definitions refer to accepted portable entities, including their crop/variety relationship. */ // NEW
     function validateDefinitions(items, references) { // NEW
-        if (references?.version === 2) references = root.TrellisReferenceCore.resolveReference(references); // CHANGE
-        const heads = references?.manifests?.[references.current]?.heads || {}; // NEW
-        for (const item of items) { // NEW
-            if (!heads[item.cropRef] || references.bindings[item.cropRef]?.table !== 'Plants') fail('Map the crop to an accepted garden reference first.'); // NEW
-            if (item.varietyRef) { // NEW
-                const revision = references.revisions[heads[item.varietyRef]], binding = references.bindings[item.varietyRef]; // NEW
-                if (!revision || binding?.table !== 'PlantVarieties' || revision.data.plant_id?.$ref !== item.cropRef) fail('Map the variety to its accepted crop reference first.'); // NEW
-            } // NEW
-        } // NEW
+        const stores = (Array.isArray(references) ? references : [references]).filter(Boolean).map(store => store.version === 2 ? root.TrellisReferenceCore.resolveReference(store) : store); // CHANGE
+        for (const item of items) { // CHANGE
+            const crops = stores.filter(store => store.manifests?.[store.current]?.heads[item.cropRef] && store.bindings[item.cropRef]?.table === 'Plants'); // CHANGE
+            if (!crops.length) fail('Map the crop to an accepted garden reference first.'); // CHANGE
+            if (item.varietyRef && !crops.some(store => { // CHANGE
+                const revision = store.revisions[store.manifests[store.current].heads[item.varietyRef]]; // CHANGE
+                return store.bindings[item.varietyRef]?.table === 'PlantVarieties' && revision?.data.plant_id?.$ref === item.cropRef; // CHANGE
+            })) fail('Map the variety to its accepted crop reference first.'); // CHANGE
+        } // CHANGE
         return items; // NEW
     } // NEW
     function portable(crop, references) { // NEW
         if (crop.cropRef) return { cropRef: crop.cropRef, varietyRef: crop.varietyRef || '' }; // NEW
+        if (Array.isArray(references)) { // CHANGE
+            const matches = new Map(); // CHANGE
+            for (const store of references) { // CHANGE
+                try { const ref = portable(crop, store); matches.set(key(ref), ref); } catch (_) { /* A different garden may not define this legacy numeric key. */ } // CHANGE
+            } // CHANGE
+            if (matches.size !== 1) fail('Map this plan crop to one accepted portable reference.'); // CHANGE
+            return matches.values().next().value; // CHANGE
+        } // CHANGE
         if (references?.version === 2) references = root.TrellisReferenceCore.resolveReference(references); // CHANGE
         const bindings = Object.entries(references?.bindings || {}), heads = references?.manifests?.[references.current]?.heads || {}; // NEW
         const resolve = (table, column, id) => bindings.find(([entity, binding]) => heads[entity] && binding.table === table && String(binding.key[column]) === String(id))?.[0]; // NEW
@@ -113,7 +121,7 @@
             } // NEW
             for (const [cropKey, total] of Object.entries(totals)) { // NEW
                 const used = Object.values(state.usage).filter(row => row.active && !ambiguous.has(row.id) && Number(row.year) === Number(plan.year) && key(row) === cropKey).reduce((sum, row) => sum + (row.plannedSeeds ?? row.seeds), 0); // CHANGE: uncertain legacy evidence cannot silently release protected stock.
-                result[cropKey] = (result[cropKey] || 0) + Math.max(0, total - used); // NEW
+                result[cropKey] = (result[cropKey] || 0) + Math.max(0, total - used - (state.archivedUsage?.[plan.year]?.[cropKey] || 0)); // NEW
             } // NEW
         } // NEW
         return result; // NEW
@@ -147,7 +155,7 @@
             const year = Number(String(fields.sow_date || fields.indoor_start || values.start || '').slice(0, 4)); // NEW
             if (!Number.isInteger(year) || year < 1900 || year > 9999) fail('A sowing task needs its plan year.'); // NEW
             const stage = growthStage(fields.growth_stage_key); // NEW
-            const crops = (plans[year]?.crops || []).filter(crop => String(crop.plantId) === fields.plant_id && String(crop.varietyId || '') === String(fields.variety_id || '') && growthStage(crop.growthStageKey) === stage); // CHANGE: stages share stock, but never borrow each other's germination requirement.
+            const crops = (plans[year]?.crops || []).filter(crop => (crop.cropRef ? key(crop) === key(reference) : String(crop.plantId) === fields.plant_id && String(crop.varietyId || '') === String(fields.variety_id || '')) && growthStage(crop.growthStageKey) === stage); // CHANGE: stages share stock, but never borrow each other's germination requirement.
             const rates = [...new Set(crops.map(crop => Number(crop.germRate) || 1))], corrected = values.trellis_seed_quantity || ''; // NEW
             if (!corrected && rates.length > 1) fail('Correct the sowing quantity because this crop has differing planned germination rates.'); // NEW
             const rate = rates[0] || 1, plannedSeeds = Math.ceil(Number(fields.plant_count) / rate), quantity = corrected !== '' ? Number(corrected) : plannedSeeds; // NEW
@@ -176,13 +184,24 @@
     } // NEW
     const logs = state => ({ initialized: state.initialized, usage: state.usage, reservations: state.reservations, receipts: state.receipts }); // NEW
     /** Preserve explicit stock edits while adding only independently derived usage deltas. */ // NEW
-    function prepare(previous, proposed, tasks) { // NEW
+    function prepare(previous, proposed, tasks, accounting) { // CHANGE: reservation coverage shares the task's deterministic accounting transaction.
         const expected = reconcile(previous, proposed, tasks), equal = (a, b) => JSON.stringify(a) === JSON.stringify(b); // NEW
+        const cover = state => { // CHANGE: unrelated edits need no plan lookup when no trade can be affected.
+            if (!accounting || !Object.values(state.reservations).some(row => ['reserved', 'paused'].includes(row.status))) return state; // NEW
+            let needs; // NEW
+            try { needs = requirements(accounting.plans, state, accounting.references); } // NEW
+            catch (_) { needs = Object.fromEntries(state.items.map(item => [key(item), Number.MAX_SAFE_INTEGER])); } // NEW: unknown protection never authorizes a trade, but does not block recording garden work.
+            return rebalanceReservations(state, needs); // NEW
+        }; // NEW
         if (!previous) { // NEW
             if (Object.keys(proposed.usage).length || Object.keys(proposed.reservations).length || Object.keys(proposed.receipts).length) { if (!equal(logs(proposed), logs(expected))) fail('A new seed inventory cannot import operational history.'); } // NEW
-            return expected; // NEW
+            return cover(expected); // CHANGE
         } // NEW
-        if (!equal(logs(proposed), logs(previous))) { if (!equal(logs(proposed), logs(expected))) fail('Seed usage and reservations require their validated domain operation.'); return proposed; } // NEW
+        if (!equal(logs(proposed), logs(previous))) { // CHANGE
+            const covered = cover({ ...expected, items: proposed.items }); // NEW
+            if (!equal(logs(proposed), logs(expected)) && !equal(logs(proposed), logs(covered))) fail('Seed usage and reservations require their validated domain operation.'); // NEW
+            return cover(proposed); // NEW
+        } // NEW
         const next = { ...expected, items: clone(proposed.items) }; // NEW
         for (const item of expected.items) { // NEW
             let target = next.items.find(row => key(row) === key(item)); // NEW
@@ -190,11 +209,18 @@
             if (!target) { if (old) fail('Keep seed definitions with accounting history.'); target = { ...item, seeds: 0 }; next.items.push(target); } // NEW
             target.seeds += item.seeds - (old?.seeds || 0); // NEW
         } // NEW
-        return normalize(next); // NEW
+        return cover(normalize(next)); // CHANGE
     } // NEW
-    function validate(previous, proposed, tasks) { // NEW
-        const expected = reconcile(previous, proposed, tasks); // NEW
-        if (JSON.stringify(logs(proposed)) !== JSON.stringify(logs(expected))) fail('The sowing task and its seed accounting must commit together.'); // NEW
+    function validate(previous, proposed, tasks, accounting) { // CHANGE
+        const prepared = prepare(previous, proposed, tasks, accounting); // NEW
+        if (JSON.stringify(logs(proposed)) !== JSON.stringify(logs(prepared))) fail('The sowing task and its seed accounting must commit together.'); // CHANGE
+        let expected = reconcile(previous, proposed, tasks); // CHANGE: preserve authenticated native revision hints across several unsaved transitions.
+        if (accounting && Object.keys(expected.reservations).length) { // NEW
+            let needs; // NEW
+            try { needs = requirements(accounting.plans, expected, accounting.references); } // NEW
+            catch (_) { needs = Object.fromEntries(expected.items.map(item => [key(item), Number.MAX_SAFE_INTEGER])); } // NEW
+            expected = rebalanceReservations(expected, needs); // NEW
+        } // NEW
         return !!previous && JSON.stringify(proposed) === JSON.stringify(expected); // NEW
     } // NEW
     /** Compute native updates before authorization; the host still validates every non-seed effect. */ // NEW
@@ -204,9 +230,10 @@
             const raw = cell.attributes[ATTR], old = before.cells[cell.key]?.attributes[ATTR]; // NEW
             if (!raw && !old) continue; if (cell.attributes.garden_module !== '1' && cell.attributes.trellis_garden_module !== '1') fail('Seed inventories belong to garden modules.'); if (!raw) fail('Seed accounting history cannot be removed from an existing garden.'); // NEW
             const previous = old ? normalize(old) : null, proposed = normalize(raw), tasks = sowings(after.cells, cell.key); // NEW
-            const prepared = prepare(previous, proposed, tasks); // NEW
+            const accounting = { plans: JSON.parse(cell.attributes.plan_year_json || '{}'), references: JSON.parse(cell.attributes.trellis_references_json || 'null') }; // NEW
+            const prepared = prepare(previous, proposed, tasks, accounting); // CHANGE
             if (JSON.stringify(prepared) !== JSON.stringify(proposed)) updates.push({ key: cell.key, value: prepared }); // NEW
-            if (validate(previous, prepared, tasks)) automatic.add(cell.key); // NEW
+            if (validate(previous, prepared, tasks, accounting)) automatic.add(cell.key); // CHANGE
         } // NEW
         return { updates, automatic }; // NEW
     } // NEW
@@ -220,7 +247,7 @@
         return normalize(state); // NEW
     } // NEW
     /** Called only within an authoritative accepted garden transaction. */ // NEW
-    function reserve(input, id, lines, needs = {}) { // NEW
+    function reserve(input, id, lines, needs = {}, evidence = {}) { // CHANGE: authoritative callers attach immutable agreement and acceptance evidence.
         const state = normalize(input); // NEW
         operationId(id); // NEW
         if (!Array.isArray(lines) || !lines.length) fail("A reservation identity and seed lines are required."); // NEW
@@ -235,7 +262,29 @@
         const existing = state.reservations[id]; // NEW
         if (existing) { if (JSON.stringify(existing.lines) !== JSON.stringify(normalized)) fail('Reservation terms changed.'); if (existing.status === 'released') fail('This reservation was cancelled.'); return state; } // NEW
         for (const line of normalized) if (find(state, line).seeds - held(state, line) - Math.max(0, Number(needs[key(line)]) || 0) < line.seeds) fail('Adjust the published plan or seed stock before accepting this trade.'); // NEW
-        state.reservations[id] = { lines: normalized, status: 'reserved' }; return state; // NEW
+        const order = Math.max(0, ...Object.values(state.reservations).map(row => Number(row.order) || 0)) + 1; // NEW
+        state.reservations[id] = { ...clone(evidence), lines: normalized, status: 'reserved', order, generation: 1 }; return state; // CHANGE
+    } // NEW
+    /** Garden work wins. Keep the oldest complete commitments that still fit; never split approved terms. */ // NEW
+    function rebalanceReservations(input, needs = {}, { resume = false, authorized = () => true } = {}) { // NEW
+        const state = normalize(input), capacity = new Map(state.items.map(item => [key(item), Math.max(0, item.seeds - Math.max(0, Number(needs[key(item)]) || 0))])); // CHANGE
+        const rows = Object.entries(state.reservations).filter(([, row]) => ['reserved', 'paused'].includes(row.status)); // NEW
+        rows.sort(([a, left], [b, right]) => (Number(left.order) || 0) - (Number(right.order) || 0) || a.localeCompare(b, 'en')); // NEW
+        const eligible = new Map(rows.map(([id, row]) => [id, authorized(row, id)])), demand = new Map(); // NEW
+        for (const [id, row] of rows) if (eligible.get(id)) for (const line of row.lines) demand.set(key(line), (demand.get(key(line)) || 0) + line.seeds); // NEW
+        const paused = new Set(rows.filter(([id]) => !eligible.get(id)).map(([id]) => id)); // NEW
+        // Remove newest commitments first, even if removing an older oversized commitment would let a newer one fit. // NEW
+        for (const [id, row] of rows.slice().reverse()) { // NEW
+            if (paused.has(id) || !row.lines.some(line => (demand.get(key(line)) || 0) > (capacity.get(key(line)) || 0))) continue; // NEW
+            paused.add(id); for (const line of row.lines) demand.set(key(line), demand.get(key(line)) - line.seeds); // NEW
+        } // NEW
+        for (const [id, row] of rows) { // NEW
+            if (paused.has(id)) { // NEW
+                const reason = eligible.get(id) ? 'Garden work or protected needs take priority over this trade.' : 'Trading authority must be restored.'; // NEW
+                if (row.status !== 'paused' || row.reason !== reason) { row.status = 'paused'; row.reason = reason; row.generation = (row.generation || 1) + 1; } // NEW
+            } else if (row.status === 'paused' && resume) { row.status = 'reserved'; delete row.reason; row.generation = (row.generation || 1) + 1; } // NEW
+        } // NEW
+        return state; // NEW
     } // NEW
     function release(input, id) { // NEW
         const state = normalize(input), reservation = state.reservations[id]; // NEW
@@ -245,7 +294,7 @@
     } // NEW
     function handover(input, id) { // NEW
         const state = normalize(input), reservation = state.reservations[id]; // NEW
-        if (!reservation || reservation.status === 'released') fail('No accepted reservation.'); // NEW
+        if (!reservation || !['reserved', 'handed-over'].includes(reservation.status)) fail('No available accepted reservation; this trade may be paused.'); // CHANGE
         if (reservation.status === 'handed-over') return state; // NEW
         reservation.lines.forEach(line => { find(state, line).seeds -= line.seeds; }); // NEW
         reservation.status = 'handed-over'; return state; // NEW
@@ -264,5 +313,5 @@
         const state = normalize(input); // NEW
         return { version: VERSION, initialized: false, items: state.items.map(item => ({ ...item, seeds: 0 })), usage: {}, reservations: {}, receipts: {} }; // NEW
     } // NEW
-    root.TrellisSeedsCore = Object.freeze({ VERSION, ATTR, key, normalize, portable, validateDefinitions, counts, availability, planningStatus, initialize, usage, requirements, auditUsage, sowings, reconcile, prepare, validate, transition, adjust, reserve, release, handover, receive, reset }); // CHANGE
+    root.TrellisSeedsCore = Object.freeze({ VERSION, ATTR, key, normalize, portable, validateDefinitions, counts, availability, planningStatus, initialize, usage, requirements, auditUsage, sowings, reconcile, prepare, validate, transition, adjust, reserve, rebalanceReservations, release, handover, receive, reset }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

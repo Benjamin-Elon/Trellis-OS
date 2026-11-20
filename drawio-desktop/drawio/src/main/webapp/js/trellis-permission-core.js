@@ -134,7 +134,7 @@
     })); // NEW
   } // NEW
   function flag(cell, name) { // NEW
-    return !!cell && (cell.attributes[name] === '1' || new RegExp('(?:^|;)' + name + '=1(?:;|$)').test(cell.style || '')); // NEW
+    return !!cell && (name === 'garden_module' ? ['garden_module', 'trellis_garden_module'] : [name]).some(key => cell.attributes[key] === '1' || new RegExp('(?:^|;)' + key + '=1(?:;|$)').test(cell.style || '')); // CHANGE: both native garden flags share the same fixed-owner boundary.
   } // NEW
   function type(cell, name) { // NEW
     if (!cell) return false; // NEW
@@ -218,11 +218,11 @@
     return plantings.some(planting => planting.attributes[OWNER] === actor) || !plantings.length && cell.attributes.createdByUserId === actor; // NEW
   } // NEW
   /** Action permissions exclude freshness, activity reservations, document locks and UI state. */ // NEW
-  function authorize(snapshot, actor, action, key, at) { // NEW
+  function authorize(snapshot, actor, action, key, at, legacyInventoryAuthority = false) { // NEW
     try { // NEW
-      if (!['edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'transferOwnership', 'configureCircleLimits', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // NEW
+      if (!['edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'transferOwnership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // NEW
       const accessAction = ['manageAccess', 'transferOwnership', 'manageScopeGrants'].includes(action); // NEW
-      if (!snapshot.store.usersEnabled) return decision(!accessAction && !['manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)); // NEW
+      if (!snapshot.store.usersEnabled) return decision(!accessAction && !['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)); // NEW
       const account = user(snapshot, actor, at), // NEW
         cell = snapshot.cells[key]; // NEW
       if (!account) return decision(false, 'Log in as an active project user.'); // NEW
@@ -231,10 +231,10 @@
       const caps = new Set(effectiveCapabilities(snapshot, actor, key, at)), // NEW
         has = cap => caps.has(cap), // NEW
         unowned = chain(snapshot, key).some(candidate => type(candidate, 'module') && !candidate.attributes[OWNER]); // NEW
-      if (action === 'publish_csa') return decision(flag(cell, 'garden_module') && (account.admin || cell.attributes[OWNER] === actor)); // NEW
-      if (action === 'manage_seed_exchange' || action === 'manage_csa') return decision(flag(cell, 'garden_module') && (account.admin || cell.attributes[OWNER] === actor || has(action))); // CHANGE // NEW
+      if (legacyInventoryAuthority && ['manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(flag(cell, 'garden_module') && (account.admin || cell.attributes[OWNER] === actor || action !== 'publish_csa' && has(action))); // CHANGE: verification of already signed historical decisions only.
+      if (['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(flag(cell, 'garden_module') && cell.attributes[OWNER] === actor, 'Only the current garden owner may manage inventories, Exchange and CSA.'); // CHANGE: coordination and administrator roles confer no business authority.
       if (action === 'configureCircleLimits') return decision(flag(cell, 'garden_module') && (account.admin || cell.attributes[OWNER] === actor)); // NEW
-      if (action === 'transferOwnership') return decision(account.admin || owns(snapshot, key, actor, true)); // NEW
+      if (action === 'transferOwnership') return decision(!flag(cell, 'garden_module') && (account.admin || owns(snapshot, key, actor, true)), 'Garden ownership is fixed. Grant garden access to collaborate.'); // CHANGE: shared owner workspaces cannot be reassigned by moving a physical garden.
       if (action === 'manageAccess' || action === 'manageScopeGrants') return decision((action !== 'manageScopeGrants' || !cell.layer && (type(cell, 'module') || type(cell, 'board') || type(cell, 'bed'))) && (account.admin || owns(snapshot, key, actor, true) || has('manage_access'))); // NEW
       if (action === 'delete' && type(cell, 'module')) return decision(account.admin || cell.attributes[OWNER] === actor); // NEW
       if (account.admin) return decision(true); // NEW
@@ -350,7 +350,7 @@
       setup = !equal(before.store, after.store) && invitationAcceptance(policy, after, actor, at); // NEW
     const created = new Set(), // NEW
       creating = new Set(), // NEW
-      can = (action, key) => authorize(policy, actor, action, key, at).allowed; // NEW
+      can = (action, key) => authorize(policy, actor, action, key, at, options.legacyInventoryAuthority === true).allowed; // NEW
     function createAllowed(key) { // NEW
       if (before.cells[key]) return can('add', key); // NEW
       if (created.has(key)) return true; // NEW
@@ -448,6 +448,7 @@
       cell = old || next, // NEW
       names = changedAttributes(old, next); // NEW
     const ordinary = names.filter(name => !AUDIT.has(name) && name !== STORE && name !== 'createdByUserId'); // NEW
+    if (old?.attributes.trellis_managed_project_json !== next?.attributes.trellis_managed_project_json) return decision(false, 'Managed-project provenance can change only through project setup, restore or duplication.'); // CHANGE: saving/exporting a copy cannot erase its managed boundary.
     if (old?.attributes.trellis_project_name !== next?.attributes.trellis_project_name && !account?.admin) return decision(false, 'Only an administrator may rename the project.'); // NEW
     if (next && old?.attributes.trellis_comments_json !== next.attributes.trellis_comments_json && (old?.attributes.trellis_comments_json || next.attributes.trellis_comments_json)) { // NEW
       const editable = old ? can('edit', key) : createAllowed(key), // NEW
@@ -459,7 +460,9 @@
         ownerUserId: nearestOwner?.attributes[OWNER] || '' // NEW
       }, at)) return decision(false, 'The comment change is not permitted.'); // NEW
     } // NEW
-    if (!policy.store.usersEnabled) return decision(true); // NEW
+    const inventoryFields = names.filter(name => ['trellis_seeds_json', 'equipment_inventory_json'].includes(name)); // CHANGE
+    if (!options.legacyInventoryAuthority && !old && next && inventoryFields.length && (!flag(next, 'garden_module') || next.attributes[OWNER] !== actor)) return decision(false, 'Only the garden owner may initialize inventory.'); // CHANGE
+    if (!policy.store.usersEnabled) return decision(options.legacyInventoryAuthority || !inventoryFields.some(name => name !== 'trellis_seeds_json' || options.seedChangeAllowed?.(old, next, [name]) !== true), 'Choose an active garden owner before editing inventory.'); // CHANGE
     if (!account && !setup) return decision(false, 'Log in as an active project user.'); // NEW
     if (!old) { // NEW
       if (!account?.admin && ['plant_circle_max_per_planting', 'plant_circle_max_total'].some(name => cell.attributes[name] != null && cell.attributes[name] !== (name === 'plant_circle_max_per_planting' ? '200' : '1000'))) return decision(false, 'New gardens may initialize only factory circle limits.'); // NEW
@@ -469,15 +472,19 @@
         companion = companionSynchronization(cell); // CHANGE: generated setup is tied to a validated invitation or authorized garden grant change. // NEW
       if (!generated && !invitedRole && !companion && !createAllowed(key)) return decision(false, 'You cannot create this object.'); // NEW
       if (names.some(name => PROTECTED.has(name) && name !== OWNER) && !account?.admin && !invitedRole && !companion && !(type(cell, 'module') && (!cell.attributes[OWNER] || cell.attributes[OWNER] === actor))) return decision(false, 'New object access metadata is not authorized.'); // NEW
+      if (flag(cell, 'garden_module') && cell.attributes[OWNER] !== actor) return decision(false, 'New gardens must belong to their creator.'); // CHANGE: administrator authority cannot initialize another owner's workspace.
       if (cell.attributes[OWNER] && cell.attributes[OWNER] !== actor && !account?.admin && !invitedRole && !companion) return decision(false, 'New objects cannot claim another user as owner.'); // NEW
       return decision(true); // NEW
     } // NEW
     if (!next) { // NEW
+      if (flag(old, 'garden_module') && old.attributes[OWNER] !== actor) return decision(false, 'Only the garden owner may remove a garden.'); // CHANGE: deletion cannot indirectly remove another owner's workspace obligations.
+      if (!options.legacyInventoryAuthority && ['trellis_seeds_json', 'equipment_inventory_json'].some(name => old.attributes[name]) && !can('manage_inventory', key)) return decision(false, 'Only the garden owner may remove inventory.'); // CHANGE: deleting a cell cannot bypass the stock-management boundary.
       if ((type(old, 'tile') || type(old, 'summary')) && derivedPlanting(nearest(before, key, 'planting'))) return decision(true); // NEW
       if (!can('delete', key)) return decision(false, 'You cannot delete this object.'); // NEW
       return decision(true); // NEW
     } // NEW
     const selfClaim = type(old, 'module') && !policy.cells[key]?.attributes[OWNER] && next.attributes[OWNER] === actor; // NEW
+    if (flag(old, 'garden_module') && old.attributes[OWNER] && old.attributes[OWNER] !== next.attributes[OWNER]) return decision(false, 'Garden ownership is fixed. Grant garden access to collaborate.'); // CHANGE: also fence direct saves and removal of the owner attribute.
     const roleSync = roleSynchronization(next) && names.every(name => /^trellis_role_/.test(name) || name === 'linkedTo' || AUDIT.has(name)); // NEW
     const companionSync = companionSynchronization(next) && names.every(name => ACCESS.has(name) || name === OWNER || AUDIT.has(name)); // NEW
     const invitationLinks = setup && contentLinksAllowed(old, next); // NEW
@@ -514,6 +521,7 @@
       return type(board, 'board') && can('manageAccess', board.key) && links(nextBoard).includes(old.id); // NEW
     }); // NEW
     if (!structure && content.length && options.seedChangeAllowed?.(old, next, content) === true) return decision(true); // NEW: independently verified sowing effects only.
+    if (!options.legacyInventoryAuthority && content.some(name => name === 'equipment_inventory_json' || name === 'trellis_seeds_json' && options.seedChangeAllowed?.(old, next, [name]) !== true) && !can('manage_inventory', key)) return decision(false, 'Only the current garden owner may edit inventory.'); // CHANGE: derived sowing accounting above remains independently validated.
     if (!structure && content.length && options.referenceChangeAllowed?.(old, next, content) === true) return decision(true); // NEW: the host independently validates these exact domain fields.
     if (!structure && (navigationTransfer || membershipLink)) return decision(true); // NEW
     const derived = planting && derivedPlanting(planting) && content.every(name => PRESENTATION.has(name)) && !structure; // CHANGE
@@ -521,6 +529,7 @@
     if ((type(old, 'tile') || type(old, 'summary')) && planting && old.parent === planting.key && generatedStructure && derivedPlanting(planting)) return decision(true); // CHANGE: only direct generated children may receive derived value/style/geometry changes.
     if (!structure && (navigationCleanup || derived)) return decision(true); // NEW
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name)) && can('moveTask', key)) return decision(true); // NEW: completion and reopening use the existing task-movement permission.
+    if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name) && can('moveTask', key) || TASK_DETAILS.has(name) && can('editTaskDetails', key))) return decision(true); // NEW: quantity corrections and completion may share one save; each field still requires its existing permission.
     if (content.length && !(type(old, 'task') ? content.every(name => TASK_DETAILS.has(name)) && can('editTaskDetails', key) || can('manageContent', key) : planting ? can('managePlanting', key) : can('edit', key))) return decision(false, 'You cannot change this object content.'); // NEW
     if (structure && !can('move', key)) return decision(false, 'You cannot change this object structure.'); // NEW
 
@@ -547,7 +556,7 @@
     try { // NEW
       const policy = options.policy || before; // NEW
       const taskInitialization = ['moveTask', 'editTaskDetails'].includes(action) && type(after.cells[key], 'task'); // CHANGE: generated task reflow is initialization until its creation is accepted.
-      if ((!taskInitialization && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'configureCircleLimits', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE: existing tasks still require ordinary movement/detail authority. // NEW
+      if ((!taskInitialization && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE: existing tasks still require ordinary movement/detail authority. // NEW
       let context; // CHANGE
       if (immutable(before) && immutable(after) && immutable(policy) && Object.keys(options).every(name => name === 'policy')) { // NEW: callbacks may depend on arbitrary time and never enter this cache.
         let cached = pendingContexts.get(after); // NEW

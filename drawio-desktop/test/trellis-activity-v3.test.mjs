@@ -10,6 +10,7 @@ import { createDraftStore } from '../src/main/trellis-draft-store.js'; // NEW
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
 import { changedEditingInputs, objects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { signRecord, digest, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { writeAtomic } from '../src/main/trellis-syncthing-service.js'; // CHANGE: exercise the production bounded Windows replacement policy.
 
 const target = '["page","a"]'; // NEW
 test('editing resume compares relevant saved objects, dependencies, structure and generated children', () => { // CHANGE
@@ -227,7 +228,6 @@ async function fixture(t) { // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // NEW
     const canvas = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }, { deviceId: 'peer', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE
     let time = 0; const mono = () => time; // NEW
-    const writeAtomic = async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); const temp = file + '.' + crypto.randomUUID() + '.tmp'; await fs.writeFile(temp, value); for (let attempt = 0; ; attempt++) { try { await fs.rename(temp, file); break; } catch (error) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1))); } } }; // CHANGE: match production's bounded Windows scanner retry.
     const services = []; const activity = (id = 'device', options = {}) => { const service = createActivityService({ canvas, deviceId: id, keys, sessionFor: caller => 'session-' + caller, writeAtomic, monotonic: mono, now: mono, authorize: user => user === 'alice', ...options }); services.push(service); return service; }; // CHANGE
     t.after(async () => { // CHANGE: Node runs after hooks in registration order, so stop every writer before removing its files.
         const closed = await Promise.allSettled(services.map(service => service.close())); // CHANGE

@@ -140,7 +140,7 @@
             putDraft(garden, prior, candidate); // CHANGE
             // Persist operational fields only; accepted definitions stay unchanged until review.
             const accepted = C.catalog(base, kind), incoming = payload.items || [];
-            if (accepted?.items && C.OPERATIONAL[kind]) {
+            if (accepted?.items && C.OPERATIONAL[kind] && kind !== 'equipment_inventory_json') { // CHANGE: equipment ownership/availability stay private in Inventories.
                 const next = catalog(garden, kind);
                 next.items.forEach(item => { const updated = incoming.find(value => value.id === item.id); if (updated) C.OPERATIONAL[kind].forEach(key => { if (updated[key] !== undefined) item[key] = C.clone(updated[key]); }); });
                 transact(() => set(garden, kind, next));
@@ -166,7 +166,8 @@
             if (attr(cell, C.ATTR) || attr(cell, 'trellis_reference_pending') !== '1') throw new Error('Only a new garden awaiting its first settings can initialize definitions.'); // NEW
             users()?.getDiagramKey?.({ create: true }); // NEW: private draft keys use the existing stable diagram identity.
             const original = attr(cell, C.ATTR), userId = actor(), diagramRoot = model.getRoot();
-            let store = source ? C.template(source.references) : C.capture((await request('defaults')).snapshot, null, { source: 'local-defaults' });
+            const shared = !source && pageGardens().find(entry => entry.cell !== cell && owner(entry.cell) && attr(entry.cell, C.ATTR)); // CHANGE: new gardens reuse the owner's verified portable identities across pages.
+            let store = source ? C.template(source.references) : shared ? C.template(read(shared.cell)) : C.capture((await request('defaults')).snapshot, null, { source: 'local-defaults' }); // CHANGE
             const equipment = graph.__trellisEquipment, irrigation = graph.__trellisIrrigationPlanner;
             const defaults = {
                 equipment_inventory_json: { version: 1, items: equipment?.readEquipmentInventory(cell) || [] }, // CHANGE: capture effective normalized defaults once.
@@ -183,8 +184,7 @@
             return { store, source, finalize(cityId) { store = C.creationSnapshot(store, cityId); this.store = store; }, apply() { // CHANGE
                 if (original !== attr(cell, C.ATTR) || !owner(cell) || userId !== actor()) throw new Error('The garden changed. Prepare its settings again.');
                 set(cell, C.ATTR, store); set(cell, 'trellis_reference_pending', '0');
-                if (source?.seeds) set(cell, 'trellis_seeds_json', root.TrellisSeedsCore.reset(source.seeds)); // NEW: retain definitions, never stock or agreements.
-                for (const kind of C.CATALOGS) set(cell, kind, C.resetInventory(kind, C.catalog(store, kind)));
+                for (const kind of C.CATALOGS) if (kind !== 'equipment_inventory_json') set(cell, kind, C.resetInventory(kind, C.catalog(store, kind))); // CHANGE: seed and equipment balances belong to the owner workspace, never a new garden/template copy.
                 if (source) { set(cell, 'trellis_template_source_json', source.source); for (const [key, value] of Object.entries(source.settings || {})) if (key !== 'geometry') set(cell, key, value); }
             } };
         }
@@ -192,7 +192,7 @@
         function saveCatalogBatch(cell, payloads) { // NEW
             const garden = gardenFor(cell) || cell; if (!attr(garden, C.ATTR)) return false; if (!editor(garden)) throw new Error('Editing access is required to propose definitions.'); // NEW
             const prior = drafts.get(draftKey(garden))?.candidate || read(garden), candidate = C.putCatalogBatch(prior, payloads, { source: 'manual', author: actor() }); putDraft(garden, prior, candidate); // NEW
-            for (const [kind, payload] of Object.entries(payloads)) if (C.OPERATIONAL[kind]) { // NEW
+            for (const [kind, payload] of Object.entries(payloads)) if (C.OPERATIONAL[kind] && kind !== 'equipment_inventory_json') { // CHANGE: ownership and availability are saved through Inventories.
                 const accepted = catalog(garden, kind), incoming = payload.items || []; accepted.items.forEach(item => { const value = incoming.find(next => next.id === item.id); if (value) C.OPERATIONAL[kind].forEach(key => { if (value[key] !== undefined) item[key] = C.clone(value[key]); }); }); transact(() => set(garden, kind, accepted)); // NEW
             } // NEW
             return true; // NEW

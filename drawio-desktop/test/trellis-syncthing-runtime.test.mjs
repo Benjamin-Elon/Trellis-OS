@@ -110,7 +110,11 @@ test('gated project lifecycle hands coordination to a real connected peer and ad
     const leaving = { shareId: created.shareId, userId: 'owner', identityId: 'owner-identity', successorUserId: 'successor' }; // NEW
     await eventually(async () => { await a.poll(); await b.poll(); const eligibility = await a.projectActions(leaving); if (!eligibility.canLeave) throw new Error('Departure eligibility: ' + JSON.stringify({ eligibility, owner: a.listStatus(), successor: b.listStatus() })); return true; }); // CHANGE // NEW
     await a.leaveProject(leaving); let receipt; // NEW
-    await eventually(async () => { await a.poll(); await b.poll(); receipt = await a.leaveProject(leaving); return receipt.complete; }, 90000); // NEW
+    await eventually(async () => { // CHANGE
+        await a.poll(); await b.poll(); receipt = await a.leaveProject(leaving); // CHANGE
+        if (!receipt.complete) throw new Error('Departure acknowledgement pending: ' + JSON.stringify({ receipt, owner: a.listStatus(), successor: b.listStatus() })); // CHANGE
+        return true; // CHANGE
+    }, 90000); // CHANGE
     assert.equal(receipt.receipt.payload.type, 'departure-finalized'); const successor = await b.shareInfo({ diagramPath: joined.diagramPath }); // NEW
     assert.notEqual(successor.coordinatorDeviceId, created.coordinatorDeviceId); // NEW
     await a.applyProjectLifecycle({ ...leaving, operation: 'left', recordId: 'native-retirement' }); await assert.rejects(fs.access(created.diagramPath)); // NEW

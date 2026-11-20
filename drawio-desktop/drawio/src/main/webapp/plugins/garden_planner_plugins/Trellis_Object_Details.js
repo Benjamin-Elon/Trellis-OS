@@ -253,6 +253,7 @@
                 }); entry.observer.observe(panel); // NEW
             } // NEW
             entry.editHold = root.Trellis?.sharing?.registerEditor?.({ // CHANGE
+                recovery: { id: 'object-details', fields: { html: entry.editor, comments: entry.comments.element?.querySelectorAll('input,textarea,[contenteditable]') || [] }, capture: () => ({ html: entry.editor.innerHTML, comments: entry.comments.snapshot() }), apply: draft => { entry.draft.cancel(); entry.editor.innerHTML = draft.html; entry.comments.restore(draft.comments); entry.frozen = false; requestRefresh(); } }, // NEW
                 kind: 'details', title: 'Details for ' + title(cell), element: panel, targets: [JSON.stringify([entry.page, String(core.detailsOwner(cell, model())?.id || cell.id)])], // CHANGE
                 isDirty: () => entry.activeTab === 'info' ? core.normalizeHtml(entry.editor.innerHTML) !== entry.draft.baseline() : entry.comments.hasUnsubmittedDraft(), // CHANGE
                 capture: () => ({ pageId: entry.page, objectId: String(cell.id), html: entry.editor.innerHTML, comments: entry.comments.snapshot() }), // CHANGE
@@ -333,6 +334,7 @@
             for (const [cell, badge] of badges) { const entry = entries.get(cell); badge.setAttribute('aria-expanded', String(!!entry && !entry.panel.hidden)); } // CHANGE: announce the final panel state after creation or removal in this refresh.
         } // NEW
         function requestRefresh() { if (!disposed && refreshTimer == null) refreshTimer = root.setTimeout(refresh, 0); } // NEW
+        root.TrellisEditingHolds?.defineRecoveryAdapter('object-details', (_draft, cell) => open(cell, true)); // NEW
         function open(cell, transitionResolved = false) { // CHANGE
             if (!transitionResolved && root.Trellis?.sharing?.transitionEditor && !entries.has(core.detailsOwner(cell, model()))) return root.Trellis.sharing.transitionEditor(() => open(cell, true)); // CHANGE
             cell = core.detailsOwner(cell, model()); if (!cell) return; // NEW

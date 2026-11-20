@@ -79,7 +79,7 @@ test('combined changes reject atomically and a proposal cannot grant itself auth
     assert.equal(validatePermissionChanges(before, escalation, 'gardener', 1001).allowed, false); // NEW
     const transferred = before.replace('trellis_owner_user_id="owner"', 'trellis_owner_user_id="coordinator"'); // NEW
     assert.equal(validatePermissionChanges(before, transferred, 'coordinator', 1001).allowed, false); // NEW
-    assert.equal(validatePermissionChanges(before, transferred, 'owner', 1001).allowed, true); // NEW
+    assert.equal(validatePermissionChanges(before, transferred, 'owner', 1001).allowed, false); // CHANGE: fixed garden ownership applies to owners and administrators alike.
 }); // NEW
 
 test('pure snapshots and repeated queries never mutate their inputs or use wall-clock time', () => { // NEW
@@ -218,15 +218,15 @@ test('task planning attributes use task-detail permissions and cannot authorize 
     assert.equal(validatePermissionChanges(before, mixed.document.serialize(), 'gardener', 1001).allowed, false); // NEW
 }); // NEW
 
-test('Exchange permissions require explicit garden grants and never imply plan editing or CSA publication', () => { // NEW
+test('inventory and Exchange permissions belong only to the current garden owner despite legacy grants', () => { // NEW
     const state = permissionSnapshot(inspectDiagram(fixture({ grants: [{ userId: 'gardener', preset: 'visitor', capabilities: ['manage_seed_exchange'] }] }))); // NEW
-    assert.equal(C.authorize(state, 'gardener', 'manage_seed_exchange', key('garden'), 1000).allowed, true); // NEW
+    assert.equal(C.authorize(state, 'gardener', 'manage_seed_exchange', key('garden'), 1000).allowed, false); // NEW
     for (const action of ['manage_csa', 'publish_csa', 'manageContent']) assert.equal(C.authorize(state, 'gardener', action, key('garden'), 1000).allowed, false, action); // NEW
     const csa = permissionSnapshot(inspectDiagram(fixture({ grants: [{ userId: 'gardener', preset: 'visitor', capabilities: ['manage_csa'] }] }))); // NEW
-    assert.equal(C.authorize(csa, 'gardener', 'manage_csa', key('garden'), 1000).allowed, true); assert.equal(C.authorize(csa, 'gardener', 'publish_csa', key('garden'), 1000).allowed, false); // NEW
+    assert.equal(C.authorize(csa, 'gardener', 'manage_csa', key('garden'), 1000).allowed, false); assert.equal(C.authorize(csa, 'gardener', 'publish_csa', key('garden'), 1000).allowed, false); // NEW
     const coordinator = permissionSnapshot(inspectDiagram(fixture({ grants: [{ userId: 'gardener', preset: 'coordinator' }] }))); // NEW
     assert.equal(C.authorize(coordinator, 'gardener', 'manage_seed_exchange', key('garden'), 1000).allowed, false); // NEW
-    for (const actor of ['owner', 'admin']) for (const action of ['manage_seed_exchange', 'manage_csa', 'publish_csa']) assert.equal(C.authorize(state, actor, action, key('garden'), 1000).allowed, true); // NEW
+    for (const actor of ['owner', 'admin', 'gardener']) for (const action of ['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa']) assert.equal(C.authorize(state, actor, action, key('garden'), 1000).allowed, actor === 'owner'); // CHANGE
     const inherited = fixture({ grants: [] }).replace('<object id="1"', '<object id="1" trellis_access_grants_json="' + escaped(JSON.stringify([{ userId: 'gardener', preset: 'visitor', capabilities: ['manage_seed_exchange'] }])) + '"'); // NEW
     assert.equal(C.authorize(permissionSnapshot(inspectDiagram(inherited)), 'gardener', 'manage_seed_exchange', key('garden'), 1000).allowed, false, 'a document grant cannot become authority over every garden'); // NEW
 }); // NEW
@@ -240,4 +240,41 @@ test('new task movement initialization requires authorized native creation and c
     assert.equal(C.authorizePendingCreation(before, after, 'visitor', 'moveTask', key('new-task'), 1001, { policy: before }).allowed, false); // CHANGE
     assert.equal(C.authorizePendingCreation(before, after, 'gardener', 'moveTask', key('foreign-task'), 1001, { policy: before }).allowed, false); // CHANGE
     assert.equal(C.authorizePendingCreation(before, after, 'admin', 'moveTask', key('foreign'), 1001, { policy: before }).allowed, false); // CHANGE
+}); // CHANGE
+
+test('combined task completion and quantity correction require both existing permissions on the same task', () => { // NEW
+    function completeAndCorrect(before, id = 'own-task', extra = false) { // NEW
+        const parsed = inspectDiagram(before), cell = parsed.cells.find(cell => cell.id === id); // NEW
+        cell.node.setAttribute('workflow_state', 'DONE'); cell.node.setAttribute('completed', '2026-06-01'); cell.node.setAttribute('trellis_seed_quantity', '50'); // NEW
+        if (extra) cell.node.setAttribute('unrelated_setting', 'forged'); // NEW
+        return parsed.document.serialize(); // NEW
+    } // NEW
+    for (const capabilities of [['move_tasks'], ['edit_task_details'], ['move_tasks', 'edit_task_details']]) { // NEW
+        const before = fixture({ grants: [{ userId: 'gardener', capabilities }] }); // NEW
+        assert.equal(validatePermissionChanges(before, completeAndCorrect(before), 'gardener', 1001).allowed, capabilities.length === 2); // NEW
+        assert.equal(validatePermissionChanges(before, completeAndCorrect(before, 'foreign-task'), 'gardener', 1001).allowed, false); // NEW
+        assert.equal(validatePermissionChanges(before, completeAndCorrect(before, 'own-task', true), 'gardener', 1001).allowed, false); // NEW
+    } // NEW
+}); // NEW
+
+/** General editing and reference exceptions must not become inventory-management authority. */ // CHANGE
+test('canvas inventory edits require the previous current owner, including mixed ownership transfers', () => { // CHANGE
+    for (const attribute of ['trellis_seeds_json', 'equipment_inventory_json']) { // CHANGE
+        const parsed = inspectDiagram(fixture({ grants: [{ userId: 'gardener', preset: 'coordinator' }] })); // CHANGE
+        const garden = parsed.cells.find(cell => cell.id === 'garden'); garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [] })); // CHANGE
+        const before = parsed.document.serialize(); garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [{ cropRef: 'tomato', varietyRef: 'roma', seeds: 20 }], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [{ id: 'spade', count: 2 }] })); // CHANGE
+        const after = parsed.document.serialize(); // CHANGE
+        assert.equal(validatePermissionChanges(before, after, 'owner', 1001).allowed, true); // CHANGE
+        for (const actor of ['admin', 'gardener', 'visitor']) assert.equal(validatePermissionChanges(before, after, actor, 1001).allowed, false, actor + ':' + attribute); // CHANGE
+        garden.node.setAttribute('trellis_owner_user_id', 'admin'); // CHANGE
+        assert.equal(validatePermissionChanges(before, parsed.document.serialize(), 'admin', 1001).allowed, false, 'ownership transfer cannot authorize inventory edits in the same transaction'); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+/** Removal is a stock mutation too, including removal through a parent deletion. */ // CHANGE
+test('administrators cannot remove another owner inventory by deleting its garden', () => { // CHANGE
+    const parsed = inspectDiagram(fixture()), original = parsed.cells.find(cell => cell.id === 'garden'), garden = original.node.cloneNode(true); garden.setAttribute('id', 'inventory-garden'); garden.setAttribute('equipment_inventory_json', JSON.stringify({ version: 1, items: [] })); original.node.parentNode.appendChild(garden); // CHANGE
+    const before = parsed.document.serialize(); garden.parentNode.removeChild(garden); const after = parsed.document.serialize(); // CHANGE
+    assert.equal(validatePermissionChanges(before, after, 'admin', 1001).allowed, false); // CHANGE
+    assert.equal(validatePermissionChanges(before, after, 'owner', 1001).allowed, true); // CHANGE
 }); // CHANGE

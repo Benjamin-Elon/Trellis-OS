@@ -6,7 +6,7 @@ const { app, BrowserWindow } = require('electron'); // NEW
 const { PDFDocument, rgb } = require('@cantoo/pdf-lib'); // NEW
 const { runtimeScripts, historyScripts, editorFocusSource, read } = require('./garden-structures-harness.cjs'); // CHANGE
 const { canvasViewControlsSource } = require('./canvas-view-controls-harness.cjs'); // NEW
-app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); // CHANGE: retain the normal isolated GPU process; in-process GPU can stall Windows renderer creation.
+app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: use the established isolated software-rendering fixture on hosts missing the GPU subprocess dependencies.
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-structures-electron-'))); // NEW
 console.log('Chromium structures: starting hidden editor'); // NEW: retain a startup checkpoint when a host cannot initialize Chromium.
 

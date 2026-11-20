@@ -37,7 +37,7 @@ function fixture(t, storage) { // CHANGE
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 async function until(predicate) { for (let attempt = 0; attempt < 400; attempt++) { if (predicate()) return; await tick(); } throw new Error('Timed out waiting for the reference UI.'); }
 function changed(C, store, patch) { const [entity] = Object.entries(store.bindings).find(([, value]) => value.table === 'Plants'), revision = store.revisions[store.manifests[store.current].heads[entity]]; return C.publish(store, [C.revision(entity, revision.kind, { ...revision.data, ...patch }, false, { source: 'manual-test' })]); }
-test('creation captures the chosen climate, compacts manifests, and templates reset inventory without copying children', async t => {
+test('creation captures climate and verified definitions without copying garden balances or children', async t => { // CHANGE
     const h = fixture(t), source = h.garden('source', 'Source Garden'); await h.initialize(source);
     let base = h.api.read(source), candidate = h.C.putCatalog(base, 'equipment_inventory_json', { version: 1, items: [{ id: 'tractor', name: 'Tractor', status: 'owned', purchaseDate: '2026-01-01' }] });
     const proposal = h.api.submit(source, source, base, candidate); const preview = await h.api.preview(source, proposal.id, proposal.changes.map(item => item.entityId)); h.api.commit(preview);
@@ -46,7 +46,7 @@ test('creation captures the chosen climate, compacts manifests, and templates re
     const target = h.garden('target'), snapshot = h.api.snapshot(source), prepared = await h.api.initialize(target, snapshot); prepared.finalize(source.getAttribute('city_id'));
     h.model.beginUpdate(); try { prepared.apply(); } finally { h.model.endUpdate(); }
     assert.equal(h.model.getChildCount(target), 0); assert.equal(h.model.getParent(bed), source);
-    assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].status, 'wishlist');
+    assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].status, undefined); assert.ok(target.getAttribute('equipment_inventory_json') == null); // CHANGE: definitions carry no equipment ownership; the owner workspace remains separate.
     assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].purchaseDate, undefined);
     assert.equal(target.getAttribute('trellis_owner_user_id'), 'owner'); assert.ok(target.getAttribute(h.C.PROPOSALS) == null); // CHANGE
     const store = h.api.read(target); assert.equal(Object.keys(store.manifests).length, 1);
@@ -86,7 +86,84 @@ test('creation dropdown copies reviewed settings and an empty garden through the
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); await tick();
     assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id'));
     assert.equal(target.getAttribute('default_bed_width_cm'), '120'); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); assert.equal(h.model.getChildCount(target), 0);
+    assert.equal(target.geometry.width, 360); assert.equal(target.geometry.height, 720); // CHANGE: source geometry is ignored in favor of the metric preset.
 });
+
+/** Exercise sizing through the production dialog and native undo manager, including pre-setup resizing. */ // CHANGE
+for (const units of ['metric', 'imperial']) test(`first settings save uses the final ${units} preset in one undoable edit`, async t => { // CHANGE
+    const h = fixture(t), target = h.garden('first-size-' + units), before = target.geometry.clone(); // CHANGE
+    const initialize = h.api.initialize; let rejectApply = units === 'metric'; // CHANGE
+    h.api.initialize = async (...args) => { // CHANGE
+        const prepared = await initialize(...args), apply = prepared.apply; // CHANGE
+        prepared.apply = () => { apply(); if (rejectApply) { rejectApply = false; throw new Error('Injected initialization failure'); } }; // CHANGE
+        return prepared; // CHANGE
+    }; // CHANGE
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, field = id => panel.querySelector(`[data-trellis-quickstart="settings-${id}"]`); // CHANGE
+    assert.equal(field('width'), null); assert.equal(field('length'), null); // CHANGE
+    assert.ok(field('bed-width')); assert.ok(field('bed-length')); // CHANGE
+    assert.ok(field('city').value); // CHANGE: the existing picker selects its first available city.
+    field('save').click(); await tick(); // CHANGE
+    assert.match(panel.textContent, /Units are required/); // CHANGE
+    assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+    for (const nextUnits of [units === 'metric' ? 'imperial' : 'metric', units]) { field('units').value = nextUnits; field('units').dispatchEvent(new h.w.Event('change')); } // CHANGE
+    const bedWidth = field('bed-width').value; field('bed-width').value = '0'; field('save').click(); await tick(); // CHANGE
+    assert.match(panel.textContent, /Default bed width and length must be positive/); assert.equal(target.geometry.width, before.width); // CHANGE
+    field('bed-width').value = bedWidth; h.undoManager.clear(); // CHANGE
+    if (units === 'metric') { // CHANGE: failures after sizing and reference writes must roll both back.
+        field('save').click(); await until(() => panel.textContent.includes('Injected initialization failure')); // CHANGE
+        assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+        assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(h.undoManager.history.length, 0); // CHANGE
+    } // CHANGE
+    field('save').click(); // CHANGE
+    await until(() => target.getAttribute('trellis_reference_pending') === '0' && !panel.isConnected); // CHANGE
+    const expected = units === 'metric' ? [360, 720] : [329.184, 658.368]; // CHANGE
+    assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); assert.ok(Math.abs(target.geometry.height - expected[1]) < 1e-8); // CHANGE
+    assert.equal(h.undoManager.history.length, 1); h.undoManager.undo(); // CHANGE
+    assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(target.value.hasAttribute('unit_system'), false); // CHANGE
+    assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
+    h.undoManager.redo(); assert.equal(target.getAttribute('unit_system'), units); assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); // CHANGE
+}); // CHANGE
+
+test('cancelling first setup leaves the garden geometry and pending initialization intact', async t => { // CHANGE
+    const h = fixture(t), target = h.garden('cancel-size'), before = target.geometry; // CHANGE
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // CHANGE
+    assert.equal(target.geometry, before); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); // CHANGE
+}); // CHANGE
+
+for (const legacy of [false, true]) test(`editing ${legacy ? 'legacy' : 'initialized'} settings preserves exact geometry when units change`, async t => { // CHANGE
+    const h = fixture(t), target = h.garden('existing-size'); await h.initialize(target); // CHANGE
+    if (legacy) { const value = target.value.cloneNode(true); value.removeAttribute('trellis_reference_pending'); h.model.setValue(target, value); } // CHANGE
+    const geometry = target.geometry.clone(); geometry.width = 713.123456789; geometry.height = 823.987654321; h.model.setGeometry(target, geometry); // CHANGE
+    h.graph.setSelectionCell(target); h.graph.__plantTilerRefreshGardenModuleOverlay(); // CHANGE
+    await until(() => [...h.w.document.querySelectorAll('button')].some(button => button.textContent === 'Edit Garden Settings')); // CHANGE
+    [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Edit Garden Settings').click(); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    assert.equal(panel.querySelector('[data-trellis-quickstart="settings-width"]'), null); // CHANGE
+    units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); // CHANGE
+    await until(() => !panel.isConnected); assert.equal(target.geometry, geometry); assert.equal(target.getAttribute('unit_system'), 'imperial'); // CHANGE
+}); // CHANGE
+
+test('template creation without source geometry uses the final selected unit preset', async t => { // CHANGE
+    const h = fixture(t), source = h.garden('source-without-size', 'No source size'); await h.initialize(source); // CHANGE
+    h.attrs(source, { plant_circle_max_per_planting: '55' }); // CHANGE
+    const snapshot = h.api.snapshot(source); delete snapshot.settings.geometry; h.api.templates = async () => [snapshot]; // CHANGE
+    const target = h.garden('template-size'); h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, select = panel.querySelector('[data-trellis-quickstart="settings-source"]'); // CHANGE
+    select.value = select.options[1].value; select.dispatchEvent(new h.w.Event('change')); // CHANGE
+    await until(() => panel.querySelector('[data-trellis-quickstart="settings-bed-width"]').value === '1.2'); // CHANGE
+    const units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); await until(() => !panel.isConnected); // CHANGE
+    assert.ok(Math.abs(target.geometry.width - 329.184) < 1e-8); assert.ok(Math.abs(target.geometry.height - 658.368) < 1e-8); // CHANGE
+    assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id')); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); // CHANGE
+}); // CHANGE
 test('scoped scheduler reads the embedded data after the active garden changes, with no local SQLite fallback', async t => {
     const h = fixture(t), garden = h.garden('schedule'); await h.initialize(garden);
     for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name);
@@ -133,7 +210,7 @@ test('selected future planting updates share the acceptance transaction and task
 test('production equipment defaults capture their dependencies and existing irrigation parts retain saved costs', async t => { // NEW
     const h = fixture(t); for (const name of ['Garden_Equipment.js', 'Garden_Irrigation_Planner.js']) h.load('plugins/garden_planner_plugins/' + name); // NEW
     const garden = h.garden('physical-catalogs'); await h.initialize(garden); const base = h.api.read(garden), equipment = h.api.catalog(garden, 'equipment_inventory_json'); // NEW
-    assert.ok(equipment.items.length); assert.ok(equipment.items.every(item => item.status === 'wishlist')); assert.ok(h.api.catalog(garden, 'equipment_capability_registry_json').items.length); // NEW
+    assert.ok(equipment.items.length); assert.ok(equipment.items.every(item => item.status === undefined)); assert.ok(h.api.catalog(garden, 'equipment_capability_registry_json').items.length); // NEW
     const catalog = h.api.catalog(garden, 'irrigation_catalog_json'), part = catalog.items.find(item => item.category !== 'pipe_tubing' && Number(item.cost || item.unitCost) > 0); assert.ok(part); // NEW
     const component = h.graph.insertVertex(garden, 'saved-part', '', 50, 50, 150, 34, ''); h.attrs(component, { irrigation_component: '1', irrigation_catalog_part_id: part.id, [h.C.PIN]: base.current }); // NEW
     const changed = h.C.clone(catalog); changed.items.find(item => item.id === part.id).cost = 999; changed.items.find(item => item.id === part.id).unitCost = 999; // NEW
@@ -164,7 +241,7 @@ test('equipment recommendations keep accepted consumer pins isolated from privat
     const garden = h.garden('equipment-pins'); await h.initialize(garden); // NEW
     const equipment = h.graph.__trellisEquipment, base = h.api.read(garden), inventory = equipment.readEquipmentInventory(garden); // NEW
     const pruners = inventory.find(item => item.id === 'eq_bypass_pruners'); assert.ok(pruners); // NEW
-    pruners.status = 'owned'; equipment.writeEquipmentInventory(garden, inventory); // NEW
+    pruners.status = 'owned'; h.attrs(garden, { equipment_inventory_json: JSON.stringify({ version: 1, items: inventory }) }); // CHANGE: supply this historical operational fixture explicitly; definition publication cannot create an owned tool.
     const source = h.graph.insertVertex(garden, 'pinned-source', '', 0, 0, 100, 100, ''); // NEW
     h.attrs(source, { tiler_group: '1', plant_id: '1', plant_count: '20', [h.C.PIN]: base.current }); // NEW
     const task = h.graph.insertVertex(garden, 'pinned-task', '', 0, 0, 100, 50, ''); // NEW

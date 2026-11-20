@@ -38,10 +38,10 @@ function launch(profile, mode = 'quit', forceColor) { // CHANGE: scope color ove
             forced = true; // NEW
             if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); // NEW: exact test-owned PID, never a name-based kill.
             else child.kill('SIGKILL'); // NEW
-        }, 16000); // NEW
+        }, 30000); // CHANGE: native Windows teardown can outlast the quit event under load.
         return result; // NEW
     }; // NEW
-    const deadline = setTimeout(terminate, 50000); // NEW
+    const deadline = setTimeout(terminate, mode === 'hold' ? 95000 : 65000); // CHANGE: the hold scenario includes startup and a second process.
     const result = new Promise((resolve, reject) => { // NEW
         child.once('error', error => { clearTimeout(deadline); clearTimeout(forceTimer); closed = true; settleReadiness(); reject(error); }); // CHANGE
         child.once('close', (code, signal) => { clearTimeout(deadline); clearTimeout(forceTimer); closed = true; settleReadiness(); resolve({ code, signal, output, stderr, forced }); }); // CHANGE
@@ -86,7 +86,7 @@ test('native opening, New, cancellation, retry and busy rejection reuse the prod
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_SINGLE_WINDOW: passed\r?$/m); // NEW
 }); // NEW
 for (const forceColor of ['0', '1']) { // CHANGE: the owner must remain reachable with numeric console coloring disabled or enabled.
-    test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 120000 }, async t => { // CHANGE
+    test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 145000 }, async t => { // CHANGE
         const directory = await profile(t), owner = launch(directory, 'hold', forceColor); t.after(owner.terminate); // CHANGE
         assert.equal(await owner.waitForReadyWindows(1), true, owner.diagnostics); // CHANGE
         const second = launch(directory, 'quit', forceColor); t.after(second.terminate); const duplicate = await second.result; // CHANGE

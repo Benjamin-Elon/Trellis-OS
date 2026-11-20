@@ -13,7 +13,7 @@ function main(args = process.argv.slice(2)) { // NEW
     if (args.some(arg => arg !== '--development' && !arg.startsWith('--resume='))) throw Error('Use --development or --resume=summary.json.'); // NEW
     const previous = resume ? JSON.parse(fs.readFileSync(path.resolve(resume.slice(9)), 'utf8')) : null; // NEW
     if (previous) verifyResumePolicy(previous, development); // CHANGE
-    const directory = path.join(project, '.test-artifacts/collaboration-release/peer-' + Date.now()); fs.mkdirSync(directory, { recursive: false }); // NEW
+    const directory = path.join(project, '.test-artifacts/collaboration-release/peer-' + Date.now()); fs.mkdirSync(path.dirname(directory), { recursive: true }); fs.mkdirSync(directory, { recursive: false }); // CHANGE: the first qualification creates its artifact parent while retaining an exclusive campaign directory.
     const sourceRoot = previous ? path.resolve(previous.sourceRoot) : captureSources(project, path.join(directory, 'sources')), candidateHash = verifyRuntime(project, sourceRoot); // NEW
     if (previous && previous.candidateHash !== candidateHash) throw Error('Peer resume candidate changed.'); // NEW
     const summary = { complete: false, accepted: false, pilot: development, sampleCount: development ? 1 : 5, statistic: 'slowest-three-mean', protocols: [5], editCounts: [0, 10000], requestedCampaigns: 1, candidateHash, sourceRoot, runs: [] }, summaryFile = path.join(directory, 'summary.json'); // NEW

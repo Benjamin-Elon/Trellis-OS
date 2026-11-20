@@ -310,7 +310,7 @@ export function parseCliArgs(argv) { // CHANGE: exercise flag/path routing witho
 
 /** Keep native windows and daemon owners serial while ordinary files use Node's normal concurrency. */ // CHANGE
 export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CHANGE
-	const serialRuntime = /(?:trellis-(?:syncthing-runtime|identity-runtime|garden-communities-runtime|save-stress))\.test\.mjs$/; // CHANGE
+	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress))\.test\.mjs$/; // CHANGE: serialize new daemon suites across Exchange and owner workspaces too.
 	const native = /-electron\.test\.cjs$/; // CHANGE
 	if (!defaultDiscovery) return [{ name: 'selected', testArgs: ['--test-concurrency=1', ...testArgs] }]; // CHANGE: explicit paths, globs and filter arguments pass through intact.
 	const flags = testArgs.filter(arg => !DEFAULT_TEST_PATTERNS.includes(arg)); // CHANGE

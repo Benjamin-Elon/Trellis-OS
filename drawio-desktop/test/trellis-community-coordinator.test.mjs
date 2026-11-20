@@ -12,7 +12,8 @@ import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-servi
 import { verifyCommunityEvidence } from '../src/main/trellis-community-current-state.js'; // CHANGE
 import { applyCommunityProjectCommand } from '../src/main/trellis-community-project.js'; // CHANGE
 import { applyBackupPolicy } from '../src/main/trellis-backup-policy.js'; // CHANGE
-import { coordinatorCandidates } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
+import { coordinatorCandidates, coordinatorReadiness } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
+import { digest, canonical } from '../src/main/trellis-share-protocol.js'; // NEW
 
 async function fixture(t, deviceIds = ['alice', 'bob']) { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-devices-')); // NEW
@@ -35,6 +36,52 @@ async function fixture(t, deviceIds = ['alice', 'bob']) { // CHANGE
     } // NEW
     return { root, alice, bob, carol: devices[2], proof, entry, create, record, owner, peer, read, submit }; // CHANGE
 } // NEW
+async function exchangeReferenceFixture(t) { // NEW
+    const f = await fixture(t), proof = signRecord({ ...f.proof.payload, revision: 2, exchangeScopes: [{ identityId: f.alice.identityId, pageId: '', gardenId: 'module', capabilities: ['manage_seed_exchange'] }] }, f.alice.keys.privateKey); // NEW
+    await f.owner.current({ entry: f.entry, operation: 'evidence', proof }); await f.owner.refresh(); // NEW
+    const reference = { id: 'private-agreement', type: 'trade', originAnchor: f.entry.genesis.payload.data.anchor, originGarden: { diagramId: 'diagram', gardenId: 'module' }, bootstrapHash: digest('encrypted anonymous bootstrap'), generation: 1 }; // NEW
+    const record = (device, id, data, state) => signRecord({ ...f.record(device, id, 'exchange-agreement', data, state).payload, actorIdentityId: null }, device.keys.privateKey); // NEW
+    return { ...f, proof, reference, referenceRecord: record }; // NEW
+} // NEW
+
+test('accepted agreement references expose only source routing, retain immutable generations and survive directory restart', async t => { // NEW
+    const f = await exchangeReferenceFixture(t), before = await f.read(f.owner); assert.equal(before.state.exchangeDirectoryProtocol, undefined); assert.equal(before.state.exchangeReferences, undefined); // NEW
+    const operation = f.referenceRecord(f.alice, 'publish-reference', { reference: f.reference }, before.state); // NEW
+    await f.owner.current({ entry: f.entry, operation: 'submit', record: operation }); const current = await f.read(f.owner); // NEW
+    assert.equal(current.state.exchangeDirectoryProtocol, 1); assert.deepEqual(current.state.exchangeReferences[f.reference.id], f.reference); // NEW
+    assert.equal(operation.payload.actorIdentityId, null); assert.equal(JSON.stringify(current.state.exchangeReferences).includes('parties'), false); // NEW
+    const restarted = f.create(f.alice); assert.deepEqual((await f.read(restarted)).state.exchangeReferences, current.state.exchangeReferences); // NEW
+    await assert.rejects(restarted.current({ entry: f.entry, operation: 'submit', record: f.referenceRecord(f.alice, 'changed-bootstrap-same-generation', { reference: { ...f.reference, bootstrapHash: digest('changed ciphertext') } }, current.state) }), /immutable ciphertext/); // NEW
+    const latest = await f.read(restarted), replacement = { ...f.reference, generation: 2, bootstrapHash: digest('new authorized recipients') }; // NEW
+    await restarted.current({ entry: f.entry, operation: 'submit', record: f.referenceRecord(f.alice, 'replace-bootstrap', { reference: replacement }, latest.state) }); // NEW
+    const updated = await f.read(restarted); assert.equal(updated.state.exchangeReferences[f.reference.id].generation, 2); // NEW
+    await restarted.current({ entry: f.entry, operation: 'submit', record: f.referenceRecord(f.alice, 'retire-routing', { reference: replacement, withdraw: true }, updated.state) }); // NEW
+    const closed = await f.read(restarted); assert.deepEqual(closed.state.exchangeReferences, {}); assert.equal(closed.state.exchangeDirectoryProtocol, 1); // NEW
+}); // NEW
+
+test('community administrators cannot publish another origin reference and private reference fields fail before acceptance', async t => { // NEW
+    const f = await exchangeReferenceFixture(t), current = await f.read(f.owner); // NEW
+    await assert.rejects(f.submit(f.referenceRecord(f.bob, 'borrow-origin', { reference: f.reference }, current.state)), /originating garden coordinator/); // NEW
+    const later = await f.read(f.owner); // NEW
+    await assert.rejects(f.owner.current({ entry: f.entry, operation: 'submit', record: f.referenceRecord(f.alice, 'private-field-reference', { reference: { ...f.reference, participants: ['alice', 'bob'] } }, later.state) }), /Invalid public agreement reference/); // NEW
+    assert.equal((await f.read(f.owner)).state.exchangeReferences, undefined); // NEW
+}); // NEW
+
+test('a verified source successor relays routing as a system without acquiring personal community membership or administrator powers', async t => { // NEW
+    const f = await exchangeReferenceFixture(t), pair = crypto.generateKeyPairSync('ed25519'), backup = { deviceId: 'source-backup', keys: { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey } }; // NEW
+    const original = f.proof.payload.coordination.authority.payload, successor = { deviceId: backup.deviceId, publicKey: backup.keys.publicKey, rank: 1 }; // NEW
+    const authority = signRecord({ ...original, candidates: [successor] }, f.alice.keys.privateKey), checkpointId = original.checkpointId; // NEW
+    const readiness = coordinatorReadiness(f.reference.originAnchor, { epoch: original.parent.epoch, sequence: original.parent.sequence, headHash: original.parent.hash }, checkpointId, successor, backup.keys.privateKey); // NEW
+    const transition = signRecord({ version: 1, kind: 'coordinator-transition', shareId: 'garden', diagramId: 'diagram', parent: original.parent, checkpointId, successorDeviceId: backup.deviceId, successorPublicKey: backup.keys.publicKey, rank: 1, mode: 'planned', authorDeviceId: f.alice.deviceId, readiness }, f.alice.keys.privateKey); // NEW
+    const nextAuthority = signRecord({ ...authority.payload, deviceId: backup.deviceId, parent: { epoch: 'epoch-' + digest(canonical(transition)), sequence: 1, hash: digest('source successor state') } }, backup.keys.privateKey); // NEW
+    const proof = signRecord({ ...f.proof.payload, revision: 3, descriptor: { ...f.proof.payload.descriptor, coordinatorPublicKey: backup.keys.publicKey }, coordination: { authority: nextAuthority, ancestry: [{ authority, transition }] } }, backup.keys.privateKey); // NEW
+    await f.owner.current({ entry: f.entry, operation: 'evidence', proof }); await f.owner.refresh(); const current = await f.read(f.owner), peer = f.create(backup); await f.read(peer); // NEW
+    await f.submit(f.referenceRecord(backup, 'system-origin-reference', { reference: f.reference }, current.state), peer); // NEW
+    const result = await f.read(f.owner); assert.deepEqual(result.state.exchangeReferences[f.reference.id], f.reference); assert.equal(result.state.members.has('coordination'), false); assert.equal(result.state.administrators.includes('coordination'), false); // NEW
+    const forbidden = signRecord({ ...f.record(f.alice, 'system-admin-attempt', 'details', { name: 'Forbidden', description: '' }, result.state).payload, authorDeviceId: backup.deviceId, actorIdentityId: null }, backup.keys.privateKey); // NEW
+    await assert.rejects(f.submit(forbidden, peer), /approved user|identity mismatch|rejected/); // NEW
+}); // NEW
+
 test('remote community decisions survive restart and retry through device streams without personal credentials', async t => { // NEW
     const f = await fixture(t), before = await f.read(f.peer); // NEW
     const record = f.record(f.bob, 'description', 'garden-description', { diagramId: 'diagram', description: 'From another device' }, before.state); // NEW
@@ -42,6 +89,18 @@ test('remote community decisions survive restart and retry through device stream
     const restarted = f.create(f.bob); assert.deepEqual(await f.submit(record, restarted), receipt); assert.equal((await f.read(f.owner)).sequence, 1); // NEW
     const changed = f.record(f.bob, 'description', 'garden-description', { diagramId: 'diagram', description: 'ID collision' }, before.state); // NEW
     await assert.rejects(f.submit(changed, restarted), /reused/); // NEW
+}); // NEW
+
+test('community health and accepted publication reuse exact-file transport announcements without publishing private positions', async t => { // NEW
+    const f = await fixture(t), announced = [], capabilities = { communities: true, peerProposals: true, handoff: true, takeover: false }; // NEW
+    const announceFiles = (canvas, files) => { assert.equal(canvas.folderId, 'trellis-community-' + f.entry.id); announced.push(...files); }; // NEW
+    const owner = f.create(f.alice, { capabilities, announceFiles }), peer = f.create(f.bob, { capabilities, announceFiles }); // NEW
+    assert.equal((await peer.current({ entry: f.entry, operation: 'availability' })).online, false); // NEW
+    assert.equal((await owner.current({ entry: f.entry, operation: 'availability' })).online, true); // NEW
+    assert.equal((await peer.current({ entry: f.entry, operation: 'availability' })).online, true); // NEW
+    const before = await f.read(owner); await owner.current({ entry: f.entry, operation: 'submit', record: f.record(f.alice, 'announced-publication', 'details', { name: 'Announced current state', description: '' }, before.state) }); // NEW
+    assert.ok(announced.some(filename => filename.includes(path.join('coordination', 'challenges')))); assert.ok(announced.some(filename => filename.includes(path.join('coordination', 'responses')))); assert.ok(announced.some(filename => filename.includes(path.join('current-v2', 'heads')))); // NEW
+    assert.ok(announced.every(filename => filename.startsWith(path.join(f.root, 'transport', f.entry.id) + path.sep))); // NEW
 }); // NEW
 test('remote stale bases and revoked community authority produce terminal outcomes without blocking other streams', async t => { // NEW
     const f = await fixture(t), before = await f.read(f.peer); // NEW

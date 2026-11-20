@@ -56,12 +56,13 @@ function loadPlugin(options = {}) {
     const dom = new JSDOM("<!doctype html><body></body>");
     const document = dom.window.document;
     const root = new TestCell("root");
-    const moduleCell = appendChild(root, makeXmlCell(document, "module", { garden_module: "1", label: "Garden" }));
+    const moduleCell = appendChild(root, makeXmlCell(document, "module", { garden_module: "1", label: "Garden", trellis_owner_user_id: "fixture-owner" })); // CHANGE: an editable inventory requires its current owner.
     const taskCell = appendChild(moduleCell, makeXmlCell(document, "task", { task_type_id: "pruning" }));
     const model = new TestModel(root);
     const actions = new Map();
     const graph = {
-        popupMenuHandler: {},
+        popupMenuHandler: {}, // CHANGE
+        __trellisUsers: { isEnabled: () => true, getCurrentUser: () => ({ id: "fixture-owner" }) }, // NEW: disclose authenticated owner setup; production checks remain enabled.
         getModel() { return model; },
         getSelectionCells() { return options.selectedCells || [moduleCell]; },
         fireEvent() {}

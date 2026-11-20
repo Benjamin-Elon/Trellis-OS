@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 /** Native performance fixture: production entry, visible window, normal graphics, disposable remembered account. */ // NEW
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'); // NEW

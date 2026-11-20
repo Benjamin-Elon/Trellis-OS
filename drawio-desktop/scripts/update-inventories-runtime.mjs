@@ -10,7 +10,7 @@ const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const app = await fs.readFile(path.join(directory, 'diagramly/App.js'), 'utf8'); // NEW
 const helper = app.slice(app.indexOf('App.loadInventoryPlugin ='), app.indexOf('App.loadPlugins =')); // NEW
 const resolver = app.slice(app.indexOf('App.inventoryPluginId ='), app.indexOf('App.loadInventoryPlugin =')); // NEW // NEW
-const entries = { trellisAllocationCore: 'Trellis_Allocation_Core.js', trellisSeedsCore: 'Trellis_Seeds_Core.js', trellisExchangeCore: 'Trellis_Exchange_Core.js', trellisInventories: 'Trellis_Inventories.js' }; // NEW
+const entries = { trellisAllocationCore: 'Trellis_Allocation_Core.js', trellisSeedsCore: 'Trellis_Seeds_Core.js', trellisExchangeCore: 'Trellis_Exchange_Core.js', trellisPlannerCore: 'Trellis_Planner_Core.js', trellisInventories: 'Trellis_Inventories.js' }; // CHANGE
 for (const filename of ['app.min.js', 'integrate.min.js']) { // NEW
     const fullPath = path.join(directory, filename), source = await fs.readFile(fullPath, 'utf8'), edits = [], found = new Set(); // NEW
     function register(node, name) { // NEW

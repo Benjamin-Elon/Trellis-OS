@@ -1378,8 +1378,9 @@ test('native outlines at 50 processes and 500 objects reuse the frozen layout wi
 /** Invitation setup must survive native guards and receive the same authorization in the XML adapter. */ // NEW
 test('visitor invitation creates its generated role atomically under the shared policy', async t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
+    h.w.__TRELLIS_USERS_DEBUG__ = true; // NEW
     users.enableUsers('Alice', '1234'); // NEW
-    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden); // NEW
+    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden, JSON.stringify({ alerts: h.alerts, rejected: h.w.__trellisRejectedEdits })); // CHANGE: retain the actual permission refusal in failed evidence.
     const invitation = users.createPendingInvite({ email: 'guest@example.org', scopeCellIds: [garden.id], preset: 'visitor' }); assert.equal(invitation.ok, true); // NEW
     users.logout(); const before = h.xml(), accepted = users.acceptInvite({ email: 'guest@example.org', code: invitation.code, name: 'Guest', pin: '5678' }); // NEW
     assert.equal(accepted.ok, true); assert.equal(users.getCurrentUser()?.id, invitation.invite.pendingUserId); // NEW
@@ -1392,7 +1393,7 @@ test('visitor invitation creates its generated role atomically under the shared 
 test('coordinator grant changes create archive and restore roles through native and replay policy', async t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
     users.enableUsers('Alice', '1234'); const bob = users.createUser('Bob', '5678', false).user, charlie = users.createUser('Charlie', '9012', false).user; // NEW
-    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); users.setScopeGrant(garden, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // NEW
+    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden, h.alerts.join(' | ')); users.setScopeGrant(garden, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // CHANGE
     const { validatePermissionChanges } = await import('../src/main/trellis-permission-policy.js'); // NEW
     for (const operation of [() => users.setScopeGrant(garden, { userId: charlie.id, preset: 'gardener' }), () => users.removeScopeGrant(garden, charlie.id), () => users.setScopeGrant(garden, { userId: charlie.id, preset: 'gardener' })]) { // NEW
         const before = h.xml(); assert.equal(operation().ok, true); const result = validatePermissionChanges(before, h.xml(), bob.id, Date.now()); assert.equal(result.allowed, true, result.reason); // NEW

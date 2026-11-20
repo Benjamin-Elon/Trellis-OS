@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm'); // CHANGE
 const { JSDOM } = require('jsdom'); // CHANGE: exercise mode visibility against the production DOM and mxGraph.
 
 const plantTilerPath = path.join(
@@ -213,7 +214,9 @@ test('Garden bed path snapping hooks creation, move, resize, Alt bypass, and ove
     assert.match(snapSource, /function applyBedPathSnapEvaluationNoTxn\(model, context, opts\)[\s\S]*const moduleCell = context && context\.moduleCell;[\s\S]*evaluateBedPathSnap\(moduleCell, bedCell, rect\)[\s\S]*applyBedPathSnapDeltaNoTxn\(model, \(context && context\.moveCells\) \|\| \[bedCell\], evaluation\.dx, evaluation\.dy\)/); // CHANGE
     assert.match(snapSource, /function applyBedPathSnapNoTxn\(model, bedCell, opts\)[\s\S]*const moduleCell = bedCell && pathSnapFootprint\(bedCell\) \? findGardenModuleAncestor\(graph, bedCell\) : null;[\s\S]*return applyBedPathSnapEvaluationNoTxn\(model, \{ bedCell, moduleCell, moveCells: \(opts && opts\.moveCells\) \|\| \[bedCell\] \}, opts\);/); // CHANGE
     assert.match(snapSource, /function installBedPathSnapOverlay\(\)[\s\S]*PATH_SNAP_OVERLAY_CLASS[\s\S]*PATH_SNAP_BAND_CLASS[\s\S]*PATH_SNAP_BADGE_CLASS/); // NEW
-    assert.match(snapSource, /candidate\.activeSnap \? "rgba\(239,246,255,0\.98\)" : "rgba\(255,255,255,0\.96\)"/); // NEW
+    const badgeStatements = snapSource.split('\n').filter(line => /badge\.className = PATH_SNAP_BADGE_CLASS|badge\.style\.cssText =/.test(line)).join('\n'); assert.ok(badgeStatements); // CHANGE
+    const badges = [false, true].map(activeSnap => { const badge = { style: {} }; vm.runInNewContext(badgeStatements, { badge, candidate: { activeSnap }, vr: { x: 0, y: 0, w: 20, h: 20 }, PATH_SNAP_BADGE_CLASS: 'trellis-path-snap-badge' }); return badge; }); // CHANGE
+    assert.equal(badges[0].className, 'trellis-path-snap-badge'); assert.equal(badges[1].className, 'trellis-path-snap-badge active'); assert.notEqual(badges[0].style.cssText, badges[1].style.cssText); assert.match(badges[0].style.cssText, /var\(--trellis-surface-base,/); assert.match(badges[1].style.cssText, /var\(--trellis-blue-border,/); // CHANGE: selected and contextual guides retain different semantic treatments in either theme.
     assert.match(snapSource, /badge\.textContent = formatPathDistanceLabelFromUnits\(candidate\.gap, units\) \+ snapLabel;/); // NEW
     assert.match(snapSource, /lastBedPathSnapPointerEvent = me && me\.getEvent \? me\.getEvent\(\) : null;/); // NEW
     assert.match(snapSource, /if \(isBedPathSnapAltBypassActive\(\)\) \{ hideOverlay\(\); return; \}/); // NEW

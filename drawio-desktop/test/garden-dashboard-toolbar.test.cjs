@@ -47,15 +47,15 @@ test('Grand Exchange toolbar resolves current garden, dismisses on hide, and dis
     window.trellisIdentity = { getSession: async () => ({ identityId: 'alice' }), onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }, onLocked() {} }; // NEW
     window.trellisExchange = { status: async () => finish === null ? new Promise(resolve => { finish = resolve; }) : { qualified, reason: 'Exchange is not ready.' } }; // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
-    const original = window.TrellisInventories, opened = []; window.TrellisInventories = { ...original, bindExchangeButton(button, getOptions) { return original.bindExchangeButton(button, () => { const options = getOptions(); opened.push(options); return options; }); } }; // NEW
+    const original = window.TrellisInventories, optionReads = []; window.TrellisInventories = { ...original, bindExchangeButton(button, getOptions) { return original.bindExchangeButton(button, () => { const options = getOptions(); optionReads.push(options); return options; }); } }; // CHANGE: tooltip reads are not Exchange openings.
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), button = [...toolbar.wrap.querySelectorAll('button')].find(node => node.textContent === 'The Grand Exchange'); // NEW
     button.getClientRects = () => toolbar.wrap.style.display === 'none' ? [] : [{}]; await toolbar.exchangeControl.refresh(); button.focus(); assert.match(window.document.querySelector('[role="tooltip"]').textContent, /not ready/); // NEW
     window.exchangeDashboard.hide(); assert.equal(window.document.querySelector('[role="tooltip"]'), null); window.exchangeDashboard.mount(); qualified = true; await toolbar.exchangeControl.refresh(); // NEW
-    window.exchangeDashboard.setGarden({ id: 'earlier' }); finish = null; button.click(); await new Promise(resolve => setTimeout(resolve, 0)); window.exchangeDashboard.setGarden({ id: 'current' }); // NEW
-    finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(opened[0].garden.id, 'current'); assert.ok(window.document.querySelector('[role="dialog"]')); // NEW
+    window.exchangeDashboard.setGarden({ id: 'earlier' }); const activationStart = optionReads.length; finish = null; button.click(); await new Promise(resolve => setTimeout(resolve, 0)); window.exchangeDashboard.setGarden({ id: 'current' }); // CHANGE
+    assert.equal(optionReads.length, activationStart); finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(optionReads.length, activationStart + 1); assert.equal(optionReads.at(-1).garden.id, 'current'); assert.ok(window.document.querySelector('[role="dialog"]')); // CHANGE: inspect only this activation's options after its asynchronous readiness check.
     [...window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Close').click(); finish = null; button.click(); await new Promise(resolve => setTimeout(resolve, 0)); // NEW
     // Closing the graph while its entry check is pending cannot open a detached Exchange. // NEW
-    window.exchangeDashboard.destroy(); finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(window.document.querySelector('[role="dialog"]'), null); assert.equal(listeners.size, 0); // NEW
+    const readsBeforeDisposal = optionReads.length; window.exchangeDashboard.destroy(); finish({ qualified: true }); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(window.document.querySelector('[role="dialog"]'), null); assert.equal(optionReads.length, readsBeforeDisposal); assert.equal(listeners.size, 0); // CHANGE
 }); // NEW
 
 // Execute production context/search functions against a replaceable current-page model. // NEW
@@ -938,7 +938,7 @@ test("garden dashboard selected task board resolver is strict across selected ce
     assert.equal(selectedTaskBoardIdForSelection([cardA, taskModule]), "");
 });
 
-test("garden dashboard toolbar marks Irrigation active with existing blue", () => {
+test("garden dashboard toolbar marks Irrigation active with existing blue", t => { // CHANGE
     const text = viewportToolbarSource();
     const fullSource = source();
     assert.match(fullSource, /const IRRIGATION_MODE_CHANGED_EVENT = "trellisIrrigationModeChanged";/);
@@ -947,9 +947,12 @@ test("garden dashboard toolbar marks Irrigation active with existing blue", () =
     assert.match(text, /function activeIrrigationModuleMatches\(moduleCell\)/);
     assert.match(text, /plannerApi\.isIrrigationModeActive\(moduleCell\)/);
     assert.match(text, /function applyToolbarActiveButtonState\(btn, active\)/);
-    assert.match(text, /btn\.style\.background = active \? IRRIGATION_ACTIVE_BACKGROUND : "#fff";/);
-    assert.match(text, /btn\.style\.borderColor = "#2563eb";/);
-    assert.match(text, /btn\.style\.color = active \? IRRIGATION_ACTIVE_TEXT : "#1d4ed8";/);
+    const declarations = parse(fullSource).program.body[0].expression.arguments[0].body.body, node = declarations.find(item => item.type === 'FunctionDeclaration' && item.id.name === 'applyToolbarActiveButtonState'); // CHANGE
+    const dom = new JSDOM('<button></button>'); t.after(() => dom.window.close()); const button = dom.window.document.querySelector('button'), styled = []; // CHANGE
+    const apply = vm.runInNewContext('(' + fullSource.slice(node.start, node.end) + ')', { BTN_SIZE: 22, IRRIGATION_ACTIVE_BACKGROUND: '#eff6ff', IRRIGATION_ACTIVE_TEXT: '#1e3a8a', window: { Trellis: { ui: { applyButtonStyle(_button, variant, options) { styled.push({ variant, active: options.active }); } } } } }); // CHANGE
+    apply(button, true); assert.equal(button.getAttribute('aria-pressed'), 'true'); assert.equal(button.style.background, 'rgb(239, 246, 255)'); assert.equal(button.style.color, 'rgb(30, 58, 138)'); assert.equal(button.style.fontWeight, '700'); // CHANGE
+    apply(button, false); assert.equal(button.getAttribute('aria-pressed'), 'false'); assert.equal(button.style.fontWeight, ''); assert.match(button.style.background, /var\(--trellis-surface-base,/); assert.match(button.style.borderColor, /var\(--trellis-blue-border,/); // CHANGE
+    assert.deepEqual(styled, [{ variant: 'open', active: true }, { variant: 'open', active: false }]); // CHANGE: test shared styling and toggle semantics rather than source spelling.
     assert.match(text, /applyToolbarActiveButtonState\(entry\.irrigationBtn, activeIrrigationModuleMatches\(moduleCell\)\);/);
     assert.match(fullSource, /window\.addEventListener\(IRRIGATION_MODE_CHANGED_EVENT, scheduleViewportToolbarRefresh\);/);
 });

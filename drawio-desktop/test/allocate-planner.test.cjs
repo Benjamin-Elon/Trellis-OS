@@ -76,6 +76,7 @@ function loadAllocatePlugin() {
     graphContainer.scrollLeft = 7;
     graphContainer.scrollTop = 11;
     document.body = root;
+    document.documentElement = root; // CHANGE: shared styles mount on the fake document root when no head is supplied.
     root.appendChild(graphContainer);
     const view = makeEventSource({
         scale: 1,
@@ -111,6 +112,7 @@ function loadAllocatePlugin() {
     };
     const windowEvents = new Map(); // CHANGE: required-default saves use the same browser notifications as the real scheduler.
     const window = {
+        document, // CHANGE: shared theme initialization uses the same owner document as the Allocate controls.
         USL: {},
         Trellis: {},
         getComputedStyle(node) { return { position: node && node.style && node.style.position || "static" }; },
@@ -1216,8 +1218,8 @@ test('saving an edited schedule updates both previews without creating the plant
     const harness = await previewSession({ sharedButtons: true }); // CHANGE: also verify shared styling preserves controller actions.
     const { api, state, lifecycle, previews } = harness;
     const close = state.hud.children[0].children.find(node => node.textContent === 'Close'); // CHANGE
-    assert.equal(close.getAttribute('data-trellis-button-variant'), 'close'); assert.equal(close.style.border, '1px solid #b91c1c'); // CHANGE
-    assert.equal(close.style.background, '#fff'); assert.equal(close.style.borderRadius, '6px'); assert.equal(close.style.padding, '6px 10px'); // CHANGE
+    assert.equal(close.getAttribute('data-trellis-button-variant'), 'close'); assert.match(close.style.border, /var\(--trellis-button-border,/); // CHANGE: semantic styling delegates colors to the active theme.
+    assert.match(close.style.background, /var\(--trellis-button-background,/); assert.equal(close.style.borderRadius, '6px'); assert.equal(close.style.padding, '6px 10px'); // CHANGE
     assert.equal(state.hudRefs.findBest.getAttribute('data-trellis-button-variant'), 'open'); assert.equal(state.hudRefs.create.getAttribute('data-trellis-button-variant'), 'add'); // CHANGE
     api.__window.USL.scheduler.openAllocationScheduleDialog = async (ui, draft, options) => {
         assert.equal(options.previewOnly, true);

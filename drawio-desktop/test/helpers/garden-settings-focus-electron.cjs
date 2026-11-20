@@ -16,6 +16,10 @@ const children = new Set(), originalSpawn = childProcess.spawn; // NEW
 childProcess.spawn = (...args) => { const child = originalSpawn(...args); children.add(child); child.once('close', () => children.delete(child)); return child; }; syncBuiltinESMExports(); // NEW
 for (const name of ['appData', 'documents', 'userData', 'sessionData']) { const dir = path.join(profile, name); fs.mkdirSync(dir); app.setPath(name, dir); } // NEW
 app.disableHardwareAcceleration(); // CHANGE: use Chromium's normal isolated GPU process; in-process GPU can stall renderer creation on Windows.
+if (!foreground && process.env.TRELLIS_SETTINGS_DISCARD !== '1') { // CHANGE: match existing native fixtures' scheduling while this production window is deliberately hidden.
+    app.commandLine.appendSwitch('disable-background-timer-throttling'); app.commandLine.appendSwitch('disable-renderer-backgrounding'); // CHANGE
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'); // CHANGE
+} // CHANGE
 if (process.env.TRELLIS_SETTINGS_DISCARD === '1') { app.commandLine.appendSwitch('in-process-gpu'); app.commandLine.appendSwitch('no-sandbox'); app.commandLine.appendSwitch('disable-gpu'); } // CHANGE: match the existing production fixtures on restricted Windows hosts.
 let win, stage = 'startup', heldQuery = null, holdCities = false, closing = false; // NEW
 const runDeadline = Date.now() + 125000; // CHANGE: every operation shares the existing test-wide budget, including real identity/daemon startup.
@@ -39,6 +43,7 @@ async function until(source, label) { // NEW
 
 /** Hit-test and click the real control; a successful DOM focus call is insufficient. */ // NEW
 async function click(selector) { // NEW
+    if (!foreground && await run('!document.hasFocus()')) { win.webContents.focus(); await until('document.hasFocus()', 'pointer surface activation'); } // CHANGE: a real pointer gesture activates its web contents; never assign focus to the target field.
     await run(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'nearest'});focusFrames()`); // NEW: City Manager's footer is inside a scrolling form.
     const point = await run(`(() => { const node=document.querySelector(${JSON.stringify(selector)});if(!node)throw new Error('Missing test control');const rect=node.getBoundingClientRect();const x=Math.round(rect.left+rect.width/2),y=Math.round(rect.top+rect.height/2);if(!node.contains(document.elementFromPoint(x,y)))throw new Error('Control is covered: '+node.tagName);return{x,y}; })()`); // NEW
     for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 }); // NEW
@@ -120,7 +125,7 @@ async function initialize() { // NEW
         } // NEW
         return handler(event, args); // NEW
     }); // NEW
-    // Activate the test surface once before creation; never repair focus after opening a field. // NEW
+    // Establish native surface ownership; later gestures may reactivate the web contents without assigning field focus. // CHANGE
     if (foreground) win.show(); else win.webContents.focus(); // NEW
     await until('document.hasFocus()', 'initial surface activation'); // NEW
 } // NEW
@@ -151,6 +156,7 @@ async function exerciseInitialDiscard(starterPath, blankProject, adminId) { // C
 /** Exercise the actual garden creation overlay, with existing clusters left intact. */ // CHANGE
 async function createGarden(pass, delayed) { // NEW
     stage = 'create garden ' + pass; holdCities = delayed; // NEW
+    if (!foreground) win.webContents.focus(); await until('document.hasFocus()', 'creation surface activation'); // CHANGE: establish native gesture ownership before creation, never repair focus after a settings field opens.
     await run(`while(focusUi.dialogs?.length)focusUi.hideDialog();graph.view.setScale(1);const bounds=graph.getGraphBounds();const right=(bounds.x+bounds.width)/graph.view.scale-graph.view.translate.x;graph.view.setTranslate(-(right+1000),0);graph.container.scrollLeft=0;graph.container.scrollTop=0;graph.view.validate();void 0;`); // CHANGE: choose actual empty canvas beyond current content instead of assuming every module is narrower than 5,000 pixels.
     await run('focusFrames()'); // NEW
     const point = await run('(()=>{const rect=graph.container.getBoundingClientRect();for(const y of [250,350,450])for(const x of [180,380,580]){const hit=document.elementFromPoint(rect.left+x,rect.top+y);if(hit&&graph.container.contains(hit)&&!graph.getCellAt(x+graph.container.scrollLeft,y+graph.container.scrollTop))return{x:Math.round(rect.left+x),y:Math.round(rect.top+y)};}throw Error("No unobstructed empty canvas point");})()'); // CHANGE: the dashboard must not intercept the fixture gesture.
@@ -168,7 +174,7 @@ async function createGarden(pass, delayed) { // NEW
     assert.deepEqual(await run('clusterCounts()'), Array(4).fill(pass + 1)); // NEW
     console.log('INITIAL_FOCUS:', JSON.stringify(await run('({name:document.activeElement===nameField,tag:document.activeElement.tagName,type:document.activeElement.type,documentFocus:document.hasFocus(),insideDialog:focusUi.dialog.container.contains(document.activeElement),editing:graph.isEditing(),mouseDown:graph.isMouseDown})'))); // NEW
     assert.equal(await run('document.activeElement===nameField'), true, 'new settings receive initial focus'); // NEW
-    assert.equal(await run('document.hasFocus()'), true); if (foreground) assert.equal(win.isFocused(), true); assert.equal(win.webContents.isFocused(), true); // NEW
+    if (foreground) { assert.equal(await run('document.hasFocus()'), true); assert.equal(win.isFocused(), true); assert.equal(win.webContents.isFocused(), true); } // CHANGE: OS activation is meaningful for the optional visible fixture; hidden mode still checks the actual selected field and all native input below.
 } // NEW
 
 /** Browser-default editing, filtering and Escape must work after all creation callbacks. */ // NEW
@@ -245,9 +251,14 @@ async function finish(code) { // NEW
             if (code) fs.writeFileSync(path.join(output, 'failure.png'), (await win.webContents.capturePage()).toPNG()); // NEW
         } // NEW
     } catch (error) { console.error('Diagnostic capture:', error.message); } // NEW
-    dialog.showMessageBoxSync = () => 1; // NEW: discard only this fixture's unsaved sample document.
-    dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for this test-owned profile after the handoff attempt.
-    app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); app.exit(code); }); app.quit(); // NEW
+    function cleanupResponse(...args) { // CHANGE: approve only known cleanup actions for this disposable profile.
+        const options = args.at(-1), response = options?.buttons?.findIndex(label => label === 'Discard Changes' || label === 'Quit anyway'); // CHANGE
+        if (!(response >= 0)) throw new Error('Unexpected cleanup dialog: ' + JSON.stringify(options)); // CHANGE
+        return response; // CHANGE
+    } // CHANGE
+    dialog.showMessageBoxSync = cleanupResponse; // CHANGE
+    dialog.showMessageBox = async (...args) => ({ response: cleanupResponse(...args) }); // CHANGE
+    app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); const alive = [...children].filter(child => child.exitCode == null && child.signalCode == null); console.log('GARDEN_SETTINGS_CLEANUP:', JSON.stringify({ code, ownedChildrenAlive: alive.length })); app.exit(alive.length ? 1 : code); }); app.quit(); // CHANGE: a success marker cannot hide a transport leak.
 } // NEW
 (async () => { // NEW
     await initialize(); // NEW

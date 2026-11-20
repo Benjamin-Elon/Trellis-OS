@@ -1194,6 +1194,43 @@ test('early watcher events await coalesced readiness and Windows paths match the
 }); // NEW
 
 /** External file recovery remains visible and actionable instead of being silently classified as an own write. */ // NEW
+async function recoveryNoticeHarness(t) { // CHANGE: drive the real watcher response and trusted status renderer.
+    const h = harness(t, { explicitRefresh: true, configure({ bridge, graph }) { // CHANGE: readiness requires the accepted policy, just as the existing watcher fixture does.
+        let selection = [{ id: 'retained-object' }]; graph.getSelectionCells = () => selection; graph.setSelectionCells = cells => { selection = cells; }; graph.clearSelection = () => { selection = []; }; // CHANGE: observe selection changes through the real graph selection contract.
+        const action = bridge.collaborationAction; bridge.collaborationAction = async input => { const result = await action(input); result.collaboration.policy = { store: { usersEnabled: true, users: [{ id: 'alice', admin: true }] }, cells: [], teams: {} }; return result; }; // CHANGE
+    } }); await h.sharing.whenDocumentReady(); // CHANGE
+    const action = h.bridge.collaborationAction; h.bridge.collaborationAction = async input => ({ ...await action(input), projection: { externalRecoveryPath: 'C:/fixture/recovered.drawio' } }); // CHANGE
+    const before = { xml: h.ui.getFileData(), data: h.current.data, modified: h.current.modified, saves: h.originalSaves(), selection: h.graph.getSelectionCells() }; // CHANGE
+    h.ui.editor.undoManager = { history: ['retained edit'] }; // CHANGE
+    await h.ui.handleFileChange({ mtimeMs: 2 }, { mtimeMs: 1 }, h.current); // CHANGE
+    const notice = h.ui.statusContainer.querySelector('[data-action="statusFunction"] button'); assert.ok(notice); assert.match(notice.textContent, /rebuilt from verified project records/); // CHANGE
+    h.calls.length = 0; // CHANGE: initialization may apply the accepted baseline; activation must not perform any subsequent content mutation.
+    return { ...h, before, notice }; // CHANGE
+} // CHANGE
+
+for (const activation of ['click', 'Enter', ' ']) test('recovery notice opens collaboration through ' + activation + ' without editing the document', { timeout: 5000 }, async t => { // CHANGE
+    const h = await recoveryNoticeHarness(t); // CHANGE
+    if (activation === 'click') h.notice.click(); else { // CHANGE
+        h.notice.focus(); const event = new h.window.KeyboardEvent('keydown', { key: activation, bubbles: true, cancelable: true }); h.notice.dispatchEvent(event); assert.equal(event.defaultPrevented, true); // CHANGE
+    } // CHANGE
+    await settle(); assert.ok(h.window.document.querySelector('[aria-label="Garden project collaboration"]')); // CHANGE
+    assert.deepEqual({ xml: h.ui.getFileData(), data: h.current.data, modified: h.current.modified, saves: h.originalSaves(), selection: h.graph.getSelectionCells() }, h.before); assert.equal(h.graph.getSelectionCells(), h.before.selection); assert.deepEqual(h.ui.editor.undoManager.history, ['retained edit']); // CHANGE
+    assert.equal(h.calls.some(call => call.nativeReload || call.collaboration?.kind === 'save' || call.apply), false); // CHANGE
+}); // CHANGE
+
+for (const change of ['document', 'author']) { // CHANGE
+    test('recovery notice rejects a stale ' + change + ' before activation', { timeout: 5000 }, async t => { // CHANGE
+        const h = await recoveryNoticeHarness(t); let reads = 0; h.bridge.getStatus = async () => { reads++; return { canvases: [h.state] }; }; // CHANGE
+        if (change === 'document') h.ui.getCurrentFile = () => ({ ...h.current }); else h.users.getCurrentUser = () => ({ id: 'bob' }); // CHANGE
+        h.notice.click(); await settle(); assert.equal(reads, 0); assert.equal(h.window.document.querySelector('[aria-label="Garden project collaboration"]'), null); // CHANGE
+    }); // CHANGE
+    test('recovery notice rejects a stale ' + change + ' during refresh', { timeout: 5000 }, async t => { // CHANGE
+        const h = await recoveryNoticeHarness(t); let release; h.bridge.getStatus = () => new Promise(resolve => { release = () => resolve({ canvases: [h.state] }); }); // CHANGE
+        h.notice.click(); await settle(); assert.equal(typeof release, 'function'); // CHANGE
+        if (change === 'document') h.ui.getCurrentFile = () => ({ ...h.current }); else h.users.getCurrentUser = () => ({ id: 'bob' }); // CHANGE
+        release(); await settle(); assert.equal(h.window.document.querySelector('[aria-label="Garden project collaboration"]'), null); // CHANGE
+    }); // CHANGE
+} // CHANGE
 
 /** Context invalidation must cancel old waiters even before the initial status request answers. */ // NEW
 test('a document switch cancels readiness and drops its delayed watcher event', async t => { // NEW

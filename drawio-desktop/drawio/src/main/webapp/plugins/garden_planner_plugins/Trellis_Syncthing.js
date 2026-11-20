@@ -41,12 +41,12 @@ Draw.loadPlugin(function (ui) {
     if (ui.setStatusText && ui.statusContainer) { // NEW: trusted UI callbacks receive real controls after document HTML sanitization.
         const renderStatus = ui.setStatusText; // NEW
         ui.setStatusText = function () { // NEW
-            const result = renderStatus.apply(this, arguments), current = file(), generation = contextGeneration; // NEW
+            const result = renderStatus.apply(this, arguments), current = file(), generation = contextGeneration, actor = context().userId; // CHANGE: old status controls belong to the original author as well as the document.
             const message = ui.statusContainer.textContent, syncMessage = window.mxResources?.get?.('fileChangedSync'); // NEW
             const callback = ui.editor.statusFunction || (current && syncMessage && message.includes(syncMessage) ? () => ui.synchronizeCurrentFile?.(false) : null); // NEW
             if (typeof callback === 'function' && message) { // NEW
                 const container = document.createElement('div'), control = document.createElement('button'); container.className = 'geStatusAlert'; container.dataset.action = 'statusFunction'; control.type = 'button'; control.textContent = message; // NEW
-                control.addEventListener('click', event => { event.stopPropagation(); if (file() === current && generation === contextGeneration) callback(); }); // NEW
+                control.addEventListener('click', event => { event.stopPropagation(); if (file() === current && generation === contextGeneration && context().userId === actor) callback(); }); // CHANGE
                 control.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); control.click(); } }); // NEW
                 container.appendChild(control); ui.statusContainer.replaceChildren(container); // NEW: no document markup or sanitizer exemption is introduced.
             } // NEW
@@ -827,7 +827,10 @@ Draw.loadPlugin(function (ui) {
         button('Check approval', check, panel, 'neutral'); // NEW
     } // NEW
     async function showSharingDialog() { // CHANGE
-        await refresh(); const panel = showDialog('Garden project collaboration'); // CHANGE: project terminology.
+        const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE: an asynchronous refresh must not mount another project or author's dialog.
+        await refresh(); // CHANGE
+        if (file() !== current || contextGeneration !== generation || context().userId !== actor) return; // CHANGE
+        const panel = showDialog('Garden project collaboration'); // CHANGE: project terminology.
         panel.dataset.quickstartSurface = 'share'; panel.dataset.quickstartSession = 'sync'; // NEW
         panel.querySelector('[data-activity-close]').setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
         panel.__activityContext = { file: file(), generation: contextGeneration, actor: context().userId, shareId: info?.shareId }; // CHANGE: reuse the existing guarded save/review action lifecycle.
@@ -1076,7 +1079,7 @@ Draw.loadPlugin(function (ui) {
                 if (result.projection) { // CHANGE: background refresh may discover the external write before a stat notification arrives.
                     if (observedStat) current.stat = observedStat; // CHANGE
                     if (result.projection.externalRecoveryPath) { // NEW
-                        status('The saved garden was rebuilt from verified project records.'); // CHANGE // CHANGE: the trusted status renderer supplies its accessible control.
+                        status('The saved garden was rebuilt from verified project records.', () => showSharingDialog().catch(error => status(error.message))); // CHANGE: reuse the guarded, keyboard-accessible trusted status control.
                     } else if (observedStat && current.inConflictState && !current.__trellisConflict) { // CHANGE
                         current.inConflictState = false; // NEW
                         const message = window.mxResources?.get?.('fileChangedSync'); // NEW

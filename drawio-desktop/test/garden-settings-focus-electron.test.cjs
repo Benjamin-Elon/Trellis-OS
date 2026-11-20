@@ -10,4 +10,5 @@ test('garden creation settings retain native input through companion initializat
     assert.equal(result.error, undefined, diagnostics); // CHANGE
     assert.equal(result.status, 0, diagnostics); // CHANGE
     assert.match(result.stdout, /GARDEN_SETTINGS_FOCUS:passed/); // NEW
+    assert.match(result.stdout, /GARDEN_SETTINGS_CLEANUP: \{"code":0,"ownedChildrenAlive":0\}/); // CHANGE: successful assertions must also finish normal owned-resource cleanup.
 }); // NEW

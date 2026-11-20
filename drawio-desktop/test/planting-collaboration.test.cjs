@@ -81,8 +81,11 @@ test('page identity and independent objects survive planting activity aggregatio
     h.observe({ presence: [{ userId: 'bob', name: 'Bob', deviceId: 'peer', sessionId: 'remote', targets: [h.key(h.circles[0]), h.key(tool), otherKey, missingKey] }] }); // CHANGE
     assert.deepEqual(h.badges().map(badge => badge.key).sort(), [h.key(h.group), h.key(tool)].sort()); // CHANGE
     h.bridge.listRequests = async () => ({ members: [], requests: [] }); await h.w.Trellis.sharing.showSharingDialog(); await h.settle(); // CHANGE
-    const descriptions = [...h.w.document.querySelectorAll('[data-activity-description]')].map(node => node.textContent); // CHANGE
-    assert.ok(descriptions.some(text => /other page/.test(text) || /circle-0/.test(text)), 'unavailable page activity remains in the overview'); // CHANGE
+    assert.equal(h.w.document.querySelectorAll('[data-activity-description]').length, 0, 'the project overview omits object-level notices'); // CHANGE
+    [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); // CHANGE
+    h.w.document.querySelector('[data-object-key]').click(); await h.settle(); // CHANGE
+    assert.ok([...h.w.document.querySelectorAll('[data-activity-description]')].some(node => /Bob is viewing/.test(node.textContent)), 'current-page object details retain viewing notices'); // CHANGE
+    assert.deepEqual(h.badges().map(badge => badge.key).sort(), [h.key(h.group), h.key(tool)].sort(), 'other-page IDs never acquire current-page badges'); // CHANGE
 }); // CHANGE
 
 test('live preview redraws and cancellation produce no pending work or holds; release claims the group normally', async t => { // CHANGE

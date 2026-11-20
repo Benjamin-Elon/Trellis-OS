@@ -56,13 +56,13 @@ test('a rejected exact-cell write reports the garden and rolls back', t => { // 
 test('failed rollback blocks later captures and freezes its recoverable editor', async t => { // CHANGE
     const h = fixture(t); let frozen = false; const refresh = h.graph.refresh; h.graph.refresh = () => { throw new Error('renderer broken'); }; // CHANGE
     assert.throws(() => h.context.apply({ cells: [h.cell], editor: { freeze() { frozen = true; } }, finalize() { throw new Error('finalize'); } }, () => h.write(h.cell, 'draft')), /finalize/); // CHANGE
-    assert.equal(frozen, true); await assert.rejects(h.context.whenSettled(), /Saving is blocked/); assert.throws(h.context.assertCapturable, /Saving is blocked/); h.graph.refresh = refresh; // CHANGE
+    assert.equal(frozen, true); let quarantine; await assert.rejects(h.context.whenSettled(), error => { quarantine = error; return error.cause?.message === 'renderer broken'; }); assert.throws(h.context.assertCapturable, error => error === quarantine); h.graph.refresh = refresh; // CHANGE: both capture paths must retain the same rollback failure, independently of wording.
 }); // CHANGE
 test('document replacement clears quarantine only after successful normal loading', async t => { // CHANGE
     const h = fixture(t), refresh = h.graph.refresh; h.graph.refresh = () => { throw new Error('broken rendering'); }; // CHANGE
     assert.throws(() => h.context.apply({ cells: [h.cell], finalize() { throw new Error('failed apply'); } }, () => h.write(h.cell, 'provisional')), /failed apply/); h.graph.refresh = refresh; // CHANGE
     await assert.rejects(h.context.replaceDocument(async () => { h.ui.editor.fireEvent(new h.window.mxEventObject('fileLoaded')); throw new Error('loading failed'); }), /loading failed/); // CHANGE
-    await assert.rejects(h.context.whenSettled(), /Saving is blocked/); // CHANGE
+    await assert.rejects(h.context.whenSettled(), error => error.cause?.message === 'broken rendering'); assert.throws(h.context.assertCapturable); // CHANGE: a failed replacement must retain quarantine.
     await h.context.replaceDocument(async () => { h.ui.editor.fireEvent(new h.window.mxEventObject('fileLoaded')); }); await h.context.whenSettled(); assert.doesNotThrow(h.context.assertCapturable); // CHANGE
 }); // CHANGE
 test('default retries repeat only failed writes and never the canvas application', async t => { // CHANGE

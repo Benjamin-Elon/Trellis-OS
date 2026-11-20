@@ -314,7 +314,7 @@ test('weekly coverage details show fulfillment without changing graph selection 
     assert.equal(details.hidden, false);
     const close = Array.from(details.querySelectorAll('button')).find(node => node.textContent === 'Close details'); // CHANGE
     assert.equal(close.getAttribute('data-trellis-button-variant'), 'close'); assert.equal(close.style.borderColor, 'rgb(185, 28, 28)'); // CHANGE
-    assert.equal(close.style.background, 'rgb(255, 255, 255)'); // CHANGE: standalone details use an outlined dismissal.
+    assert.equal(close.style.background, 'rgb(255, 255, 255)'); // CHANGE: the standalone fallback remains outlined until the shared theme is installed below.
     for (const metric of ['Demand: 10.00 kg', 'Covered before: 3.00 kg', 'With proposed planting: 8.00 kg', 'Added coverage: 5.00 kg', 'Remaining shortfall: 2.00 kg']) assert.ok(details.textContent.includes(metric));
     assert.deepEqual(harness.getSelected(), selection);
     week.dispatchEvent(new harness.document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -324,7 +324,7 @@ test('weekly coverage details show fulfillment without changing graph selection 
     vm.runInNewContext(sharedSource.slice(0, sharedSource.indexOf('Draw.loadPlugin')), { window: harness.document.defaultView, document: harness.document }); // CHANGE
     week.click(); // CHANGE: repeat the real details interaction with the shared contract installed.
     const sharedClose = Array.from(details.querySelectorAll('button')).find(node => node.textContent === 'Close details'); // CHANGE
-    assert.ok(sharedClose.classList.contains('trellis-button-close')); assert.equal(sharedClose.style.background, 'rgb(255, 255, 255)'); // CHANGE
+    assert.ok(sharedClose.classList.contains('trellis-button-close')); assert.match(sharedClose.style.background, /var\(--trellis-button-background,/); // CHANGE
     sharedClose.click(); assert.equal(details.hidden, true); assert.equal(harness.document.activeElement, week); // CHANGE
     assert.deepEqual(harness.getSelected(), selection); // CHANGE: styling preserves selection and focus return.
 });

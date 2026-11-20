@@ -382,8 +382,16 @@ test('starter completion survives later empty saves and verifies the registered 
 /** Project retirement uses the real managed service and signed catalog. */ // NEW
 test('Trash removes the row, cancels invitations, restores the same project, and supports a second deletion', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Retain me' }); // NEW
-    const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
-    parsed.store.invites.push({ id: 'pending', status: 'pending', pendingUserId: 'invited', expiresAt: Date.now() + 86400000 }); // NEW
+    let parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); // CHANGE
+    const metadata = parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node, document = metadata.ownerDocument; // CHANGE
+    const garden = document.createElement('object'), model = document.createElement('mxCell'); // CHANGE: publish an existing invitation scope before proposing its roster/grant changes.
+    garden.setAttribute('id', 'invitation-garden'); garden.setAttribute('garden_module', '1'); garden.setAttribute('trellis_owner_user_id', created.entry.workerId); // CHANGE
+    model.setAttribute('vertex', '1'); model.setAttribute('parent', metadata.getAttribute('id')); garden.appendChild(model); metadata.parentNode.appendChild(garden); // CHANGE
+    await saveProject(f, created, parsed.document.serialize()); parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); // CHANGE
+    const invite = { id: 'pending', status: 'pending', pendingUserId: 'invited', email: 'invited@example.test', createdBy: created.entry.workerId, createdAt: Date.now(), expiresAt: Date.now() + 86400000, scopeCellIds: ['invitation-garden'], preset: 'visitor', capabilities: [], codeSalt: 'fixture-salt', codeHash: 'f'.repeat(64) }; // CHANGE
+    parsed.store.invites.push(invite); parsed.store.pendingUsers.push({ id: invite.pendingUserId, email: invite.email, invitedBy: invite.createdBy, invitedAt: invite.createdAt, disabled: false }); // CHANGE
+    parsed.cells.find(cell => cell.id === 'invitation-garden').node.setAttribute('trellis_access_grants_json', JSON.stringify([{ userId: invite.pendingUserId, subjectType: 'user', preset: invite.preset, capabilities: [] }, { userId: created.entry.workerId, subjectType: 'user', preset: 'coordinator' }])); // CHANGE
+    parsed.cells.find(cell => cell.id === 'invitation-garden').node.setAttribute('trellis_access_user_ids_json', JSON.stringify([invite.pendingUserId, created.entry.workerId])); // CHANGE: old direct-access mirrors must not retain the revoked pending account either.
     for (const cell of parsed.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); // NEW
     await saveProject(f, created, parsed.document.serialize()); // NEW
     await assert.rejects(f.library.trash({ diagramId: created.entry.diagramId }), /Confirm/); // NEW
@@ -395,6 +403,8 @@ test('Trash removes the row, cancels invitations, restores the same project, and
     await f.library.restore({ diagramId: created.entry.diagramId, trashId: trash[0].trashId }); // NEW
     assert.equal((await f.library.list()).gardens[0].diagramId, created.entry.diagramId); // NEW
     assert.equal(inspectDiagram(await fs.readFile(created.path, 'utf8')).store.invites[0].status, 'revoked'); // NEW
+    const restored = inspectDiagram(await fs.readFile(created.path, 'utf8')); assert.equal(restored.store.pendingUsers.length, 0); assert.deepEqual(JSON.parse(restored.cells.find(cell => cell.id === 'invitation-garden').node.getAttribute('trellis_access_grants_json')), [{ userId: created.entry.workerId, subjectType: 'user', preset: 'coordinator' }]); // CHANGE: restoration retains the accepted revocation and unrelated access.
+    assert.deepEqual(JSON.parse(restored.cells.find(cell => cell.id === 'invitation-garden').node.getAttribute('trellis_access_user_ids_json')), [created.entry.workerId]); // CHANGE
     await f.library.trash({ diagramId: created.entry.diagramId, confirm: true }); // NEW
     await assert.rejects(fs.access(created.path)); assert.equal((await f.library.listTrash()).gardens.length, 1); // NEW
 }); // NEW

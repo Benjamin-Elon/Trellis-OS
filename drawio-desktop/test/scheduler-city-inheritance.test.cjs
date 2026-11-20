@@ -276,7 +276,7 @@ for (const returnToTasks of [false, true]) test(`a delayed lifecycle-link previe
     marker.click(); await waitFor(() => release); // CHANGE
     assert.equal(f.getDialog().querySelector('.usl-scheduler-tab[data-active="true"]').textContent, 'Tasks'); // CHANGE
     const tasks = f.getDialog().querySelector('.usl-scheduler-body').firstChild; action(f, 'Schedule').click(); // CHANGE
-    let instructions = null; // CHANGE
+    let instructions = tasks.querySelector('[aria-label="Task instructions"]'); const retainedInstructions = instructions?.value; // CHANGE: navigation retains an editor that already existed before the query was released.
     if (returnToTasks) { // CHANGE
         action(f, 'Tasks').click(); action(f, 'Add Task').click(); // CHANGE
         await waitFor(() => tasks.querySelector('[aria-label="Task instructions"]')); // CHANGE
@@ -285,7 +285,7 @@ for (const returnToTasks of [false, true]) test(`a delayed lifecycle-link previe
     release(); await new Promise(resolve => setImmediate(resolve)); // CHANGE: complete the older promise chain before inspecting the retained editor.
     assert.equal(f.getDialog().querySelector('.usl-scheduler-tab[data-active="true"]').textContent, returnToTasks ? 'Tasks' : 'Schedule'); // CHANGE
     assert.equal(tasks.querySelector('[aria-label="Task instructions"]'), instructions); // CHANGE
-    if (instructions) assert.equal(instructions.value, 'Keep the newer task editor'); // CHANGE
+    if (instructions) assert.equal(instructions.value, returnToTasks ? 'Keep the newer task editor' : retainedInstructions); // CHANGE
     assert.deepEqual(tracking.calls, { decisions: 0, checkpoints: 0, releases: 0 }); // CHANGE
 }); // CHANGE
 

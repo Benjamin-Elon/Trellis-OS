@@ -87,6 +87,18 @@ export function createProjectTransport(context) { // NEW
             const pending = (state.store.invites || []).filter(i => i.status === 'pending'); // NEW
             if (pending.length) { // NEW
                 for (const invite of pending) invite.status = 'revoked'; // NEW
+                const recipients = new Set(pending.map(invite => invite.pendingUserId)); // CHANGE: revocation is one roster/grant transition, matching the existing Users workflow.
+                state.store.pendingUsers = (state.store.pendingUsers || []).filter(user => !recipients.has(user.id)); // CHANGE
+                for (const { node } of state.cells) { // CHANGE: remove only the revoked recipients' personal grants; team and unrelated grants survive.
+                    if (node.hasAttribute('trellis_access_grants_json')) { // CHANGE
+                        const grants = JSON.parse(node.getAttribute('trellis_access_grants_json')), retained = grants.filter(grant => grant.subjectType === 'team' || !recipients.has(grant.userId)); // CHANGE
+                        if (retained.length !== grants.length) node.setAttribute('trellis_access_grants_json', JSON.stringify(retained)); // CHANGE
+                    } // CHANGE
+                    if (node.hasAttribute('trellis_access_user_ids_json')) { // CHANGE
+                        const users = JSON.parse(node.getAttribute('trellis_access_user_ids_json')), retained = users.filter(id => !recipients.has(id)); // CHANGE
+                        if (retained.length !== users.length) node.setAttribute('trellis_access_user_ids_json', JSON.stringify(retained)); // CHANGE
+                    } // CHANGE
+                } // CHANGE
                 if (canvas.localRemoved) { // NEW
                     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // NEW
                     await writeAtomic(filename, state.document.serialize()); // NEW

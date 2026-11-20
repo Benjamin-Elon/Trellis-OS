@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm'); // CHANGE
 
 const {
     loadSchedulerHooks,
@@ -2004,11 +2005,14 @@ test('scheduler year selector owns visible date bounds and clamping', () => {
 });
 
 test('today timeline boundary is blue while latest harvest remains neutral', () => {
-    assert.match(schedulerSource, /function appendVerticalTimelineBoundary\(\{ percent, label, tooltip, dataAttr, lineColor = '#64748b', labelColor = '#64748b' \}\)/);
-    assert.match(schedulerSource, /label: 'Today'[\s\S]*tooltip: `Today: \$\{model\.todayISO\}`[\s\S]*dataAttr: 'data-usl-today-marker'[\s\S]*lineColor: '#2563eb'[\s\S]*labelColor: '#1d4ed8'/);
-    assert.match(schedulerSource, /label: model\.latestHarvestBoundary\.label[\s\S]*tooltip: model\.latestHarvestBoundary\.tooltip[\s\S]*dataAttr: 'data-usl-latest-harvest-marker'/);
-    assert.match(schedulerSource, /boundary\.style\.borderLeft = '1px dashed ' \+ lineColor;/);
-    assert.match(schedulerSource, /labelEl\.textContent = label;/);
+    const start = schedulerSource.indexOf('        function renderLifecycleTimelineTrack('), end = schedulerSource.indexOf('        function renderLifecycleTimelineAxis(', start); // CHANGE: exercise the production track and label-position helper without exposing a new application API.
+    const context = vm.createContext({ document: hooks.__testWindow.document, setTooltip(node, text) { node.setAttribute('data-test-tooltip', text); } }); // CHANGE
+    vm.runInContext(schedulerSource.slice(start, end), context); // CHANGE
+    const track = context.renderLifecycleTimelineTrack({ bands: [], visibleMilestones: [], todayPercent: 20, todayISO: '2026-05-01', latestHarvestBoundary: { percent: 80, label: 'Latest harvest', tooltip: 'Last harvest: 2026-10-01' } }, { status: 'feasible' }); // CHANGE
+    const today = track.querySelector('[data-usl-today-marker]'), latest = track.querySelector('[data-usl-latest-harvest-marker]'); // CHANGE
+    assert.equal(today.style.left, '20%'); assert.equal(today.style.borderLeftStyle, 'dashed'); assert.equal(today.style.borderLeftColor, 'rgb(37, 99, 235)'); assert.equal(today.nextSibling.textContent, 'Today'); // CHANGE
+    assert.match(today.nextSibling.style.color, /var\(--trellis-blue,/); assert.equal(today.getAttribute('data-test-tooltip'), 'Today: 2026-05-01'); // CHANGE
+    assert.equal(latest.style.left, '80%'); assert.equal(latest.nextSibling.textContent, 'Latest harvest'); assert.match(latest.nextSibling.style.color, /var\(--trellis-surface-muted,/); assert.equal(latest.getAttribute('data-test-tooltip'), 'Last harvest: 2026-10-01'); // CHANGE
 });
 
 test('schedule summary keeps non-warning feasibility as plain text', () => {

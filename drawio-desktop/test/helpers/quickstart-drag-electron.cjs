@@ -300,7 +300,7 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
 } // NEW
 
 app.whenReady().then(async () => { // NEW
-    const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
+    const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: process.argv.includes('--field-groups') } }); // CHANGE: this hidden field fixture needs a live frame clock for native input at both viewport sizes.
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Quickstart renderer: ' + event.message); }); // NEW: expose failures in the real workspace plugins.
     const run = expression => win.webContents.executeJavaScript('try {\n' + expression + '\n} catch(error) { console.error(error.stack); throw error; }'); // CHANGE: preserve renderer diagnostics for native regression failures.
     const settle = () => run('new Promise(resolve=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)),50))'); // NEW

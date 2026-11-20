@@ -1,11 +1,12 @@
 /** Exercise the actual desktop acquisition functions without a profile or native windows. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), { parse } = require('@babel/parser'); // NEW
+let isInvitationFile; test.before(async () => { ({ isInvitationFile } = await import('../src/main/trellis-garden-join-service.js')); }); // CHANGE: use the real filename classifier in the extracted desktop functions.
 
 function fixture() { // NEW
     const source = fs.readFileSync(path.join(__dirname, '../src/main/electron.js'), 'utf8'), ast = parse(source, { sourceType: 'module' }); // NEW
     const windows = [], loads = new Map(), sent = [], state = { created: 0, acceptsWindows: true }; // NEW
-    const context = vm.createContext({ windowsRegistry: windows, readyEditorWindows: new WeakSet(), busyEditorWindows: new WeakSet(), lifecycle: state, dialogOpen: false, canNotifyWindow: win => !win.crashed, bindWindowLoad: (win, action) => loads.set(win, action) }); // NEW
+    const context = vm.createContext({ isInvitationFile, windowsRegistry: windows, readyEditorWindows: new WeakSet(), busyEditorWindows: new WeakSet(), lifecycle: state, dialogOpen: false, canNotifyWindow: win => !win.crashed, bindWindowLoad: (win, action) => loads.set(win, action) }); // CHANGE
     for (const name of ['reportEditorBusy', 'requestEditorOpen']) { const node = ast.program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === name); assert.ok(node); vm.runInContext(source.slice(node.start, node.end), context); } // NEW
     context.createWindow = () => { // NEW
         state.created++; const win = { destroyed: false, minimized: true, shown: 0, focused: 0, isDestroyed() { return this.destroyed; }, isMinimized() { return this.minimized; }, restore() { this.minimized = false; }, show() { this.shown++; }, focus() { this.focused++; }, webContents: { send: (channel, value) => sent.push({ channel, value }) } }; windows.push(win); return win; // NEW

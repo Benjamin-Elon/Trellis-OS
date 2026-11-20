@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require('node:vm'); // CHANGE
 
 const PLUGIN_PATH = path.join(
     __dirname,
@@ -99,7 +100,9 @@ test("spacing editor preserves active-window preview and reserved revert gating"
     assert.match(editorSource, /state\.revert\.style\.visibility = showRevert \? 'visible' : 'hidden';/);
     assert.match(editorSource, /state\.revert\.style\.pointerEvents = showRevert \? 'auto' : 'none';/);
     assert.doesNotMatch(editorSource, /reset\.style\.display = 'none'|state\.reset\.style\.display/); // CHANGE: row actions must not remove a grid slot.
-    assert.match(editorSource, /status\.textContent = validation\.ok \? idleStatus : validation\.errors\.join\(' '\);/);
+    const feedback = vm.createContext({ status: { style: {} } }); vm.runInContext(sourceBetween(editorSource, 'function setStatus(', "setStatus(idleStatus,"), feedback); // CHANGE
+    feedback.setStatus('Only active-window rows preview and apply.', 'warning'); assert.match(feedback.status.textContent, /Only active-window/); assert.match(feedback.status.style.color, /var\(--trellis-warning,/); // CHANGE
+    feedback.setStatus('Spacing must be positive.', 'error'); assert.equal(feedback.status.textContent, 'Spacing must be positive.'); assert.match(feedback.status.style.color, /var\(--trellis-red,/); // CHANGE: feedback switches meaning without depending on an inline assignment's spelling.
     assert.match(editorSource, /const bedScopedPreview = context && context\.scope === 'bed' && draft\.some\(row => row\.bedId\);/); // CHANGE: rotated beds preview as a full bed unit at their current angle.
     assert.match(editorSource, /previewOnly: includeBedContext && !isChanged/); // CHANGE: unchanged bed rows are drawn without becoming apply targets.
     assert.match(editorSource, /previewBedContext: includeBedContext/); // CHANGE: bed-scoped spacing includes context without overriding rotation.
@@ -121,7 +124,10 @@ test("spacing preview renders DOM-only draft planting group copies", () => {
     assert.match(previewSource, /setSpacingPreviewSelectionChromeVisible\(cell, false\);/);
     assert.match(previewSource, /setSpacingPreviewSelectionChromeVisible\(cell, true\)/);
     assert.match(source, /border: '2px solid ' \+/); // CHANGE
-    assert.match(source, /background: 'rgba\(255,255,255,0\.72\)'/); // CHANGE
+    const dots = [], host = { appendChild(node) { dots.push(node); } }, drawing = vm.createContext({ document: { createElement: () => ({ style: {} }) }, modelRectToViewRect: rect => ({ ...rect, scale: 2 }) }); // CHANGE
+    vm.runInContext(sourceBetween(source, 'function appendCircle(', "        /** Removes only this owner's DOM."), drawing); // CHANGE
+    for (const tone of ['normal', 'warning']) drawing.appendCircle(host, { x: 20, y: 30, r: 3, label: 'L' }, tone); // CHANGE
+    assert.equal(dots[0].className, 'manual-link-spacing-preview-plant'); assert.equal(dots[0].textContent, 'L'); assert.equal(dots[0].style.width, '12px'); assert.equal(dots[0].style.pointerEvents, 'none'); assert.match(dots[0].style.background, /var\(--trellis-surface-base,/); assert.notEqual(dots[0].style.border, dots[1].style.border); // CHANGE: draft circles remain noninteractive and warnings stay distinct while fill follows the theme.
     assert.match(source, /circle\.textContent = dot\.label \|\| '';/);
     assert.match(source, /pointerEvents: 'none'/); // CHANGE
     assert.match(source, /pointerEvents: 'none'/); // CHANGE

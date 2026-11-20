@@ -36,7 +36,11 @@ function cleanup(code) { // NEW
         if (controlServer) { controlServer.closeAllConnections(); await new Promise(resolve => controlServer.close(resolve)); controlServer = null; } // NEW
         // Only this isolated fixture's documents are approved for discard during cleanup. // NEW
         const confirm = dialog.showMessageBoxSync; dialog.showMessageBoxSync = (...args) => args.at(-1)?.title === 'Confirm' ? 1 : confirm(...args); // NEW
-        dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for these test-owned sample documents.
+        dialog.showMessageBox = async (...args) => { // CHANGE: unsaved-garden dialogs use Cancel at index zero; choose the intended disposable-profile cleanup by label.
+            const options = args.at(-1), response = options?.buttons?.findIndex(label => label === 'Discard Changes' || label === 'Quit anyway'); // CHANGE
+            if (!(response >= 0)) throw new Error('Unexpected production cleanup dialog: ' + JSON.stringify(options)); // CHANGE
+            return { response }; // CHANGE
+        }; // CHANGE
         app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); console.log('PRODUCTION_CLEANUP:', JSON.stringify({ code, ownedChildrenAlive: [...ownedChildren].filter(child => child.exitCode == null && child.signalCode == null).length })); app.exit(ownedChildren.size ? 1 : code); }); // NEW: resources have stopped before preserving the test result's exit code.
         app.quit(); // NEW
     })(); // NEW
@@ -355,6 +359,7 @@ async function preparePhysicalDesktop(seed = true) { // CHANGE
 } // NEW
 run().catch(async error => { // CHANGE: preserve public fixture pixels and vector data before the shared owned-resource cleanup.
     console.error(error); // CHANGE
+    try { const opening = await Promise.race([window?.webContents.executeJavaScript('({cover:document.querySelector(".trellis-garden-loading")?.textContent.slice(0,1000),dialog:smokeUi.dialog?.container.textContent.slice(0,1000),creating:!!smokeUi.__trellisGardenHome?.creating,opening:!!smokeUi.__trellisGardenOpening,starter:!!smokeUi.getCurrentFile()?.__trellisStarterSetup,moduleCount:Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.("garden_module")==="1").length})'), new Promise(resolve => setTimeout(resolve, 2000))]); console.error('PRODUCTION_OPENING_STATE:', JSON.stringify(opening)); } catch (_) {} // CHANGE: identify a blocked opening without logging document contents or credentials.
     try { const state = await Promise.race([window?.webContents.executeJavaScript('({rejected:window.smokeRejected,status:smokeUi.editor.status,modified:smokeUi.getCurrentFile()?.isModified(),saving:smokeUi.getCurrentFile()?.savingFile,editable:smokeUi.getCurrentFile()?.isEditable?.(),loggedIn:Trellis.users?.isLoggedIn(),liveTaskNote:smokeUi.editor.graph.model.getCell(window.smokeTaskId)?.getAttribute("card_note"),projectPath:smokeUi.getCurrentFile()?.fileObject?.path,projectStatus:smokeUi.__trellisGardenHome?.projectsStatus?.textContent,creationError:document.querySelector(".trellis-home-open")?.textContent,diagnostics:TrellisContentPolicy?.diagnostics()})'), new Promise(resolve => setTimeout(resolve, 2000))]); console.error('PRODUCTION_FAILURE_STATE:', JSON.stringify(state)); } catch (_) {} // CHANGE: operation diagnostics omit credentials and user document content.
     try { const preview = await Promise.race([window?.webContents.executeJavaScript('({svg:window.smokePreviewSvg,png:window.smokePreviewPng})'), new Promise(resolve => setTimeout(resolve, 2000))]); if (preview?.svg) fs.writeFileSync(path.join(output, 'failed-preview.svg'), preview.svg); if (preview?.png) fs.writeFileSync(path.join(output, 'failed-preview.png'), Buffer.from(preview.png.split(',')[1], 'base64')); } catch (_) {} // CHANGE
     if (diagnosticMode) { clearTimeout(timeout); setTimeout(() => { void cleanup(1); }, 180000).unref(); } else void cleanup(1); // CHANGE

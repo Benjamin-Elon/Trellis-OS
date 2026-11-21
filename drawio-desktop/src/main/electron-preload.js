@@ -201,7 +201,7 @@ function sharingRequest(method, payload = {}) { // NEW
 }
 /** Fixed identity/library operations reuse the existing request/response transport. */ // NEW
 function identityRequest(action, method, payload = {}) { // NEW
-	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, message => reject(new Error(message || 'Trellis request failed'))));
+	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), action === 'trellisExchange' && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve the trusted Exchange delivery classification across IPC.
 }
 contextBridge.exposeInMainWorld('trellisApiKeys', { // NEW: deliberately no read/export method.
     status: () => identityRequest('trellisApiKeys', 'status'),
@@ -305,13 +305,28 @@ contextBridge.exposeInMainWorld('trellisInventories', { // NEW
     list: () => identityRequest('trellisInventories', 'list'), // NEW
     read: payload => identityRequest('trellisInventories', 'read', payload), // NEW
     saveSeeds: payload => identityRequest('trellisInventories', 'saveSeeds', payload), // NEW
-    saveEquipment: payload => identityRequest('trellisInventories', 'saveEquipment', payload) // NEW
+    saveEquipment: payload => identityRequest('trellisInventories', 'saveEquipment', payload), // CHANGE
+    savePlan: payload => identityRequest('trellisInventories', 'savePlan', payload), // CHANGE: the shared annual plan is private accepted owner state.
+    csaPreview: payload => identityRequest('trellisInventories', 'csaPreview', payload) // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisExchange', { // NEW
-    status: () => identityRequest('trellisExchange', 'status'), // NEW
+    status: payload => identityRequest('trellisExchange', 'status', payload), // CHANGE // NEW
     list: payload => identityRequest('trellisExchange', 'list', payload), // NEW
     command: payload => identityRequest('trellisExchange', 'command', payload), // NEW
-    estimate: payload => identityRequest('trellisExchange', 'estimate', payload) // NEW
+    estimate: payload => identityRequest('trellisExchange', 'estimate', payload), // CHANGE
+    operationStatus: payload => identityRequest('trellisExchange', 'operationStatus', payload), // NEW
+    inbox: payload => identityRequest('trellisExchange', 'inbox', payload), // NEW
+    thread: payload => identityRequest('trellisExchange', 'thread', payload), // NEW
+    markRead: payload => identityRequest('trellisExchange', 'markRead', payload), // NEW
+    csaList: payload => identityRequest('trellisExchange', 'csaList', payload), // NEW
+    csaRead: payload => identityRequest('trellisExchange', 'csaRead', payload), // NEW
+    csaPending: payload => identityRequest('trellisExchange', 'csaPending', payload), // NEW
+    csaRetry: payload => identityRequest('trellisExchange', 'csaRetry', payload), // NEW
+    activityHistory: payload => identityRequest('trellisExchange', 'activityHistory', payload), // NEW
+    ackActivity: payload => identityRequest('trellisExchange', 'ackActivity', payload), // NEW
+    onOpenActivity(listener) { const receive = (_event, agreementId) => listener(agreementId); ipcRenderer.on('trellisExchangeOpenActivity', receive); return () => ipcRenderer.removeListener('trellisExchangeOpenActivity', receive); }, // NEW
+    notifications: payload => identityRequest('trellisExchange', 'notifications', payload), // CHANGE
+    onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisExchangeStatus', receive); return () => ipcRenderer.removeListener('trellisExchangeStatus', receive); } // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisField', { // NEW: packages stay outside generic renderer filesystem access.
 	publishWork: payload => identityRequest('trellisField', 'publishWork', payload),

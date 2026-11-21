@@ -2638,6 +2638,7 @@ test("expired invitation queries are pure and an authorized invitation command c
 /** Use real invitation policy and UI with mocked email, sharing, and clipboard boundaries. */ // NEW
 function inviteDeliveryFixture(t, options = {}) { // NEW
     const h = loadUsersPlugin(), win = h.context.window, users = win.Trellis.users; // NEW
+    h.graph.__trellisSharing = { getInfo: () => ({ managed: true }) }; // NEW: the People & Access action requires a managed-project fixture.
     t.after(() => win.close()); // NEW
     users.enableUsers('Alice', '1234'); // NEW
     h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW

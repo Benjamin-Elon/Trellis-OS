@@ -12,7 +12,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding'); // NEW
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'); // NEW
 app.commandLine.appendSwitch('js-flags', '--expose-gc'); // NEW: release generated fixture intermediates before timing a real decode.
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW: use the repository's stable isolated-test renderer on this Windows host.
-const benchmark = process.argv.includes('--benchmark'); // NEW
+if (process.argv.includes('--benchmark')) throw Error('The 5,000-garden single-project benchmark is retired; use community and shared-save qualification.'); // CHANGE
 const baseline = process.argv.includes('--baseline'); // NEW
 const selector = process.argv.includes('--selector'); // NEW: reuse the real graph/dashboard fixture for the combined garden selector.
 let server; // NEW
@@ -220,15 +220,6 @@ async function scale(run) { // NEW
     console.log('Nearest neighborhoods, overlap, city limits, stable panning and complete saves passed'); // NEW
     await run('graph.view.clear();graph.view.setRendering(' + graphRendering + ');void 0;'); // NEW
     } // NEW
-    if (benchmark) { // NEW
-        const result = await run('benchmarkFixture(5000,' + !baseline + ',' + (process.argv.includes('--profile') ? 5 : 25) + ')'); // NEW
-        result.environment = { timestamp: new Date().toISOString(), platform: process.platform, electron: process.versions.electron, cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem(), plugins: ['Modules_Standalone', 'Garden_Dashboard', 'Vertex_Linking_Standalone'], softwareRendering: true }; // NEW
-        result.rendererMemoryKiB = app.getAppMetrics().filter(metric => metric.type === 'Tab').map(metric => metric.memory); // NEW: retain process working-set evidence alongside JavaScript heap and state counts.
-        const directory = path.resolve(__dirname, '../../.test-artifacts/module-clusters'); // NEW
-        fs.mkdirSync(directory,{recursive:true}); // NEW
-        fs.writeFileSync(path.join(directory,baseline?'baseline.json':'benchmark.json'), JSON.stringify(result,null,2)); // NEW
-        console.log('BENCHMARK:',JSON.stringify({...result,snapshot:result.snapshot&&{...result.snapshot,rendered:result.snapshot.rendered.length}})); // NEW
-    } // NEW
 } // NEW
 
 app.whenReady().then(async()=>{ // NEW
@@ -244,7 +235,10 @@ app.whenReady().then(async()=>{ // NEW
     } // NEW
     finally { // NEW
         if(process.argv.includes('--profile')) { const {profile}=await win.webContents.debugger.sendCommand('Profiler.stop');const directory=path.resolve(__dirname,'../../.test-artifacts/module-clusters');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,baseline?'baseline.cpuprofile':'renderer.cpuprofile'),JSON.stringify(profile)); } // NEW
-        win.destroy();if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));} // NEW
+        if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach(); // CHANGE: release this fixture's debugger before disposing its native document.
+        await win.loadURL('about:blank'); // CHANGE: unload the large offscreen SVG document while JavaScript execution is still allowed.
+        await new Promise(resolve => setImmediate(resolve)); // CHANGE: finish document disposal before destroying the native window.
+        win.destroy();if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));} // CHANGE
     } // NEW
     await new Promise(resolve => setImmediate(resolve)); app.exit(0); // CHANGE: leave the renderer-destruction callback before ending Electron's native execution scope.
 }).catch(error=>{console.error(error.stack||error);app.exit(1);}); // NEW

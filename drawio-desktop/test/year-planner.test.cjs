@@ -119,6 +119,7 @@ function createHarness() {
     });
 
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), "Trellis_Allocation_Core.js"), "utf8"), context); // NEW
+    vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), "Trellis_Planner_Core.js"), "utf8"), context); // NEW
     vm.runInContext(PLUGIN_SOURCE, context, { filename: PLUGIN_PATH });
 
     function addCell(parent, cell) {
@@ -421,9 +422,10 @@ test("PlanSchema rejects reversed demand and effective CSA date ranges", () => {
     assert.ok(codes(csaErrors).includes("csa.component_reversed_dates"));
 });
 
-test("PlanMath excludes reversed demand ranges while retaining explicit valid CSA components", () => {
+test("PlanMath preserves valid component demand in legacy plans with a reversed season range", () => { // CHANGE
     const { api } = createHarness();
     const plan = api.PlanSchema.createEmptyPlan(2026);
+    delete plan.csa.recurrence; // CHANGE: legacy component windows use their own weekly buckets.
     const crop = emptyCrop();
     plan.crops.push(crop);
     addDemand(plan, { qty: 5, from: "2026-07-01", to: "2026-06-01" });

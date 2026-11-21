@@ -356,7 +356,7 @@ test('native user guards permit scoped default saves and enforce current garden 
     assert.equal(h.api.messages(garden).decisions.filter(item => item.kind === 'save-defaults').length, 2);
 }); // CHANGE
 
-test('creation captures the chosen climate, compacts manifests, and templates reset inventory without copying children', async t => {
+test('creation captures climate and verified definitions without copying garden balances or children', async t => { // CHANGE
     const h = fixture(t), source = h.garden('source', 'Source Garden'); await h.initialize(source);
     let base = h.api.read(source), candidate = h.C.putCatalog(base, 'equipment_inventory_json', { version: 1, items: [{ id: 'tractor', name: 'Tractor', status: 'owned', purchaseDate: '2026-01-01' }] });
     const proposal = h.api.submit(source, source, base, candidate); const preview = await h.api.preview(source, proposal.id, proposal.changes.map(item => item.entityId)); h.api.commit(preview);
@@ -365,7 +365,7 @@ test('creation captures the chosen climate, compacts manifests, and templates re
     const target = h.garden('target'), snapshot = h.api.snapshot(source), prepared = await h.api.initialize(target, snapshot); prepared.finalize(source.getAttribute('city_id'));
     h.model.beginUpdate(); try { prepared.apply(); } finally { h.model.endUpdate(); }
     assert.equal(h.model.getChildCount(target), 0); assert.equal(h.model.getParent(bed), source);
-    assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].status, 'wishlist');
+    assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].status, undefined); assert.ok(target.getAttribute('equipment_inventory_json') == null); // CHANGE: definitions carry no equipment ownership; the owner workspace remains separate.
     assert.equal(h.api.catalog(target, 'equipment_inventory_json').items[0].purchaseDate, undefined);
     assert.equal(target.getAttribute('trellis_owner_user_id'), 'owner'); assert.ok(target.getAttribute(h.C.PROPOSALS) == null); // CHANGE
     const store = h.api.read(target); assert.equal(Object.keys(store.manifests).length, 1);
@@ -529,7 +529,7 @@ test('selected future planting updates share the acceptance transaction and task
 test('production equipment defaults capture their dependencies and existing irrigation parts retain saved costs', async t => { // NEW
     const h = fixture(t); for (const name of ['Garden_Equipment.js', 'Garden_Irrigation_Planner.js']) h.load('plugins/garden_planner_plugins/' + name); // NEW
     const garden = h.garden('physical-catalogs'); await h.initialize(garden); const base = h.api.read(garden), equipment = h.api.catalog(garden, 'equipment_inventory_json'); // NEW
-    assert.ok(equipment.items.length); assert.ok(equipment.items.every(item => item.status === 'wishlist')); assert.ok(h.api.catalog(garden, 'equipment_capability_registry_json').items.length); // NEW
+    assert.ok(equipment.items.length); assert.ok(equipment.items.every(item => item.status === undefined)); assert.ok(h.api.catalog(garden, 'equipment_capability_registry_json').items.length); // NEW
     const catalog = h.api.catalog(garden, 'irrigation_catalog_json'), part = catalog.items.find(item => item.category !== 'pipe_tubing' && Number(item.cost || item.unitCost) > 0); assert.ok(part); // NEW
     const component = h.graph.insertVertex(garden, 'saved-part', '', 50, 50, 150, 34, ''); h.attrs(component, { irrigation_component: '1', irrigation_catalog_part_id: part.id, [h.C.PIN]: base.current }); // NEW
     const changed = h.C.clone(catalog); changed.items.find(item => item.id === part.id).cost = 999; changed.items.find(item => item.id === part.id).unitCost = 999; // NEW
@@ -560,7 +560,7 @@ test('equipment recommendations keep accepted consumer pins isolated from privat
     const garden = h.garden('equipment-pins'); await h.initialize(garden); // NEW
     const equipment = h.graph.__trellisEquipment, base = h.api.read(garden), inventory = equipment.readEquipmentInventory(garden); // NEW
     const pruners = inventory.find(item => item.id === 'eq_bypass_pruners'); assert.ok(pruners); // NEW
-    pruners.status = 'owned'; equipment.writeEquipmentInventory(garden, inventory); // NEW
+    pruners.status = 'owned'; h.attrs(garden, { equipment_inventory_json: JSON.stringify({ version: 1, items: inventory }) }); // CHANGE: supply this historical operational fixture explicitly; definition publication cannot create an owned tool.
     const source = h.graph.insertVertex(garden, 'pinned-source', '', 0, 0, 100, 100, ''); // NEW
     h.attrs(source, { tiler_group: '1', plant_id: '1', plant_count: '20', [h.C.PIN]: base.current }); // NEW
     const task = h.graph.insertVertex(garden, 'pinned-task', '', 0, 0, 100, 50, ''); // NEW

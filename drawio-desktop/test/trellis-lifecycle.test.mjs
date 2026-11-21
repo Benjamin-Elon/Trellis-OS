@@ -154,3 +154,20 @@ test('aggregate tray controls reach legacy and identity transports, including lo
     assert.equal(group.listStatus().length, 3); await group.setPaused({ paused: true }); await group.stop(); await group.start(); // NEW
     assert.equal(calls.length, 6); running = false; await assert.rejects(group.start(), /shutting down/); assert.equal(calls.length, 6); // NEW
 }); // NEW
+
+
+/** Failed native shutdown keeps its diagnostic profile available for the campaign report. */ // CHANGE
+test('runtime cleanup retains profiles after forced or unconfirmed owned shutdown', async () => { // CHANGE
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // CHANGE
+    const { cleanupRuntimeServices } = await import('./helpers/runtime-lifecycle.mjs'); // CHANGE
+    for (const result of [{ ok: true, forced: true }, { ok: false, forced: false }]) { // CHANGE
+        const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-cleanup-regression-')); // CHANGE
+        try { // CHANGE
+            await assert.rejects(cleanupRuntimeServices([{ stop: async () => result }], root), /shutdown was forced or unconfirmed/); // CHANGE
+            assert.equal((await fs.stat(root)).isDirectory(), true); // CHANGE
+        } finally { // CHANGE
+            assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-cleanup-regression-')); // CHANGE
+            await fs.rm(root, { recursive: true, force: true }); // CHANGE
+        } // CHANGE
+    } // CHANGE
+}); // CHANGE

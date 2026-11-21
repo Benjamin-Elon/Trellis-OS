@@ -71,6 +71,23 @@ test('collisions and busy editors preserve files and permit retry or choosing an
     let busy = true; const g = await fixture(t, async () => { if (busy) throw new Error('Saving'); return async () => {}; }); // NEW
     await g.engine.reconcile(g.canvas, g.document); assert.equal(g.canvas.filenamePending, true); busy = false; await g.engine.reconcile(g.canvas, g.document); assert.equal(g.canvas.filenamePending, false); // NEW
 }); // NEW
+test('distinct large Windows file IDs cannot turn an unrelated collision into our hard link', async t => { // CHANGE
+    const f = await fixture(t), collision = path.join(f.canvas.folderPath, 'Community Garden - Coordinator.drawio'); // CHANGE
+    await fs.writeFile(collision, 'unrelated'); // CHANGE
+    const original = fs.lstat, identities = new Map(); // CHANGE
+    fs.lstat = async (filename, options) => { // CHANGE: model adjacent exact IDs whose ordinary numeric representations collide.
+        const info = await original(filename, { bigint: true }), key = `${info.dev}:${info.ino}`; // CHANGE
+        if (!identities.has(key)) identities.set(key, 9007199254740992n + BigInt(identities.size)); // CHANGE
+        return Object.assign(Object.create(info), { ino: options?.bigint ? identities.get(key) : Number(identities.get(key)), dev: options?.bigint ? info.dev : Number(info.dev) }); // CHANGE
+    }; // CHANGE
+    try { // CHANGE
+        await f.engine.reconcile(f.canvas, f.document); // CHANGE
+        assert.equal(f.canvas.filenamePending, true); assert.equal(await fs.readFile(collision, 'utf8'), 'unrelated'); assert.equal(await fs.readFile(f.canvas.diagramPath, 'utf8'), f.document); // CHANGE
+        f.canvas.namingSuffix = 'Other'; await f.engine.reconcile(f.canvas, f.document); // CHANGE
+        assert.equal(f.canvas.filename, 'Community Garden - Other.drawio'); assert.equal(await fs.readFile(collision, 'utf8'), 'unrelated'); // CHANGE
+    } finally { fs.lstat = original; } // CHANGE
+}); // CHANGE
+
 test('a locked original rolls back our new link before a subsequent save changes the source', async t => { // NEW
     const f = await fixture(t), source = f.canvas.diagramPath, unlink = fs.unlink; // NEW
     fs.unlink = async filename => { if (filename === source) throw Object.assign(new Error('File is locked'), { code: 'EBUSY' }); return unlink(filename); }; // NEW

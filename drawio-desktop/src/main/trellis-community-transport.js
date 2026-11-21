@@ -3,21 +3,23 @@ import { listBounded, readJson as readBoundedJson, readBounded, LIMITS } from '.
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, makeId, safeId, signRecord, verifyRecord, activeAdmin, hasCanvasAccess, inspectDiagram, activeAccessTeams } from './trellis-share-protocol.js'; // CHANGE
-import { COMMUNITY_VERSION, COMMUNITY_PRESETS, verifyGardenEvidence, evidenceSigner } from './trellis-community-protocol.js'; // CHANGE
+import { COMMUNITY_VERSION, COMMUNITY_PRESETS, verifyGardenEvidence, evidenceSigner, communityHash } from './trellis-community-protocol.js'; // CHANGE
 import { projectName } from './trellis-project-naming.js'; // NEW
 import { cityRecord, projectSummary } from './trellis-project-summary.js'; // NEW
 import { createCommunityCoordinator } from './trellis-community-coordinator.js'; // NEW
 import { verifyCommunityEvidence, verifyCommunityAuthority } from './trellis-community-current-state.js'; // CHANGE
 import { managesCommunityScope as manages } from './trellis-community-access.js'; // CHANGE
-import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // CHANGE
-import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
+import { communityDevices, communityCoordinatorCandidates, coordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
+import { createExchangeVault } from './trellis-exchange-vault.js'; // NEW
+import { exchangeGardenPrincipals } from './trellis-exchange-evidence.js'; // NEW
+import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
 const cryptoProtocol = globalThis.TrellisIdentityProtocol; // NEW
 async function optional(filename) { return readBoundedJson(filename) /* CHANGE */.catch(error => { if (error.code === 'ENOENT') return null; throw error; }); } // NEW
 
 export function createCommunityTransport(context) { // NEW
     const { profile, initialize, writeAtomic, writeImmutable, persist, configureCanvas, publishMembership, collaborationStore, canvasState } = context; // NEW
-    const directoryCoordinator = createCommunityCoordinator({ profile, dataRoot: path.join(context.userDataPath, 'community-data'), deviceId: context.deviceId, keys: context.keys, writeAtomic, writeImmutable, capabilities: context.capabilities, availableDevices: context.availableDevices }); // CHANGE
+    const directoryCoordinator = createCommunityCoordinator({ profile, dataRoot: path.join(context.userDataPath, 'community-data'), deviceId: context.deviceId, keys: context.keys, writeAtomic, writeImmutable, announceFiles: context.announceFiles, capabilities: context.capabilities, availableDevices: context.availableDevices, prepareBackup: context.registerCommunityBackup }); // CHANGE: community membership automatically provisions the project replica. // CHANGE
     const area = canvas => path.join(canvas.folderPath, '.trellis', 'garden-community'); // NEW
     const evidencePath = canvas => path.join(profile, 'community-evidence', safeId(canvas.shareId) + '.json'); // NEW
     let encryptionKeys; // NEW
@@ -45,25 +47,53 @@ export function createCommunityTransport(context) { // NEW
         return signRecord({ schema: COMMUNITY_VERSION, kind: 'community-endpoint', deviceId, publicKey: context.keys().publicKey, exchangeKey: encryptionKeys.publicKey }, context.keys().privateKey); // NEW
     } // NEW
     async function sign(payload) { await initialize(); return signRecord({ ...payload, contractRevision: SYNC_PROTOCOL.contractRevision, authorDeviceId: context.deviceId() }, context.keys().privateKey); } // NEW
-    async function seal(value, recipients, channelId) { // NEW
-        const ownEndpoint = await endpoint(), key = crypto.getRandomValues(new Uint8Array(32)); // NEW
+    /** Main-only live proof. Agreement transport supplies the nonce; source policy and keys never come from renderer input. */ // NEW
+    async function exchangeAuthority(input) { // NEW
+        safeId(input.nonce); await initialize(); const canvas = context.known(input.shareId); // NEW
+        const available = () => { if (!canvas || context.online?.() !== true || canvas.paused || canvas.coordinatorDeviceId !== context.deviceId() || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('The source-garden coordinator is unavailable.'), { code: 'EXCHANGE_OFFLINE' }); }; // NEW
+        available(); const source = await collaborationStore(canvas).exchangeAuthority(input.gardens, input.capabilities), coordinatorEndpoint = await endpoint(); available(); // CHANGE
+        return sign({ schema: 1, kind: 'exchange-authority-response', shareId: canvas.shareId, diagramId: canvas.diagramId, nonce: input.nonce, ...source, coordinatorEndpoint }); // NEW
+    } // NEW
+    async function seal(value, recipients, channelId, contentKey, options = {}) { // CHANGE: anonymous bootstrap wraps reuse the same ECDH/AES-GCM format without publishing recipient identities.
+        if (contentKey !== undefined && (!(contentKey instanceof Uint8Array) || contentKey.length !== 32)) throw new Error('Private content keys must contain thirty-two bytes.'); // NEW
+        if (Object.keys(options).some(key => key !== 'anonymousRecipients') || options.anonymousRecipients !== undefined && typeof options.anonymousRecipients !== 'boolean') throw new Error('Invalid private delivery options.'); // NEW
+        const anonymous = options.anonymousRecipients === true; // NEW
+        if (anonymous && (!Array.isArray(recipients) || recipients.length < 1 || recipients.length > 512)) throw Object.assign(new Error('The anonymous bootstrap recipient set exceeds its delivery limit.'), { code: 'INPUT_LIMIT' }); // NEW
+        const ownEndpoint = await endpoint(), key = contentKey === undefined ? crypto.getRandomValues(new Uint8Array(32)) : Uint8Array.from(contentKey); // CHANGE: never zero caller-owned key material.
         try { // NEW
             const envelopes = []; // NEW
             for (const recipient of recipients) { // NEW
                 if (!verifyRecord(recipient, recipient?.payload?.publicKey) || recipient.payload.kind !== 'community-endpoint') throw new Error('Invalid request encryption endpoint.'); // NEW
                 const exchange = await cryptoProtocol.keyPair('ECDH'), shared = await cryptoProtocol.sharedKey(exchange.privateKey, recipient.payload.exchangeKey); // NEW
-                try { envelopes.push({ deviceId: recipient.payload.deviceId, exchangeKey: exchange.publicKey, envelope: await cryptoProtocol.seal({ key: cryptoProtocol.b64(key) }, shared, channelId) }); } finally { shared.fill(0); } // NEW
+                try { envelopes.push({ ...(!anonymous ? { deviceId: recipient.payload.deviceId } : {}), exchangeKey: exchange.publicKey, envelope: await cryptoProtocol.seal({ key: cryptoProtocol.b64(key) }, shared, channelId) }); } finally { shared.fill(0); } // CHANGE
             } // NEW
-            return signRecord({ schema: COMMUNITY_VERSION, kind: 'private-community-message', id: makeId(), channelId, sender: ownEndpoint, envelopes, body: await cryptoProtocol.seal(value, key, channelId) }, context.keys().privateKey); // NEW
+            return signRecord({ schema: COMMUNITY_VERSION, kind: 'private-community-message', id: makeId(), channelId, sender: ownEndpoint, ...(anonymous ? { anonymous: true } : {}), envelopes, body: await cryptoProtocol.seal(value, key, channelId) }, context.keys().privateKey); // CHANGE
         } finally { key.fill(0); } // NEW
     } // NEW
     async function open(record, channelId) { // NEW
         const ownEndpoint = await endpoint(), p = record?.payload; // NEW
         if (p?.schema !== COMMUNITY_VERSION || p.kind !== 'private-community-message' || p.channelId !== channelId || !verifyRecord(p.sender, p.sender?.payload?.publicKey) || !verifyRecord(record, p.sender.payload.publicKey)) throw new Error('Invalid private request message.'); // NEW
+        if (!Array.isArray(p.envelopes)) throw new Error('Invalid private recipient envelopes.'); // NEW
+        if (p.anonymous === true) return openAnonymous(p, channelId); // NEW
         const envelope = p.envelopes.find(e => e.deviceId === ownEndpoint.payload.deviceId); // NEW
         if (!envelope) return null; // NEW
         const shared = await cryptoProtocol.sharedKey(encryptionKeys.privateKey, envelope.exchangeKey); // NEW
         try { const { key } = await cryptoProtocol.open(envelope.envelope, shared, channelId); const raw = cryptoProtocol.un64(key); try { return await cryptoProtocol.open(p.body, raw, channelId); } finally { raw.fill(0); } } finally { shared.fill(0); } // NEW
+    } // NEW
+    /** Public bootstrap packets reveal only their source coordinator; each approved recipient tries a bounded set of unlabelled wraps. */ // NEW
+    async function openAnonymous(message, channelId) { // NEW
+        if (message.envelopes.length > 512 || message.envelopes.some(envelope => !envelope || Object.hasOwn(envelope, 'deviceId'))) throw new Error('Invalid anonymous recipient envelopes.'); // NEW
+        for (const envelope of message.envelopes) { // NEW
+            let raw; // NEW
+            try { // NEW
+                const shared = await cryptoProtocol.sharedKey(encryptionKeys.privateKey, envelope.exchangeKey); // NEW
+                try { const wrapped = await cryptoProtocol.open(envelope.envelope, shared, channelId); raw = cryptoProtocol.un64(wrapped.key); } finally { shared.fill(0); } // NEW
+            } catch (error) { // NEW
+                if (!['OperationError', 'DataError', 'InvalidAccessError', 'InvalidCharacterError'].includes(error.name)) throw error; continue; // NEW: unavailable local storage is not an anonymous non-recipient result.
+            } // NEW
+            try { return await cryptoProtocol.open(message.body, raw, channelId); } finally { raw.fill(0); } // NEW
+        } // NEW
+        return null; // NEW
     } // NEW
     function linked(state, identityId) { // NEW
         const user = state.store.users?.find(u => u.portableIdentityId === identityId && !u.disabled && hasCanvasAccess(state, u.id)); // NEW
@@ -108,7 +138,8 @@ export function createCommunityTransport(context) { // NEW
     } // NEW
     /** Materialize eligibility from accepted Users policy, never from UI claims or pending invites. */ // NEW
     async function evidence(canvas, state) { // NEW
-        const members = (state.store.users || []).filter(u => u.portableIdentityId && !u.disabled && hasCanvasAccess(state, u.id)).map(u => ({ identityId: u.portableIdentityId, userId: u.id, admin: !!u.admin, devices: canvas.members.filter(d => d.userId === u.id).map(d => ({ deviceId: d.deviceId, publicKey: d.publicKey })), manager: scopeCells(state).some(c => manages(state, u, c)) })); // NEW
+        const principals = exchangeGardenPrincipals(state, canvas, Date.now()), exchangeScopes = principals.exchangeScopes; // CHANGE
+        const members = principals.members.map(member => ({ ...member, manager: scopeCells(state).some(cell => manages(state, state.store.users.find(user => user.id === member.userId), cell)) })); // CHANGE
         const association = await binding(canvas), previous = await previousEvidence(canvas); // CHANGE
         const policies = (context.capabilities || SYNC_PROTOCOL.capabilities).backup ? (await collaborationStore(canvas).snapshot()).backupConsents || [] : []; // CHANGE
         const backupApproval = policies.find(policy => !policy.detached && policy.approval.payload.enabled && policy.approval.payload.communityId === association?.communityId && policy.approval.payload.bindingGeneration === association.generation)?.approval; // CHANGE
@@ -119,7 +150,7 @@ export function createCommunityTransport(context) { // NEW
         for (const city of (previous?.payload.moduleCities || []).map(cityRecord).filter(Boolean)) if (!knownCities.has(city.cityId)) knownCities.set(city.cityId, city); // NEW: retain verified coordinates missing from this device's catalog.
         const locations = projectSummary(state, [...knownCities.values()], true); // CHANGE
         const retiredSigners = []; // CHANGE: checkpoint-covered community acceptance removes the need for lifetime per-author journal IDs.
-        const fields = { schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, coordination, retiredSigners, userCount: locations.userCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, deleted: false }; // CHANGE: epoch continuity carries accepted authority without project XML.
+        const fields = { schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, userCount: locations.userCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, deleted: false }; // CHANGE: epoch continuity carries accepted authority without project XML.
         if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(previous)); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
         const record = signRecord({ ...fields, revision: (previous?.payload.revision || 0) + 1 }, context.keys().privateKey); // NEW
         await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(record)); return record; // CHANGE
@@ -131,6 +162,7 @@ export function createCommunityTransport(context) { // NEW
         const localEndpoint = await endpoint(); // NEW
         const endpointPath = path.join(area(canvas), 'endpoints', safeId(context.deviceId()) + '.json'); // NEW
         if (canonical(await optional(endpointPath)) !== canonical(localEndpoint)) await writeAtomic(endpointPath, JSON.stringify(localEndpoint)); // CHANGE
+        if (collaborationStore(canvas).hasExchangeKeys?.() === true) await publishExchangeEndpoint({ shareId: canvas.shareId }); // CHANGE
         if (canvas.coordinatorDeviceId !== context.deviceId()) return; // NEW
         const state = await canvasState(canvas); // NEW
         if ((context.capabilities || SYNC_PROTOCOL.capabilities).backup) await refreshBackups(canvas); // CHANGE
@@ -154,6 +186,84 @@ export function createCommunityTransport(context) { // NEW
         } // NEW
         return result; // NEW
     } // NEW
+    /** Bind a replacement to the last accepted project endpoint; another peer cannot replay an older self-signed key. */ // NEW
+    async function publishExchangeEndpoint(input) { // NEW
+        await initialize(); const canvas = context.known(input.shareId); // NEW
+        if (!canvas || context.online?.() !== true || canvas.paused || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Current online garden access is required to publish an encryption endpoint.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
+        const snapshot = await collaborationStore(canvas).snapshot(), own = await endpoint(); // NEW
+        const approved = canvas.members.some(member => member.deviceId === own.payload.deviceId && member.publicKey === own.payload.publicKey && hasCanvasAccess(inspectDiagram(snapshot.xml), member.userId)); // CHANGE
+        if (!approved && !coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []).some(candidate => candidate.deviceId === own.payload.deviceId && candidate.publicKey === own.payload.publicKey)) return { changed: false }; // CHANGE: ordinary owner devices publish their private-view endpoint without receiving the coordinator vault.
+        const filename = path.join(area(canvas), 'endpoints', safeId(own.payload.deviceId) + '.json'); let changed = canonical(await optional(filename)) !== canonical(own); // NEW
+        if (changed) await writeAtomic(filename, JSON.stringify(own)); // NEW
+        const prior = snapshot.exchangeVault?.recipients.find(recipient => recipient.payload.deviceId === own.payload.deviceId) || Object.values(snapshot.exchangeRecords || {}).filter(head => head.type === 'owner-workspace').flatMap(head => head.ownerEndpoints || []).find(recipient => recipient.payload.deviceId === own.payload.deviceId); // CHANGE
+        if (!prior || canonical(prior) === canonical(own)) return { changed }; // NEW
+        const update = signRecord({ schema: 1, kind: 'exchange-endpoint-update', shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: own.payload.deviceId, previousDigest: digest(canonical(prior)), endpoint: own }, context.keys().privateKey); // NEW
+        const updatePath = path.join(area(canvas), 'endpoint-updates', safeId(own.payload.deviceId) + '.json'); // NEW
+        if (canonical(await optional(updatePath)) !== canonical(update)) { await writeAtomic(updatePath, JSON.stringify(update)); changed = true; } // NEW
+        return { changed }; // NEW: publication requests no stock effect and does not claim coordinator readiness.
+    } // NEW
+    function endpointReplacement(update, canvas, candidate, prior, endpoint) { // NEW
+        const value = update?.payload; // NEW
+        return value?.schema === 1 && value.kind === 'exchange-endpoint-update' && Object.keys(value).every(key => ['schema', 'kind', 'shareId', 'diagramId', 'deviceId', 'previousDigest', 'endpoint'].includes(key)) && value.shareId === canvas.shareId && value.diagramId === canvas.diagramId && value.deviceId === candidate.deviceId && value.previousDigest === digest(canonical(prior)) && canonical(value.endpoint) === canonical(endpoint) && verifyRecord(update, candidate.publicKey); // NEW
+    } // NEW
+    /** Called inside accepted preparation: use the supplied snapshot rather than reentering the project queue. */ // CHANGE
+    async function workspaceRecipients(canvas, snapshot, identityId) { // CHANGE
+        const parsed = inspectDiagram(snapshot.xml), own = await endpoint(), result = [], priorHeads = Object.values(snapshot.exchangeRecords || {}).filter(head => head.type === 'owner-workspace' && head.workspace.ownerIdentityId === identityId); // CHANGE
+        for (const member of canvas.members) { // CHANGE
+            if (!parsed.store.users?.some(user => user.id === member.userId && user.portableIdentityId === identityId && !user.disabled && hasCanvasAccess(parsed, user.id))) continue; // CHANGE
+            const prior = priorHeads.flatMap(head => head.ownerEndpoints).find(endpoint => endpoint.payload.deviceId === member.deviceId); // CHANGE
+            const candidate = member.deviceId === own.payload.deviceId ? own : await optional(path.join(area(canvas), 'endpoints', safeId(member.deviceId) + '.json')) || prior; // CHANGE: a missing transport hint does not revoke an accepted, still-approved owner endpoint.
+            if (!candidate || candidate.payload?.deviceId !== member.deviceId || candidate.payload?.publicKey !== member.publicKey || candidate.payload?.kind !== 'community-endpoint' || !verifyRecord(candidate, member.publicKey)) continue; // CHANGE
+            if (prior && canonical(prior) !== canonical(candidate)) { // CHANGE
+                const update = await optional(path.join(area(canvas), 'endpoint-updates', safeId(member.deviceId) + '.json')); // CHANGE
+                if (!endpointReplacement(update, canvas, member, prior, candidate)) throw Object.assign(new Error('The owner device must acknowledge its replacement encryption key.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
+            } // CHANGE
+            result.push(candidate); // CHANGE
+        } // CHANGE
+        return result.sort((left, right) => left.payload.deviceId.localeCompare(right.payload.deviceId)); // CHANGE
+    } // CHANGE
+    /** Coordinator key delivery follows project succession eligibility, independently of personal Exchange permissions. */ // NEW
+    async function coordinatorEndpoints(canvas, snapshot) { // NEW
+        const own = await endpoint(), result = []; // NEW
+        for (const candidate of coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [])) { // NEW
+            const record = candidate.deviceId === own.payload.deviceId ? own : await optional(path.join(area(canvas), 'endpoints', safeId(candidate.deviceId) + '.json')).catch(() => null); // NEW
+            if (record?.payload?.schema !== COMMUNITY_VERSION || record.payload.kind !== 'community-endpoint' || record.payload.deviceId !== candidate.deviceId || record.payload.publicKey !== candidate.publicKey || !verifyRecord(record, candidate.publicKey)) continue; // CHANGE
+            const prior = snapshot.exchangeVault?.recipients.find(recipient => recipient.payload.deviceId === candidate.deviceId); // NEW
+            if (candidate.deviceId !== own.payload.deviceId && prior && canonical(prior) !== canonical(record)) { // NEW
+                const update = await optional(path.join(area(canvas), 'endpoint-updates', safeId(candidate.deviceId) + '.json')).catch(() => null); // NEW
+                if (!endpointReplacement(update, canvas, candidate, prior, record)) continue; // NEW: retain the accepted wrap until the actual device endorses a replacement against it.
+            } // NEW
+            result.push(record); // NEW
+        } // NEW
+        return result; // NEW
+    } // NEW
+    /** Private member intake uses an accepted coordinator wrap; mutable endpoint files cannot select a departed encryption key. */ // NEW
+    async function submissionRecipients(input) { // NEW
+        await initialize(); const canvas = context.known(input.shareId); // NEW
+        if (!canvas || context.online?.() !== true || canvas.paused || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Connect the proposing garden before submitting a private agreement.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
+        const snapshot = await collaborationStore(canvas).snapshot(), eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []), own = await endpoint(); // NEW
+        const recipients = snapshot.exchangeVault?.recipients || (canvas.coordinatorDeviceId === own.payload.deviceId ? [own] : []); // NEW
+        const selected = recipients.filter(endpoint => eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey)); // NEW
+        if (!selected.some(endpoint => endpoint.payload.deviceId === canvas.coordinatorDeviceId && endpoint.payload.publicKey === canvas.coordinatorPublicKey)) throw Object.assign(new Error('Waiting for accepted private coordinator delivery keys.'), { code: 'EXCHANGE_KEYS_UNAVAILABLE' }); // NEW
+        return selected; // NEW
+    } // NEW
+    /** Rewrap for new eligible successors; exclusions and changed encryption keys rotate future content before private delivery. */ // NEW
+    async function refreshExchangeKeys(input) { // NEW
+        await initialize(); const canvas = context.known(input.shareId); // NEW
+        const available = () => { if (context.online?.() !== true || canvas?.paused || canvas?.coordinatorDeviceId !== context.deviceId() || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Current online originating-garden authority is required for private key maintenance.'), { code: 'EXCHANGE_OFFLINE' }); }; // NEW
+        available(); const store = collaborationStore(canvas), snapshot = await store.snapshot(), prior = snapshot.exchangeVault; // NEW
+        if (!prior) return { changed: false }; // NEW: opaque legacy heads cannot invent an encryption history.
+        const eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []), received = await coordinatorEndpoints(canvas, snapshot); // NEW
+        const recipients = prior.recipients.filter(endpoint => eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey) && !received.some(next => next.payload.deviceId === endpoint.payload.deviceId)); // NEW: a temporarily missing endpoint does not revoke a still-eligible successor's accepted key wrap.
+        recipients.push(...received); recipients.sort((left, right) => left.payload.deviceId < right.payload.deviceId ? -1 : 1); // CHANGE
+        if (prior.keyFormat === 2 && canonical(recipients) === canonical(prior.recipients)) return { changed: false }; // CHANGE: stable legacy recipients still require one accepted bounded-key upgrade.
+        const requestHash = digest(canonical({ previous: digest(canonical(prior)), recipients })), vault = createExchangeVault({ canvas, transport: { endpoint, open, seal }, writeImmutable }); // CHANGE
+        const accepted = await store.commitExchange('exchange-keys-' + requestHash, requestHash, previous => { // CHANGE
+            if (digest(canonical(previous.exchangeVault)) !== digest(canonical(prior))) throw Object.assign(new Error('Accepted coordinator keys changed. Refresh endpoint delivery.'), { code: 'EXCHANGE_STATE_CHANGED' }); // NEW
+            return vault.prepare(previous, recipients, requestHash); // NEW
+        }, available); // NEW
+        return { changed: true, keyId: accepted.state.exchangeVault.keyId, generation: accepted.state.exchangeVault.generation }; // NEW
+    } // NEW
     /** Project approval follows a trusted directory role; each current receiving device must explicitly consent. */ // CHANGE
     async function projectBackup(input) { // CHANGE
         await initialize(); if (!(context.capabilities || SYNC_PROTOCOL.capabilities).backup) throw new Error('Community backup awaits qualification.'); // CHANGE
@@ -168,6 +278,7 @@ export function createCommunityTransport(context) { // NEW
         const admitted = directory.state.gardens.some(garden => garden.anchor.shareId === canvas.shareId && garden.anchor.diagramId === canvas.diagramId && garden.anchor.genesisCoordinatorPublicKey === (canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey) && garden.bindingGeneration === binding?.generation); // CHANGE
         if (binding?.communityId !== input.entry.id || !admitted) throw new Error('Backup requires a current admitted garden association.'); // CHANGE
         const policy = snapshot.backupConsents?.find(policy => policy.approval.payload.communityId === input.entry.id), prior = policy?.approval; // CHANGE
+        if (policy?.approval.payload.automatic === true && input.enabled === false) throw new Error('Community backup is automatic while the project belongs to this community. Leave the community to end backup authority.'); // CHANGE
         const repeat = !policy?.detached && prior?.payload.generation === input.entry.genesisHash && prior.payload.bindingGeneration === binding.generation && prior.payload.enabled === input.enabled; // CHANGE
         const approval = repeat ? prior : signRecord({ version: 1, kind: 'backup-approval', shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: context.deviceId(), communityId: input.entry.id, generation: input.entry.genesisHash, bindingGeneration: binding.generation, role: 'community-coordinator', enabled: input.enabled, revision: (prior?.payload.revision ?? 0) + 1 }, context.keys().privateKey); // CHANGE
         if (!repeat) { // CHANGE
@@ -179,7 +290,16 @@ export function createCommunityTransport(context) { // NEW
     } // CHANGE
     /** Verify role changes and withdrawal from exact current heads without listing backup archives. */ // CHANGE
     async function refreshBackups(canvas) { // CHANGE
-        const store = collaborationStore(canvas), snapshot = await store.snapshot(); // CHANGE
+        const store = collaborationStore(canvas); let snapshot = await store.snapshot(); // CHANGE
+        const bootstrap = snapshot.community?.bootstrap?.payload?.data, binding = snapshot.community?.binding; // CHANGE
+        if (bootstrap?.entry && binding?.communityId === bootstrap.entry.id && !snapshot.backupConsents?.some(policy => !policy.detached && policy.approval.payload.automatic === true && policy.approval.payload.communityId === binding.communityId && policy.approval.payload.bindingGeneration === binding.generation && policy.approval.payload.enabled)) { // CHANGE
+            const entry = bootstrap.entry, communityProof = await directoryCoordinator.current({ entry, operation: 'proof' }), directory = verifyCommunityAuthority(communityProof, entry); // CHANGE
+            if (directory.state.gardens.some(garden => garden.anchor.shareId === canvas.shareId && garden.bindingGeneration === binding.generation)) { // CHANGE
+                const prior = snapshot.backupConsents?.find(policy => policy.approval.payload.communityId === entry.id); // CHANGE
+                const approval = signRecord({ version: 1, kind: 'backup-approval', shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: context.deviceId(), communityId: entry.id, generation: entry.genesisHash, bindingGeneration: binding.generation, role: 'community-coordinator', automatic: true, enabled: true, revision: (prior?.approval.payload.revision || 0) + 1 }, context.keys().privateKey); // CHANGE
+                await store.updateBackup({ approval, acceptance: null, entry, communityProof }); snapshot = await store.snapshot(); // CHANGE
+            } // CHANGE
+        } // CHANGE
         for (const previous of snapshot.backupConsents || []) { // CHANGE
             if (!previous.approval.payload.enabled || previous.detached) continue; // CHANGE: revocation floors require no live directory reads.
             await directoryCoordinator.current({ entry: previous.entry, operation: 'snapshot' }); const communityProof = await directoryCoordinator.current({ entry: previous.entry, operation: 'proof' }), authority = verifyCommunityAuthority(communityProof, previous.entry); // CHANGE
@@ -246,7 +366,7 @@ export function createCommunityTransport(context) { // NEW
         if (await optional(target)) return; // NEW
         const previous = await optional(path.join(area(canvas), 'evidence.json')); if (!previous?.payload.binding?.communityId) return; // NEW
         const fresh = await evidence(canvas, await canvasState(canvas)); // NEW
-        const record = signRecord({ ...fresh.payload, revision: fresh.payload.revision + 1, deleted: true, members: [], binding: { communityId: null, generation: makeId() } }, context.keys().privateKey); // CHANGE
+        const record = signRecord({ ...fresh.payload, revision: fresh.payload.revision + 1, deleted: true, members: [], exchangeScopes: [], binding: { communityId: null, generation: makeId() } }, context.keys().privateKey); // CHANGE: retirement revokes trading attestations along with membership.
         await writeAtomic(target, JSON.stringify(record)); // NEW
     } // NEW
     /** Accept a fresh verified entitlement without materializing or resuming a garden download. */ // NEW
@@ -258,5 +378,63 @@ export function createCommunityTransport(context) { // NEW
         Object.assign(canvas, { communityGrantId: input.communityGrantId, projectRetired: null, projectFenced: false, retirementComplete: null, departureRequestId: null, localRemoved: true, paused: false, pending: true, rejoined: true, joinMembershipVersion: Math.max(canvas.membershipVersion || 0, input.membershipVersion - 1) }); // CHANGE: preserve the existing verified position until download validates the fresh entitlement.
         context.reset(canvas.shareId); await persist(); // NEW
     } // NEW
-    return { prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, endpoints, grant, retire, prepareGrant }; // CHANGE
+    /** Decrypt only immutable bootstraps selected by an accepted live directory; no private participant index is public. */ // NEW
+    async function exchangeReferences() { // NEW
+        await initialize(); if (context.online?.() !== true) return []; const result = []; // NEW
+        for (const selected of await directoryCoordinator.exchangeReferences()) { // NEW
+            const state = verifyCommunityAuthority(selected.proof, selected.entry).state; // NEW
+            for (const reference of Object.values(state.exchangeReferences || {})) { // NEW
+                const bootstrap = await optional(path.join(selected.directory, 'exchange-bootstrap', reference.bootstrapHash + '.json')); if (!bootstrap) continue; // NEW
+                if (digest(canonical(bootstrap)) !== reference.bootstrapHash) throw new Error('The private bootstrap differs from its accepted public reference.'); // NEW
+                const value = await open(bootstrap, 'exchange-bootstrap-' + reference.id); if (value === null) continue; // NEW
+                result.push({ entry: selected.entry, proof: selected.proof, referenceId: reference.id, bootstrap, agreement: value.agreement }); // NEW
+            } // NEW
+        } // NEW
+        return result; // NEW
+    } // NEW
+    /** Directory publication is performed by the originating project's current system authority. */ // CHANGE
+    async function seedRequestDirectory(canvas, state) { // CHANGE
+        const entry = state.community?.bootstrap?.payload?.data?.entry; // CHANGE
+        if (!entry || state.community?.binding?.communityId !== entry.id) throw Object.assign(new Error('The receiving garden needs an accepted community association.'), { code: 'COMMUNITY_PENDING' }); // CHANGE
+        const proof = await directoryCoordinator.current({ entry, operation: 'proof' }); // CHANGE
+        const directory = verifyCommunityAuthority(proof, entry).state; // CHANGE
+        const base = path.join(context.userDataPath, 'community-data', safeId(entry.id), 'endpoints', 'current'); // CHANGE
+        const endpoints = new Map(); // CHANGE
+        for (const device of communityDevices(directory)) { // CHANGE
+            const index = await optional(path.join(base, safeId(device.deviceId) + '.json')); // CHANGE
+            const payload = index?.payload; // CHANGE
+            if (payload?.kind !== 'community-current-index' || payload.scope !== entry.id + ':endpoints' || payload.authorDeviceId !== device.deviceId || !verifyRecord(index, device.publicKey) || !Array.isArray(payload.entries) || payload.entries.length > 100) continue; // CHANGE
+            for (const [id, endpoint] of payload.entries) { // CHANGE
+                if (id === endpoint?.payload?.deviceId && verifyRecord(endpoint, endpoint.payload.publicKey)) endpoints.set(id, endpoint); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        return { entry, proof, directory, endpoints }; // CHANGE
+    } // CHANGE
+
+    async function publishSeedReference({ entry, reference, bootstrap, sourceEvidence, assertActive }) { // CHANGE
+        const prior = await directoryCoordinator.current({ entry, operation: 'snapshot' }); // CHANGE
+        if (prior.pending) throw Object.assign(new Error('Waiting for the current community directory.'), { code: 'COMMUNITY_PENDING' }); // CHANGE
+        const existing = prior.state.exchangeReferences?.[reference.id]; // CHANGE
+        if (existing && canonical(existing) === canonical(reference)) return directoryCoordinator.current({ entry, operation: 'proof' }); // CHANGE
+        if (existing) throw new Error('The directory already has different private request routing.'); // CHANGE
+        await directoryCoordinator.current({ entry, operation: 'stageExchangeBootstrap', bootstrapHash: reference.bootstrapHash, bootstrap }); // CHANGE
+        const current = await directoryCoordinator.current({ entry, operation: 'snapshot' }); // CHANGE
+        if (current.pending) throw Object.assign(new Error('Waiting for the current community directory.'), { code: 'COMMUNITY_PENDING' }); // CHANGE
+        const evidence = current.state.evidence.get(reference.originAnchor.shareId); // CHANGE
+        const updated = sourceEvidence?.payload.revision > (evidence?.payload.revision || 0) ? [sourceEvidence] : []; // CHANGE
+        const operationId = 'seed-reference-' + digest(canonical([reference, current.state.heads])); // CHANGE
+        const record = await sign({ schema: COMMUNITY_VERSION, id: operationId, kind: 'exchange-agreement', communityId: entry.id, actorIdentityId: null, clock: current.state.clock + 1, parents: current.state.heads, evidenceHashes: updated.map(communityHash), data: { reference } }); // CHANGE
+        assertActive(); await directoryCoordinator.current({ entry, operation: 'submit', record, evidence: updated }); // CHANGE
+        return directoryCoordinator.current({ entry, operation: 'proof' }); // CHANGE
+    } // CHANGE
+    /** Accepted CSA publication is retried by its project coordinator until the directory records its revision. */ // NEW
+    async function publishCsa({ canvas, entry, advertisement }) { // NEW
+        const selected = await directoryCoordinator.current({ entry, operation: 'snapshot' }); // NEW
+        if (selected.pending) throw Object.assign(new Error('Waiting for the community coordinator.'), { code: 'COMMUNITY_PENDING' }); // NEW
+        const publicEvidence = await evidence(canvas, await canvasState(canvas)); // CHANGE // NEW
+        const state = selected.state, record = await sign({ schema: COMMUNITY_VERSION, id: 'csa-publication-' + digest(canonical([advertisement, state.heads])), kind: 'exchange-listing', communityId: entry.id, actorIdentityId: null, clock: state.clock + 1, parents: state.heads, evidenceHashes: [communityHash(publicEvidence)], data: advertisement }); // NEW
+        await directoryCoordinator.current({ entry, operation: 'submit', record, evidence: [publicEvidence] }); // CHANGE
+        return directoryCoordinator.current({ entry, operation: 'snapshot' }); // NEW
+    } // NEW
+    return { publishCsa, workspaceRecipients, exchangeReferences, publishSeedReference, seedRequestDirectory, submissionRecipients, exchangeAuthority, prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); if (input.operation === 'availability' && context.online?.() === false) return { online: false, reason: 'Resume synchronization before using Exchange.' }; return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, refreshExchangeKeys, publishExchangeEndpoint, endpoints, grant, retire, prepareGrant }; // CHANGE
 } // NEW

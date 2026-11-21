@@ -50,6 +50,15 @@ async function fixture(t, timingMode = 'split') { // CHANGE: all fixtures use th
 test('complete source-bound qualification opens the gate', async t => { // NEW
     const f = await fixture(t); assert.equal(verifyQualification(f.project, f.reportFile).workloads, 2); // CHANGE
 }); // NEW
+test('Yarn candidate inventory rejects changed, added or missing dependency locks', async t => { // NEW
+    const f = await fixture(t), { captureSources, sourceInventory } = require('./helpers/responsiveness-sources.cjs'); // NEW
+    await fs.rename(path.join(f.project, 'package-lock.json'), path.join(f.project, 'yarn.lock')); // NEW
+    const inventory = sourceInventory(f.project); assert.equal(inventory.has('yarn.lock'), true); assert.equal(inventory.has('package-lock.json'), false); // NEW
+    const frozen = captureSources(f.project, path.join(f.project, 'yarn-candidate')); assert.ok(verifyRuntime(f.project, frozen)); // NEW
+    await fs.appendFile(path.join(f.project, 'yarn.lock'), '\nchanged dependency'); assert.throws(() => verifyRuntime(f.project, frozen), /Runtime source changed: yarn.lock/); // NEW
+    await fs.writeFile(path.join(f.project, 'package-lock.json'), 'additional dependency lock'); assert.throws(() => verifyRuntime(f.project, frozen), /inventory changed/); // NEW
+    await fs.unlink(path.join(f.project, 'package-lock.json')); await fs.unlink(path.join(f.project, 'yarn.lock')); assert.throws(() => sourceInventory(f.project), /dependency lockfile/); // NEW
+}); // NEW
 test('longer scheduling waits qualify with autosave execution at the five-second slowest-three mean limit', async t => { // CHANGE
     const f = await fixture(t, 'real'), filename = f.summary.runs[0].resultFile, result = JSON.parse(await fs.readFile(filename, 'utf8')); // CHANGE
     for (const record of result.cases[0].autosaveTiming.records) record.wallWaitMs = 20001; // CHANGE: scheduling is excluded from execution timing.

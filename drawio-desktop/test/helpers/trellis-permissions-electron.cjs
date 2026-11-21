@@ -149,13 +149,12 @@ app.whenReady().then(async () => { // NEW
             window.ui={editor:{graph,undoManager:undo,addListener(name,fn){testEditorListeners.set(name,fn);},setStatus(){}},actions:{get:()=>null,addAction(id,fn){testActions[id]=fn;return {};}},hideDialog(){}}; // CHANGE
             window.Draw={loadPlugin:fn=>fn(ui)};
             function make(id,parent,attrs){const value=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,val])=>value.setAttribute(key,val));return graph.insertVertex(parent,id,value,10,10,100,80,'');}
-            window.garden=make('garden',graph.getDefaultParent(),{garden_module:'1',label:'Garden'});
-            window.own=make('own',garden,{tiler_group:'1',label:'Own'});window.foreign=make('foreign',garden,{tiler_group:'1',label:'Foreign'});
+            window.make=make; // CHANGE: create owned gardens after enabling Users.
             window.xml=()=>mxUtils.getXml(new mxCodec().encode(graph.model));
             void 0;
         `); // NEW
         await evaluate(await fs.readFile(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8') + '\n;void 0;'); // NEW
-        const identity = await evaluate(`(()=>{window.users=Trellis.users;const owner=users.enableUsers('Alice','1111').user,bob=users.createUser('Bob','2222',false).user;users.setOwner(garden,owner.id);users.setOwner(own,bob.id);users.setOwner(foreign,owner.id);users.setScopeGrant(garden,{userId:bob.id,preset:'gardener'});const diagramId=users.getDiagramKey({create:true});users.logout();users.login('Bob','2222');return {owner:owner.id,bob:bob.id,diagramId,xml:xml()};})()`); // NEW
+        const identity = await evaluate(`(()=>{window.users=Trellis.users;const owner=users.enableUsers('Alice','1111').user,bob=users.createUser('Bob','2222',false).user;window.garden=make('garden',graph.getDefaultParent(),{garden_module:'1',label:'Garden',trellis_owner_user_id:owner.id});window.own=make('own',garden,{tiler_group:'1',label:'Own'});window.foreign=make('foreign',garden,{tiler_group:'1',label:'Foreign'});if(!users.setOwner(own,bob.id).ok||!users.setOwner(foreign,owner.id).ok)throw new Error('Could not establish the permission fixture');users.setScopeGrant(garden,{userId:bob.id,preset:'gardener'});const diagramId=users.getDiagramKey({create:true});users.logout();users.login('Bob','2222');return {owner:owner.id,bob:bob.id,diagramId,xml:xml()};})()`); // NEW
         const { createCollaborationStore } = await import(pathToFileURL(path.join(project, 'src/main/trellis-collaboration-store.js'))); // NEW
         const { inspectDiagram } = await import(pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // NEW
         const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // NEW

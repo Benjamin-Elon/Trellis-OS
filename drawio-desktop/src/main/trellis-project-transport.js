@@ -2,6 +2,7 @@ import { readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Managed project retirement and authenticated departure over the existing shared folder. */ // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js'; // CHANGE
 import { atomicJson, readOptional, moveRetained } from './trellis-project-trash.js'; // NEW
 import { SYNC_PROTOCOL, inspectDiagram, activeAdmin, hasCanvasAccess, safeId, signRecord, verifyRecord, digest, makeId } from './trellis-share-protocol.js'; // CHANGE
 
@@ -43,6 +44,13 @@ export function createProjectTransport(context) { // NEW
         const snapshot = await collaborationStore(canvas).snapshot(), state = inspectDiagram(snapshot.xml); // CHANGE: membership queries need verified state, not projection writes or presentation metadata.
         const user = linked(state, input.userId, input.identityId), users = activeUsers(state); // CHANGE: current authorization is still checked on every query.
         if (users.length === 1) return { available: true, canDelete: !!user.admin, canLeave: false, successors: [], pendingInvitationCount: (state.store.invites || []).filter(i => i.status === 'pending').length }; // NEW
+        if (state.cells.some(cell => (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1') && cell.node.getAttribute('trellis_owner_user_id') === user.id)) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Remove your owned gardens before leaving this project. Community departure remains available.' }; // CHANGE
+        if (snapshot.ownerWorkspaceProtocol === 2 && user.portableIdentityId) { // CHANGE
+            try { // CHANGE
+                const workspace = await collaborationStore(canvas).workspaceRead('project-departure', user.id); // CHANGE
+                if (globalThis.TrellisOwnerWorkspaceCore.hasAssets(workspace.value)) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Settle seed balances, owned equipment and trade obligations before leaving the project.' }; // CHANGE
+            } catch (error) { return { available: true, canDelete: false, canLeave: false, successors: [], reason: error.message }; } // CHANGE: uncertain private state cannot enable departure.
+        } // CHANGE
         if (!(context.capabilities || SYNC_PROTOCOL.capabilities).handoff) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Coordinator transfer is unavailable until the replacement handoff engine is qualified.' }; // NEW
         let connections; // NEW
         try { await start(); connections = (await api('system/connections')).connections; if (!connections) throw new Error('No connection telemetry.'); } // NEW

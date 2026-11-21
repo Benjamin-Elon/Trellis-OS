@@ -8,19 +8,32 @@ import crypto from 'node:crypto'; // NEW
 import { fileURLToPath } from 'node:url'; // NEW
 import { createIdentityService } from '../src/main/trellis-identity-service.js'; // NEW
 import { createGardenLibraryService } from '../src/main/trellis-garden-library-service.js'; // NEW
-import { createSyncthingService } from '../src/main/trellis-syncthing-service.js'; // NEW
+import { createSyncthingService, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { createGardenCommunityService } from '../src/main/trellis-garden-community-service.js'; // NEW
+import { createExchangeCoordinator } from '../src/main/trellis-exchange-coordinator.js'; // NEW
+import { createExchangeService } from '../src/main/trellis-exchange-service.js'; // NEW
+import { createInventoryService } from '../src/main/trellis-inventory-service.js'; // NEW
+import { referenceCore } from '../src/main/trellis-reference-database.js'; // NEW
+import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // NEW
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { cleanupRuntimeServices, runtimeOperation, waitForRuntime as eventually } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 
-test('real peers deliver an offline request and approve it after directory membership ends', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // NEW
+const options = { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 600000 }; // CHANGE
+async function scenario(t, { trading = '' } = {}) { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(), services = []; // NEW
-    t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
+    const directoryRefreshes = new Map(); // CHANGE: retain the actual maintenance tasks for teardown.
+    let retainProfile = false, fixtureClosed = false, successful = false; // CHANGE
+    t.after(async () => { // CHANGE
+        fixtureClosed = true; // CHANGE: a timed-out identity operation can resume after teardown starts.
+        await Promise.allSettled([...directoryRefreshes.values()].map(refresh => refresh.task)); // CHANGE: fixture work must finish before its transports stop.
+        return cleanupRuntimeServices(services, root, { retainProfile: retainProfile || !successful }); // CHANGE: preserve every failed scenario's evidence.
+    }); // CHANGE
     async function client(name) { // NEW
         const base = path.join(root, name), transports = new Map(); // NEW
-        async function transportFactory(identityId, profileRoot) { // NEW
+        async function transportFactory(identityId, profileRoot) { // CHANGE
+            if (fixtureClosed) throw new Error('The native fixture has already closed.'); // CHANGE
             if (!transports.has(identityId)) { // NEW
-                const service = createSyncthingService({ profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
+                const service = createSyncthingService({ profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => { if (error.message === 'Invalid sharing identifier.') console.log('NATIVE_EXCHANGE_FAILURE:', error.stack); }, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
                 transports.set(identityId, service); services.push(service); // NEW
             } // NEW
             return transports.get(identityId); // NEW
@@ -34,19 +47,376 @@ test('real peers deliver an offline request and approve it after directory membe
             daemon.setContext('runtime', { diagramPath: garden.path, diagramId: garden.entry.diagramId, userId: garden.entry.workerId }); // NEW
             const saved = await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'save', baseXml: xml, xml: state.document.serialize(), usersPolicyAction: true }); assert.equal(saved.ok, true, saved.reason); await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'release' }); // NEW
         } // NEW
-        async function garden(name) { const created = await library.create({ name }); await edit(created, state => { const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); node.setAttribute('trellis_owner_user_id', created.entry.workerId); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); }); return created; } // CHANGE: scopes belong to a real owned module, never the metadata layer.
-        return { identities, library, communities, identityId, daemon, edit, garden }; // NEW
+        async function garden(name, withInventory = false) { // CHANGE
+            const created = await library.create({ name }); let pointer, cropRefs; // CHANGE
+            if (withInventory) { // NEW: initialize accepted references with the module, using the production snapshot store.
+                const references = referenceCore.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }, ...(trading === 'sale' ? [{ plant_id: 2, plant_name: 'Dill' }] : [])] } }); // CHANGE
+                cropRefs = Object.keys(references.bindings); pointer = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references); // NEW
+            } // NEW
+            await edit(created, state => { // NEW
+                const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); node.setAttribute('trellis_owner_user_id', created.entry.workerId); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); // NEW
+                if (withInventory) node.setAttribute(referenceCore.ATTR, JSON.stringify(pointer)); // CHANGE
+            }); // CHANGE
+            if (withInventory) { // CHANGE
+                const current = inspectDiagram(await fs.readFile(created.path, 'utf8')); // CHANGE
+                const ref = { diagramId: created.entry.diagramId, pageId: current.document.pages[0].container?.getAttribute('id') || '', gardenId: 'runtime-garden' }; // CHANGE
+                const initial = await inventories.read({ garden: ref }); // CHANGE
+                await inventories.saveSeeds({ garden: ref, baseRevision: initial.revision, items: cropRefs.map(cropRef => ({ cropRef, seeds: 50, unit: 'seed', seedsPerUnit: 1 })) }); // CHANGE
+            } // CHANGE
+            return created; // CHANGE
+        } // NEW
+        const inventories = createInventoryService({ identities, library }), exchange = createExchangeService({ identities, library, communities, inventories, coordinator: createExchangeCoordinator({ identities, communities, inventories }), rates: {} }); // NEW
+        return { identities, library, communities, identityId, daemon, edit, garden, inventories, exchange }; // CHANGE
     } // NEW
-    const alice = await runtimeOperation('create Alice', () => client('Alice')), bob = await runtimeOperation('create Bob', () => client('Bob')); // CHANGE
-    const entry = await runtimeOperation('create entry garden', () => alice.garden('Entry')), target = await runtimeOperation('create target garden', () => alice.garden('Target')), userId = crypto.randomUUID(); // CHANGE
+    const startClient = name => runtimeOperation('create ' + name, () => client(name)).catch(error => { retainProfile = true; throw error; }); // CHANGE
+    const alice = await startClient('Alice'), bob = await startClient('Bob'); // CHANGE
+    const entry = await runtimeOperation('create entry garden', () => alice.garden('Entry')), target = await runtimeOperation('create target garden', () => alice.garden('Target', true)), userId = crypto.randomUUID(); // CHANGE
     await alice.edit(entry, state => { state.store.users.push({ id: userId, name: 'Bob', email: 'bob@example.org', portableIdentityId: bob.identityId, admin: false, disabled: false }); state.cells.find(c => c.id === 'runtime-garden').node.setAttribute('trellis_access_user_ids_json', JSON.stringify([userId])); }); // NEW
     const invitation = await runtimeOperation('create device invite', () => alice.daemon.createDeviceInvite('runtime', { shareId: entry.entry.shareId, userId })), joined = await runtimeOperation('join entry garden', () => bob.daemon.joinCanvas({ block: invitation.block })); // CHANGE
     await runtimeOperation('approve entry membership', () => alice.daemon.requestMembership('runtime', { shareId: entry.entry.shareId, operation: 'approve', reply: joined.reply })); // CHANGE
     await eventually('Entry garden download', async () => { await bob.daemon.poll(); return (await bob.daemon.listCanvases()).some(c => c.shareId === entry.entry.shareId && c.available && !c.pending); }); // NEW
-    await bob.library.importCurrent({ path: joined.diagramPath, diagramId: entry.entry.diagramId, userId }); // NEW
+    await eventually('Entry garden accepted authority and catalog import', async () => { // CHANGE: the replicated canvas can arrive ahead of its accepted authority.
+        try { return (await bob.library.importCurrent({ path: joined.diagramPath, diagramId: entry.entry.diagramId, userId })).ok; } // CHANGE
+        catch (error) { if (['ENOENT', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) return false; throw error; } // CHANGE
+    }, 120000, 40000); // CHANGE
     const community = await runtimeOperation('create community', () => alice.communities.create({ diagramId: entry.entry.diagramId, name: 'Runtime community' })); await runtimeOperation('add target garden', () => alice.communities.addGarden({ communityId: community.communityId, diagramId: target.entry.diagramId })); // CHANGE
-    await eventually('Community discovery', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities[0]?.gardens.length === 2; }); // NEW
-    assert.equal((await bob.daemon.listCanvases()).length, 1); await alice.daemon.stop(); // NEW
+    function refreshDirectories() { // CHANGE
+        for (const peer of [alice, bob]) { // CHANGE
+            const previous = directoryRefreshes.get(peer); // CHANGE
+            if (fixtureClosed || previous?.pending || Date.now() < (previous?.next || 0)) continue; // CHANGE
+            const refresh = { pending: true, next: Date.now() + 5000 }; directoryRefreshes.set(peer, refresh); // CHANGE: each device runs at most one maintenance pass.
+            refresh.task = peer.communities.refresh(peer.identityId).catch(error => t.diagnostic('NATIVE_DIRECTORY_REFRESH: ' + error.message)).finally(() => { refresh.pending = false; }); // CHANGE
+        } // CHANGE
+    } // CHANGE
+    await eventually('Community discovery', async () => { // CHANGE
+        refreshDirectories(); return (await bob.communities.list()).communities.find(row => row.id === community.communityId)?.gardens.length === 2; // CHANGE
+    }).catch(error => { retainProfile = true; throw error; }); // CHANGE
+    const targetState = inspectDiagram(await fs.readFile(target.path, 'utf8')), pageId = targetState.document.pages[0].container?.getAttribute('id') || '', garden = { diagramId: target.entry.diagramId, pageId, gardenId: 'runtime-garden' }; // NEW
+    const offeredKind = trading === 'partial' ? 'barter' : ['sale', 'barter'].includes(trading) ? trading : 'gift'; // CHANGE
+    const sale = offeredKind === 'sale' ? { price: { amount: 9.25, currency: 'CAD' } } : {}; // CHANGE
+    const stock = await alice.inventories.read({ garden }), publication = { kind: 'offer.publish', operationId: 'native-publication', communityId: community.communityId, data: { id: 'native-offer', garden, cropRef: stock.seeds.items[0].cropRef, seeds: trading === 'wanted' ? 11 : 20, name: 'Basil seeds', area: 'North district', terms: { kind: offeredKind, ...sale }, ...(sale.price ? { currencyConfirmed: true } : {}) } }; // CHANGE
+    await eventually('producer project accepted backup readiness before publication', async () => { // NEW
+        refreshDirectories(); await alice.daemon.poll(); // NEW
+        const status = alice.daemon.listStatus().find(row => row.shareId === target.entry.shareId); // NEW
+        return status?.exchangeAvailability?.newBusiness === true && status.editingAvailability?.available === true; // NEW
+    }, 150000, 65000); // NEW: admission does not imply a verified backup; the service still rechecks at submission.
+    assert.equal((await runtimeOperation('publish Exchange offer', () => alice.exchange.command(publication))).state, 'accepted'); // NEW
+    let exchangeDiagnostic = '', observations = 0; // CHANGE
+    await eventually('Authenticated Exchange discovery on independent device', async () => { // CHANGE
+        refreshDirectories(); const status = await bob.exchange.status({ communityId: community.communityId }); // CHANGE
+        const rows = (await bob.communities.exchangeDirectory({ communityId: community.communityId })).listings.length, diagnostic = JSON.stringify({ available: status.available, online: status.online, qualified: status.qualified, reason: status.reason, rows }); // NEW
+        if (diagnostic !== exchangeDiagnostic) { exchangeDiagnostic = diagnostic; console.log('NATIVE_EXCHANGE_STATUS:', diagnostic); } // NEW
+        if (++observations === 10) { // NEW: diagnose known heartbeat files without enumerating history or logging private data.
+            const device = (await bob.daemon.communities.endpoint()).payload.deviceId, base = client => path.join(client.identities.identityRoot(client.identityId), 'community-data', community.communityId, '.trellis', 'collaboration-v2', 'coordination'); // NEW
+            const read = (client, kind) => fs.readFile(path.join(base(client), kind, device + '.json'), 'utf8').then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+            const [ac, bc, ar, br] = await Promise.all([read(alice, 'challenges'), read(bob, 'challenges'), read(alice, 'responses'), read(bob, 'responses')]); // NEW
+            console.log('NATIVE_EXCHANGE_HEALTH:', JSON.stringify({ aliceChallenge: !!ac, bobChallenge: !!bc, aliceResponse: !!ar, bobResponse: !!br, challengeDelivered: !!ac && ac.payload.nonce === bc?.payload.nonce, responseDelivered: !!ar && ar.payload.nonce === br?.payload.nonce, responseMatches: !!br && br.payload.nonce === bc?.payload.nonce, epochMatches: !!br && br.payload.epoch === bc?.payload.epoch })); // NEW
+        } // NEW
+        if (!status.available) return false; const listing = await bob.exchange.list({ communityId: community.communityId }); return listing.discovery.offers.some(row => row.id === 'native-offer' && row.owner === alice.identityId && row.seeds === publication.data.seeds); // NEW
+    }); // NEW
+    assert.equal((await alice.exchange.command(publication)).state, 'accepted'); assert.equal((await alice.exchange.operationStatus({ communityId: community.communityId, operationId: publication.operationId })).state, 'accepted'); // NEW
+    assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); assert.equal((await bob.daemon.listCanvases()).some(row => row.shareId === target.entry.shareId), false, 'discovery does not download the private source canvas'); // NEW
+    assert.equal((await bob.daemon.listCanvases()).length, 1); // CHANGE
+    if (trading) { // CHANGE
+        /** Capture coordination status without logging private commands, keys or project contents. */ // CHANGE
+        function retainWorkflowDiagnostic(label, error) { // CHANGE
+            retainProfile = true; // CHANGE
+            const describe = owner => ({ exchange: owner.daemon.exchange.status(), projects: owner.daemon.listStatus().map(({ shareId, state, verification, editingAvailability, exchangeAvailability }) => ({ shareId, state, verification, editingAvailability, exchangeAvailability })) }); // CHANGE
+            t.diagnostic('NATIVE_WORKFLOW_FAILURE: ' + JSON.stringify({ label, code: error.code, submissionStatus: error.submissionStatus, alice: describe(alice), bob: describe(bob) })); // CHANGE
+        } // CHANGE
+        async function submitExact(label, owner, command) { // CHANGE
+            return runtimeOperation(label, async () => { // CHANGE
+                const end = performance.now() + 90000; let attempted = false, lastError; // CHANGE
+                while (performance.now() < end) { // CHANGE
+                    try { // CHANGE
+                        if (attempted && (command.target || command.kind === 'trade.propose')) { // CHANGE
+                            const outcome = await owner.exchange.operationStatus({ ...(command.target ? { agreementId: command.target } : { garden: command.data.garden }), operationId: command.operationId }); // CHANGE
+                            if (['accepted', 'resolved', 'awaiting-validation', 'delivered'].includes(outcome.state)) return outcome; // CHANGE
+                            if (outcome.state === 'rejected' || outcome.state === 'conflict') throw Object.assign(new Error(outcome.reason || 'The submitted operation was rejected.'), { code: outcome.code || 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
+                            if (outcome.state === 'unknown') attempted = false; // CHANGE
+                            await new Promise(resolve => setTimeout(resolve, 400)); continue; // CHANGE
+                        } // CHANGE
+                        attempted = true; return await owner.exchange.command(command); // CHANGE
+                    } catch (error) { // CHANGE
+                        if (!['EXCHANGE_OFFLINE', 'EXCHANGE_UNCERTAIN', 'EXCHANGE_ACCESS_UNAVAILABLE', 'ENOENT', 'PEER_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) throw error; // CHANGE
+                        lastError = error; await new Promise(resolve => setTimeout(resolve, 400)); // CHANGE
+                    } // CHANGE
+                } // CHANGE
+                throw lastError || new Error('The accepted operation outcome is still pending.'); // CHANGE
+            }, 105000).catch(error => { retainWorkflowDiagnostic(label, error); throw error; }); // CHANGE
+        } // CHANGE
+        async function publishExact(label, owner, command) { // CHANGE
+            let operationId = command.operationId, attempted = false; // CHANGE
+            await eventually(label, async () => { // CHANGE
+                try { // CHANGE
+                    if (attempted) { // CHANGE
+                        const outcome = await owner.exchange.operationStatus({ communityId: command.communityId, operationId }); // CHANGE
+                        if (outcome.state === 'accepted') return true; // CHANGE
+                        if (outcome.state === 'unknown') { attempted = false; return false; } // CHANGE
+                        if (outcome.state !== 'rejected' && outcome.state !== 'conflict') return false; // CHANGE
+                        if (!/community changed/.test(outcome.reason)) throw new Error(outcome.reason); // CHANGE
+                        operationId = crypto.randomUUID(); attempted = false; return false; // CHANGE
+                    } // CHANGE
+                    attempted = true; // CHANGE
+                    return (await owner.exchange.command({ ...command, operationId })).state === 'accepted'; // CHANGE: one bounded service call per observation leaves exact lookup its own phase.
+                } catch (error) { // CHANGE
+                    if (error.code === 'COMMUNITY_REJECTED' && /community changed/.test(error.message)) { operationId = crypto.randomUUID(); attempted = false; return false; } // CHANGE
+                    if (['ENOENT', 'COMMUNITY_PENDING', 'EXCHANGE_OFFLINE'].includes(error.code)) return false; // CHANGE
+                    throw error; // CHANGE
+                } // CHANGE
+            }, 105000, 40000); // CHANGE
+        } // CHANGE
+        const receiving = await runtimeOperation('create receiving owner workspace', () => bob.garden('Receiving project', true)); // CHANGE
+        await runtimeOperation('register receiving project', () => bob.communities.addGarden({ communityId: community.communityId, diagramId: receiving.entry.diagramId })); // CHANGE
+        let reviewed; // CHANGE
+        await eventually('receiving project admission and backup readiness', async () => { // CHANGE
+            await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+            const pending = (await alice.communities.list()).communities[0]?.admissions?.[0]; // CHANGE
+            if (pending) await alice.communities.decideAdmission({ communityId: community.communityId, admissionId: pending.id, approved: true }); // CHANGE
+            const status = bob.daemon.listStatus('runtime').find(row => row.shareId === receiving.entry.shareId); // CHANGE
+            if (!status?.exchangeAvailability?.newBusiness) return false; // CHANGE
+            reviewed = (await bob.exchange.list({ communityId: community.communityId })).discovery.offers.find(row => row.id === publication.data.id); // CHANGE
+            return !!reviewed?.listingDigest; // CHANGE
+        }, 150000, 65000); // CHANGE
+        const receivingState = inspectDiagram(await fs.readFile(receiving.path, 'utf8')); // CHANGE
+        const receivingGarden = { diagramId: receiving.entry.diagramId, pageId: receivingState.document.pages[0].container?.getAttribute('id') || '', gardenId: 'runtime-garden' }; // CHANGE
+        const localCrop = (await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].cropRef; // CHANGE: projects use independently accepted crop identities.
+        let amount = offeredKind === 'sale' ? 20 : 12; const barterAmount = offeredKind === 'barter' ? 8 : 0; // CHANGE
+        let additionalOffer, receivingSecondCrop; // CHANGE
+        if (sale.price) { // CHANGE
+            const secondCrop = stock.seeds.items[1].cropRef, secondPrice = { amount: 3.5, currency: sale.price.currency }; // CHANGE
+            const publication2 = { ...publication, operationId: 'native-publication-dill', data: { ...publication.data, id: 'native-offer-dill', cropRef: secondCrop, seeds: 7, name: 'Dill seeds', terms: { kind: 'sale', price: secondPrice } } }; // CHANGE
+            await publishExact('publish a second crop from the same sale inventory', alice, publication2); // CHANGE
+            await eventually('review the second exact sale quote', async () => { // CHANGE
+                additionalOffer = (await bob.exchange.list({ communityId: community.communityId })).discovery?.offers?.find(row => row.id === publication2.data.id); // CHANGE
+                return !!additionalOffer?.listingDigest; // CHANGE
+            }, 90000, 40000); // CHANGE
+            receivingSecondCrop = (await bob.inventories.read({ garden: receivingGarden })).seeds.items[1].cropRef; // CHANGE
+        } // CHANGE
+        let wanted, wantedAllocations; // CHANGE
+        if (trading === 'wanted') { // CHANGE
+            wanted = { id: 'native-wanted', garden: receivingGarden, cropRef: localCrop, seeds: 20, name: 'Wanted basil seeds' }; // CHANGE
+            await publishExact('publish the receiving owner’s wanted listing', bob, { kind: 'want.publish', operationId: 'native-want-publication', communityId: community.communityId, data: wanted }); // CHANGE
+            await eventually('supplier sees the public wanted listing', async () => (await alice.exchange.list({ communityId: community.communityId })).discovery?.wants?.some(row => row.id === wanted.id), 90000); // CHANGE
+            const offer = { ...publication.data, id: 'native-wanted-response', wantId: wanted.id, seeds: 12 }; // CHANGE
+            await publishExact('publish nonbinding availability for the wanted listing', alice, { ...publication, operationId: 'native-want-response-publication', data: offer }); // CHANGE
+            const alternate = { ...offer, id: 'native-wanted-alternate', seeds: 11 }; // CHANGE
+            await publishExact('publish an alternative listing for the same stock', alice, { ...publication, operationId: 'native-want-alternate-publication', data: alternate }); // CHANGE
+            const second = await runtimeOperation('create a second independent supply inventory', () => alice.garden('Second source project', true)); // CHANGE
+            const secondState = inspectDiagram(await fs.readFile(second.path, 'utf8')), secondGarden = { diagramId: second.entry.diagramId, pageId: secondState.document.pages[0].container?.getAttribute('id') || '', gardenId: 'runtime-garden' }; // CHANGE
+            await runtimeOperation('admit second supply project', () => alice.communities.addGarden({ communityId: community.communityId, diagramId: second.entry.diagramId })); // CHANGE
+            await eventually('second supply project is ready for new business', async () => { // CHANGE
+                await alice.communities.refresh(alice.identityId); await alice.daemon.poll(); // CHANGE
+                return alice.daemon.listStatus('runtime').find(row => row.shareId === second.entry.shareId)?.exchangeAvailability?.newBusiness; // CHANGE
+            }, 120000, 40000); // CHANGE
+            const secondOffer = { ...offer, id: 'native-wanted-second', garden: secondGarden, cropRef: (await alice.inventories.read({ garden: secondGarden })).seeds.items[0].cropRef, seeds: 8 }; // CHANGE
+            await publishExact('offer the balance from the independent inventory', alice, { ...publication, operationId: 'native-want-second-publication', data: secondOffer }); // CHANGE
+            await eventually('requester can review the full supplier split', async () => { // CHANGE
+                const discovery = (await bob.exchange.list({ communityId: community.communityId })).discovery; // CHANGE
+                const publicWant = discovery?.wants?.find(row => row.id === wanted.id); // CHANGE
+                if (!publicWant || ![offer, alternate, secondOffer].every(expected => discovery.offers.some(row => row.id === expected.id && row.listingDigest))) return false; // CHANGE
+                const plan = globalThis.TrellisExchangeCore.suggestSuppliers(publicWant, discovery.offers); // CHANGE
+                assert.equal(plan.remaining, 0); // CHANGE
+                assert.deepEqual(plan.allocations.map(({ offer, seeds }) => [offer.id, seeds]), [[offer.id, 12], [secondOffer.id, 8]]); // CHANGE
+                wantedAllocations = plan.allocations; reviewed = wantedAllocations[0].offer; amount = wantedAllocations[0].seeds; return true; // CHANGE
+            }, 90000, 40000); // CHANGE
+        } // CHANGE
+        const intent = { kind: 'trade.propose', operationId: 'native-request', communityId: community.communityId, data: { garden: receivingGarden, offers: [{ id: reviewed.id, listingDigest: reviewed.listingDigest, seeds: amount }, ...(additionalOffer ? [{ id: additionalOffer.id, listingDigest: additionalOffer.listingDigest, seeds: additionalOffer.seeds }] : [])], ...(wanted ? { wantId: wanted.id } : {}), ...(barterAmount ? { barter: [{ cropRef: localCrop, seeds: barterAmount }] } : {}) } }; // CHANGE
+        if (wanted) { // CHANGE
+            const originalDirectory = bob.daemon.communities.seedRequestDirectory; // CHANGE
+            bob.daemon.communities.seedRequestDirectory = async () => { throw Object.assign(new Error('Injected interrupted directory delivery'), { code: 'COMMUNITY_PENDING' }); }; // CHANGE
+            try { // CHANGE
+                const abandoned = { ...intent, operationId: 'native-withdraw-undelivered' }; // CHANGE
+                const accepted = await bob.exchange.command(abandoned); // CHANGE
+                assert.equal(accepted.state, 'awaiting-validation'); // CHANGE
+                const lookup = () => bob.exchange.operationStatus({ garden: receivingGarden, operationId: abandoned.operationId }); // CHANGE
+                assert.equal((await lookup()).withdrawable, true); // CHANGE
+                const withdrawal = { kind: 'trade.request.withdraw', operationId: 'native-withdraw-request', data: { garden: receivingGarden, requestOperationId: abandoned.operationId } }; // CHANGE
+                assert.equal((await bob.exchange.command(withdrawal)).state, 'accepted'); // CHANGE
+                assert.equal((await lookup()).state, 'rejected'); // CHANGE
+                assert.equal((await bob.exchange.command(withdrawal)).state, 'accepted'); // CHANGE
+            } finally { bob.daemon.communities.seedRequestDirectory = originalDirectory; } // CHANGE
+        } // CHANGE
+        let submitted; // CHANGE
+        if (wanted) { // CHANGE
+            const originalDirectory = bob.daemon.communities.seedRequestDirectory; // CHANGE
+            bob.daemon.communities.seedRequestDirectory = async () => { throw Object.assign(new Error('Hold accepted intake until successor adoption'), { code: 'COMMUNITY_PENDING' }); }; // CHANGE
+            let polling = false; const failures = []; // CHANGE
+            const successorPoll = setInterval(() => { // CHANGE
+                if (!polling) { polling = true; alice.daemon.poll().catch(error => failures.push(error.message)).finally(() => { polling = false; }); } // CHANGE
+            }, 200); // CHANGE
+            try { // CHANGE
+                submitted = await runtimeOperation('accept request locally before planned handoff', () => bob.exchange.command(intent)); // CHANGE
+                assert.equal((await bob.exchange.operationStatus({ garden: receivingGarden, operationId: intent.operationId })).withdrawable, true); // CHANGE
+                retainProfile = true; // CHANGE
+                const handoff = await runtimeOperation('hand pending owner intake to the accepted backup', () => bob.daemon.handoffCoordinators({ deadline: Date.now() + 60000 }), 70000); // CHANGE
+                const status = owner => owner.daemon.listStatus().filter(row => row.shareId === receiving.entry.shareId).map(({ state, reason, editingAvailability, exchangeAvailability, verification, revoked, pending, fenced, retired }) => ({ state, reason, editingAvailability, exchangeAvailability, verification, revoked, pending, fenced, retired })); // CHANGE
+                assert.equal(handoff.complete, true, JSON.stringify({ handoff, failures, predecessor: status(bob), successor: status(alice) })); // CHANGE
+            } finally { // CHANGE
+                clearInterval(successorPoll); bob.daemon.communities.seedRequestDirectory = originalDirectory; // CHANGE
+                while (polling) await new Promise(resolve => setTimeout(resolve, 20)); // CHANGE
+            } // CHANGE
+            await eventually('requester verifies the adopted coordinator before new commitments', async () => { // CHANGE
+                await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+                const status = bob.daemon.listStatus().find(row => row.shareId === receiving.entry.shareId); // CHANGE
+                return status?.editingAvailability?.available === true && status.exchangeAvailability?.newBusiness === true; // CHANGE
+            }, 90000, 40000); // CHANGE
+        } else submitted = await runtimeOperation('submit receiving owner’s seed request', () => bob.exchange.command(intent)); // CHANGE
+        assert.ok(['awaiting-validation', 'delivered'].includes(submitted.state)); // CHANGE
+        const agreementId = submitted.agreementId; // CHANGE
+        if (wanted) { // CHANGE
+            await assert.rejects(bob.exchange.command({ ...intent, operationId: 'native-competing-want-request' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE
+            assert.equal((await bob.exchange.operationStatus({ garden: receivingGarden, operationId: 'native-competing-want-request' })).state, 'rejected'); // CHANGE
+        } // CHANGE
+        await eventually('supplier receives production-created private agreement', async () => { // CHANGE
+            return (await alice.exchange.list()).agreements.some(row => row.id === agreementId); // CHANGE: the native services' production background polls drive delivery.
+        }, 150000, 65000).catch(error => { retainWorkflowDiagnostic('supplier agreement delivery', error); throw error; }); // CHANGE
+        await eventually('requester verifies accepted delivery', async () => { // CHANGE
+            const outcome = await bob.exchange.operationStatus({ garden: receivingGarden, operationId: intent.operationId }); // CHANGE
+            return outcome.state === 'delivered'; // CHANGE: supplier route acceptance and the requester's delivery checkpoint are separate observations.
+        }).catch(error => { retainWorkflowDiagnostic('requester delivery checkpoint', error); throw error; }); // CHANGE
+        await eventually('requester can open the delivered private agreement', async () => { // CHANGE
+            return (await bob.exchange.list()).agreements.some(row => row.id === agreementId); // CHANGE: handoff can deliver the request receipt before its accepted private route reaches the preceding owner device.
+        }).catch(error => { retainWorkflowDiagnostic('requester agreement delivery', error); throw error; }); // CHANGE
+        let offered; // CHANGE
+        await eventually('supplier reads the exact private request', async () => { // CHANGE
+            offered = (await alice.exchange.list({ agreementId })).trades[0]; return !!offered; // CHANGE
+        }, 90000, 40000); // CHANGE
+        assert.deepEqual(offered.approvals, [bob.identityId]); // CHANGE
+        assert.equal(offered.lines.length, barterAmount || additionalOffer ? 2 : 1); // CHANGE
+        if (sale.price) { // CHANGE
+            assert.deepEqual(offered.price, { amount: sale.price.amount + additionalOffer.terms.price.amount, currency: sale.price.currency }); // CHANGE
+            assert.deepEqual(offered.listingQuotes.map(row => row.terms.price), [sale.price, additionalOffer.terms.price]); // CHANGE
+        } // CHANGE
+        const requesterReservations = (await bob.inventories.read({ garden: receivingGarden })).seeds.reservations; // CHANGE
+        assert.equal(Object.values(requesterReservations).filter(row => row.status === 'reserved').length, barterAmount ? 1 : 0); // CHANGE
+        assert.equal(Object.values((await alice.inventories.read({ garden })).seeds.reservations).length, 0); // CHANGE
+        if (trading === 'cancel' || trading === 'wanted') { // CHANGE
+            const cancel = { kind: 'trade.cancel', target: agreementId, operationId: 'native-cancel', data: { termsDigest: offered.termsDigest } }; // CHANGE
+            await submitExact('cancel the delivered request', bob, cancel); // CHANGE
+            await eventually('source fences a reservation that has not yet been approved', async () => { // CHANGE
+                const trade = (await alice.exchange.list({ agreementId })).trades[0]; // CHANGE
+                return trade?.status === 'cancelled' && !trade.releasePending?.length; // CHANGE
+            }, 90000, 40000); // CHANGE
+            await eventually('reject approval of the cancelled request', async () => { // CHANGE
+                try { await alice.exchange.command({ kind: 'trade.accept', target: agreementId, operationId: 'late-approval', data: { termsDigest: offered.termsDigest } }); } // CHANGE
+                catch (error) { // CHANGE
+                    if (error.code === 'EXCHANGE_INVALID_APPROVAL') return true; // CHANGE
+                    if (['EXCHANGE_OFFLINE', 'EXCHANGE_UNCERTAIN', 'EXCHANGE_ACCESS_UNAVAILABLE'].includes(error.code)) return false; // CHANGE
+                    throw error; // CHANGE
+                } // CHANGE
+                throw new Error('A cancelled request accepted a late supplier approval.'); // CHANGE
+            }, 120000, 40000); // CHANGE
+            assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); // CHANGE
+            if (wanted) { // CHANGE
+                const [{ offer: otherSource, seeds }] = wantedAllocations.slice(1); // CHANGE
+                const split = { ...intent, operationId: 'native-wanted-second-source', data: { ...intent.data, offers: [{ id: otherSource.id, listingDigest: otherSource.listingDigest, seeds }] } }; // CHANGE
+                const claims = await Promise.all([submitExact('request the first wanted allocation', bob, { ...intent, operationId: 'native-wanted-after-release' }), submitExact('request the second wanted allocation', bob, split)]); // CHANGE
+                assert.ok(claims.every(result => ['awaiting-validation', 'delivered'].includes(result.state))); // CHANGE
+                await assert.rejects(bob.exchange.command({ ...split, operationId: 'native-wanted-over-split' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE
+                await eventually('both split requests reach their distinct supply inventories', async () => { // CHANGE
+                    await alice.communities.refresh(alice.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+                    const agreements = (await alice.exchange.list()).agreements; return claims.every(claim => agreements.some(row => row.id === claim.agreementId)); // CHANGE
+                }, 120000, 50000); // CHANGE
+                for (const [index, claim] of claims.entries()) { // CHANGE
+                    let terms; // CHANGE
+                    await eventually('supplier reviews the exact wanted allocation ' + (index + 1), async () => { // CHANGE
+                        terms = (await alice.exchange.list({ agreementId: claim.agreementId })).trades[0]; return !!terms; // CHANGE
+                    }, 90000, 40000); // CHANGE
+                    assert.equal(terms.lines[0].seeds, wantedAllocations[index].seeds); // CHANGE
+                    await submitExact('accept wanted allocation ' + (index + 1), alice, { kind: 'trade.accept', target: claim.agreementId, operationId: 'accept-wanted-' + index, data: { termsDigest: terms.termsDigest } }); // CHANGE
+                    await eventually('wanted allocation ' + (index + 1) + ' is accepted', async () => (await bob.exchange.list({ agreementId: claim.agreementId })).trades[0]?.status === 'accepted', 90000, 40000); // CHANGE
+                    const source = await alice.inventories.read({ garden: wantedAllocations[index].offer.garden }); // CHANGE
+                    const reserved = Object.values(source.seeds.reservations).filter(row => row.agreementId === claim.agreementId && row.status === 'reserved'); // CHANGE
+                    assert.deepEqual(reserved.flatMap(row => row.lines.map(line => line.seeds)), [wantedAllocations[index].seeds]); // CHANGE
+                } // CHANGE
+                await assert.rejects(bob.exchange.command({ ...split, operationId: 'native-wanted-over-accepted-split' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); retainProfile = false; // CHANGE
+            } // CHANGE
+            successful = true; return; // CHANGE
+        } // CHANGE
+        await submitExact('approve exact seed request', alice, { kind: 'trade.accept', target: agreementId, operationId: 'native-approval', data: { termsDigest: offered.termsDigest } }); // CHANGE
+        await eventually('both approvals are accepted', async () => (await alice.exchange.list({ agreementId })).trades[0]?.status === 'accepted', 90000); // CHANGE
+        assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); // CHANGE
+        assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].seeds, 50); // CHANGE
+        let activeTerms = offered.termsDigest; // CHANGE
+        if (trading === 'amend') { // CHANGE
+            const revisedLines = offered.lines.map(line => ({ ...line, seeds: line.seeds + 5 })); // CHANGE
+            await submitExact('propose amended whole-line quantities', alice, { kind: 'trade.amend', target: agreementId, operationId: 'native-amendment', data: { lines: revisedLines } }); // CHANGE
+            let proposal; // CHANGE
+            await eventually('the original quantity stays in force during review', async () => { // CHANGE
+                const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+                if (!trade?.amendment) return false; // CHANGE
+                assert.equal(trade.lines[0].seeds, amount); proposal = trade.amendment; return true; // CHANGE
+            }, 90000, 40000); // CHANGE
+            await submitExact('approve the exact amended quantities', bob, { kind: 'trade.amend.accept', target: agreementId, operationId: 'native-amendment-approval', data: { proposalId: proposal.id } }); // CHANGE
+            let reportedStage; // CHANGE
+            await eventually('both sources activate the accepted revised terms', async () => { // CHANGE
+                const diagnostics = [bob, alice].map(owner => owner.daemon.exchange.status().find(row => row.agreementId === agreementId)); // CHANGE
+                const stage = JSON.stringify(diagnostics.map(row => [row?.preparationState, row?.preparationReason, row?.sourceReason])); // CHANGE
+                if (reportedStage !== stage) { reportedStage = stage; console.log('NATIVE_AMENDMENT_PROGRESS:', stage); } // CHANGE
+                const trade = (await alice.exchange.list({ agreementId })).trades[0]; // CHANGE
+                if (!trade || trade.amendmentStage || trade.lines[0].seeds !== revisedLines[0].seeds) { // CHANGE
+                    const runtime = bob.daemon.exchange.status().find(row => row.agreementId === agreementId); // CHANGE
+                    throw new Error(trade?.amendmentReason || runtime?.preparationReason || runtime?.sourceReason || ('Waiting for the amended terms · ' + (trade?.amendmentStage || trade?.status || 'read pending'))); // CHANGE
+                } // CHANGE // CHANGE
+                activeTerms = trade.termsDigest; return trade.status === 'accepted'; // CHANGE
+            }, 90000, 40000); // CHANGE
+            amount = revisedLines[0].seeds; // CHANGE
+        } // CHANGE
+        const handover = { kind: 'trade.handover', target: agreementId, operationId: 'native-supplier-handover', data: { line: 0, termsDigest: activeTerms } }; // CHANGE
+        await submitExact('record the supplier’s whole handover', alice, handover); // CHANGE
+        await eventually('source stock debit and accepted handover', async () => { // CHANGE
+            const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+            return trade?.handovers.includes(0) && (await alice.inventories.read({ garden })).seeds.items[0].seeds === 50 - amount; // CHANGE
+        }, 90000, 40000); // CHANGE
+        const partiallyClosed = trading === 'partial'; // CHANGE
+        if (partiallyClosed) { // CHANGE
+            await submitExact('propose closing only the remaining barter obligation', bob, { kind: 'trade.close.propose', target: agreementId, operationId: 'native-partial-close', data: {} }); // CHANGE
+            await submitExact('accept the exact partial closure', alice, { kind: 'trade.close.accept', target: agreementId, operationId: 'native-partial-accept', data: { proposalId: 'native-partial-close' } }); // CHANGE
+            await eventually('the untouched reservation releases independently', async () => { // CHANGE
+                const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+                return trade?.status === 'closed-partial' && trade.closedLines.includes(1) && trade.handovers.includes(0) && !trade.releasePending?.length; // CHANGE
+            }, 90000, 40000); // CHANGE
+        } // CHANGE
+        const receipt = { kind: 'trade.receive', target: agreementId, operationId: 'native-receiving-receipt', data: { line: 0, termsDigest: activeTerms, cropRef: localCrop, varietyRef: '' } }; // CHANGE
+        await submitExact('confirm the separate whole receipt', bob, receipt); // CHANGE
+        if (additionalOffer) { // CHANGE
+            await submitExact('record the second sale line handover', alice, { ...handover, operationId: 'native-dill-handover', data: { ...handover.data, line: 1 } }); // CHANGE
+            await eventually('second whole sale line debits the independent stock', async () => { // CHANGE
+                const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+                return trade?.handovers.includes(1) && (await alice.inventories.read({ garden })).seeds.items[1].seeds === 50 - additionalOffer.seeds; // CHANGE
+            }, 90000, 40000); // CHANGE
+            await submitExact('confirm the second sale line receipt', bob, { ...receipt, operationId: 'native-dill-receipt', data: { ...receipt.data, line: 1, cropRef: receivingSecondCrop } }); // CHANGE
+            assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[1].seeds, 50 + additionalOffer.seeds); // CHANGE
+        } // CHANGE
+        if (barterAmount && !partiallyClosed) { // CHANGE
+            const outgoing = { kind: 'trade.handover', target: agreementId, operationId: 'native-requester-handover', data: { line: 1, termsDigest: offered.termsDigest } }; // CHANGE
+            await submitExact('record the requester’s independent whole handover', bob, outgoing); // CHANGE
+            await eventually('requester debit follows its own outgoing line', async () => (await alice.exchange.list({ agreementId })).trades[0]?.handovers.includes(1), 90000); // CHANGE
+            const incoming = { kind: 'trade.receive', target: agreementId, operationId: 'native-supplier-receipt', data: { line: 1, termsDigest: offered.termsDigest, cropRef: reviewed.cropRef, varietyRef: '' } }; // CHANGE
+            await submitExact('confirm the supplier’s separate whole receipt', alice, incoming); // CHANGE
+        } // CHANGE
+        await eventually('receiving stock and completed trade', async () => { // CHANGE
+            const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+            return trade?.status === (partiallyClosed ? 'closed-partial' : 'completed') && trade.receipts.includes(0); // CHANGE
+        }, 90000, 40000); // CHANGE
+        await eventually('both source ledgers settle into accepted archives', async () => { // CHANGE
+            const trade = (await bob.exchange.list({ agreementId })).trades[0]; // CHANGE
+            const inventories = await Promise.all([alice.inventories.read({ garden }), bob.inventories.read({ garden: receivingGarden })]); // CHANGE
+            return trade?.sourceSettlementPending === false && inventories.every(value => !Object.values(value.seeds.receipts).some(row => row.agreementId === agreementId) && !Object.values(value.seeds.reservations).some(row => row.agreementId === agreementId)); // CHANGE
+        }, 120000, 40000); // CHANGE
+        const exchangedBack = partiallyClosed ? 0 : barterAmount; // CHANGE
+        assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].seeds, 50 + amount - exchangedBack); // CHANGE
+        const sameReceipt = await submitExact('retry the exact accepted receipt', bob, receipt); // CHANGE
+        assert.equal(sameReceipt.state, 'accepted'); // CHANGE
+        assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].seeds, 50 + amount - exchangedBack); // CHANGE
+        await assert.rejects(bob.exchange.command({ ...receipt, data: { ...receipt.data, cropRef: reviewed.cropRef } }), { code: 'EXCHANGE_OPERATION_COLLISION' }); // CHANGE
+        assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50 - amount + exchangedBack); // CHANGE
+        assert.equal((await bob.daemon.listCanvases()).some(row => row.shareId === target.entry.shareId), false); // CHANGE
+        assert.equal(/trellis_seeds_json|owner-workspace/.test(await fs.readFile(receiving.path, 'utf8')), false); // CHANGE
+        successful = true; return; // CHANGE
+    } // CHANGE
+    await alice.daemon.stop(); // CHANGE
     const request = await runtimeOperation('queue offline access request', () => bob.communities.requestAccess({ communityId: community.communityId, diagramId: target.entry.diagramId, preset: 'visitor', note: 'Queued while the manager is offline' })); assert.equal(request.status, 'queued'); // CHANGE
     await alice.daemon.start(); // NEW
     await eventually('Offline request delivery', async () => { await alice.communities.refresh(alice.identityId); return (await alice.communities.listRequests()).requests.some(r => r.id === request.id && r.canDecide); }); // NEW
@@ -55,6 +425,36 @@ test('real peers deliver an offline request and approve it after directory membe
     assert.equal((await bob.communities.listRequests()).requests[0].id, request.id); // NEW
     const incoming = (await alice.communities.listRequests()).requests.find(r => r.id === request.id); await runtimeOperation('approve private access', () => alice.communities.decideAccess({ requestId: request.id, approved: true, preset: 'visitor', scopes: incoming.scopes })); // CHANGE
     await eventually('Private response after directory exit', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.listRequests()).requests.some(r => r.id === request.id && r.status === 'approved'); }); // NEW
-    assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId && !g.available)); assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
+    await eventually('Approved access publishes its library entry', async () => { // CHANGE: receipt arrival and local catalog publication are separate asynchronous boundaries.
+        await bob.communities.refresh(bob.identityId); return (await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId); // CHANGE
+    }); // CHANGE: retain the unavailable/no-download assertions after the entry itself has arrived.
+    assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId && !g.available)); assert.equal((await bob.daemon.listCanvases()).length, 1); // CHANGE
     await eventually('Membership after approved access', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.some(entry => entry.id === community.communityId); }); // CHANGE: the newly approved garden evidence arrives asynchronously after the private response.
-}); // NEW
+    const backupTarget = await runtimeOperation('create native backup target', () => alice.garden('Native automatic backup', true)); // CHANGE
+    await alice.communities.addGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
+    await runtimeOperation('transfer directory administration', () => alice.communities.setAdministrators({ communityId: community.communityId, identityIds: [bob.identityId] })); // CHANGE
+    const bobDevice = (await bob.daemon.getTransportIdentity()).deviceId; let backupCopy; // CHANGE
+    await eventually('automatic native backup verified readiness', async () => { // CHANGE
+        await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+        const ready = (await bob.communities.listBackups({ communityId: community.communityId })).backups.find(row => row.shareId === backupTarget.entry.shareId); // CHANGE
+        backupCopy = (await bob.daemon.listCanvases()).find(row => row.shareId === backupTarget.entry.shareId); return ready?.automatic === true && ready.ready === true && backupCopy?.available; // CHANGE
+    }, 120000); // CHANGE
+    const replica = inspectDiagram(await fs.readFile(backupCopy.path, 'utf8')); assert.equal(replica.store.users.some(user => user.portableIdentityId === bob.identityId), false, 'automatic backup does not create a personal garden account'); // CHANGE
+    const authority = await alice.daemon.libraryDescriptor(backupTarget.entry.shareId); assert.equal(authority.members.some(row => row.deviceId === bobDevice), false); // CHANGE
+    const retained = await fs.readFile(backupCopy.path, 'utf8'); await bob.communities.detachGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
+    await eventually('native detached backup authority revoked', async () => { // CHANGE
+        await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+        const current = await alice.daemon.communities.garden({ shareId: backupTarget.entry.shareId, identityId: alice.identityId }); // CHANGE
+        return !current.proof.payload.backupApproval && !(await bob.communities.listBackups({ communityId: community.communityId })).backups.some(row => row.shareId === backupTarget.entry.shareId); // CHANGE
+    }, 90000); assert.equal(await fs.readFile(backupCopy.path, 'utf8'), retained); // CHANGE
+    successful = true; // NEW
+} // CHANGE
+
+test('real peers deliver departed-member access and automatically replicate and detach community backup', options, t => scenario(t)); // CHANGE
+test('real owners publish, request, approve and fulfill a gift without sharing the source canvas', options, t => scenario(t, { trading: 'gift' })); // CHANGE
+test('real owners complete a multi-crop sale with each original quote and currency', options, t => scenario(t, { trading: 'sale' })); // CHANGE
+test('real owners reserve and transfer both barter directions independently', options, t => scenario(t, { trading: 'barter' })); // CHANGE
+test('real owners cancel a delivered request and fence delayed supplier approval', options, t => scenario(t, { trading: 'cancel' })); // CHANGE
+test('real owners approve revised terms and transfer the amended whole quantity', options, t => scenario(t, { trading: 'amend' })); // CHANGE
+test('real owners serialize wanted holds and reuse released capacity', options, t => scenario(t, { trading: 'wanted' })); // CHANGE
+test('real owners close remaining barter obligations and receive the already transferred line', options, t => scenario(t, { trading: 'partial' })); // CHANGE

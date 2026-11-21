@@ -537,7 +537,12 @@ Draw.loadPlugin(function (ui) {
     // Cell attribute and JSON persistence helpers
     // -------------------------------------------------------------------------
 
+    function ownerWorkspaceFor(cell) { // CHANGE
+        const workspace = graph.__trellisOwnerWorkspace; if (!workspace || cell?.__detachedInventory || cell?.getAttribute?.('trellis_reference_pending') === '1') return null; // CHANGE
+        try { workspace.assertCurrent(); return !workspace.managed || cell?.getAttribute?.('trellis_owner_user_id') === graph.__trellisUsers?.getCurrentUser?.()?.id ? workspace : null; } catch (_) { return null; } // CHANGE: stale or foreign owner views cannot supply newly read equipment data.
+    } // CHANGE
     function getCellAttr(cell, attrName) {
+        const workspace = ownerWorkspaceFor(cell); if (workspace && ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json'].includes(attrName)) return workspace.readAttribute(cell, attrName); // CHANGE: all owner gardens use the same records and operational settings.
         const value = cell && cell.value;
         if (value && typeof value.getAttribute === "function") {
             return value.getAttribute(attrName);
@@ -575,6 +580,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readJsonAttr(cell, attrName, fallback) {
+        const workspace = ownerWorkspaceFor(cell); if (workspace && ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json'].includes(attrName)) return JSON.parse(workspace.readAttribute(cell, attrName)); // CHANGE: owner operational settings precede the garden catalog adapter.
         if (getCellAttr(cell, 'trellis_references_json') && !graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); // NEW
         if (window.TrellisReferenceCore?.CATALOGS.includes(attrName) && getCellAttr(cell, 'trellis_references_json')) return graph.__trellisReferences.catalog(cell, attrName); // NEW
         const raw = getCellAttr(cell, attrName);
@@ -987,6 +993,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function readEquipmentInventory(moduleCell) {
+        if (window.TrellisOwnerWorkspace && getCellAttr(moduleCell, 'trellis_references_json') && !ownerWorkspaceFor(moduleCell)) return []; // CHANGE: authorized task editing does not reveal another owner's full tool inventory.
         const raw = readJsonAttr(moduleCell, ATTRS.EQUIPMENT_INVENTORY_JSON, null);
         const items = Array.isArray(raw && raw.items) ? raw.items : Array.isArray(raw) ? raw : null;
         const taskTypes = readTaskTypeRegistry(moduleCell); // NEW: derive only from this accepted or pinned registry.
@@ -1646,6 +1653,10 @@ Draw.loadPlugin(function (ui) {
             return;
         }
 
+        if (!options.detached && !options.ownerWorkspace && window.TrellisOwnerWorkspace) return window.TrellisOwnerWorkspace.open(ui, moduleCell).then(workspace => openEquipmentDialog(moduleCell, { ...options, ownerWorkspace: true, snapshot: { ...workspace.snapshot, garden: workspace.gardenRef }, save: catalogs => workspace.save({ kind: 'equipment.save', equipment: catalogs.equipment_inventory_json, taskTypes: catalogs.task_type_registry_json, capabilities: catalogs.equipment_capability_registry_json }) })).catch(error => alert(error.message)); // CHANGE: retain the actual garden/task location while saving shared private owner records.
+
+        /** Detached snapshots are authenticated by the main process; native edits follow current garden ownership. */ // CHANGE
+        const canEditInventory = () => options.snapshot ? options.snapshot.canEdit !== false : !!graph.__trellisUsers?.isEnabled?.() && !!graph.__trellisUsers.getCurrentUser()?.id && getCellAttr(moduleCell, 'trellis_owner_user_id', '') === graph.__trellisUsers.getCurrentUser().id; // CHANGE
         const references = options.detached ? null : graph.__trellisReferences; // CHANGE
         if (!options.detached && getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { return references.restoreDraft(moduleCell).then(() => openEquipmentDialog(moduleCell, options)); } // CHANGE: callers await a fully initialized editor. // NEW
         ensureStyles();
@@ -1722,6 +1733,7 @@ Draw.loadPlugin(function (ui) {
 
         function saveAll(options) { return equipmentHold?.commit ? equipmentHold.commit(options) : applyEquipment(); } // CHANGE: all submit paths share duplicate protection.
         async function applyEquipment() { // CHANGE
+            if (!canEditInventory()) { alert('Only the current garden owner may edit inventory.'); return false; } // CHANGE
             if (equipmentHold) { try { await equipmentHold.acquire(); } catch (error) { alert(error.message); return false; } } // CHANGE
             if (options.save) { // NEW: keep drafts in the existing dialog when a detached save fails.
                 if (!canSaveState(state)) { overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); return false; } // NEW
@@ -1778,7 +1790,7 @@ Draw.loadPlugin(function (ui) {
             else if (state.activeTab === "warnings") body.appendChild(renderWarningsPane(state));
 
             dialog.appendChild(renderFooter(state, render, saveAll, saveAndClose, close));
-            if (options.snapshot?.canEdit === false) { // NEW
+            if (!canEditInventory()) { // NEW
                 body.querySelectorAll('input, select, textarea, button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: allow read-only search and report navigation.
                 dialog.querySelectorAll('.trellis-eq-footer button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: imports and defaults cannot modify read-only snapshots.
             } // NEW

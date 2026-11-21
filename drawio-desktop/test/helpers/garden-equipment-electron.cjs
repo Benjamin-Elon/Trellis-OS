@@ -12,7 +12,7 @@ const profile = path.join(app.getPath('temp'), 'trellis-equipment-' + process.pi
 fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile); // NEW
 
 app.whenReady().then(async () => { // NEW
-    const win = new BrowserWindow({ show: false, width: 1440, height: 980, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
+    const win = new BrowserWindow({ show: false, width: 1440, height: 980, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }); // CHANGE: keep the hidden capture and animation-frame clock active.
     const run = code => win.webContents.executeJavaScript(code); // NEW
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms)); // NEW
     async function capture(name) { // NEW
@@ -33,9 +33,10 @@ app.whenReady().then(async () => { // NEW
             graph.convertValueToString=cell=>cell.value?.getAttribute?cell.value.getAttribute('label')||cell.value.getAttribute('title')||'':String(cell.value||'');
             window.historyManager=new mxUndoManager();graph.getModel().addListener(mxEvent.UNDO,(_sender,event)=>historyManager.undoableEditHappened(event.getProperty('edit')));
             const actions=new Map(); window.ui={editor:{graph,undoManager:historyManager,addListener(){},fireEvent(){}},actions:{addAction(id,fn){actions.set(id,{funct:fn});},get:id=>actions.get(id)},menus:{get(){return null;}},setStatus(){},handleError(error){throw error;}};
-            window.Draw={loadPlugin:callback=>callback(ui)};window.TrellisContextMenu={install(){},register(){}};
+            window.Draw={loadPlugin:callback=>callback(ui)};window.TrellisContextMenu={install(){},register(){}};window.alert=message=>{throw new Error(message);}; // CHANGE: report fixture failures without blocking on an invisible native alert.
             function cell(parent,id,attrs,x=0,y=0,w=180,h=80){const node=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,value));return graph.insertVertex(parent,id,node,x,y,w,h,'');}
-            window.garden=cell(null,'garden',{garden_module:'1',label:'Market garden'},20,20,1000,700);
+            window.garden=cell(null,'garden',{garden_module:'1',label:'Market garden',trellis_owner_user_id:'fixture-owner'},20,20,1000,700); // CHANGE
+            graph.__trellisUsers={isEnabled:()=>true,getCurrentUser:()=>({id:'fixture-owner'})}; // CHANGE: fixture authority matches the accepted owner-only equipment rule.
             window.source=cell(garden,'planting',{tiler_group:'1',plant_id:'10',plant_count:'20',label:'Tomatoes',task_template_json:JSON.stringify({version:2,rules:[{id:'harvest',title:'Harvest tomatoes',taskTypeId:'harvesting',repeatMode:'none'}]})},0,0,180,100);
             window.taskModule=cell(null,'tasks',{task_module:'1'},40,40,1000,720);
             window.board=cell(taskModule,'board',{board_key:'MAIN_KANBAN_BOARD',task_view_mode:'FULL',label:'Garden tasks'},0,0,900,620);

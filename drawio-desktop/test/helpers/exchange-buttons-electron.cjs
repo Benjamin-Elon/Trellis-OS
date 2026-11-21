@@ -64,7 +64,7 @@ app.whenReady().then(async () => { // NEW
         await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: hover.nodeId, forcedPseudoClasses: ['hover'] }); await settle(); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(239, 208, 114)'); win.webContents.debugger.detach(); await capture('home-gold'); // NEW
         key('Space'); await settle(); assert.equal(await run('document.querySelectorAll("[role=dialog]").length'), 1); // NEW
-        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: a library Exchange opening is fixed Parchment.
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(246, 242, 234)'); // CHANGE: a library Exchange workspace uses the Parchment canvas surface.
         await run('[...document.querySelectorAll("[role=dialog] button")].find(button=>button.textContent==="Close").click();ui.hideDialog();void 0;'); // NEW
         await run(exchangeDashboardSource()); await run('window.toolbar=exchangeDashboard.mount();window.entry=toolbar.wrap.querySelector(".trellis-exchange-button");void 0;'); await settle(); // NEW
         await run('exchangeDashboard.setGarden({id:"first"});toolbar.gardenPickerBtn.click();void 0;'); await settle(); // NEW
@@ -93,7 +93,7 @@ app.whenReady().then(async () => { // NEW
         assert.ok(bounds.left >= 8 && bounds.top >= 8 && bounds.right <= bounds.width - 8 && bounds.bottom <= bounds.height - 8, JSON.stringify(bounds)); await capture('compact-unavailable'); // NEW
         await run('exchangeDashboard.destroy();void 0;'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); // NEW
         await run('TrellisInventories.openExchange({});void 0;'); await settle(); // NEW
-        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(42, 51, 53)'); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(32, 39, 41)'); // CHANGE: the editor Exchange workspace follows Midnight's canvas surface.
         assert.equal(await run('Trellis.ui.dialogTheme.getNightMode()'), true); // NEW: library visits never rewrite the saved appearance choice.
         console.log('EXCHANGE_BUTTON_RESULT:' + JSON.stringify({ bounds, screenshots: output })); win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); try { await capture('failure'); } catch (_) {} win.destroy(); app.exit(1); } // NEW

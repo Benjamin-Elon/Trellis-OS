@@ -221,10 +221,11 @@ test('Garden Settings budget fields are disabled for a content coordinator', asy
 
 test('non-admin garden creators initialize only factory budgets before ownership is stamped', () => { // NEW
     const h = fixture(); // NEW
+    h.window.__TRELLIS_USERS_DEBUG__ = true; // NEW: retain bounded structural rejection evidence for the creator boundary.
     try { // NEW
         const users = h.users(), bob = users.createUser('Bob', '5678', false).user; users.logout(); users.login('Bob', '5678'); // NEW
         let garden; h.graph.model.beginUpdate(); try { garden = h.graph.insertVertex(null, 'new-garden', h.value({ garden_module: '1' }), 3000, 3000, 2000, 2000); h.attrs(garden, { plant_circle_max_per_planting: '200', plant_circle_max_total: '1000' }); } finally { h.graph.model.endUpdate(); } // NEW: exercise the module factory's attribute writes within its creation transaction.
-        assert.equal(h.graph.model.contains(garden), true); assert.equal(garden.getAttribute(users.attrs.owner), bob.id); assert.equal(h.graph.__trellisPlantingGroup.circleLimits.canConfigure(garden), true); // NEW
+        assert.equal(h.graph.model.contains(garden), true, JSON.stringify(h.window.__trellisRejectedEdits)); assert.equal(garden.getAttribute(users.attrs.owner), bob.id); assert.equal(h.graph.__trellisPlantingGroup.circleLimits.canConfigure(garden), true); // CHANGE
         let invalid; h.graph.model.beginUpdate(); try { invalid = h.graph.insertVertex(null, 'invalid-garden', h.value({ garden_module: '1' }), 5000, 5000, 2000, 2000); h.attrs(invalid, { plant_circle_max_per_planting: '999', plant_circle_max_total: '9999' }); } finally { h.graph.model.endUpdate(); } assert.equal(h.graph.model.contains(invalid), false); // NEW
     } finally { h.close(); } // NEW
 }); // NEW

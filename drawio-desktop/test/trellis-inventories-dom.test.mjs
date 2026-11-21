@@ -15,7 +15,7 @@ async function exchangeHarness(t, options = {}) { // NEW
     return { ...h, anchor, control, statusListeners, lockListeners, get reads() { return reads; }, setStatus(value) { status = value; }, changeIdentity(value, locked = false) { session = value; for (const fn of locked ? lockListeners : statusListeners) fn({ session }); } }; // NEW
 } // NEW
 async function harness(t, options = {}) { // NEW
-    const dom = new JSDOM('<!doctype html><body><button id="anchor">Inventories ▾</button><input id="underlying" value="Unsaved plan draft"></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW
+    const dom = new JSDOM('<!doctype html><body><button id="anchor">Inventories ▾</button><input id="underlying" value="Unsaved plan draft"></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const window = dom.window, document = window.document, alerts = [], saves = []; // NEW
     let confirmations = 0, fail = options.fail || false; window.alert = message => alerts.push(message); window.confirm = () => { confirmations++; return options.confirm !== false; }; // NEW
     const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }); // NEW
@@ -24,7 +24,7 @@ async function harness(t, options = {}) { // NEW
     window.TrellisReferenceCore = R; // NEW
     if (options.styles) { window.Draw = { loadPlugin() {} }; window.eval(await fs.readFile(new URL('Trellis_UI_Cleanup.js', directory), 'utf8')); } // NEW
     let seeds = window.TrellisSeedsCore.normalize({ version: 1, initialized: true, items: [{ cropRef, seeds: 100 }] }); // NEW
-    window.trellisInventories = { async list() { return { gardens: options.gardens || [garden] }; }, async read() { return { garden, seeds, plans: options.plans || { 2026: { year: 2026, crops: [{ cropRef, seedsReq: 40 }] } }, references, canEdit: options.canEdit !== false }; }, async saveSeeds(input) { saves.push(input); if (fail) throw new Error('The seed inventory changed. Reconcile the latest stock.'); seeds = window.TrellisSeedsCore.normalize({ ...seeds, items: input.items }); } }; // CHANGE
+    window.trellisInventories = { async list() { return { gardens: options.gardens || [garden] }; }, async read() { return { garden, seeds, plans: options.plans || { 2026: { year: 2026, crops: [{ cropRef, seedsReq: 40 }] } }, references, canEdit: options.canEdit !== false, inventoryPending: options.inventoryPending === true }; }, async saveSeeds(input) { saves.push(input); if (fail) throw new Error('The seed inventory changed. Reconcile the latest stock.'); seeds = window.TrellisSeedsCore.normalize({ ...seeds, items: input.items }); } }; // CHANGE
     await window.eval(await fs.readFile(new URL('Trellis_Inventories.js', directory), 'utf8')); // NEW
     const button = text => [...document.querySelectorAll('button')].find(node => node.textContent === text); // NEW
     const settle = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
@@ -195,4 +195,150 @@ test('a delayed seed save preserves newer quantities and the next save uses the 
     quantity = dialog.querySelectorAll('tbody input')[1]; quantity.value = '60'; quantity.dispatchEvent(new h.window.Event('change')); release(); await h.settle(); await h.settle(); // CHANGE
     assert.equal(dialog.querySelectorAll('tbody input')[1].value, '60'); assert.match(dialog.querySelector('[role="status"]').textContent, /Newer edits remain/); // CHANGE
     h.window.trellisInventories.saveSeeds = save; h.button('Save').click(); await h.settle(); await h.settle(); assert.equal(h.saves[1].base.items[0].seeds, 70); assert.equal(h.saves[1].items[0].seeds, 60); // CHANGE
+}); // CHANGE
+
+/** Exercise public workflows through the actual mounted dialog, including persisted uncertain intent. */ // NEW
+async function publicExchangeHarness(t, overrides = {}) { // NEW
+    const h = await harness(t), listeners = new Set(), commands = [], lookups = []; let online = true, outcome = 'accepted'; // NEW
+    const inventory = h.window.trellisInventories, gardens = await inventory.list(), listGardens = inventory.list, readGarden = inventory.read; // NEW
+    inventory.list = async () => ({ gardens: (await listGardens()).gardens.map(garden => ({ ...garden, canTrade: true })) }); // NEW
+    inventory.read = async input => ({ ...await readGarden(input), canTrade: true }); // NEW
+    h.window.trellisIdentity = { getSession: async () => ({ identityId: 'alice', generation: 1 }) }; // NEW
+    h.window.trellisExchange = { // NEW
+        status: async () => ({ identityId: 'alice', qualified: true, available: online, online, currency: 'CAD', reason: online ? '' : 'Connection unavailable.' }), // NEW
+        async list(input) { return input?.communityId ? { available: online, discovery: { offers: [{ id: 'public-offer', name: '<img src=x>', cropRef: 'basil', seeds: 5, garden: { diagramId: 'other', gardenId: 'private' }, terms: { kind: 'sale', price: { amount: 2, currency: 'USD' } }, area: 'North district' }], wants: [], programs: [] } } : { communities: [{ id: 'community', name: 'Community' }] }; }, // NEW
+        async command(input) { commands.push(JSON.parse(JSON.stringify(input))); return overrides.command ? overrides.command(input) : { state: 'accepted', operationId: input.operationId }; }, // NEW
+        async operationStatus(input) { lookups.push(input); return { state: outcome, operationId: input.operationId }; }, // NEW
+        async estimate() { return { amount: 2.7, quote: 'CAD', date: '2026-11-01', approximate: true }; }, // NEW
+        onStatus(listener) { listeners.add(listener); return () => listeners.delete(listener); } // NEW
+    }; // NEW
+    const field = label => [...h.document.querySelectorAll('label')].find(node => node.querySelector('span')?.textContent === label)?.querySelector('input,select,textarea'); // NEW
+    async function change(label, value) { const control = field(label); assert.ok(control, label); control.value = value; control.dispatchEvent(new h.window.Event('change', { bubbles: true })); await h.settle(); await h.settle(); return control; } // NEW
+    async function open() { await h.window.TrellisInventories.openExchange(); await change('Community', 'community'); await change('Garden', '0'); await change('Whole seed count', '25'); h.button('Create listing').click(); } // CHANGE: enter the dedicated publication editor before exercising form focus.
+    return { ...h, get confirmations() { return h.confirmations; }, commands, lookups, field, change, open, garden: gardens.gardens[0], listeners, setOutcome: value => { outcome = value; }, async setOnline(value) { online = value; listeners.forEach(listener => listener()); await h.settle(); await h.settle(); } }; // CHANGE
+} // NEW
+
+test('Exchange discovery searches public listings, displays dated estimates, and mounts accessible publication previews', async t => { // NEW
+    const h = await publicExchangeHarness(t); await h.open(); const underlying = h.document.querySelector('#underlying'); // NEW
+    assert.equal(underlying.value, 'Unsaved plan draft'); assert.equal(h.document.querySelector('img'), null); // NEW
+    assert.match(h.document.querySelector('[aria-label="Public publication preview"]').textContent, /Tomato\n25 seeds/); // NEW
+    h.button('Offer: <img src=x> · 5 seeds · North district').click(); h.button('Show display-currency estimate').click(); await h.settle(); // NEW
+    assert.match(h.document.querySelector('[role="dialog"]').textContent, /Estimated 2.70 CAD · rate dated 2026-11-01/); // NEW
+    await h.change('Search crops, varieties, or areas', 'south'); assert.match(h.document.querySelector('[role="dialog"]').textContent, /No public seed listings match/); // NEW
+    h.button('CSA').click(); assert.ok(h.document.querySelector('[role="tabpanel"][aria-label="Seed Library"]').hidden); h.button('Seed Library').click(); // NEW
+    assert.equal(h.field('Whole seed count').value, '25'); assert.equal(h.field('Garden').value, '0'); // NEW
+    await h.change('Advertised terms', 'sale'); await h.change('Advertised price for this listed quantity', '4'); await h.change('Original currency (three-letter code)', 'USD'); // NEW
+    h.button('Publish listing').click(); await h.settle(); assert.equal(h.commands.length, 0); assert.match(h.document.querySelector('[role="status"]').textContent, /Confirm/); // NEW
+    const confirm = h.field('I confirm this advertised currency'); confirm.checked = true; confirm.dispatchEvent(new h.window.Event('change', { bubbles: true })); h.button('Publish listing').click(); await h.settle(); await h.settle(); // NEW
+    assert.equal(h.commands.length, 1); assert.equal(h.commands[0].data.currencyConfirmed, true); assert.equal(h.commands[0].data.terms.price.currency, 'USD'); assert.equal(h.commands[0].data.name, 'Tomato'); assert.deepEqual(h.commands[0].data.garden, { diagramId: 'diagram', pageId: 'page', gardenId: 'garden' }); // NEW
+    assert.equal(underlying.value, 'Unsaved plan draft'); // NEW
+}); // NEW
+
+test('lost Exchange replies preserve forms, focus, and operation IDs across reopening and require outcome lookup before retry', async t => { // NEW
+    const h = await publicExchangeHarness(t, { command() { throw new Error('Connection lost after submission.'); } }); await h.open(); // NEW
+    const quantity = h.field('Whole seed count'); quantity.focus(); h.button('Publish listing').click(); await h.settle(); await h.settle(); // NEW
+    assert.equal(h.commands.length, 1); assert.equal(h.document.activeElement, quantity); assert.equal(quantity.value, '25'); assert.match(h.document.querySelector('[role="status"]').textContent, /Connection lost/); // NEW
+    assert.equal(h.button('Retry original submission').disabled, true); const key = 'trellis-exchange-public-intent-v1:alice', retained = h.window.localStorage.getItem(key); assert.ok(retained); // NEW
+    h.setOutcome('awaiting-validation'); h.button('Check submitted outcome').click(); await h.settle(); await h.settle(); assert.equal(h.button('Retry original submission').disabled, false); // NEW
+    h.button('Retry original submission').click(); await h.settle(); await h.settle(); assert.equal(h.commands.length, 2); assert.equal(h.commands[1].operationId, h.commands[0].operationId); assert.deepEqual(h.commands[1].data, h.commands[0].data); assert.equal(h.lookups.length, 2); // NEW
+    h.button('Close').click(); assert.equal(h.listeners.size, 0); // NEW
+    const restarted = await publicExchangeHarness(t); restarted.window.localStorage.setItem(key, retained); await restarted.window.TrellisInventories.openExchange(); // NEW
+    assert.equal(restarted.commands.length, 0); assert.ok(restarted.button('Check submitted outcome')); restarted.button('Check submitted outcome').click(); await restarted.settle(); await restarted.settle(); // NEW
+    assert.equal(restarted.window.localStorage.getItem(key), null); assert.equal(restarted.button('Retry original submission'), undefined); // NEW
+}); // NEW
+
+test('disconnected Exchange disables publication without creating an offline intent and preserves newer edits after delayed acceptance', async t => { // NEW
+    let resolve, enter; const started = new Promise(done => { enter = done; }); // NEW
+    const h = await publicExchangeHarness(t, { command(input) { enter(); return new Promise(done => { resolve = () => done({ state: 'accepted', operationId: input.operationId }); }); } }); await h.open(); // NEW
+    await h.setOnline(false); assert.equal(h.button('Publish listing').disabled, true); h.button('Publish listing').click(); await h.settle(); assert.equal(h.commands.length, 0); assert.equal(h.window.localStorage.length, 0); assert.equal(h.field('Whole seed count').value, '25'); // NEW
+    await h.setOnline(true); h.button('Publish listing').click(); await started; await h.change('Whole seed count', '30'); resolve(); await h.settle(); await h.settle(); // NEW
+    assert.equal(h.field('Whole seed count').value, '30'); assert.equal(h.commands[0].data.seeds, 25); h.button('Close').click(); assert.equal(h.confirmations, 0, 'session drafts do not require discarding on navigation'); await h.window.TrellisInventories.openExchange(); assert.equal(h.field('Whole seed count').value, '30', 'newer edits survive reopening'); // CHANGE
+}); // NEW
+
+test('a connection lost before authoritative submission leaves the form without an offline publication queue', async t => { // NEW
+    const h = await publicExchangeHarness(t, { command() { throw Object.assign(new Error('The source garden is offline.'), { code: 'EXCHANGE_OFFLINE' }); } }); await h.open(); // NEW
+    h.button('Publish listing').click(); await h.settle(); await h.settle(); // NEW
+    assert.equal(h.commands.length, 1); assert.equal(h.window.localStorage.length, 0); assert.equal(h.button('Check submitted outcome'), undefined); assert.equal(h.field('Whole seed count').value, '25'); assert.match(h.document.querySelector('[role="status"]').textContent, /source garden is offline/); // NEW
+    await h.setOnline(true); assert.equal(h.commands.length, 1, 'reconnection cannot resubmit a rejected offline call'); // NEW
+}); // NEW
+
+/** Private dialog coverage keeps message contents out of local operation tracking and exercises mounted-form recovery. */ // NEW
+async function privateExchangeHarness(t, code = 'EXCHANGE_UNCERTAIN') { // NEW
+    const h = await publicExchangeHarness(t, { command() { throw Object.assign(new Error('Private reply unavailable.'), { code }); } }), service = h.window.trellisExchange, status = service.status, list = service.list; // NEW
+    service.status = async input => ({ ...await status(input), workflows: { seedDiscovery: true, privateCoordination: true } }); // NEW
+    service.list = async input => input?.agreementId ? { trades: [{ id: 'private-trade', status: 'paused', lines: [{ seeds: 20 }], handovers: [], receipts: [], pauseReason: 'Garden work takes priority.' }] } : { ...await list(input), agreements: [{ id: 'private-trade', name: 'My garden', garden: h.garden }] }; // NEW
+    service.thread = async () => ({ entries: [{ id: 'received-message', sequence: 1, actor: 'bob', text: 'Private incoming message' }], next: null, through: 'signed-thread-position', unread: 1 }); // NEW
+    service.markRead = async () => ({ readThrough: 1, unread: 0 }); // NEW
+    async function openPrivate() { await h.open(); h.button('Open seed agreement · My garden').click(); await h.settle(); await h.settle(); return h.field('Private message · My garden'); } // NEW
+    return { ...h, openPrivate, key: 'trellis-exchange-private-pending-v1:alice:private-trade' }; // NEW
+} // NEW
+
+test('private thread controls preserve mounted drafts and focus through lost replies, and retain only operation IDs across reopening', async t => { // NEW
+    const h = await privateExchangeHarness(t), message = await h.openPrivate(); // NEW
+    assert.match(h.document.querySelector('[aria-label="Private seed agreements"]').textContent, /Private incoming message/); assert.match(h.document.querySelector('[aria-label="Private seed agreements"]').textContent, /Garden work takes priority/); // NEW
+    message.value = 'Private outgoing text'; message.dispatchEvent(new h.window.Event('input')); message.focus(); h.button('Send private message').click(); await h.settle(); await h.settle(); // NEW
+    const retained = h.window.localStorage.getItem(h.key); assert.ok(JSON.parse(retained).operationId); assert.equal(retained.includes('Private outgoing text'), false); assert.equal(h.commands[0].target, 'private-trade'); assert.equal(h.commands[0].communityId, undefined); // NEW
+    assert.equal(h.button('Retry original message').disabled, true); message.value = 'Newer private draft'; message.dispatchEvent(new h.window.Event('input')); message.focus(); // NEW
+    h.button('Check private outcome').click(); await h.settle(); await h.settle(); assert.equal(h.window.localStorage.getItem(h.key), null); assert.equal(message.value, 'Newer private draft'); assert.equal(h.document.activeElement, message); assert.equal(h.document.querySelector('#underlying').value, 'Unsaved plan draft'); // NEW
+    h.button('Send private message').click(); await h.settle(); await h.settle(); const pending = h.window.localStorage.getItem(h.key); h.button('Close').click(); assert.equal(h.document.querySelector('[role="dialog"]'), null); // NEW
+    await h.openPrivate(); assert.equal(h.window.localStorage.getItem(h.key), pending); assert.equal(h.field('Private message · My garden').value, 'Newer private draft'); assert.equal(h.button('Retry original message').disabled, true); // CHANGE: private drafts survive reopening during the logged-in app session.
+    h.button('Check private outcome').click(); await h.settle(); await h.settle(); assert.equal(h.window.localStorage.getItem(h.key), null); assert.equal(h.commands.length, 2, 'reopening and outcome lookup never resend a message'); // NEW
+}); // NEW
+
+test('private disconnected controls never queue a new message and preserve its form after a known pre-submission failure', async t => { // NEW
+    const h = await privateExchangeHarness(t, 'EXCHANGE_OFFLINE'), message = await h.openPrivate(); message.value = 'Keep this private draft'; message.dispatchEvent(new h.window.Event('input')); // NEW
+    await h.setOnline(false); assert.equal(h.button('Send private message').disabled, true); assert.equal(h.window.localStorage.getItem(h.key), null); // NEW
+    await h.setOnline(true); h.button('Send private message').click(); await h.settle(); await h.settle(); assert.equal(h.window.localStorage.getItem(h.key), null); assert.equal(message.value, 'Keep this private draft'); assert.equal(h.commands.length, 1); // NEW
+    await h.setOnline(false); await h.setOnline(true); assert.equal(h.commands.length, 1, 'reconnecting cannot publish a new private message'); assert.equal(message.value, 'Keep this private draft'); // NEW
+}); // NEW
+
+/** Provisional balances must be explained at the point where the owner reads stock. */ // CHANGE
+test('seed inventory identifies disconnected draft balances as provisional', async t => { // CHANGE
+    const h = await harness(t, { inventoryPending: true }); await h.window.TrellisInventories.openSeeds(); // CHANGE
+    assert.match(h.document.querySelector('[role="dialog"]').textContent, /provisional.*pending until coordinator contact is restored/); // CHANGE
+}); // CHANGE
+
+/** Offline responses may arrive after acceptance; the mounted request retains its exact identity. */ // CHANGE
+for (const outcome of ['awaiting-validation', 'unavailable', 'unknown']) test('seed request resolves an offline response before replacing its operation ID: ' + outcome, async t => { // CHANGE
+    const h = await publicExchangeHarness(t, { command() { throw Object.assign(new Error('Connection changed after submission.'), { code: 'EXCHANGE_OFFLINE' }); } }); // CHANGE
+    const service = h.window.trellisExchange, status = service.status; service.status = async input => ({ ...await status(input), workflows: { seedRequests: true } }); // CHANGE
+    const originalLookup = service.operationStatus; service.operationStatus = async input => { if (outcome === 'unavailable') throw Error('Exact evidence unavailable'); return originalLookup(input); }; // CHANGE
+    h.setOutcome(outcome); await h.open(); h.button('Offer: <img src=x> · 5 seeds · North district').click(); h.button('Prepare seed request').click(); await h.settle(); // CHANGE
+    const destination = await h.change('Receiving garden', '0'), form = destination.closest('form'), quantity = form.querySelector('input[type="number"]'); quantity.focus(); // CHANGE
+    h.button('Submit exact request').click(); await h.settle(); await h.settle(); await h.settle(); // CHANGE
+    const key = 'trellis-exchange-seed-request-v1:alice'; assert.equal(h.commands.length, 1); assert.equal(h.commands[0].kind, 'trade.propose'); // CHANGE
+    assert.equal(form.isConnected, true); assert.equal(h.document.activeElement, quantity); assert.equal(quantity.value, '5'); // CHANGE
+    assert.equal(h.window.localStorage.getItem(key) !== null, outcome !== 'unknown'); // CHANGE
+    assert.equal(h.button('Submit exact request').disabled, outcome !== 'unknown'); // CHANGE
+    if (outcome !== 'unknown') { // CHANGE
+        h.button('Submit exact request').click(); await h.settle(); assert.equal(h.commands.length, 1); // CHANGE
+        service.operationStatus = originalLookup; h.setOutcome('unknown'); h.button('Check request outcome').click(); await h.settle(); await h.settle(); // CHANGE
+        h.button('Retry exact request').click(); await h.settle(); await h.settle(); assert.equal(h.commands.length, 2); assert.deepEqual(h.commands[1], h.commands[0]); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+/** Whole-line actions retain uncertain intent even if a connection failure uses a familiar offline code. */ // CHANGE
+test('handover keeps its operation ID until exact lookup resolves an offline response', async t => { // CHANGE
+    const h = await privateExchangeHarness(t, 'EXCHANGE_OFFLINE'), service = h.window.trellisExchange, status = service.status, list = service.list; // CHANGE
+    service.status = async input => ({ ...await status(input), workflows: { privateCoordination: true, seedRequests: true } }); // CHANGE
+    service.list = async input => input?.agreementId ? { trades: [{ id: 'private-trade', status: 'accepted', parties: ['alice', 'bob'], approvals: ['alice', 'bob'], partyGardens: { alice: [h.garden] }, termsDigest: 'a'.repeat(64), lines: [{ from: h.garden, to: { diagramId: 'bob', gardenId: 'garden' }, seeds: 20 }], handovers: [], receipts: [] }] } : list(input); // CHANGE
+    h.setOutcome('awaiting-validation'); const message = await h.openPrivate(); message.value = 'Keep this draft'; message.focus(); // CHANGE
+    h.button('Record whole handover · line 1').click(); await h.settle(); await h.settle(); await h.settle(); // CHANGE
+    const key = h.key + ':trade'; assert.ok(h.window.localStorage.getItem(key)); assert.equal(h.commands.length, 1); assert.equal(h.commands[0].kind, 'trade.handover'); // CHANGE
+    assert.equal(h.document.activeElement, message); assert.equal(message.value, 'Keep this draft'); assert.equal(h.button('Retry exact trade action').disabled, true); assert.equal(h.button('Record whole handover · line 1').disabled, true); // CHANGE
+    h.setOutcome('unknown'); h.button('Check trade action outcome').click(); await h.settle(); await h.settle(); h.setOutcome('awaiting-validation'); h.button('Retry exact trade action').click(); await h.settle(); await h.settle(); // CHANGE
+    assert.equal(h.commands.length, 2); assert.deepEqual(h.commands[1], h.commands[0]); // CHANGE
+    h.button('Close').click(); await h.openPrivate(); h.setOutcome('unknown'); h.button('Check trade action outcome').click(); await h.settle(); await h.settle(); // CHANGE
+    assert.ok(h.window.localStorage.getItem(key)); assert.equal(h.commands.length, 2); assert.equal(h.button('Retry exact trade action').disabled, false); assert.equal(h.button('Record whole handover · line 1').disabled, true); // CHANGE: the session retains the original uncertain action for an exact retry after reopening.
+}); // CHANGE
+
+/** A crash before main-process preparation leaves only a local tracking ID and no signed submission. */ // CHANGE
+test('reopened seed request tracking clears only after exact lookup confirms no submitted command', async t => { // CHANGE
+    const h = await publicExchangeHarness(t), service = h.window.trellisExchange, status = service.status; // CHANGE
+    service.status = async input => ({ ...await status(input), workflows: { seedRequests: true } }); // CHANGE
+    const key = 'trellis-exchange-seed-request-v1:alice'; h.window.localStorage.setItem(key, JSON.stringify({ garden: h.garden, communityId: 'community', operationId: 'never-submitted' })); // CHANGE
+    h.setOutcome('unknown'); await h.open(); h.button('Check previously submitted seed request').click(); await h.settle(); await h.settle(); // CHANGE
+    assert.equal(h.window.localStorage.getItem(key), null); assert.equal(h.commands.length, 0); assert.equal(h.lookups[0].operationId, 'never-submitted'); // CHANGE
+    h.button('Offer: <img src=x> · 5 seeds · North district').click(); h.button('Prepare seed request').click(); await h.settle(); await h.change('Receiving garden', '0'); // CHANGE
+    assert.equal(h.button('Submit exact request').disabled, false); // CHANGE
 }); // CHANGE

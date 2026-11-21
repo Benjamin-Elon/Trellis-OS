@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 /** Opt-in production responsiveness checks. All source overrides, credentials and diagrams belong to this test profile. */ // CHANGE
 const fs = require('node:fs'); // CHANGE
 const path = require('node:path'); // CHANGE

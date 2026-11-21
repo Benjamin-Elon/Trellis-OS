@@ -79,7 +79,7 @@ function harness(t, options = {}) {
         window.TrellisBackgroundSaving = { ...window.TrellisBackgroundSaving, create(settings) { options.background.observers.push(settings.onStatusChange); const controller = create({ ...settings, ...options.background.options }); options.background.controllers.push(controller); return controller; } }; // NEW
     } // NEW
     options.configure?.({ users, bridge, history, graph, ui, info }); // NEW: readiness checks control real asynchronous classification boundaries.
-    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE
+    vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, alert: message => calls.push({ alert: message }), Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE: record the production standalone guidance without opening a native dialog.
     return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: () => statusListener([state]), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
 }
 
@@ -700,7 +700,7 @@ test('old diagrams retain native local editing, watching and assets while review
     assert.equal(h.graph.getImage({ image: 'assets/0123456789abcdef.png' }), 'file:///C:/shared/assets/0123456789abcdef.png'); // CHANGE
     const reviews = []; h.bridge.reshareCanvas = async input => { reviews.push(input.operation); assert.equal(input.operation, 'preview'); return { assetCount: 1, reviewToken: 'reviewed-source' }; }; h.ui.confirm = (_message, _approve, cancel) => cancel(); // CHANGE
     await assert.rejects(h.sharing.ensureManaged(), /Re-sharing cancelled/); await assert.rejects(h.sharing.prepareInvite({}), /Sharing is disabled/); assert.deepEqual(reviews, ['preview']); // CHANGE: cancellation never commits a new share or invitation.
-    await h.sharing.showSharingDialog(); assert.match(h.window.document.body.textContent, /Sharing is disabled/); // CHANGE
+    await h.sharing.showSharingDialog(); assert.match(h.calls.findLast(call => call.alert)?.alert, /Create a managed project in Garden Projects/); // CHANGE: standalone controls explain the supported project-creation route.
     assert.equal([...h.window.document.querySelectorAll('button')].some(button => /Pause syncing|Resume syncing|Add another computer|Approve a computer/.test(button.textContent)), false); // CHANGE
 }); // CHANGE
 

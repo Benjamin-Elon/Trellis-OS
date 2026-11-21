@@ -3081,7 +3081,10 @@ Draw.loadPlugin(function (ui) {
         const circlePolicyAttrs = changedAttrs.filter(attr => attr === 'plant_circle_max_per_planting' || attr === 'plant_circle_max_total'); // NEW
         const initializesCircleDefaults = context && context.createdGardens.has(cell) && circlePolicyAttrs.every(attr => getAttr(cell, attr) === (attr === 'plant_circle_max_per_planting' ? '200' : '1000')); // NEW: only factory defaults in the authorized creation edit qualify.
         if (circlePolicyAttrs.length && !canConfigurePlantCircleLimits(cell) && !initializesCircleDefaults) return false; // NEW: policy changes are protected at the model boundary.
-        if (changedAttrs.indexOf(ATTR_OWNER) >= 0) return canTransferOwnership(cell);
+        if (changedAttrs.indexOf(ATTR_OWNER) >= 0) { // CHANGE: first creator binding is validated again against the original shared policy.
+            const prior = permissionTransaction?.before.cells[permissionFacts(cell).key]; // CHANGE
+            return (!prior?.attributes[ATTR_OWNER] && getAttr(cell, ATTR_OWNER) === currentUserId) || canTransferOwnership(cell); // CHANGE
+        } // CHANGE
         if (changedAttrs.some(function (attr) { return SCOPE_GRANT_ATTRS.has(attr); })) return canManageScopeGrants(cell);
         if ((name === "mxCellAttributeChange" || name === "mxValueChange") && PROTECTED_ATTRS.has(String(change.key || "")) && !canManageAccess(cell)) return false;
         if ((name === "mxCellAttributeChange" || name === "mxValueChange") && protectedAttrsChanged(change) && !canManageAccess(cell)) return false;
@@ -3151,6 +3154,7 @@ Draw.loadPlugin(function (ui) {
     function prepareSeedEffects(edit, changes) { // NEW
         const core = window.TrellisSeedsCore; if (!core || graph.__trellisSharingApplying || graph.__trellisLocalViewChanging || graph.__ccHistoryRestoring) return new Set(); // NEW
         if (!changes.some(change => { const cell = cellFromChange(change); return ['direct_sowing', 'seedling_starting'].includes(getAttr(cell, 'task_type_id')) || changedAttributeNames(change).includes(core.ATTR); })) return new Set(); // NEW: ordinary edits never scan task accounting.
+        if (window.TrellisOwnerWorkspace) { window.TrellisOwnerWorkspace.deriveLocal(ui, edit); return new Set(); } // CHANGE: standalone effects join native undo; managed effects are derived privately by accepted coordination.
         const before = permissionSnapshotFor(changes, true), after = permissionSnapshotFor(changes, false), result = core.transition(before, after); // NEW
         for (const update of result.updates) { // NEW
             const cell = model.getCell(JSON.parse(update.key)[1]); // NEW
@@ -3169,7 +3173,7 @@ Draw.loadPlugin(function (ui) {
         try { // CHANGE
             const seedEffects = prepareSeedEffects(edit, changes); // NEW
             operationFacts = new WeakMap(); // CHANGE: seed effects finish mutating before current facts become immutable.
-            const pending = pendingPermissionChanges(changes), before = permissionSnapshotFor(pending, true), after = permissionSnapshotFor(pending, false); // CHANGE
+            const pending = pendingPermissionChanges(changes), before = permissionSnapshotFor(pending, true); let after = permissionSnapshotFor(pending, false); // CHANGE
             permissionOperation = acceptedPermissionSnapshot(window.TrellisPermissionCore.snapshot({ store: after.store, cells: Object.values({ ...before.cells, ...after.cells }), provisionalUsers: after.provisionalUsers })); // CHANGE: native heuristics can inspect newly created and just-removed objects.
             const priorPolicy = acceptedPermissionSnapshot(before); permissionTransaction = { before, after }; // CHANGE
             if (!graph[INTERNAL_FLAG] && isEnabled()) { // CHANGE: internal commands skip native heuristics, never the shared validator.
@@ -3177,10 +3181,11 @@ Draw.loadPlugin(function (ui) {
                 const context = editPermissionContext(changes); // CHANGE
                 for (let i = 0; i < changes.length; i++) if (!(seedEffects.size && cellFromChange(changes[i]) && seedEffects.has(permissionFacts(cellFromChange(changes[i])).key) && changedAttributeNames(changes[i]).length === 1 && changedAttributeNames(changes[i])[0] === 'trellis_seeds_json') && !changeAllowed(changes[i], context)) { logDeniedChange(changes[i], i); rejectEdit(edit, 'Change rejected by Trellis user permissions.', { cell: cellFromChange(changes[i]) }); return; } // CHANGE
             } // CHANGE
+            if (!graph[INTERNAL_FLAG]) stampAcceptedActorMetadata(edit, changes); // CHANGE: include creator binding in the same validated, reversible transaction.
+            operationFacts = new WeakMap(); after = permissionSnapshotFor(pendingPermissionChanges(changes), false); // CHANGE: stamping mutates values; retain original authority.
             const referenceEffects = referencePermissionEffects(pending); // CHANGE
             const result = window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { policy: priorPolicy, seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)), referenceChangeAllowed: (old, next, names) => { const core = window.TrellisReferenceCore; return referenceEffects.has(old.key) && names.every(name => [...core.GARDEN_DEFAULT_ATTRIBUTES, core.ATTR, core.PROPOSALS, ...core.CATALOGS].includes(name)); }, commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false }); // CHANGE
             if (!result.allowed) { rejectEdit(edit, result.reason, { cell: cellFromChange(changes[0]) }); return; } // NEW
-            if (!graph[INTERNAL_FLAG]) stampAcceptedActorMetadata(edit, changes); // CHANGE
         } catch (_) { rejectEdit(edit, 'Invalid permission data.', { cell: cellFromChange(changes[0]) }); } finally { permissionOperation = null; permissionTransaction = null; operationFacts = null; } // CHANGE
     } // CHANGE
 
@@ -3835,6 +3840,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     function showAuthDialog(options) {
+        if (window.trellisShare && graph.__trellisSharing?.getInfo?.()?.managed !== true) return { ok: false, reason: 'Users are available for managed projects. Create or open a project in Garden Projects.' }; // CHANGE: standalone files use one implicit local owner.
+
         if (typeof document === "undefined") return { ok: false, reason: "Document UI is unavailable." };
         closeAccountMenu();
         const source = options || {};
@@ -4067,6 +4074,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     function togglePanel() {
+        if (window.trellisShare && graph.__trellisSharing?.getInfo?.()?.managed !== true) { alert('People & Access is available for managed projects. Create or open a project in Garden Projects.'); return; } // CHANGE: menu actions cannot bypass the standalone Users gate.
+
         createPanel();
         if (!panel) return;
         const opening = panel.style.display === "none";
@@ -4286,17 +4295,11 @@ Draw.loadPlugin(function (ui) {
         return archivedGardenRoleCardForUi(garden, userId) ? "Inactive/restorable" : "Missing";
     }
 
-    /** Exchange authority remains independent of Visitor/Gardener/Coordinator editing presets. */ // NEW
-    function appendExchangeGrants(host, garden, userId, grant) { // NEW
-        if (!isGardenModule(garden) || !canManageScopeGrants(garden)) return; // NEW
-        const controls = document.createElement('div'); controls.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;padding:4px 0;font-size:12px;'; // NEW
-        for (const [capability, title] of [['manage_seed_exchange', 'Seed trading'], ['manage_csa', 'CSA management']]) { // NEW
-            const label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.checked = !!grant?.capabilities?.includes(capability); input.setAttribute('aria-label', title + ' for ' + userId); // NEW
-            input.addEventListener('change', () => { const current = gardenGrantForUser(garden, userId) || { preset: 'visitor', capabilities: [] }, caps = new Set(current.capabilities || []); if (input.checked) caps.add(capability); else caps.delete(capability); const result = setScopeGrant(garden, { userId, preset: current.preset, capabilities: [...caps] }); if (!result.ok) showStatus(result.reason); }); // NEW
-            label.append(input, document.createTextNode(title)); controls.append(label); // NEW
-        } // NEW
-        host.appendChild(controls); // NEW
-    } // NEW
+    /** Inventory, Exchange and CSA management follow garden ownership; legacy grants confer no authority. */ // CHANGE
+    function appendExchangeGrants(host, garden, userId) { // CHANGE
+        if (!isGardenModule(garden) || getAttr(garden, 'trellis_owner_user_id', '') !== userId) return; // CHANGE
+        const note = document.createElement('div'); note.textContent = 'Garden owner · manages inventories, Exchange and CSA'; note.style.fontSize = '12px'; host.appendChild(note); // CHANGE
+    } // CHANGE
 
     /** Keep the opt-in on a personal Gardener grant and preserve its other explicit permissions. */ // CHANGE
     function appendCoordinationGrant(host, garden, userId, grant) { // CHANGE

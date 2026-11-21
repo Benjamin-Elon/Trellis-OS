@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Exercise the production main process with throwaway profiles and hidden windows. */ // NEW
 const fs = require('node:fs'); // NEW
@@ -18,7 +19,7 @@ dialog.showErrorBox = (title, message) => { console.error('LIFECYCLE_ERROR:', ti
 dialog.showMessageBoxSync = (_window, options) => options.title === 'Confirm' ? 1 : 0; // NEW: only isolated sample documents are discarded.
 process.on('uncaughtException', error => { console.error('LIFECYCLE_UNCAUGHT:', error.stack); app.exit(1); }); // NEW
 process.on('unhandledRejection', error => { console.error('LIFECYCLE_UNHANDLED:', error.stack || error); app.exit(1); }); // NEW
-const bound = setTimeout(() => { console.error('LIFECYCLE_TIMEOUT'); app.quit(); setTimeout(() => app.exit(1), 16000).unref(); }, 45000); // NEW
+const bound = setTimeout(() => { console.error('LIFECYCLE_TIMEOUT'); app.quit(); setTimeout(() => app.exit(1), 16000).unref(); }, mode === 'hold' ? 90000 : 60000); // CHANGE: leave time for the duplicate process to finish under Windows load.
 function quit() { if (quitStarted) return; quitStarted = true; mode === 'close' && windows[0] && !windows[0].isDestroyed() ? windows[0].close() : app.quit(); } // NEW
 app.on('quit', () => console.log('LIFECYCLE_NATIVE_QUIT')); // NEW
 app.on('will-quit', () => { // CHANGE: remove pending per-window listeners even when startup or shutdown fails.

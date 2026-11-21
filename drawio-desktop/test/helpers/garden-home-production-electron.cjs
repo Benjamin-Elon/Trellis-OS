@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Smoke the real main process, preload, index, plugin loader, and home controls in an isolated profile. */ // NEW
 const assert = require('node:assert/strict');
@@ -98,7 +99,7 @@ async function run() {
         console.log('FILE_OPEN_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW
     if (process.env.TRELLIS_FIRST_OPEN_TEST === '1') { // NEW
-        window.webContents.debugger.attach('1.3'); await window.webContents.debugger.sendCommand('Page.enable'); // NEW: fail explicitly if a hidden native JavaScript dialog blocks the integration fixture.
+        if(!window.webContents.debugger.isAttached())window.webContents.debugger.attach('1.3'); await window.webContents.debugger.sendCommand('Page.enable'); // CHANGE: reuse the hidden-focus session and still fail explicitly on blocking native dialogs.
         let unexpectedDialog = null; window.webContents.debugger.on('message', (_event, method, details) => { if (method === 'Page.javascriptDialogOpening') { unexpectedDialog = details.message; console.error('FIRST_OPEN_NATIVE_DIALOG:', details.message); window.webContents.debugger.sendCommand('Page.handleJavaScriptDialog', { accept: false }).catch(() => {}); } }); // NEW
         await require('./first-open-production.cjs')({ window, until }); assert.equal(unexpectedDialog, null, 'Unexpected native dialog: ' + unexpectedDialog); console.log('FIRST_OPEN_PROJECT_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW

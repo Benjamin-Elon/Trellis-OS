@@ -103,3 +103,31 @@ test('completed distribution identities never write through object prototypes', 
     const completed = { '2026-06-01': { date: '2026-06-01', items: [{ cropKey: '__proto__', allocations: [{ id: 'unexpectedMember', demand: 1, allocated: 1 }] }] } }; // NEW
     A.schedule(program, {}, [], completed); assert.equal(Object.prototype.unexpectedMember, undefined); // NEW
 }); // NEW
+
+test('garden work pauses newest reservations without changing terms and online revalidation resumes in order', () => { // NEW
+    const item = { cropRef: 'tomato', varietyRef: 'roma' }; // NEW
+    let state = S.normalize({ version: 1, initialized: true, items: [{ ...item, seeds: 100 }] }); // NEW
+    state = S.reserve(state, 'older', [{ ...item, seeds: 40 }]); // NEW
+    state = S.reserve(state, 'newer', [{ ...item, seeds: 40 }]); // NEW
+    const terms = structuredClone(state.reservations.newer.lines); // NEW
+    state.items[0].seeds = 60; state = S.rebalanceReservations(state); // NEW
+    assert.equal(state.reservations.older.status, 'reserved'); assert.equal(state.reservations.newer.status, 'paused'); // NEW
+    assert.deepEqual(state.reservations.newer.lines, terms); assert.throws(() => S.handover(state, 'newer'), /paused/); // NEW
+    state.items[0].seeds = 100; state = S.rebalanceReservations(state); // NEW
+    assert.equal(state.reservations.newer.status, 'paused', 'restocking alone cannot bypass online authority validation'); // NEW
+    state = S.rebalanceReservations(state, {}, { resume: true, authorized: () => true }); // NEW
+    assert.equal(state.reservations.newer.status, 'reserved'); assert.equal(state.reservations.newer.generation, 3); // NEW
+    state = S.rebalanceReservations(state, {}, { resume: true, authorized: row => row.order === 1 }); // NEW
+    assert.equal(state.reservations.newer.status, 'paused', 'revoked authority cannot resume a commitment'); // NEW
+}); // NEW
+
+test('a multi-variety reservation pauses as a whole and handovers never restore spent seeds', () => { // NEW
+    const a = { cropRef: 'tomato' }, b = { cropRef: 'lettuce' }; // NEW
+    let state = S.normalize({ version: 1, initialized: true, items: [{ ...a, seeds: 100 }, { ...b, seeds: 100 }] }); // NEW
+    state = S.reserve(state, 'barter', [{ ...a, seeds: 20 }, { ...b, seeds: 20 }]); // NEW
+    state = S.rebalanceReservations(state, { [S.key(b)]: 90 }); // NEW
+    assert.equal(state.reservations.barter.status, 'paused'); // NEW
+    state = S.rebalanceReservations(state, {}, { resume: true }); state = S.handover(state, 'barter'); // NEW
+    state = S.rebalanceReservations(state, { [S.key(a)]: 1000 }, { resume: true }); // NEW
+    assert.equal(state.reservations.barter.status, 'handed-over'); assert.equal(state.items[0].seeds, 80); // NEW
+}); // NEW

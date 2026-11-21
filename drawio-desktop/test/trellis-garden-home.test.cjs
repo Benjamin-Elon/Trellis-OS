@@ -406,13 +406,14 @@ test('Home Grand Exchange mounts the shared availability controller and releases
     f.window.trellisIdentity.onStatus = callback => { subscriptions.add(callback); return () => subscriptions.delete(callback); }; // NEW
     f.window.trellisExchange = { status: async () => ({ qualified: false, reason: 'Exchange is not ready.' }) }; // NEW
     f.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
+    const permanent = new Set(subscriptions); assert.equal(permanent.size, 1); // NEW: distinguish the window's draft-privacy guardian from disposable entry controls.
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const first = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'); // NEW
     first.getClientRects = () => first.isConnected ? [{}] : []; assert.equal(first.disabled, false); assert.equal(first.getAttribute('aria-disabled'), 'true'); first.focus(); assert.match(f.window.document.querySelector('[role="tooltip"]').textContent, /not ready/); // NEW
-    f.ui.hideDialog(); assert.equal(subscriptions.size, 0); assert.equal(f.window.document.querySelector('[role="tooltip"]'), null); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const second = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'); second.getClientRects = () => second.isConnected ? [{}] : []; assert.notEqual(first, second); assert.equal(subscriptions.size, 1); // NEW
+    f.ui.hideDialog(); assert.deepEqual(subscriptions, permanent); assert.equal(f.window.document.querySelector('[role="tooltip"]'), null); // CHANGE
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const second = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'); second.getClientRects = () => second.isConnected ? [{}] : []; assert.notEqual(first, second); assert.equal(subscriptions.size, permanent.size + 1); // CHANGE
     f.window.trellisExchange.status = async () => ({ qualified: true }); f.window.dispatchEvent(new f.window.Event('focus')); await tick(); assert.equal(second.getAttribute('aria-disabled'), 'false'); // NEW
     second.click(); await tick(); assert.equal(f.window.document.querySelectorAll('[role="dialog"]').length, 1); assert.equal(f.window.document.querySelectorAll('#trellis-exchange-button-styles').length, 1); // NEW
-    [...f.window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Close').click(); f.ui.hideDialog(); assert.equal(subscriptions.size, 0); // NEW
+    [...f.window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Close').click(); f.ui.hideDialog(); assert.deepEqual(subscriptions, permanent); // CHANGE
 }); // NEW
 function fixture({ sharedButtons = true } = {}) { // CHANGE
     const dom = new JSDOM('<body><div id="splash" class="trellis-splash-root"><div class="trellis-splash-center"><div class="trellis-license-contact-panel">License</div></div><div class="trellis-splash-actions"><button>Create New Garden</button><button>Open Existing Garden</button><button>Explore and Support Trellis</button></div></div></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); // CHANGE: match the base splash labels before desktop integration attaches.

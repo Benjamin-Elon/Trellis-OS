@@ -8,7 +8,7 @@ const { PDFDocument } = require('@cantoo/pdf-lib'); // NEW
 const { parse } = require('@babel/parser'), traverse = require('@babel/traverse').default; // NEW
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
 const output = path.join(project, '.test-artifacts/object-details', String(process.pid)); // NEW
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: retain the original print sandbox; use the approved native execution context.
 app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'trellis-details-'))); // NEW
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms)); // NEW
 let stage = 'startup'; const watchdog = setTimeout(() => { console.error('Object details smoke stalled at ' + stage); app.exit(1); }, 90000); // CHANGE: include real ResizeObserver delivery across the added manipulation scenarios.

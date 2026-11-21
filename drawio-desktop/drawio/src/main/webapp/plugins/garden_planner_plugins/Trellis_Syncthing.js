@@ -830,6 +830,7 @@ Draw.loadPlugin(function (ui) {
         const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE: an asynchronous refresh must not mount another project or author's dialog.
         await refresh(); // CHANGE
         if (file() !== current || contextGeneration !== generation || context().userId !== actor) return; // CHANGE
+        if (!info?.managed) { alert('Create a managed project in Garden Projects to use sharing and Users. Local inventory and annual planning remain available in this file.'); return; } // CHANGE: standalone files cannot enter managed sharing controls.
         const panel = showDialog('Garden project collaboration'); // CHANGE: project terminology.
         panel.dataset.quickstartSurface = 'share'; panel.dataset.quickstartSession = 'sync'; // NEW
         panel.querySelector('[data-activity-close]').setAttribute('data-trellis-quickstart', 'mode-close'); // NEW

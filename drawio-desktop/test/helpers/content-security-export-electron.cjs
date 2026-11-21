@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 /** Exercise the actual main-process export callback, preload, compiled renderer and CSP. */ // NEW
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW
 const { app, BrowserWindow, ipcMain, dialog } = require('electron'); // NEW

@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Shipped bundle, production CSP/filter, and production renderer isolation. */ // NEW
 const { app, BrowserWindow, session, protocol } = require('electron'); // NEW

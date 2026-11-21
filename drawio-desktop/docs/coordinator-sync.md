@@ -1,5 +1,7 @@
 # Coordinator synchronization replacement
 
+Exchange/Inventories completion status and remaining work are authoritative in [inventories-exchange.md](inventories-exchange.md#authoritative-completion-checklist--phase-1). The Phase 1 source capture and focused/native checks do not replace complete collaboration, performance or release qualification. Earlier Exchange-related milestone lists and reports in this document are historical where superseded by that checklist. <!-- CHANGE -->
+
 ## Implementation status
 
 This is an in-progress replacement, not a release-ready sharing engine. The current <!-- CHANGE -->

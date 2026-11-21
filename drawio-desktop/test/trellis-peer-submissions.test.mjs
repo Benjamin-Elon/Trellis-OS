@@ -63,6 +63,23 @@ for (const code of ['ENOENT', 'PEER_DEPENDENCY_PENDING']) test('missing accepted
     } finally { clearInterval(timer); while (active) await new Promise(resolve => setTimeout(resolve, 5)); } // NEW
 }); // NEW
 
+test('the accepted owner receives the verified stream position and an interrupted acceptance retains its predecessor', async t => { // NEW
+    const f = await fixture(t), peer = f.stream('B', f.B), owner = f.stream('A', f.A), first = await peer.enqueue(f.proposal('private-first', 'First')); // NEW
+    const seen = []; let interrupted = true; // NEW
+    const accept = async (proposal, stream) => { seen.push({ proposal, stream }); if (interrupted) { interrupted = false; throw Error('Private acceptance interrupted'); } return { status: 'accepted' }; }; // NEW
+    assert.equal((await owner.process(accept))[0].reason, 'Private acceptance interrupted'); assert.equal(await peer.outcome(first), null); // NEW
+    assert.deepEqual(await owner.process(accept), []); assert.deepEqual(seen[0], seen[1]); // NEW
+    assert.equal(seen[0].stream.sequence, 1); assert.equal(seen[0].stream.previous, null); assert.equal(seen[0].stream.authorDeviceId, 'B'); assert.match(seen[0].stream.hash, /^[a-f0-9]{64}$/); // NEW
+    await peer.enqueue(f.proposal('private-second', 'Second')); assert.deepEqual(await owner.process(accept), []); // NEW
+    assert.equal(seen[2].stream.previous, seen[0].stream.hash); assert.equal(seen[2].stream.sequence, 2); // NEW
+}); // NEW
+test('private terminal persistence precedes public rejection and cursor publication and retries its verified position', async t => { // NEW
+    const f = await fixture(t), peer = f.stream('B', f.B), owner = f.stream('A', f.A), submitted = await peer.enqueue(f.proposal('wrong-user-terminal', 'Forbidden', 'visitor')); // NEW
+    let interrupted = true; const seen = [], onTerminal = async (proposal, stream, result) => { seen.push({ proposal, stream, result }); if (interrupted) { interrupted = false; throw Object.assign(new Error('Private terminal storage interrupted'), { code: 'ENOSPC' }); } }; // NEW
+    const accept = async () => { throw Error('Wrong-user proposal must not reach domain acceptance.'); }; // NEW
+    assert.equal((await owner.process(accept, { onTerminal }))[0].code, 'ENOSPC'); assert.equal(await peer.outcome(submitted), null); assert.equal((await owner.cursorSnapshot()).find(row => row.authorDeviceId === 'B').sequence, 0); // NEW
+    assert.deepEqual(await owner.process(accept, { onTerminal }), []); assert.deepEqual(seen[0], seen[1]); assert.equal((await peer.outcome(submitted)).status, 'rejected'); assert.equal((await owner.cursorSnapshot()).find(row => row.authorDeviceId === 'B').sequence, 1); // NEW
+}); // NEW
 test('an explicitly disabled peer capability rejects submission', async t => { // NEW
     const f = await fixture(t), follower = f.create('B', f.B, { capabilities: { peerProposals: false } }); // NEW
     await assert.rejects(follower.append({ userId: 'peer', sessionId: 'session' }, 'save', { id: 'closed', ...diffObjects(xml('Initial'), xml('No')) }), { code: 'COORDINATOR_REQUIRED' }); // NEW
@@ -363,4 +380,27 @@ test('an unconfirmed challenge retains its nonce throughout the response window'
     const f = await controllers(t), available = new Set(['A', 'B']); await f.b.controller.tick(available); // CHANGE
     f.time(6000); await f.b.controller.tick(available); await f.a.controller.tick(available); f.time(9000); // CHANGE
     assert.equal((await f.b.controller.tick(available)).available, true); // CHANGE
+}); // CHANGE
+
+/** Definitive private capacity failure crosses the same signed stream as successor-owned work. */ // CHANGE
+for (const code of ['EXCHANGE_WANTED_CAPACITY', 'OWNER_WORKSPACE_REJECTED', 'EXCHANGE_COMMAND_REJECTED']) test('remote private rejection is durable while storage failure retains the original proposal: ' + code, { timeout: 10000 }, async t => { // CHANGE
+    let attempts = 0; const f = await fixture(t, 5, { prepareWorkspaceEffects: async (_previous, _changed, proposal) => { // CHANGE
+        if (proposal.kind !== 'workspace-command') return undefined; attempts++; // CHANGE
+        throw Object.assign(new Error(attempts === 1 ? 'Interrupted dependency publication' : 'Private capacity details'), { code: attempts === 1 ? 'ENOSPC' : code }); // CHANGE
+    } }); // CHANGE
+    const before = (await f.coordinator.read()).xml, linked = before.replace('&quot;id&quot;:&quot;peer&quot;', '&quot;id&quot;:&quot;peer&quot;,&quot;portableIdentityId&quot;:&quot;bob&quot;'); // CHANGE
+    await f.coordinator.append({ userId: 'admin', sessionId: 'setup' }, 'save', { id: 'link-owner', ...diffObjects(before, linked) }); // CHANGE
+    const follower = f.create('B', f.B), actor = { userId: 'peer', sessionId: 'owner' }; // CHANGE
+    const envelope = signRecord({ kind: 'private-community-message', channelId: 'workspace-intent-garden', sender: { payload: { deviceId: 'B', publicKey: f.B.publicKey } } }, f.B.privateKey); // CHANGE
+    const fields = { id: 'wanted-over-cap', workspace: { scope: { projectId: 'diagram', ownerIdentityId: 'bob' }, intentHash: 'a'.repeat(64), envelope } }; // CHANGE
+    const expected = code === 'EXCHANGE_WANTED_CAPACITY' ? code : 'PEER_REJECTED'; // CHANGE
+    const error = follower.append(actor, 'workspace-command', fields).then(() => assert.fail('Over-cap request accepted'), error => error); // CHANGE
+    const peer = f.stream('B', f.B); // CHANGE
+    while (!(await peer.page()).entries.length) await new Promise(resolve => setTimeout(resolve, 5)); // CHANGE
+    assert.equal((await f.coordinator.processPeers())[0].code, 'ENOSPC'); assert.equal((await peer.page()).entries[0].outcome, null); // CHANGE
+    assert.deepEqual(await f.coordinator.processPeers(), []); assert.equal((await error).code, expected); // CHANGE
+    const outcome = (await peer.page()).entries[0].outcome; assert.equal(outcome.status, 'rejected'); assert.doesNotMatch(outcome.reason, /Private capacity details/); // CHANGE
+    const restarted = f.create('B', f.B); await assert.rejects(restarted.append({ ...actor, sessionId: 'reopened' }, 'workspace-command', fields), { code: expected }); // CHANGE
+    await assert.rejects(restarted.append(actor, 'workspace-command', { ...fields, workspace: { ...fields.workspace, intentHash: 'b'.repeat(64) } }), /reused/); // CHANGE
+    assert.equal(attempts, 2); assert.equal((await f.coordinator.read()).sequence, 1); // CHANGE
 }); // CHANGE

@@ -1,3 +1,4 @@
+if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Load the real application and plugin set against a private local garden. */ // NEW
 const fs = require('node:fs'); // NEW
@@ -83,12 +84,12 @@ app.whenReady().then(async () => { // NEW
         window.write=(cell,attrs)=>{const node=cell.value.cloneNode(true);Object.entries(attrs).forEach(([key,text])=>node.setAttribute(key,String(text)));graph.model.setValue(cell,node);}; // NEW
         void 0; // NEW
     `); // NEW
-    if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
+    if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile, until }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
     if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project, until }); finish(0); return; } // CHANGE
     await run(fs.readFileSync(path.join(__dirname, 'module-cluster-fixture.js'), 'utf8')); // NEW
-    const count = Number(process.env.TRELLIS_CLUSTER_COUNT || 5000); // NEW
+    const count = Number(process.env.TRELLIS_CLUSTER_COUNT || 5); // CHANGE: representative projects contain a handful of gardens; community scale is measured separately.
     stage = 'production benchmark'; // NEW
-    win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Profiler.enable'); await win.webContents.debugger.sendCommand('Profiler.start'); // NEW
+    if(!win.webContents.debugger.isAttached())win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Profiler.enable'); await win.webContents.debugger.sendCommand('Profiler.start'); // CHANGE: reuse the hidden fixture's existing Chromium focus session.
     profileTimer=setInterval(async()=>{ // NEW: retain bounded diagnostic evidence even if a production listener stalls validation.
         if(profileBusy||closing)return;profileBusy=true; // NEW
         try{const {profile}=await win.webContents.debugger.sendCommand('Profiler.stop');fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'production-'+(++profileNumber)+'.cpuprofile'),JSON.stringify(profile));await win.webContents.debugger.sendCommand('Profiler.start');console.log('PRODUCTION_PROFILE:',profileNumber);}catch(error){console.error('Profile:',error.message);}finally{profileBusy=false;} // NEW
@@ -105,5 +106,12 @@ app.whenReady().then(async () => { // NEW
     fs.writeFileSync(path.join(output, 'production.json'), JSON.stringify(result, null, 2)); // NEW
     console.log('PRODUCTION_BENCHMARK:', JSON.stringify({ ...result, snapshot: { ...result.snapshot, rendered: result.snapshot.rendered.length } })); // NEW
     finish(0); // NEW
-}).catch(error => { console.error(error.stack || error); finish(1); }); // NEW
+}).catch(async error => { // CHANGE: retain bounded readiness diagnostics before closing this test-owned profile.
+    console.error(error.stack || error); // CHANGE
+    try { // CHANGE
+        const state = await Promise.race([win?.webContents.executeJavaScript('(()=>{const sharing=window.Trellis?.sharing;return {userId:sharing?.context?.().userId,documentGeneration:sharing?.context?.().documentGeneration,infoAvailability:sharing?.getInfo?.()?.editingAvailability,statusAvailability:sharing?.getStatus?.()?.editingAvailability,saveStage:window.smokeUi?.getCurrentFile?.()?.__trellisSaveStage,status:window.smokeUi?.editor?.getStatus?.()}})()'), new Promise(resolve => setTimeout(() => resolve({ unavailable: true }), 2000))]); // CHANGE
+        console.error('MODULE_CREATION_FAILURE_STATE:', JSON.stringify({ stage, state, rendererErrors })); // CHANGE
+    } catch (_) { /* The original failure remains authoritative if the renderer is unavailable. */ } // CHANGE
+    finish(1); // CHANGE
+}); // CHANGE
 

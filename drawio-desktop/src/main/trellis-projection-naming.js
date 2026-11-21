@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { digest, inspectDiagram, makeId } from './trellis-share-protocol.js'; // NEW
 import { naming, projectName } from './trellis-project-naming.js'; // NEW
-const stat = filename => fs.lstat(filename).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+const stat = filename => fs.lstat(filename, { bigint: true }).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE: exact Windows file IDs prevent unrelated files from comparing equal after numeric rounding.
 export function createProjectionNaming({ profile, persist, sessions, beforeRename = async () => async () => {}, writeAtomic }) { // NEW
     /** Retain earlier basenames so draft migration can resume after a restart or a locked draft. */ // NEW
     async function adoptTarget(canvas, target, oldPath) { // NEW

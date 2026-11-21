@@ -1,5 +1,6 @@
 /** Derive seed usage inside accepted collaboration saves, including field/Android imports. */ // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js'; // CHANGE
 import { inspectDiagram, canonical } from './trellis-share-protocol.js'; // NEW
 const S = globalThis.TrellisSeedsCore; // NEW
 const attr = (cell, name) => cell?.node.getAttribute(name) || ''; // NEW
@@ -18,7 +19,8 @@ function inventoryPairs(beforeXml, afterXml) { // NEW
         if (!raw) throw new Error('Seed accounting history cannot be removed from an existing garden.'); // NEW
         const previous = oldRaw ? S.normalize(oldRaw) : null, proposed = S.normalize(raw); // NEW
         const tasks = S.sowings(cells, key(after, cell)); // NEW
-        pairs.push({ key: key(after, cell), cell, previous, proposed, tasks }); // NEW
+        const accounting = { plans: JSON.parse(attr(cell, 'plan_year_json') || '{}'), references: JSON.parse(attr(cell, 'trellis_references_json') || 'null') }; // NEW
+        pairs.push({ key: key(after, cell), cell, previous, proposed, tasks, accounting }); // CHANGE
     } // NEW
     return { before, after, pairs }; // NEW
 } // NEW
@@ -26,8 +28,8 @@ function inventoryPairs(beforeXml, afterXml) { // NEW
 export function prepareSeedTransaction(beforeXml, afterXml) { // NEW
     const transaction = inventoryPairs(beforeXml, afterXml); if (!transaction) return afterXml; // NEW
     let changed = false; // NEW
-    for (const { cell, previous, proposed, tasks } of transaction.pairs) { // NEW
-        const next = S.prepare(previous, proposed, tasks); // NEW
+    for (const { cell, previous, proposed, tasks, accounting } of transaction.pairs) { // CHANGE
+        const next = S.prepare(previous, proposed, tasks, accounting); // CHANGE
         if (canonical(next) !== canonical(proposed)) { cell.node.setAttribute(S.ATTR, JSON.stringify(next)); changed = true; } // NEW
     } // NEW
     return changed ? transaction.after.document.serialize() : afterXml; // NEW
@@ -36,14 +38,19 @@ export function prepareSeedTransaction(beforeXml, afterXml) { // NEW
 export function validateSeedTransaction(beforeXml, afterXml) { // NEW
     const transaction = inventoryPairs(beforeXml, afterXml), automatic = new Set(); // NEW
     if (!transaction) return automatic; // NEW
-    for (const { key, previous, proposed, tasks } of transaction.pairs) if (S.validate(previous, proposed, tasks)) automatic.add(key); // NEW
+    for (const { key, previous, proposed, tasks, accounting } of transaction.pairs) if (S.validate(previous, proposed, tasks, accounting)) automatic.add(key); // CHANGE
     return automatic; // NEW
 } // NEW
 
 /** A copied garden baselines its already completed copied tasks before any new work can occur. */ // NEW
 export function initializeCopiedSeedInventories(xml) { // NEW
-    if (!xml.includes(S.ATTR)) return xml; // NEW
+    if (!xml.includes(S.ATTR) && !xml.includes('trellis_owner_workspaces_json')) return xml; // CHANGE
     const state = inspectDiagram(xml), cells = facts(state); // NEW
+    for (const cell of state.cells) { // CHANGE
+        const raw = attr(cell, 'trellis_owner_workspaces_json'); if (!raw) continue; // CHANGE
+        const workspace = globalThis.TrellisOwnerWorkspaceCore.normalize(raw); workspace.seeds = S.reset(workspace.seeds); workspace.equipment.items = []; delete workspace.historyRoot; // CHANGE: copied plans retain designs, never stock, owned equipment, commitments or transfer evidence.
+        cell.node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE
+    } // CHANGE
     for (const cell of state.cells.filter(isGarden)) { // NEW
         const raw = attr(cell, S.ATTR); if (!raw) continue; // NEW
         const initialized = S.initialize({ ...S.normalize(raw), initialized: false }, S.sowings(cells, key(state, cell))); // NEW
@@ -51,3 +58,14 @@ export function initializeCopiedSeedInventories(xml) { // NEW
     } // NEW
     return state.document.serialize(); // NEW
 } // NEW
+
+/** Detect actual inventory changes, including derived sowing effects, without treating ordinary garden edits as stock writes. */ // CHANGE
+export function inventoryChanged(beforeXml, afterXml) { // CHANGE
+    if (beforeXml === afterXml || !['trellis_seeds_json', 'equipment_inventory_json'].some(name => beforeXml.includes(name) || afterXml.includes(name))) return false; // CHANGE
+    const before = inspectDiagram(beforeXml), after = inspectDiagram(afterXml), previous = new Map(before.cells.map(cell => [key(before, cell), cell])); // CHANGE
+    for (const cell of after.cells) { // CHANGE
+        const old = previous.get(key(after, cell)); previous.delete(key(after, cell)); // CHANGE
+        if (['trellis_seeds_json', 'equipment_inventory_json'].some(name => attr(old, name) !== attr(cell, name))) return true; // CHANGE
+    } // CHANGE
+    return [...previous.values()].some(cell => attr(cell, 'trellis_seeds_json') || attr(cell, 'equipment_inventory_json')); // CHANGE
+} // CHANGE

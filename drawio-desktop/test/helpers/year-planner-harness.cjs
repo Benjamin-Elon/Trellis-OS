@@ -228,6 +228,7 @@ function createYearPlannerHarness(options = {}) {
 
     const editing = options.editingHolds ? installEditingHolds(context, graph, options.editingHolds) : null; // CHANGE: opt in to real navigation and claim lifecycles.
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Allocation_Core.js'), 'utf8'), context); // NEW
+    vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Planner_Core.js'), 'utf8'), context); // NEW
     vm.runInContext(PLUGIN_SOURCE, context, { filename: PLUGIN_PATH });
     if (options.allocate) { // CHANGE: integration tests drive the real Allocate/Year Plan event transition in one window.
         graph.container = document.createElement('div'); document.body.appendChild(graph.container); // CHANGE

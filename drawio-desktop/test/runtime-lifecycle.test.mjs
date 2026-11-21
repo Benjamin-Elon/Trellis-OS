@@ -9,9 +9,9 @@ import { cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecy
 test('runtime cleanup attempts all owners and preserves profile on any unconfirmed exit', async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-cleanup-test-')); t.after(() => fs.rm(root, { recursive: true, force: true })); // CHANGE
     let otherStopped = false; // CHANGE
-    await assert.rejects(cleanupRuntimeServices([{ stop: async () => { throw new Error('daemon alive'); } }, { stop: async () => { otherStopped = true; return { ok: true }; } }], root), /preserved runtime profile/); // CHANGE
+    await assert.rejects(cleanupRuntimeServices([{ stop: async () => { throw new Error('daemon alive'); } }, { stop: async () => { otherStopped = true; return { ok: true, forced: false }; } }], root), /preserved runtime profile/); // CHANGE
     assert.equal(otherStopped, true); await fs.access(root); // CHANGE
-    await cleanupRuntimeServices([{ stop: async () => ({ ok: true }) }], root); await assert.rejects(fs.access(root), { code: 'ENOENT' }); // CHANGE
+    await cleanupRuntimeServices([{ stop: async () => ({ ok: true, forced: false }) }], root); await assert.rejects(fs.access(root), { code: 'ENOENT' }); // CHANGE: fixtures attest the same explicit normal exit as native services.
 }); // CHANGE
 
 test('runtime phase bounds include a hung observation and retain its phase name', async () => { // CHANGE

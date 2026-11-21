@@ -6,7 +6,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const webapp = path.resolve(__dirname, '../drawio/src/main/webapp');
 
-function fixture(t) { // NEW
+function fixture(t, legacyGarden = false) { // CHANGE
     const dom = new JSDOM('<!doctype html><body><div id="graph"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://trellis.test' });
     const w = dom.window; t.after(() => w.close());
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null;
@@ -22,6 +22,7 @@ function fixture(t) { // NEW
         menus: { get: () => menu, addMenuItems(_menu, items) { menuItems.push(...items); } } }; // CHANGE
     w.Draw = { loadPlugin: callback => callback(ui) };
     load('js/trellis-permission-core.js'); // NEW: mirror the production dependency order.
+    if (legacyGarden) { const node = w.mxUtils.createXmlDocument().createElement('object'); node.setAttribute('garden_module', '1'); node.setAttribute('label', 'legacy-garden'); graph.insertVertex(graph.getDefaultParent(), 'legacy-garden', node, 30, 30, 100, 60); } // CHANGE: load a genuine unowned baseline before enabling the permission observer.
     load('plugins/garden_planner_plugins/Trellis_Users.js');
     const users = w.Trellis.users; assert.equal(users.enableUsers('Alice', '1234').ok, true);
     load('plugins/garden_planner_plugins/Created_Change_Map.js');
@@ -178,11 +179,10 @@ test('generated presentation children use their logical parent badge and age ref
     h.advance(120000); h.badge.render(); assert.match(h.w.document.querySelector('[data-trellis-attribution]').textContent, /2 minutes ago/); assert.equal(h.ui.getFileData(), before);
 });
 
-test('editing an old unowned module can assign ownership without inventing creation attribution', t => { // NEW
-    const h = fixture(t), cell = h.create('legacy-garden', { garden_module: '1' }); // NEW
-    for (const key of ['createdAt', 'createdByUserId', h.users.attrs.owner, 'lastEditedAt', 'lastEditedByUserId']) cell.value.removeAttribute(key); // CHANGE
+test('editing an old unowned module can assign ownership without inventing creation attribution', t => { // CHANGE
+    const h = fixture(t, true), cell = h.model.getCell('legacy-garden'); // CHANGE: existing state is distinct from creating an ownerless garden after login.
     h.advance(); h.patch(cell, { label: 'Updated legacy garden' }); // NEW
-    assert.equal(cell.getAttribute(h.users.attrs.owner), h.users.getCurrentUser().id); // CHANGE
+    assert.equal(cell.getAttribute(h.users.attrs.owner), h.users.getCurrentUser().id); // CHANGE: first binding of an unowned baseline remains distinct from forbidden reassignment.
     assert.equal(h.badge.read(cell).createdAt, null); assert.equal(h.badge.read(cell).createdBy, ''); // NEW
     assert.match(h.badge.description(cell)[0], /Created by Unknown time unknown/); assert.match(h.badge.description(cell)[1], /Last edited by Alice/); // NEW
 }); // NEW
@@ -278,10 +278,12 @@ test('rejected first edits restore suppression and remote saved state controls b
 }); // NEW
 
 test('production garden creation suppresses attribution before selection and marks starter descendants', t => { // NEW
-    const h = fixture(t); h.ui.alert = () => {}; // NEW
+    const h = fixture(t), errors = []; h.ui.alert = message => errors.push(message); // CHANGE
+    h.w.__TRELLIS_USERS_DEBUG__ = true; // NEW
     h.load('plugins/garden_planner_plugins/Modules_Standalone.js'); // NEW
     let creation; h.model.addListener(h.w.mxEvent.CHANGE, (_sender, event) => { creation = event.getProperty('edit'); }); // NEW
     const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden'); // NEW
+    assert.ok(garden, JSON.stringify({ errors, rejected: h.w.__trellisRejectedEdits })); // CHANGE
     h.badge.render(); assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 0); // NEW
     const roots = [garden, h.model.getCell(garden.getAttribute('trellis_team_module_id')), h.model.getCell(garden.getAttribute('trellis_task_module_id'))]; // NEW
     const metadataTargets = new Set(creation.changes.filter(change => h.context.kindOf(change) === 'attribution').map(change => change.cell)); // NEW

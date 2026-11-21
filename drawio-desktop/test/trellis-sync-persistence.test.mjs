@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
-import { writeImmutable } from '../src/main/trellis-syncthing-service.js'; // NEW
+import { writeImmutable, writeAtomic } from '../src/main/trellis-syncthing-service.js'; // NEW
 
 async function recordPath(t) { // NEW
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-record-publication-')); // NEW
@@ -38,3 +38,24 @@ test('a failed immutable publication preserves the existing record and removes i
     assert.deepEqual(JSON.parse(await fs.readFile(filename, 'utf8')), { accepted: 'original' }); // NEW
     assert.deepEqual(await fs.readdir(path.dirname(filename)), ['accepted.json']); // NEW
 }); // NEW
+
+test('Windows atomic replacement retains one flushed payload through a longer transient destination lock', { timeout: 5000 }, async t => { // NEW
+    const filename = await recordPath(t); await fs.writeFile(filename, 'previous');
+    const rename = fs.rename, write = fs.writeFile, attempts = []; let writes = 0;
+    t.mock.method(fs, 'writeFile', async (target, data, options) => { if (String(target).startsWith(filename + '.')) { writes++; assert.equal(data, 'replacement'); assert.equal(options.flush, true); } return write(target, data, options); });
+    t.mock.method(fs, 'rename', async (source, target) => {
+        if (target === filename) { attempts.push(source); if (attempts.length <= 5) throw Object.assign(new Error('Destination is temporarily busy'), { code: 'EPERM' }); }
+        return rename(source, target);
+    });
+    if (process.platform === 'win32') { await writeAtomic(filename, 'replacement'); assert.equal(await fs.readFile(filename, 'utf8'), 'replacement'); assert.ok(attempts.length > 5); }
+    else { await assert.rejects(writeAtomic(filename, 'replacement'), { code: 'EPERM' }); assert.equal(await fs.readFile(filename, 'utf8'), 'previous'); assert.equal(attempts.length, 1); }
+    assert.equal(writes, 1); assert.equal(new Set(attempts).size, 1); assert.deepEqual(await fs.readdir(path.dirname(filename)), ['accepted.json']);
+});
+
+test('permanent atomic replacement failure is bounded and preserves the previous file', { timeout: 5000 }, async t => { // NEW
+    const filename = await recordPath(t); await fs.writeFile(filename, 'previous'); const attempts = [], rename = fs.rename;
+    t.mock.method(fs, 'rename', async (source, target) => { if (target === filename) { attempts.push(source); throw Object.assign(new Error('Destination remains busy'), { code: 'EBUSY' }); } return rename(source, target); });
+    await assert.rejects(writeAtomic(filename, 'replacement'), { code: 'EBUSY' });
+    assert.ok(attempts.length > 0 && attempts.length < 20); assert.equal(new Set(attempts).size, 1);
+    assert.equal(await fs.readFile(filename, 'utf8'), 'previous'); assert.deepEqual(await fs.readdir(path.dirname(filename)), ['accepted.json']);
+});

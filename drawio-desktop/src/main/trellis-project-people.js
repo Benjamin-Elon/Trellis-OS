@@ -4,12 +4,17 @@ import crypto from 'node:crypto'; // NEW
 const tokenSecret = crypto.randomBytes(32); // NEW: shared by both services for this process only.
 
 /** Callers supply accepted members from a verified roster or a validated local diagram. */ // NEW
-export function projectPeople(members, viewerIdentityId, telemetry, totalCount = members?.length ?? null) { // NEW
+export function projectPeople(members, viewerIdentityId, telemetry, totalCount = members?.length ?? null, tokens) { // CHANGE
     const memberKeys = new Set(), onlineMemberKeys = new Set(), onlineUsers = new Set(), distinct = new Map(); // CHANGE
     for (const member of members || []) { const id = member.identityId || member.userId; if (!distinct.has(id)) distinct.set(id, { ...member, devices: [] }); distinct.get(id).devices.push(...(member.devices || [])); } // NEW
     let membershipComplete = Array.isArray(members), presenceComplete = Array.isArray(members) && distinct.size === totalCount; // CHANGE
     for (const member of distinct.values()) { // CHANGE
-        const key = member.identityId ? crypto.createHmac('sha256', tokenSecret).update(JSON.stringify([viewerIdentityId, member.identityId])).digest('hex') : null; // NEW
+        let key = null; // CHANGE
+        if (member.identityId) { // CHANGE
+            const scope = JSON.stringify([viewerIdentityId, member.identityId]); // CHANGE
+            key = tokens?.get(scope); // CHANGE
+            if (!key) { key = crypto.createHmac('sha256', tokenSecret).update(scope).digest('hex'); tokens?.set(scope, key); } // CHANGE
+        } // CHANGE
         if (key) memberKeys.add(key); else membershipComplete = false; // NEW
         const devices = member.devices || [], known = telemetry?.available === true; // NEW
         const online = known && devices.some(device => device.deviceId === telemetry.deviceId || telemetry.connections?.[device.deviceId]?.connected === true); // CHANGE: pausing file transfer does not disconnect an approved device.

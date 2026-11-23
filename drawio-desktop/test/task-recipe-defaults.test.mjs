@@ -80,3 +80,13 @@ test('copying all catalogs preserves an absent assignment catalog and rejects un
     assert.equal(C.catalog(copied, kind), null); assert.equal(C.resetInventory(kind, null), null); // CHANGE
     assert.throws(() => C.putCatalog(base, kind, { version: 2, items: [] }), /catalog version/); // CHANGE
 }); // CHANGE
+/** Picker snapshots resolve shared portable identities without importing or changing either garden. */ // CHANGE
+test('compatible recipes require portable crop identities and translate destination keys', () => { // CHANGE
+    const { base, snapshot } = fixture(), context = { plantId: 1, methodId: 'direct_sow.field', growthStageKey: 'mature' }; // CHANGE
+    assert.equal(C.compatibleRecipe(base, base, 'standard', context).id, 'standard'); // CHANGE
+    assert.equal(C.compatibleRecipe(base, base, 'standard', { ...context, plantId: 2 }), null); // CHANGE
+    assert.equal(C.compatibleRecipe(base, C.capture(snapshot), 'standard', context), null); // CHANGE: equal names and numeric IDs are insufficient.
+    const target = C.clone(base), entity = Object.keys(target.bindings).find(entity => target.bindings[entity].table === 'Plants' && target.bindings[entity].key.plant_id === 1); target.bindings[entity].key.plant_id = 81; // CHANGE
+    const mapped = C.compatibleRecipe(base, target, 'standard', { ...context, plantId: 81 }); assert.equal(mapped.plantId, 81); assert.equal(C.catalog(base, recipesKind).items[0].plantId, 1); // CHANGE
+    const missing = C.retire(base, entity, true); assert.equal(C.compatibleRecipe(base, missing, 'standard', context), null); // CHANGE
+}); // CHANGE

@@ -128,13 +128,13 @@ export function activeAccessTeams(state, userId) { // CHANGE
     const cells = state.cells.map(cell => { const pageId = pageIds.get(cell.node.ownerDocument), model = cell.node.nodeName === 'mxCell' ? cell.node : cell.node.getElementsByTagName('mxCell')[0]; return { key: JSON.stringify([pageId, cell.id]), id: cell.id, pageId, parent: cell.parentId ? JSON.stringify([pageId, cell.parentId]) : null, style: model.getAttribute('style') || '', attributes: Object.fromEntries(['trellis_team_section', 'trellis_team_id', 'trellis_team_archived', 'trellis_team_unassigned', 'trellis_role_user_id', 'trellis_role_inactive', 'role_card', 'linkedTo'].map(name => [name, cell.node.getAttribute(name)])) }; }); // NEW
     return new Set(globalThis.TrellisPermissionCore.activeTeams({ cells: Object.fromEntries(cells.map(cell => [cell.key, cell])) }, userId)); // CHANGE
 } // CHANGE
-export function hasCanvasAccess(state, userId, now = Date.now()) {
+export function hasCanvasAccess(state, userId, now = Date.now(), scopeCells = state.cells) { // CHANGE: narrow readable scopes while retaining the full project team projection.
     const user = (state.store.users || []).find(entry => entry.id === userId && !entry.disabled);
     const invite = (state.store.invites || []).find(entry => entry.pendingUserId === userId && entry.status === 'pending' && entry.expiresAt > now);
     if (!user && !invite) return false;
     if (user?.admin) return true;
     const teamIds = activeAccessTeams(state, userId); // NEW: team access remains valid for peer membership and editing.
-    return state.cells.some(cell => {
+    return scopeCells.some(cell => { // CHANGE
         const visited = new Set();
         for (let scope = cell; scope && !visited.has(scope.id); scope = scope.page.get(scope.parentId)) {
             visited.add(scope.id);

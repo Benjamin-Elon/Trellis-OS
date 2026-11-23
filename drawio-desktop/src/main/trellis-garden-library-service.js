@@ -452,6 +452,42 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         } // CHANGE
         return { ok: true }; // NEW
     } // NEW
+    /** Discover only existing readable files; source descriptors never accept renderer filesystem paths. */ // CHANGE
+    async function recipeProjects() { // CHANGE
+        const session = identities.session(), managed = session ? (await list()).gardens : [], local = (await listLocal()).gardens; // CHANGE
+        const entries = new Map(); // CHANGE
+        for (const entry of [...managed, ...local]) if (entry.available && entry.path) { const projectKey = digest(path.resolve(entry.path)); if (!entries.has(projectKey)) entries.set(projectKey, { ...entry, projectKey }); } // CHANGE
+        return [...entries.values()]; // CHANGE
+    } // CHANGE
+    /** Loading and committing recheck identity, current membership, garden access and immutable reference snapshots. */ // CHANGE
+    async function readRecipeSources(input, includeStore = false) { // CHANGE
+        const session = identities.session(), sources = [], errors = []; // CHANGE
+        for (const entry of (await recipeProjects()).filter(entry => !input || entry.projectKey === input.projectKey)) { // CHANGE
+            try { // CHANGE
+                const state = inspectDiagram(await readBounded(entry.path, LIMITS.diagram)); // CHANGE
+                const user = state.store.users?.find(user => !user.disabled && user.portableIdentityId === session?.identityId && (!entry.workerId || user.id === entry.workerId)); // CHANGE
+                if (state.store.usersEnabled && (!user || !hasCanvasAccess(state, user.id))) continue; // CHANGE
+                for (const cell of state.cells.filter(cell => cell.node.hasAttribute(references.ATTR))) { // CHANGE
+                    const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // CHANGE
+                    if (input && (input.gardenId !== cell.id || input.pageId !== pageId)) continue; // CHANGE
+                    if (state.store.usersEnabled && !hasCanvasAccess(state, user.id, Date.now(), [cell])) continue; // CHANGE: project membership alone does not reveal another garden's recipes.
+                    const store = await projectReference(cell.node.getAttribute(references.ATTR), path.dirname(entry.path)); // CHANGE
+                    const source = { projectKey: entry.projectKey, diagramId: entry.diagramId || state.store.diagramId || '', pageId, gardenId: cell.id, revision: store.current }; // CHANGE
+                    const methodLabels = {}; for (const [entity, rid] of Object.entries(store.manifests[store.current].heads)) if (store.bindings[entity]?.table === 'PlantingMethods' && !store.revisions[rid].retired) methodLabels[store.bindings[entity].key.method_id] = store.revisions[rid].data.method_name; // CHANGE
+                    sources.push({ source, name: cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id, projectName: entry.name, classification: entry.classification || (entry.shared ? 'shared' : 'private'), methodLabels, recipes: references.catalog(store, 'task_recipe_library_json')?.items || [], ...(includeStore ? { store: references.template(store, () => store.current) } : {}) }); // CHANGE
+                } // CHANGE
+            } catch (error) { errors.push({ projectKey: entry.projectKey, message: error.message }); } // CHANGE
+        } // CHANGE
+        const current = identities.session(); if (current?.identityId !== session?.identityId || current?.generation !== session?.generation) throw new Error('The active identity changed while reading recipe sources.'); // CHANGE
+        return { ok: true, sources, errors }; // CHANGE
+    } // CHANGE
+    async function recipeSources() { return readRecipeSources(); } // CHANGE
+    async function recipeSource(input) { // CHANGE
+        if (!input || typeof input.projectKey !== 'string' || typeof input.pageId !== 'string' || typeof input.gardenId !== 'string') throw new Error('Choose a locally available recipe source.'); // CHANGE
+        const result = await readRecipeSources(input, true); if (result.sources.length !== 1) throw new Error(result.errors[0]?.message || 'The source garden is no longer locally available or readable.'); // CHANGE
+        if (result.sources[0].source.revision !== input.revision) throw new Error('The source garden changed. Refresh imports and review the recipe again.'); // CHANGE
+        return { ok: true, ...result.sources[0] }; // CHANGE
+    } // CHANGE
     async function referenceTemplates() { // NEW: readable local projections only; no diagram download or filesystem write.
         const session = own(), templates = [], messages = [], errors = []; // NEW
         for (const entry of (await list()).gardens.filter(item => item.available && item.path)) { // NEW
@@ -491,5 +527,5 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

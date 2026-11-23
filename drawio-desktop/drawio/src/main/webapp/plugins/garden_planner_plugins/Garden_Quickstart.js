@@ -168,7 +168,7 @@
             return !catalog.sections[key] || catalog.sections[key].group !== 'Management' || key === 'management' || [...managementRows.values()].flat().some(row => row.section === authority && ['projectId', 'communityId', 'gardenId'].every(field => !context[field] || !row.context[field] || String(row.context[field]) === String(context[field]))); // CHANGE
         }
         function navigateSection(key) {
-            const rows = [...managementRows.values()].flat().filter(row => row.section === key), context = contextual.context; // CHANGE
+            const rows = [...managementRows.values()].flat().filter(row => row.section === (catalog.sections[key]?.authority || key)), context = contextual.context; // CHANGE: form subsections retain their confirmed responsibility's own project and garden.
             const row = rows.find(row => ['projectId', 'gardenId', 'communityId'].every(field => !context[field] || !row.context[field] || String(context[field]) === String(row.context[field]))) || rows[0];
             const { ownerElement, formId, tabId, ...binding } = context; // NEW
             contextual = { section: key, context: row ? { ...row.context } : binding, focusPrompt: true }; stopSpeech(); // CHANGE

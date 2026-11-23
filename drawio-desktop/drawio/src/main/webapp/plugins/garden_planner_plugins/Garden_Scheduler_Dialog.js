@@ -9246,7 +9246,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let recipeSearchQuery = ""; // NEW: search saved recipes by recipe, owner, module, method, or stage.
         let taskRecipePickerRequestId = 0; // NEW: ignore stale async climate-sort renders.
         let recipeComboOpen = false; // NEW: combobox popup state for the recipe tree.
-        let taskRecipeUserSelectionMade = false; // NEW: auto-select only before the user makes an explicit recipe choice.
         let taskRecipeBaseline = null, taskNavigationBaseline = null, taskRecipeRecordBaseline = null, recipeActionBusy = false, recipeNavigationPending = false, activeTaskRuleEditor = null; // CHANGE
 
         const climateModelModuleCell = (() => {
@@ -10880,7 +10879,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         function renderAllocationRequiredDefaults() { // CHANGE
             if (!allocationRequiredMode) return; // CHANGE
             const missing = new Set(allocationRequiredStatus.missing || []); // CHANGE
-            const targets = { method: fieldRows.methodSelection.row, grownFor: fieldRows.growthStage.row, tasks: taskDefaultsActions }; // CHANGE
+            const targets = { method: fieldRows.methodSelection.row, grownFor: fieldRows.growthStage.row, tasks: recipeSidebar }; // CHANGE
             for (const [key, target] of Object.entries(targets)) { // CHANGE
                 if (!allocationRequiredNotes[key]) { // CHANGE
                     const note = document.createElement('div'); note.style.cssText = 'width:100%;font-size:12px;color:var(--trellis-red,#b91c1c);'; note.tabIndex = -1; // CHANGE
@@ -12296,7 +12295,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const defaults = await persistPlantTaskDefault(); // CHANGE: selected defaults are attempted only after a successful canvas commit.
                 renderDefaultOutcome(defaults); // CHANGE
                 if (defaults.status === 'failed') return true; // CHANGE: keep the separate retry visible without reporting planting failure.
-                if (saveOptions.closeAfter !== false) { allocationDialogClosed = true; ui.hideDialog(); } return true; // CHANGE // CHANGE: a handoff releases only after the existing apply operation succeeds.
+                if (saveOptions.closeAfter !== false) { allocationDialogClosed = true; ui.hideDialog(); } return true; // CHANGE: a handoff releases only after the existing apply operation succeeds.
             } catch (e) {
                 if (allocationDialogClosed || !tabsContainer.isConnected) return; // CHANGE: stale continuations cannot write errors into a closed or replaced dialog.
                 clearScheduleWarningState();
@@ -12448,7 +12447,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         recipePickerTitle.style.cssText = 'font-weight:600;margin-bottom:8px;'; // NEW
         const recipeComboControl = document.createElement('div'); recipeComboControl.className = 'usl-recipe-combo'; // CHANGE
         const recipeComboButton = document.createElement('button'); recipeComboButton.type = 'button'; recipeComboButton.className = 'usl-recipe-label'; // CHANGE
-        recipeComboButton.setAttribute('aria-label', 'Task recipe'); recipeComboButton.setAttribute('aria-expanded', 'false'); // CHANGE
+        recipeComboButton.setAttribute('aria-haspopup', 'dialog'); recipeComboButton.setAttribute('aria-label', 'Task recipe'); recipeComboButton.setAttribute('aria-expanded', 'false'); // CHANGE
         const recipeComboLabel = document.createElement('span'); recipeComboButton.appendChild(recipeComboLabel); // CHANGE
         const taskRecipeNameInput = document.createElement('input'); taskRecipeNameInput.type = 'text'; taskRecipeNameInput.placeholder = 'Recipe name'; taskRecipeNameInput.setAttribute('aria-label', 'Recipe name'); taskRecipeNameInput.hidden = true; // CHANGE
         const recipeNameEditBtn = mxUtils.button('✎', () => beginRecipeNameEdit()); recipeNameEditBtn.setAttribute('aria-label', 'Rename recipe'); recipeNameEditBtn.title = 'Edit recipe name'; // CHANGE
@@ -12460,9 +12459,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
         taskRecipeNameInput.addEventListener('input', () => { recipeSaveNameValue = taskRecipeNameInput.value; recipeNameError.hidden = true; renderContextualRecipeActions(); }); // CHANGE
         taskRecipeNameInput.addEventListener('blur', () => finishRecipeNameEdit(false)); // CHANGE
         taskRecipeNameInput.addEventListener('keydown', event => { // CHANGE
-            if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finishRecipeNameEdit(event.key === 'Escape'); } // CHANGE
+            if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (finishRecipeNameEdit(event.key === 'Escape')) recipeComboButton.focus(); } // CHANGE
         }); // CHANGE
         const recipeComboPopup = document.createElement('div'); // NEW
+        recipeComboPopup.setAttribute('role', 'dialog'); recipeComboPopup.setAttribute('aria-label', 'Choose a task recipe'); // CHANGE
         recipeComboPopup.style.cssText = 'display:none;margin-top:6px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;padding:8px;background:var(--trellis-surface-base,#fff);'; // NEW
         recipeComboButton.addEventListener('click', function () { recipeComboOpen = !recipeComboOpen; void renderTaskRecipePicker(); }); // NEW
         const recipeSearchInput = document.createElement('input'); // NEW
@@ -12472,7 +12472,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         recipeSearchInput.addEventListener('input', function () { recipeSearchQuery = recipeSearchInput.value; void renderTaskRecipePicker(); }); // NEW
         const recipePickerTree = document.createElement('div'); // NEW
         recipePickerTree.style.cssText = 'display:flex;flex-direction:column;gap:6px;'; // NEW
-        const addRecipesBtn = mxUtils.button('Add recipes…', () => { void navigateRecipeTasks(openSchedulerRecipeEditor).catch(error => showErrorInline(error.message)); }); applySharedButtonStyle(addRecipesBtn, 'open'); // CHANGE
+        const addRecipesBtn = mxUtils.button('Add recipes…', () => { void openSchedulerRecipeEditor().catch(error => showErrorInline(error.message)); }); applySharedButtonStyle(addRecipesBtn, 'open'); // CHANGE
         const recipeDefaultStatus = document.createElement('div'); recipeDefaultStatus.style.cssText = 'font-size:12px;color:var(--trellis-surface-muted,#666);margin-top:6px;'; recipeDefaultStatus.setAttribute('role', 'status'); // CHANGE
         const recipeActionFeedback = document.createElement('div'); recipeActionFeedback.setAttribute('role', 'alert'); recipeActionFeedback.style.cssText = 'font-size:12px;color:var(--trellis-red,#b91c1c);margin-top:6px;'; recipeActionFeedback.hidden = true; // CHANGE
         const recipeContextActions = document.createElement('div'); recipeContextActions.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;'; // CHANGE
@@ -12667,7 +12667,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         function currentTaskRecipeSelectionKey() {
-            return taskRecipeSelectionKey(selectedTaskRecipeRef.kind, selectedTaskRecipeRef.moduleId, selectedTaskRecipeRef.recipeId); // NEW
+            return taskRecipeSelectionKey(selectedTaskRecipeRef.kind, recipeGardenKey(selectedTaskRecipeRef.moduleCell) || selectedTaskRecipeRef.moduleId, selectedTaskRecipeRef.recipeId); // NEW
         }
 
         function selectedTaskRecipeRecord() {
@@ -12696,7 +12696,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         async function openSchedulerRecipeEditor() { // CHANGE
             await openTaskRecipeLibrary(ui, climateModelModuleCell, { mode: 'import', context: recipeDefaultContext(formState) }); // CHANGE
-            if (!allocationDialogClosed) await refreshTasksTabUI(); // CHANGE: imports never replace this planting's draft or selection.
+            if (!allocationDialogClosed) { await renderTaskRecipePicker(); renderContextualRecipeActions(); } // CHANGE: refresh availability without rebuilding or discarding task/name/compatibility drafts.
         } // CHANGE
 
         /** Immediate actions are isolated from the planting footer and retain drafts on failure. */ // CHANGE
@@ -12740,10 +12740,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             } // CHANGE
         } // CHANGE
 
-        function hasCellTaskTemplateSnapshot() {
-            return String(cell?.getAttribute?.('task_template_json') || '').trim().length > 0; // NEW
-        }
-
         function selectedTaskRecipeLabel() { // CHANGE
             if (recipeSaveEnabled) return recipeSaveNameValue.trim() || 'New recipe'; // CHANGE
             const recipe = selectedTaskRecipeRecord(); // CHANGE
@@ -12764,7 +12760,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!recipeNameEditing) return true; // CHANGE
             const name = cancel ? recipeNameBeforeEdit : taskRecipeNameInput.value.trim(); // CHANGE
             if (!cancel && !name) { recipeNameError.textContent = 'Recipe name is required.'; recipeNameError.hidden = false; taskRecipeNameInput.setAttribute('aria-invalid', 'true'); return false; } // CHANGE
-            recipeSaveNameValue = name; taskRecipeNameInput.value = name; recipeNameEditing = false; recipeNameError.hidden = true; taskRecipeNameInput.removeAttribute('aria-invalid'); updateTaskRecipeComboboxChrome(); renderContextualRecipeActions(); return true; // CHANGE
+            recipeSaveNameValue = name; taskRecipeNameInput.value = name; recipeNameEditing = false; recipeNameError.hidden = true; taskRecipeNameInput.removeAttribute('aria-invalid'); updateTaskRecipeComboboxChrome(); if (cancel) renderContextualRecipeActions(); return true; // CHANGE: accepting blur must retain the action button receiving the click. // CHANGE
         } // CHANGE
         function beginNewRecipe() { // CHANGE
             recipeCreationBaseline = { ...recipeMetadata(), context: recipeSaveContext && { ...recipeSaveContext } }; recipeSaveEnabled = true; recipeSaveNameValue = ''; renderTaskRecipeSaveControls(); beginRecipeNameEdit(); // CHANGE
@@ -12864,10 +12860,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.cssText = "display:inline-flex;align-items:center;gap:4px;margin-right:10px;margin-bottom:4px;"; // NEW
                 const chk = makeCheckbox(selectedIds.has(option.methodId)); // NEW
                 chk.value = option.methodId; // NEW
-                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.methodId === recipeSaveContext?.methodId; // CHANGE // CHANGE
+                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.methodId === recipeSaveContext?.methodId; // CHANGE
                 if (chk.disabled) { // CHANGE
                     label.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE
-                    label.title = chk.title = 'Required because this recipe is being saved for the currently selected planting method.'; // CHANGE
+                    label.title = chk.title = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) ? 'This recipe is read only. Save a copy to edit its compatibility.' : 'Required for the currently selected planting method.'; // CHANGE
                 } // CHANGE
                 chk.addEventListener("change", syncTaskRecipeSaveState); // NEW
                 const text = document.createElement("span"); // NEW
@@ -12883,10 +12879,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.cssText = "display:inline-flex;align-items:center;gap:4px;margin-right:10px;margin-bottom:4px;"; // NEW
                 const chk = makeCheckbox(selectedStageKeys.has(option.stageKey)); // NEW
                 chk.value = option.stageKey; // NEW
-                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.stageKey === recipeSaveContext?.growthStageKey; // CHANGE // CHANGE
+                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.stageKey === recipeSaveContext?.growthStageKey; // CHANGE
                 if (chk.disabled) { // CHANGE
                     label.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE
-                    label.title = chk.title = 'Required because this recipe is being saved for the currently selected grown-for stage.'; // CHANGE
+                    label.title = chk.title = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) ? 'This recipe is read only. Save a copy to edit its compatibility.' : 'Required for the currently selected grown-for stage.'; // CHANGE
                 } // CHANGE
                 chk.addEventListener("change", syncTaskRecipeSaveState); // NEW
                 const text = document.createElement("span"); // NEW
@@ -12906,23 +12902,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return { enabled: options.enabled === true, moduleCell: climateModelModuleCell, name: recipeSaveNameValue.trim(), methodIds: uniqueMethodIds(recipeSaveMethodIds), growthStageKeys, growthStageLabels: growthStageKeys.map(key => stages.get(key) || (key === DEFAULT_GROWTH_STAGE_KEY ? DEFAULT_GROWTH_STAGE_LABEL : key)), template: normalizeTaskTemplate({ version: 2, rules: JSON.parse(JSON.stringify(taskRules)) }), recipeId: allowUpdateId || (climateModelModuleCell ? generateTaskRecipeId(climateModelModuleCell) : ''), plantId: formState.plantId, plantName: String(selPlant?.plant_name || selPlant?.abbr || formState.plantId || ''), allowUpdateId }; // CHANGE
         } // CHANGE
         async function saveSchedulerRecipe(update) { // CHANGE
+            if (activeTaskRuleEditor?.dirty()) throw new Error('Update or cancel the task edit before saving a recipe.'); // CHANGE
             if (!finishRecipeNameEdit(false)) { taskRecipeNameInput.focus(); return; } // CHANGE
             const selection = captureTaskRecipeSelection({ enabled: true, update }); // CHANGE
             const saved = await window.USL.scheduler.recipeLibrary.save(climateModelModuleCell, { ...selection, id: selection.recipeId }, update ? taskRecipeRecordBaseline : 'null'); // CHANGE
             recipeSaveEnabled = false; recipeCreationBaseline = null; taskEditorDiv.replaceChildren(); // CHANGE
             await applySavedTaskRecipe({ moduleCell: climateModelModuleCell, moduleId: cellStableId(climateModelModuleCell) }, saved); // CHANGE
         } // CHANGE
-        async function persistTaskRecipeSelection(selection = captureTaskRecipeSelection(), guard = () => {}) { // CHANGE
-            if (!selection.enabled) return null; // CHANGE
-            const saved = await persistCapturedTaskRecipe(selection, guard); // CHANGE: ordinary and allocation setup share recipe validation and persistence.
-            selectedTaskRecipeRef = { kind: "recipe", moduleId: cellStableId(climateModelModuleCell), recipeId: saved.id, moduleCell: climateModelModuleCell }; // NEW
-            selectedRecipeSource = captureRecipeSource(climateModelModuleCell, saved); // CHANGE
-            recipeSaveNameValue = saved.name; // NEW
-            recipeSaveMethodIds = saved.methodIds.slice(); // NEW
-            recipeSaveGrowthStageKeys = saved.growthStageKeys.slice(); // NEW
-            return saved; // NEW
-        }
-
         async function applyBuiltInTaskRecipe(options = {}) {
             syncStateFromControls(); // NEW
             const methodTemplate = await getDefaultTaskTemplateForPlantingMethods(formState.methodId); // NEW
@@ -12932,13 +12918,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskRecipeBaseline = clonePlain(taskTemplate); taskNavigationBaseline = clonePlain(taskTemplate); taskRecipeRecordBaseline = null; // CHANGE
             selectedTaskRecipeRef = { kind: "built_in", recipeId: "", moduleId: "" }; // NEW
             selectedRecipeSource = null; // CHANGE: a deliberate switch clears the old recipe association.
-            if (!options.autoSelect && !options.fallback) taskRecipeUserSelectionMade = true; // NEW
             recipeComboOpen = false; // NEW
             recipeSaveMethodIds = uniqueMethodIds([formState.methodId]); // NEW
             recipeSaveGrowthStageKeys = uniqueGrowthStageKeys([formState.growthStageKey]); // NEW
             recipeSaveNameValue = ""; recipeMetadataBaseline = null; resetRecipeMetadataDraft(); // CHANGE
             taskDirty = true; // NEW
-            taskEditorDiv.innerHTML = ""; // NEW
+            taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); // CHANGE: invalidate pending editors when replacing the applied recipe.
             await refreshTasksTabUI(); // NEW
         }
 
@@ -12949,7 +12934,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskRecipeBaseline = clonePlain(taskTemplate); taskNavigationBaseline = clonePlain(taskTemplate); taskRecipeRecordBaseline = JSON.stringify(recipe); // CHANGE
             selectedTaskRecipeRef = { kind: "recipe", moduleId: group.moduleId, recipeId: recipe.id, moduleCell: group.moduleCell }; // NEW
             selectedRecipeSource = window.USL.scheduler.recipeLibrary.captureSource(group.moduleCell, recipe); // CHANGE: an explicit selection captures the current source, not the dialog's older pin.
-            if (!options.autoSelect) taskRecipeUserSelectionMade = true; // NEW
             recipeComboOpen = false; // NEW
             recipeSaveNameValue = recipe.name; // NEW
             recipeSaveMethodIds = recipe.methodIds.slice(); // NEW
@@ -12957,7 +12941,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             recipeSaveContext = null; recipeMetadataBaseline = recipeMetadata(); recipeSaveEnabled = false; recipeCreationBaseline = null; recipeNameEditing = false; // CHANGE
             if (typeof taskRecipeNameInput !== "undefined" && taskRecipeNameInput) taskRecipeNameInput.value = recipe.name; // NEW
             taskDirty = true; // NEW
-            taskEditorDiv.innerHTML = ""; // NEW
+            taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); // CHANGE: invalidate pending editors when replacing the applied recipe.
             await refreshTasksTabUI(); // NEW
         }
 
@@ -13009,6 +12993,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             recipePickerTree.innerHTML = ""; // NEW
             appendBuiltInTaskRecipeOption(); // NEW
             updateTaskRecipeComboboxChrome(); // NEW
+            for (const group of groups.filter(group => group.error)) { const message = document.createElement('div'); message.setAttribute('role', 'alert'); message.textContent = group.moduleName + ': ' + group.error; recipePickerTree.appendChild(message); } // CHANGE
+            if (groups.some(group => group.error)) { const retry = mxUtils.button('Retry loading recipes', () => { void renderTaskRecipePicker(); }); applySharedButtonStyle(retry, 'neutral'); recipePickerTree.appendChild(retry); } // CHANGE
             const visibleGroups = groups.map(function (group) { // NEW
                 return Object.assign({}, group, { // NEW
                     recipes: group.recipes.filter(function (recipe) { return taskRecipeMatchesSearch(group, recipe, searchQuery, methodLabels, stageLabels); }) // NEW
@@ -13275,6 +13261,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const recipeSaveNotice = document.createElement('div'); recipeSaveNotice.textContent = 'Recipe and default changes save immediately. Existing plantings keep their tasks.'; recipeSaveNotice.className = 'usl-recipe-context'; recipePickerSection.appendChild(recipeSaveNotice); // CHANGE
         addTaskBtn.insertAdjacentElement('afterend', restoreBuiltinsBtn); restoreBuiltinsBtn.style.marginLeft = '8px'; // CHANGE
         seedTaskRecipeSaveFields(selectedTaskRecipeRecord()); taskRecipeNameInput.value = recipeSaveNameValue; recipeMetadataBaseline = selectedTaskRecipeRecord() ? recipeMetadata() : null; // CHANGE
+        await renderTaskRecipePicker(); renderTaskRecipeSaveControls(); // CHANGE: the sidebar is complete before the dialog first appears.
 
         applySharedButtonStyle(restoreBuiltinsBtn, 'neutral');
         writeLayoutControlsFromSelection(); // CHANGE: keep derived creation defaults available after moving layout editing to the diagram overlay.
@@ -13299,17 +13286,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const schedulerDialogStyle = document.createElement("style");
         schedulerDialogStyle.textContent = `
             .usl-scheduler-dialog{--usl-primary:var(--trellis-blue,#2563eb);--usl-primary-bg:var(--trellis-blue-soft,#eff6ff);--usl-primary-soft:var(--trellis-blue-soft,#93c5fd);--usl-primary-dark:var(--trellis-blue,#1d4ed8);--usl-success:var(--trellis-green,#166534);--usl-success-bg:var(--trellis-green-soft,#f0fdf4);--usl-danger:var(--trellis-red,#b91c1c);--usl-danger-bg:var(--trellis-red-soft,#fef2f2);--usl-warning:var(--trellis-warning,#92400e);--usl-warning-bg:var(--trellis-warning-soft,#fffbeb);--usl-neutral-900:var(--trellis-surface-ink,#172018);--usl-neutral-700:var(--trellis-surface-muted,#4b5563);--usl-neutral-500:var(--trellis-surface-muted,#777);--usl-neutral-300:var(--trellis-surface-border,#d1d5db);--usl-neutral-100:var(--trellis-surface-inset,#f8f8f8);background:var(--trellis-surface-base,#fff);color:var(--usl-neutral-900);font:12px Arial,sans-serif;width:100%;min-width:0}
-            .usl-scheduler-body{container-type:inline-size;min-height:0}
-            .usl-tasks-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;height:100%;min-height:0;overflow:hidden}
-            .usl-tasks-workspace,.usl-recipe-sidebar{min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
-            .usl-recipe-sidebar{border-left:1px solid var(--usl-neutral-300);padding-left:12px}
-            .usl-recipe-combo{display:flex;align-items:center;border:1px solid var(--usl-neutral-300);border-radius:6px;min-width:0;overflow:hidden}
-            .usl-recipe-combo button{border:0;background:transparent;color:inherit;padding:8px;cursor:pointer;flex-shrink:0}
-            .usl-recipe-combo .usl-recipe-label{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-            .usl-recipe-combo input{min-width:0;width:100%;flex:1;border:0;padding:8px;background:var(--trellis-surface-base,#fff);color:inherit}
-            .usl-recipe-combo [hidden]{display:none}.usl-recipe-context{font-size:12px;color:var(--usl-neutral-700);margin:8px 0;line-height:1.45}
-            .usl-recipe-metadata{display:flex;flex-direction:column;gap:10px;margin:12px 0}
-            @container(max-width:939px){.usl-tasks-layout{display:flex;flex-direction:column;height:auto;overflow:visible}.usl-recipe-sidebar{order:-1;border-left:0;padding-left:0}.usl-tasks-workspace,.usl-recipe-sidebar{overflow:visible;flex-shrink:0;scrollbar-gutter:auto}}
+            .usl-scheduler-body{container-type:inline-size;min-height:0} /* CHANGE */
+            .usl-tasks-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;height:100%;min-height:0;overflow:hidden} /* CHANGE */
+            .usl-tasks-workspace,.usl-recipe-sidebar{min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable} /* CHANGE */
+            .usl-recipe-sidebar{border-left:1px solid var(--usl-neutral-300);padding-left:12px} /* CHANGE */
+            .usl-recipe-combo{display:flex;align-items:center;border:1px solid var(--usl-neutral-300);border-radius:6px;min-width:0;overflow:hidden} /* CHANGE */
+            .usl-recipe-combo button{border:0;background:transparent;color:inherit;padding:8px;cursor:pointer;flex-shrink:0} /* CHANGE */
+            .usl-recipe-combo .usl-recipe-label{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* CHANGE */
+            .usl-recipe-combo input{min-width:0;width:100%;flex:1;border:0;padding:8px;background:var(--trellis-surface-base,#fff);color:inherit} /* CHANGE */
+            .usl-recipe-sidebar [hidden]{display:none!important}.usl-recipe-context{font-size:12px;color:var(--usl-neutral-700);margin:8px 0;line-height:1.45} /* CHANGE */
+            .usl-recipe-metadata{display:flex;flex-direction:column;gap:10px;margin:12px 0} /* CHANGE */
+            @container(max-width:939px){.usl-tasks-layout{display:flex;flex-direction:column;height:auto;overflow:visible}.usl-recipe-sidebar{order:-1;border-left:0;padding-left:0}.usl-tasks-workspace,.usl-recipe-sidebar{overflow:visible;flex-shrink:0;scrollbar-gutter:auto}} /* CHANGE */
             .usl-scheduler-header{padding:10px 12px 8px;border-bottom:1px solid var(--usl-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--trellis-surface-base,#fff)}
             .usl-scheduler-title{font-weight:700;font-size:15px;white-space:nowrap;color:var(--usl-neutral-900)}
             .usl-scheduler-subtitle{color:var(--usl-neutral-700);font-weight:700;overflow-wrap:anywhere}
@@ -14433,6 +14420,25 @@ function createScheduler(ui, referenceScope = null) { // NEW
         listDefaultAssignments, resolveDefault: resolveDefaultRecipe, setDefault: setDefaultRecipe, clearDefault: clearDefaultRecipe, // CHANGE
         open: openTaskRecipeLibrary, canImport: garden => !!graph.__trellisReferences?.owner(requireNativeGarden(garden)), read: readTaskRecipeLibrary, options: libraryOptions, defaults: libraryDefaults, validate: validateLibraryRecipe, save: saveLibraryRecipe, remove: removeLibraryRecipe, access: gardenDefaultAccess, describe: describeTaskRule, captureSource: captureRecipeSource, // CHANGE
         sources(garden) { requireNativeGarden(garden); return graph.__trellisReferences.recipeGardens(); }, // CHANGE
+        /** Cache this read per manager opening; searches filter the resulting tree entirely in memory. */ // CHANGE
+        async importSources(garden) { // CHANGE
+            requireNativeGarden(garden); // CHANGE
+            const local = graph.__trellisReferences.recipeGardens(), projectName = ui.getCurrentFile?.()?.getTitle?.() || 'This garden project'; // CHANGE
+            const result = await Promise.allSettled([window.trellisGardenLibrary?.recipeSources?.() || Promise.resolve({ sources: [], errors: [{ message: 'Local project discovery is unavailable. Recipes in this open project are still available.' }] }), window.trellisGardenCommunities?.list?.() || Promise.resolve({ communities: [] })]); // CHANGE
+            const communities = result[1].status === 'fulfilled' ? result[1].value.communities || [] : []; // CHANGE
+            function grouping(diagramId, classification) { const memberships = communities.filter(community => community.gardens?.some(project => project.diagramId === diagramId)); return memberships.length ? memberships.map(community => ({ id: community.id, name: community.name })) : [{ id: classification === 'private' ? 'private' : 'ungrouped', name: classification === 'private' ? 'Private projects' : 'Ungrouped projects' }]; } // CHANGE
+            const currentIds = new Set(local.map(source => source.diagramId).filter(Boolean)); // CHANGE
+            const sources = local.map(source => { // CHANGE
+                let recipes = [], error = ''; // CHANGE
+                try { recipes = readTaskRecipeLibrary(source.garden); } catch (failure) { error = failure.message || String(failure); } // CHANGE
+                const nativeProject = result[0].status === 'fulfilled' ? result[0].value.sources?.find(item => item.source.diagramId === source.diagramId) : null; // CHANGE
+                const classification = nativeProject?.classification || (graph.__trellisUsers?.isEnabled?.() ? 'shared' : 'private'); // CHANGE
+                return { ...source, projectKey: 'current-project', projectName, communities: grouping(source.diagramId, classification), recipes, error }; // CHANGE
+            }); // CHANGE
+            if (result[0].status === 'rejected') return { sources, errors: [result[0].reason?.message || 'Local recipe sources could not be loaded.'] }; // CHANGE
+            for (const source of result[0].value.sources || []) if (!currentIds.has(source.source.diagramId)) sources.push({ ...source, external: true, projectKey: source.source.projectKey, communities: grouping(source.source.diagramId, source.classification), recipes: source.recipes.map(normalizeTaskRecipe) }); // CHANGE
+            return { sources, errors: (result[0].value.errors || []).map(error => error.message) }; // CHANGE
+        }, // CHANGE
         async editRule(garden, container, rule, settings) { // CHANGE
             const delegated = await withRecipeLibraryView(garden, 'editRule', [container, rule, settings]); if (delegated) return delegated.value; // CHANGE
             const allowed = await Promise.all(settings.methodIds.map(getAllowedAnchorStagesForMethod)); // CHANGE
@@ -14441,21 +14447,30 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return renderTaskRuleEditor(container, rule, { ...settings, garden, allowedStages: async () => intersection, saveLabel: 'Update task' }); // CHANGE
         }, // CHANGE
         copyPlan(sourceGarden, targetGarden, recipeId) { // CHANGE
-            const references = graph.__trellisReferences, C = window.TrellisReferenceCore; // CHANGE
-            requireNativeGarden(sourceGarden); requireNativeGarden(targetGarden); // CHANGE
-            return C.recipeCopyPlan(references.read(sourceGarden), references.read(targetGarden), recipeId); // CHANGE
+            const references = graph.__trellisReferences, C = window.TrellisReferenceCore; requireNativeGarden(targetGarden); // CHANGE
+            if (sourceGarden?.projectKey) return window.trellisGardenLibrary.recipeSource(sourceGarden).then(source => C.recipeCopyPlan(source.store, references.read(targetGarden), recipeId)); // CHANGE
+            return C.recipeCopyPlan(references.read(requireNativeGarden(sourceGarden)), references.read(targetGarden), recipeId); // CHANGE
         }, // CHANGE
         async copy(sourceGarden, targetGarden, plan, mappings, name) { // CHANGE
-            assertLibraryGarden(targetGarden); requireNativeGarden(sourceGarden); const references = graph.__trellisReferences; // CHANGE
-            const source = references.recipeGardens().find(entry => entry.garden === sourceGarden); if (!source) throw new Error('The source garden is no longer readable.'); // CHANGE
-            const sourceStore = references.read(sourceGarden), root = graph.getModel().getRoot(); // CHANGE
+            assertLibraryGarden(targetGarden); const references = graph.__trellisReferences, external = !!sourceGarden?.projectKey, originalRoot = graph.getModel().getRoot(); // CHANGE
+            const loadSource = async () => { // CHANGE
+                if (external) return (await window.trellisGardenLibrary.recipeSource(sourceGarden)).store; // CHANGE
+                requireNativeGarden(sourceGarden); if (!references.recipeGardens().some(entry => entry.garden === sourceGarden)) throw new Error('The source garden is no longer readable.'); return references.read(sourceGarden); // CHANGE
+            }; // CHANGE
+            const sourceStore = await loadSource(); if (sourceStore.current !== plan.sourceManifest) throw new Error('The source garden changed. Review the import again.'); // CHANGE
+            const check = () => { if (graph.getModel().getRoot() !== originalRoot || !external && (!references.recipeGardens().some(entry => entry.garden === sourceGarden) || references.read(sourceGarden).current !== plan.sourceManifest)) throw new Error('The source garden changed. Review the import again.'); }; // CHANGE
             const result = await references.saveDefaults(targetGarden, async scope => { // CHANGE
                 const recipe = scope.copyRecipe(sourceStore, plan, mappings, name), preview = references.sqlContext(targetGarden, { store: scope.store }); // CHANGE
                 try { await createScheduler(ui, preview).recipeLibrary.validate(targetGarden, recipe); } finally { await preview.release(); } return recipe; // CHANGE
-            }, () => { if (graph.getModel().getRoot() !== root || !references.recipeGardens().some(entry => entry.garden === sourceGarden) || references.read(sourceGarden).current !== plan.sourceManifest) throw new Error('The source garden changed. Review the copy again.'); }); // CHANGE
+            }, check, { beforeCommit: external ? async () => { const latest = await loadSource(); if (latest.current !== plan.sourceManifest) throw new Error('The source garden changed. Review the import again.'); } : undefined }); // CHANGE
             return readTaskRecipeLibrary(targetGarden).find(item => item.id === result.value.id) || result.value; // CHANGE
         } // CHANGE
     }; // CHANGE
+
+    function recipeGardenKey(garden) { // CHANGE
+        const source = graph.__trellisReferences?.recipeGardens?.().find(entry => entry.garden === garden); // CHANGE
+        return source ? JSON.stringify([source.diagramId, source.pageId, source.gardenId || cellStableId(garden)]) : garden ? cellStableId(garden) : ''; // CHANGE
+    } // CHANGE
 
     function collectGardenModules(model, currentModuleCell) {
         const modules = []; // NEW
@@ -14569,12 +14584,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const sources = graph.__trellisReferences?.recipeGardens?.() || collectGardenModules(model, currentModuleCell).map(garden => ({ garden })); // CHANGE: include readable gardens on other pages of this project.
         const groups = sources.map(function (source) { // CHANGE
             const moduleCell = source.garden, local = moduleCell === currentModuleCell; // CHANGE
-            const recipes = window.USL.scheduler.recipeLibrary.read(moduleCell).flatMap(function (recipe) { // CHANGE
+            let recipes = [], error = ""; // CHANGE
+            try { recipes = window.USL.scheduler.recipeLibrary.read(moduleCell).flatMap(function (recipe) { // CHANGE
                 if (local) return recipe.plantId === pid && recipe.methodIds.includes(mid) && recipe.growthStageKeys.includes(stageKey) ? [recipe] : []; // CHANGE
                 try { const refs = graph.__trellisReferences, mapped = window.TrellisReferenceCore.compatibleRecipe(refs.read(moduleCell), refs.read(currentModuleCell), recipe.id, { plantId: pid, methodId: mid, growthStageKey: stageKey }); return mapped ? [normalizeTaskRecipe(mapped)] : []; } catch (_) { return []; } // CHANGE: ambiguous or foreign definitions require explicit import review.
-            }); // CHANGE
-            return { moduleCell, moduleId: cellStableId(moduleCell), moduleName: source.name || formatGardenName(moduleCell), current: local, recipes }; // CHANGE
-        }).filter(group => group.recipes.length); // CHANGE
+            }); } catch (failure) { error = failure.message || String(failure); } // CHANGE: unavailable gardens do not block other compatible choices.
+            return { moduleCell, moduleId: recipeGardenKey(moduleCell), moduleName: source.name || formatGardenName(moduleCell), current: local, recipes, error }; // CHANGE
+        }).filter(group => group.recipes.length || group.error); // CHANGE
         return sortTaskRecipeGroupsByClimate(groups, currentModuleCell, options); // NEW
     }
 
@@ -17494,7 +17510,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     /** Validate captured recipe input before any setup records are written. */ // CHANGE
     async function validateCapturedTaskRecipe(selection) { // CHANGE
         if (!selection?.enabled) return; // CHANGE
-        requireNativeGarden(selection.moduleCell); // CHANGE // CHANGE
+        requireNativeGarden(selection.moduleCell); // CHANGE
         if (!selection.name) throw new Error('Task recipe name is required.'); // CHANGE
         if (!selection.methodIds.length) throw new Error('Select at least one compatible method for the task recipe.'); // CHANGE
         if (!selection.growthStageKeys.length) throw new Error('Select at least one compatible grown-for stage for the task recipe.'); // CHANGE
@@ -18107,7 +18123,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const previewOpts = { rotationDeg: row.rotationDeg }; // CHANGE: preserve group angles; tiler circles are already rotated.
                 const draft = Object.assign({}, row, { rect: fallbackRect, maxCircles: 1000 }); // CHANGE
                 const preview = cell ? tiler.buildDraftTilerGroupPreview(activeGraph, cell, draft, previewOpts) // CHANGE
-                    : tiler.buildUnsavedTilerGroupPreview(activeGraph, { cellId: row.cellId, rect: fallbackRect, attributes: row.attributes || {} }, draft, previewOpts); // CHANGE // CHANGE: spacing drafts use a read-only copy of the real tiler layout.
+                    : tiler.buildUnsavedTilerGroupPreview(activeGraph, { cellId: row.cellId, rect: fallbackRect, attributes: row.attributes || {} }, draft, previewOpts); // CHANGE: spacing drafts use a read-only copy of the real tiler layout.
                 if (preview && preview.status === 'ok') {
                     const dots = { circles: preview.circles || [], total: preview.total || 0, summarized: !!preview.capped, clamped: false };
                     if (preview.centeringInvalid) return Object.assign({}, row, { dots, groupPreview: preview, invalid: true, warning: 'The circle footprint exceeds the planting area. Adjust spacing or manual positions.' }); // CHANGE

@@ -103,8 +103,8 @@ The dialog uses two tabs.
 2. Add Task action
 3. Task-rule list with edit and delete actions
 4. Inline task editor
-5. Recipe dropdown, effective-default status, and direct Edit recipe / Manage recipes links <!-- CHANGE -->
-6. Contextual Save as recipe, or Update recipe with Save as new recipe, only when normalized rules differ from the applied recipe <!-- CHANGE -->
+5. Right-side recipe sidebar with a searchable project-wide dropdown, inline name editing, compatibility and effective-default status <!-- CHANGE -->
+6. Contextual Save as recipe, or Update recipe with Save as new recipe, when normalized rules or metadata differ from the applied recipe <!-- CHANGE -->
 7. Set as default recipe with crop/variety scope choices for the current method and grown-for stage <!-- CHANGE -->
 8. Use built-in tasks and restore missing built-in task actions affect this planting only <!-- CHANGE -->
 
@@ -382,8 +382,8 @@ Steps 5 and 6 begin overlapping update chains.
 4. Compute and validate the schedule before mutation.
 5. Derive cell task-template persistence intent.
 6. Apply the graph mutation in an mxGraph model transaction.
-7. Persist or delete the plant task default after graph mutation.
-8. Roll back the graph edit when later database persistence fails.
+7. Keep recipe/default saves independent; the footer does not write reusable task defaults. <!-- CHANGE -->
+8. Roll back the graph edit when later schedule persistence fails. <!-- CHANGE -->
 9. Emit tasks for the saved plan.
 10. Close the dialog.
 
@@ -446,10 +446,10 @@ The graph save path can mutate:
 Additional save effects:
 
 - Retiles and refreshes the group.
-- May save or delete a plant-and-method task-template database row.
+- Does not save or delete legacy plant/variety task-template rows. <!-- CHANGE -->
 - Dispatches the `tasksCreated` window event.
 - Snapshots every attribute in the schedule patch and restores the snapshot when
-  graph mutation, task-default persistence, or task emission fails.
+  graph mutation, schedule persistence, or task emission fails. <!-- CHANGE -->
 - Retiles only after persistence and task emission succeed.
 
 ## Known Concurrency Surface
@@ -485,11 +485,11 @@ Unless a behavior change is separately approved:
 3. Preserve plant and variety default selection behavior.
 4. Preserve method preference and fallback ordering.
 5. Preserve persisted-start and session-edit intent as separate state.
-6. Preserve cell-template precedence over plant and method task templates.
+6. Preserve cell-template precedence over named variety/crop defaults and built-in method tasks. <!-- CHANGE -->
 7. Preserve dirty task rules across selection refreshes.
 8. Preserve preview validation and error messages.
 9. Preserve validation-before-graph-mutation behavior.
-10. Preserve graph rollback when plant task-default persistence fails.
+10. Preserve graph rollback when schedule persistence fails. <!-- CHANGE -->
 11. Preserve the saved attribute set and `tasksCreated` event.
 12. Preserve no-mutation Cancel behavior.
 
@@ -770,7 +770,7 @@ Recipe and default-assignment actions save immediately through the scoped refere
 
 Default assignments resolve by variety, crop, then built-in method tasks for the exact method and grown-for stage. Old plant/variety task-template rows are retained only as history. Selecting a sole compatible recipe is no longer automatic. <!-- CHANGE -->
 
-The recipe library manages assignment replacement and clearing. Deletion or compatibility changes must first resolve affected assignments. Opening the selected editor or switching recipes with local task edits offers Discard changes and Cancel. See the task-recipes documentation for the action and inheritance contract. <!-- CHANGE -->
+The recipe library manages assignment replacement and clearing. Deletion or compatibility changes must first resolve affected assignments. Switching recipes with local task or metadata edits offers Discard changes and Cancel. Add recipes… opens import recipes and retains the scheduler draft and selection. See the task-recipes documentation for the action and inheritance contract. <!-- CHANGE -->
 
 ### Schedule application
 
@@ -888,14 +888,14 @@ awaited work and before committing state or DOM.
 - Schedule-context construction and validation
 - Task snapshot collection
 - Graph application
-- Deferred task-default persistence
+- Independent explicit recipe/default saves <!-- CHANGE -->
 - Error presentation
 - Successful dialog close
 
 The Save button delegates directly to `coordinate()`.
 
-Graph mutation still precedes task-default persistence. A persistence failure
-uses the explicit attribute snapshot restoration path. Once graph mutation
+Recipe/default actions use their own reference transactions. Schedule persistence failures
+use the explicit attribute snapshot restoration path. <!-- CHANGE --> Once graph mutation
 begins, the operation completes or compensates rather than being canceled.
 
 ## Reliability Contracts

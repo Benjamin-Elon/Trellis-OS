@@ -138,7 +138,7 @@
             finally { await context.release(); }
         }
         /** Publish an explicit save from an isolated projection. Other private drafts are never read or written. */ // CHANGE
-        async function saveDefaults(cell, save, check = () => {}) { // CHANGE
+        async function saveDefaults(cell, save, check = () => {}, options = {}) { // CHANGE
             const garden = gardenFor(cell); // CHANGE
             if (!garden || !attr(garden, C.ATTR)) throw new Error('The garden reference data is unavailable.'); // CHANGE
             const base = read(garden), author = actor(), page = pageId(), diagram = diagramId(); // CHANGE
@@ -181,7 +181,7 @@
                     if (prepared.store.current === current.current) return { value, manifestId: current.current };
                     try { C.validateDefaultSave(current, prepared.store, defaultAccess(garden)); saveKind = 'save-defaults'; } // CHANGE
                     catch (error) { if (!recipeCopy) throw error; if (!owner(garden)) throw new Error('Only the garden owner can import missing definitions. Match existing definitions or ask the owner to copy this recipe.'); saveKind = 'recipe-copy'; } // CHANGE: use ordinary owner reference acceptance without broadening default-save authority.
-                    await request('validate', { store: prepared.store }); guard();
+                    await request('validate', { store: prepared.store }); await options.beforeCommit?.(); guard(); // CHANGE: external recipe imports recheck their source immediately before acceptance.
                     if (read(garden) === current) break;
                 }
                 if (read(garden) !== current) throw new Error('Garden defaults changed while saving. Refresh and try again.');
@@ -472,7 +472,7 @@
         }
         /** Only readable gardens in this open project; no library downloads or page navigation. */ // CHANGE
         function recipeGardens() { // CHANGE
-            return pageGardens().filter(({ cell }) => !users()?.canReadCell || users().canReadCell(cell)).map(({ cell, page }) => { // CHANGE
+            return pageGardens().filter(({ cell }) => attr(cell, C.ATTR) && (!users()?.canReadCell || users().canReadCell(cell))).map(({ cell, page }) => { // CHANGE
                 const methodLabels = {}; // CHANGE
                 try { if (attr(cell, C.ATTR)) { const store = read(cell); for (const [entity, rid] of Object.entries(store.manifests[store.current].heads)) if (store.bindings[entity]?.table === 'PlantingMethods' && !store.revisions[rid].retired) methodLabels[store.bindings[entity].key.method_id] = store.revisions[rid].data.method_name || ''; } } catch (_) { /* The library reports unavailable definitions beside their garden. */ } // CHANGE
                 return { garden: cell, gardenId: String(cell.id), pageId: pageId(page), diagramId: diagramId(), methodLabels, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(cell, 'garden_name') || attr(cell, 'label') || cell.id) }; // CHANGE

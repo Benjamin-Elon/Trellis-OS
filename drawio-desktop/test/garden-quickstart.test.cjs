@@ -335,11 +335,19 @@ test('new grouped workflows reveal disclosures and highlight only one repeated n
 test('contextual recovery excludes disabled fields and unrelated dialogs without retargeting the bound object', async () => { // NEW
     const f = fixture(), native = contextualSurface(f, 'equipment'), field = f.w.document.createElement('input'); native.owner.append(field); field.disabled = true; // NEW
     f.w.TrellisQuickstartCatalog.bindControls({ 'equipment-choose': field }); await f.flush(); native.help().click(); await f.flush(); // NEW
-    assert.equal(field.classList.contains('trellis-quickstart-target'), false); assert.match(f.text(), /disabled/i); // NEW
+    assert.equal(field.classList.contains('trellis-quickstart-target'), false); assert.ok(f.text().includes(f.w.TrellisNarrationCatalog.text('thisControlIsDisabledResolveTheWorkflow'))); // CHANGE
     field.disabled = false; await f.flush(); assert.equal(field.classList.contains('trellis-quickstart-target'), true); // NEW
     const blocker = f.w.document.createElement('section'); blocker.setAttribute('role', 'dialog'); blocker.setAttribute('aria-modal', 'true'); f.w.document.body.append(blocker); f.ui.dialog = { container: blocker }; await f.flush(); // NEW
-    assert.equal(field.classList.contains('trellis-quickstart-target'), false); assert.match(f.text(), /Finish or close/i); // NEW
+    assert.equal(field.classList.contains('trellis-quickstart-target'), false); assert.ok(f.text().includes(f.w.TrellisNarrationCatalog.text('finishOrCloseTheOpenDialogThen'))); // CHANGE
     blocker.remove(); f.ui.dialog = null; await f.flush(); assert.equal(field.classList.contains('trellis-quickstart-target'), true); // NEW
+}); // NEW
+
+test('management form subsections retain the confirmed responsibility across project boundaries', async () => { // NEW
+    const f = fixture({ portable: true, inventories: { list: async () => ({ inventories: [], gardens: [{ diagramId: 'other-project', gardenId: 'other-garden', pageId: 'other-page', name: 'Other garden', canTrade: true }], errors: [] }) } }); await f.flush(); // NEW
+    const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush(); const before = JSON.stringify(f.state().preferences.contexts); // NEW
+    f.w.document.querySelector('.trellis-quickstart-card details').open = true; f.press('Publish a seed listing'); await f.flush(); // NEW
+    assert.equal(f.state().section, 'seed-listing'); assert.match(f.text(), /Other garden/); assert.doesNotMatch(f.text(), /does not permit this management/); assert.match(f.text(), /Open The Grand Exchange/); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.contexts), before); // NEW
 }); // NEW
 
 test('every contextual group declares semantic targets, dynamic resolution or an explicit explanation', () => { // NEW

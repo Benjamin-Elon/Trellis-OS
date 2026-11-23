@@ -264,6 +264,7 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
     onOpenProgress(listener) { const receive = (_event, value) => listener(value); ipcRenderer.on('trellisGardenOpenProgress', receive); return () => ipcRenderer.removeListener('trellisGardenOpenProgress', receive); }, // NEW
     detachOpenProgress: requestId => ipcRenderer.send('trellisGardenOpenProgressCancel', requestId), // NEW
 	prepareOpen: payload => identityRequest('trellisGardenLibrary', 'prepareOpen', payload), // NEW: selected-garden verification retains account ownership. // NEW
+    recipeSources: () => identityRequest('trellisGardenLibrary', 'recipeSources'), recipeSource: payload => identityRequest('trellisGardenLibrary', 'recipeSource', payload), // CHANGE
     referenceTemplates: () => identityRequest('trellisGardenLibrary', 'referenceTemplates'), sendReferenceProposal: payload => identityRequest('trellisGardenLibrary', 'sendReferenceProposal', payload), // NEW
 	dismissAccessNotice: payload => identityRequest('trellisGardenLibrary', 'dismissAccessNotice', payload), // NEW
 	list: payload => identityRequest('trellisGardenLibrary', 'list', payload), // CHANGE: optional targeted read after an edit.

@@ -8,7 +8,8 @@
     async function open({ ui, garden, api, options = {} }) { // CHANGE
         const graph = ui.editor.graph, model = graph.getModel(), originalRoot = model.getRoot(), opener = document.activeElement; // CHANGE
         const actor = () => (graph.__trellisUsers || root.Trellis?.users)?.getCurrentUser?.()?.id || ''; const originalActor = actor(); // CHANGE
-        let disposed = false, busy = false, tab = 'current', selected = null, draft = null, baseline = 'null', generation = 0, ruleEditor = null, ruleGeneration = 0, pendingTransition = null; // CHANGE
+        let disposed = false, busy = false, tab = options.mode === 'import' ? 'other' : 'current', selected = null, draft = null, baseline = 'null', generation = 0, ruleEditor = null, ruleGeneration = 0, pendingTransition = null; // CHANGE
+        let importSources = [], importErrors = [], importLoading = false, importLoaded = false, importGeneration = 0; const treeExpansion = new Map(); // CHANGE
         let prefillNewRecipe = false; // CHANGE
         let sources = [], choices = { plants: [], methods: [], growthStages: [] }, savedDraft = 'null', copyReview = null, resolveClosed; // CHANGE
         const closed = new Promise(resolve => { resolveClosed = resolve; }); // CHANGE
@@ -27,7 +28,7 @@
             '.trellis-task-recipes input,.trellis-task-recipes select,.trellis-task-recipes textarea{min-width:0;padding:6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:4px;background:var(--trellis-surface-base,#fff);color:inherit;font:inherit}', // CHANGE
             '.trellis-task-recipes .tr-bar{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid var(--trellis-surface-border,#ddd);flex-shrink:0}.trellis-task-recipes .tr-spacer{flex:1}.trellis-task-recipes h2,.trellis-task-recipes h3{margin:0}', // CHANGE
             '.trellis-task-recipes .tr-body{display:grid;grid-template-columns:minmax(230px,30%) minmax(0,1fr);flex:1;min-height:0}.trellis-task-recipes .tr-sidebar{padding:12px;border-right:1px solid var(--trellis-surface-border,#ddd);display:flex;flex-direction:column;gap:10px;min-height:0}', // CHANGE
-            '.trellis-task-recipes .tr-list{overflow:auto;flex:1;min-height:0}.trellis-task-recipes .tr-recipe{display:block;width:100%;text-align:left;margin:0 0 7px;padding:10px}.trellis-task-recipes [aria-selected=true]{background:var(--trellis-surface-selected,#e3efdf);border-color:#538548}', // CHANGE
+            '.trellis-task-recipes .tr-list{overflow:auto;flex:1;min-height:0}.trellis-task-recipes .tr-recipe{display:block;width:100%;text-align:left;margin:0 0 7px;padding:10px}.trellis-task-recipes .tr-tree-group{margin:5px 0 8px 8px}.trellis-task-recipes .tr-tree-group>summary{padding:5px 0;font-weight:600}.trellis-task-recipes [aria-selected=true],.trellis-task-recipes [aria-pressed=true]{background:var(--trellis-surface-selected,#e3efdf);border-color:#538548}', // CHANGE
             '.trellis-task-recipes .tr-muted{font-size:12px;color:var(--trellis-surface-muted,#666);line-height:1.5}.trellis-task-recipes .tr-content{padding:14px;overflow:auto;min-width:0}.trellis-task-recipes .tr-field{display:flex;flex-direction:column;gap:5px;margin:10px 0}.trellis-task-recipes .tr-field>span{font-weight:600}', // CHANGE
             '.trellis-task-recipes .tr-inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.trellis-task-recipes .tr-checks{display:flex;gap:8px 14px;flex-wrap:wrap}.trellis-task-recipes .tr-checks label{display:inline-flex;align-items:center;gap:4px}', // CHANGE
             '.trellis-task-recipes .tr-schedule{display:grid;grid-template-columns:minmax(180px,40%) minmax(0,1fr);gap:12px;margin-top:12px}.trellis-task-recipes .tr-rule{padding:9px;margin-bottom:7px;border:1px solid var(--trellis-surface-border,#ddd);border-radius:5px}.trellis-task-recipes .tr-rule p{margin:4px 0;line-height:1.4}', // CHANGE
@@ -37,13 +38,13 @@
         ].join('\n'); // CHANGE
         const heading = node('div', null, panel, 'tr-bar'), title = node('div', null, heading); node('h2', 'Task recipes', title); node('div', garden.getAttribute?.('garden_name') || garden.getAttribute?.('label') || 'Garden', title, 'tr-muted'); node('div', null, heading, 'tr-spacer'); button('Close', () => requestClose(), heading, 'close'); // CHANGE
         root.TrellisQuickstartCatalog?.bindSurface(panel, 'recipes', { gardenId: garden.id }, heading); // NEW
-        const tabs = node('div', null, panel, 'tr-bar'), currentTab = button('This garden', () => changeTab('current'), tabs), otherTab = button('Other gardens', () => changeTab('other'), tabs); node('div', null, tabs, 'tr-spacer'); const newButton = button('+ New recipe', () => transition(() => newRecipe()), tabs, 'add'); // CHANGE
+        const tabs = node('div', null, panel, 'tr-bar'), currentTab = button('This Garden', () => changeTab('current'), tabs), otherTab = button('import recipes', () => changeTab('other'), tabs); node('div', null, tabs, 'tr-spacer'); const newButton = button('+ New recipe', () => transition(() => newRecipe()), tabs, 'add'); // CHANGE
         const prompt = node('div', null, panel); prompt.hidden = true; const feedback = node('div', '', panel, 'tr-feedback'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite'); // CHANGE
         const body = node('div', null, panel, 'tr-body'), sidebar = node('div', null, body, 'tr-sidebar'), search = input('Search recipes', sidebar, 'search'); search.placeholder = 'Search recipes…'; // CHANGE
         root.TrellisQuickstartCatalog?.bindControls({ 'recipes-tabs': [currentTab, otherTab], 'recipes-search': search, 'recipes-new': newButton }); // NEW: semantic guide targets retain native behavior.
         const filters = node('div', null, sidebar, 'tr-inline'), cropFilter = select('Filter crop', filters, [{ value: '', label: 'All crops' }]), methodFilter = select('Filter method', filters, [{ value: '', label: 'All methods' }]), stageFilter = select('Filter grown-for stage', sidebar, [{ value: '', label: 'All grown-for stages' }]); // CHANGE
-        const count = node('div', '', sidebar, 'tr-muted'), list = node('div', null, sidebar, 'tr-list'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Task recipes'); // CHANGE
-        node('div', 'Recipes belong to their garden.', sidebar, 'tr-muted'); const content = node('div', null, body, 'tr-content'); // CHANGE
+        const count = node('div', '', sidebar, 'tr-muted'), list = node('div', null, sidebar, 'tr-list'); list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Task recipes'); // CHANGE
+        node('div', 'Import independent copies from locally available projects.', sidebar, 'tr-muted'); const content = node('div', null, body, 'tr-content'); // CHANGE
         const footer = node('div', null, panel, 'tr-bar tr-footer'); node('div', 'Changes apply to future uses. Existing tasks stay unchanged.', footer, 'tr-muted'); node('div', null, footer, 'tr-spacer'); button('Cancel', () => requestClose(), footer, 'close'); const saveButton = button('Save recipe', () => save(), footer, 'add'); // CHANGE
         root.TrellisQuickstartCatalog?.bindControls({ 'recipes-save': saveButton }); // NEW: semantic guide targets retain native behavior.
 
@@ -70,26 +71,55 @@
             if (proceed && !disposed) return action(); // CHANGE
         } // CHANGE
         async function requestClose() { await transition(() => { allowClose = true; ui.hideDialog(false, false, panel); }); } // CHANGE
-        function changeTab(value) { return transition(() => { tab = value; selected = null; draft = null; ruleEditor = null; copyReview = null; renderList(); renderEmpty(); }); } // CHANGE
-        function refreshSources() { sources = api.sources(garden).map(source => { try { return { ...source, recipes: api.read(source.garden) }; } catch (error) { return { ...source, recipes: [], error: error.message }; } }); } // CHANGE
+        function changeTab(value) { return transition(async () => { tab = value; selected = null; draft = null; ruleEditor = null; copyReview = null; renderList(); renderEmpty(); if (tab === 'other') await loadImportSources(); }); } // CHANGE
+        function sourceKey(source) { return JSON.stringify(source.source ? [source.source.projectKey, source.source.pageId, source.source.gardenId] : [source.diagramId || 'current', source.pageId || '', cellId(source.garden)]); } // CHANGE
+        function refreshSources() { sources = [...api.sources(garden).map(source => { try { return { ...source, projectKey: 'current-project', projectName: ui.getCurrentFile?.()?.getTitle?.() || 'This garden project', communities: importSources.find(item => item.garden === source.garden)?.communities || [{ id: 'current', name: 'Current project' }], recipes: api.read(source.garden) }; } catch (error) { return { ...source, recipes: [], error: error.message }; } }), ...importSources.filter(source => source.external)]; } // CHANGE
+        /** One discovery per opening; filtering and expansion never reread files. Explicit refresh handles stale sources. */ // CHANGE
+        async function loadImportSources(force = false) { // CHANGE
+            if (importLoading || importLoaded && !force || !api.importSources) return; const request = ++importGeneration; importLoading = true; renderList(); // CHANGE
+            try { const result = await api.importSources(garden); if (disposed || request !== importGeneration) return; importSources = result.sources; importErrors = result.errors || []; importLoaded = true; refreshSources(); sources = sources.map(source => source.external ? source : { ...source, communities: importSources.find(item => item.garden === source.garden)?.communities || source.communities }); refreshFilters(); } // CHANGE
+            catch (error) { if (!disposed && request === importGeneration) importErrors = [error.message]; } // CHANGE
+            finally { if (!disposed && request === importGeneration) { importLoading = false; renderList(); } } // CHANGE
+        } // CHANGE // CHANGE
         function methodLabel(source, id) { return source?.methodLabels?.[id] || String(id).replace(/[._]/g, ' ').replace(/^./, value => value.toUpperCase()); } // CHANGE
         function filteredRows() { // CHANGE
             const query = search.value.trim().toLowerCase(); // CHANGE
-            return sources.filter(source => tab === 'current' ? source.garden === garden : source.garden !== garden).flatMap(source => source.recipes.map(recipe => ({ source, recipe }))).filter(({ source, recipe }) => (!cropFilter.value || String(recipe.plantId) === cropFilter.value) && (!methodFilter.value || recipe.methodIds.includes(methodFilter.value)) && (!stageFilter.value || recipe.growthStageKeys.includes(stageFilter.value)) && [recipe.name, recipe.plantName, recipe.ownerName, source.name, ...recipe.methodIds.map(id => methodLabel(source, id)), ...recipe.growthStageKeys, ...recipe.growthStageLabels].join(' ').toLowerCase().includes(query)); // CHANGE
+            return sources.filter(source => tab === 'current' ? source.garden === garden : source.garden !== garden).flatMap(source => source.recipes.map(recipe => ({ source, recipe }))).filter(({ source, recipe }) => (!cropFilter.value || (recipe.plantName || String(recipe.plantId)).toLowerCase() === cropFilter.value) && (!methodFilter.value || recipe.methodIds.includes(methodFilter.value)) && (!stageFilter.value || recipe.growthStageKeys.includes(stageFilter.value)) && [recipe.name, recipe.plantName, recipe.ownerName, source.name, source.projectName, ...(source.communities || []).map(group => group.name), ...recipe.methodIds.map(id => methodLabel(source, id)), ...recipe.growthStageKeys, ...recipe.growthStageLabels].join(' ').toLowerCase().includes(query)); // CHANGE
         } // CHANGE
         function refreshFilters() { // CHANGE
-            const crops = new Map(), methods = new Set(), stages = new Map(); sources.forEach(source => source.recipes.forEach(recipe => { crops.set(String(recipe.plantId), recipe.plantName || String(recipe.plantId)); recipe.methodIds.forEach(id => methods.add(id)); recipe.growthStageKeys.forEach((key, index) => stages.set(key, recipe.growthStageLabels[index] || key)); })); // CHANGE
+            const crops = new Map(), methods = new Set(), stages = new Map(); sources.forEach(source => source.recipes.forEach(recipe => { crops.set((recipe.plantName || String(recipe.plantId)).toLowerCase(), recipe.plantName || String(recipe.plantId)); recipe.methodIds.forEach(id => methods.add(id)); recipe.growthStageKeys.forEach((key, index) => stages.set(key, recipe.growthStageLabels[index] || key)); })); // CHANGE
             function fill(control, entries, label) { const value = control.value; control.replaceChildren(); const all = node('option', label, control); all.value = ''; entries.forEach(([value, label]) => { const option = node('option', label, control); option.value = value; }); control.value = value; if (control.selectedIndex < 0) control.value = ''; } // CHANGE
             fill(cropFilter, [...crops].sort((a, b) => a[1].localeCompare(b[1])), 'All crops'); fill(methodFilter, [...methods].sort().map(value => [value, methodLabel(sources.find(source => source.recipes.some(recipe => recipe.methodIds.includes(value))), value)]), 'All methods'); fill(stageFilter, [...stages], 'All grown-for stages'); // CHANGE
         } // CHANGE
+        /** The import hierarchy is Community → Garden project → Crop; leaves identify their source garden. */ // CHANGE
         function renderList() { // CHANGE
             currentTab.setAttribute('aria-selected', String(tab === 'current')); otherTab.setAttribute('aria-selected', String(tab === 'other')); list.replaceChildren(); // CHANGE
-            const rows = filteredRows(); count.textContent = rows.length + (rows.length === 1 ? ' recipe' : ' recipes'); // CHANGE
+            const rows = filteredRows(), query = search.value.trim(); count.textContent = rows.length + (rows.length === 1 ? ' recipe' : ' recipes'); // CHANGE
+            if (tab === 'other') { // CHANGE
+                const refresh = button(importLoading ? 'Loading local projects…' : 'Refresh local projects', () => loadImportSources(true), list); refresh.disabled = importLoading; // CHANGE
+                importErrors.forEach(message => node('p', message, list, 'tr-muted')); // CHANGE
+            } // CHANGE
+            const groups = new Map(); // CHANGE
+            function group(parent, key, label, initiallyOpen) { // CHANGE
+                if (groups.has(key)) return groups.get(key); // CHANGE
+                const details = node('details', null, parent, 'tr-tree-group'); details.open = !!query || (treeExpansion.get(key) ?? initiallyOpen); const summary = node('summary', label, details); summary.style.cursor = 'pointer'; // CHANGE
+                details.addEventListener('toggle', () => { if (!query && details.isConnected) treeExpansion.set(key, details.open); }); groups.set(key, details); return details; // CHANGE
+            } // CHANGE
             sources.filter(source => (tab === 'current') === (source.garden === garden) && source.error).forEach(source => node('div', source.name + ': ' + source.error, list, 'tr-muted')); // CHANGE
-            rows.forEach(entry => { const item = button('', () => transition(() => selectRecipe(entry)), list); item.className = 'tr-recipe'; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(selected?.source.garden === entry.source.garden && selected?.recipe.id === entry.recipe.id)); node('strong', entry.recipe.name, item); node('div', entry.recipe.plantName + ' · ' + entry.recipe.methodIds.map(id => methodLabel(entry.source, id)).join(', '), item, 'tr-muted'); node('div', (tab === 'other' ? entry.source.name + ' · ' : '') + entry.recipe.template.rules.length + (entry.recipe.template.rules.length === 1 ? ' task' : ' tasks'), item, 'tr-muted'); }); // CHANGE
-            if (!rows.length) node('div', 'No recipes found.', list, 'tr-muted'); refreshActions(); // CHANGE
+            rows.forEach(entry => { // CHANGE
+                const communities = tab === 'current' ? [{ id: 'current', name: '' }] : entry.source.communities || [{ id: 'ungrouped', name: 'Ungrouped projects' }]; // CHANGE
+                for (const community of communities) { // CHANGE
+                    let parent = list, key = community.id; // CHANGE
+                    if (tab === 'other') { parent = group(parent, key, community.name, true); key += '/' + (entry.source.projectKey || entry.source.diagramId || 'current'); parent = group(parent, key, entry.source.projectName || 'This garden project', true); } // CHANGE
+                    key += '/crop/' + (entry.recipe.plantName || entry.recipe.plantId); parent = group(parent, key, entry.recipe.plantName || 'Crop ' + entry.recipe.plantId, true); // CHANGE
+                    const item = button('', () => transition(() => selectRecipe(entry)), parent); item.className = 'tr-recipe'; item.setAttribute('aria-pressed', String(!!selected && sourceKey(selected.source) === sourceKey(entry.source) && selected.recipe.id === entry.recipe.id)); // CHANGE
+                    node('strong', entry.recipe.name, item); node('div', entry.recipe.methodIds.map(id => methodLabel(entry.source, id)).join(', ') + ' · ' + entry.recipe.growthStageLabels.join(', '), item, 'tr-muted'); // CHANGE
+                    node('div', (tab === 'other' ? entry.source.name + ' · ' : '') + entry.recipe.template.rules.length + (entry.recipe.template.rules.length === 1 ? ' task' : ' tasks'), item, 'tr-muted'); // CHANGE
+                } // CHANGE
+            }); // CHANGE
+            if (!rows.length && !importLoading) node('div', 'No recipes found.', list, 'tr-muted'); refreshActions(); // CHANGE
         } // CHANGE
-        function renderEmpty() { generation++; ruleGeneration++; content.replaceChildren(); node('h3', 'Choose a recipe', content); node('p', tab === 'current' ? 'Create a recipe or select one to inspect its complete task schedule.' : 'Browse another garden’s recipes, then copy one into this garden.', content); refreshActions(); } // CHANGE
+        function renderEmpty() { generation++; ruleGeneration++; content.replaceChildren(); node('h3', 'Choose a recipe', content); node('p', tab === 'current' ? 'Create a recipe or select one to inspect its complete task schedule.' : 'Browse locally available projects across communities, then import a copy into this garden.', content); refreshActions(); } // CHANGE
         async function selectRecipe(entry) { // CHANGE
             prefillNewRecipe = false; selected = entry; draft = clone(entry.recipe); baseline = fingerprint(entry.recipe); savedDraft = fingerprint(draft); copyReview = null; ruleEditor = null; renderList(); await renderEditor(); // CHANGE
         } // CHANGE
@@ -104,7 +134,7 @@
             if (version !== generation || disposed) return; content.replaceChildren(); // CHANGE
             const tools = node('div', null, content, 'tr-inline'); node('h3', draft.name || 'New recipe', tools); node('div', null, tools, 'tr-spacer'); // CHANGE
             if (selected?.source.garden === garden) { button('Duplicate', () => transition(() => duplicate()), tools); const remove = button('Delete', () => deleteRecipe(), tools, 'danger'); remove.disabled = !api.access(garden).replace; } // CHANGE
-            if (selected && selected.source.garden !== garden) { const copyButton = button('Copy to this garden', () => beginCopy(), tools, 'add'); copyButton.disabled = !api.access(garden).create; node('p', 'Read only · ' + selected.source.name, content, 'tr-muted'); } // CHANGE
+            if (selected && selected.source.garden !== garden) { const copyButton = button('Import to this garden', () => beginCopy(), tools, 'add'); copyButton.disabled = !api.access(garden).create; node('p', 'Read only · ' + selected.source.name, content, 'tr-muted'); } // CHANGE
             const fields = node('fieldset', null, content), name = input('Recipe name'); name.value = draft.name; field('Recipe name', name, fields); name.addEventListener('input', () => { draft.name = name.value; refreshActions(); }); // CHANGE
             const crops = choices.plants.slice(); if (draft.plantId && !crops.some(option => Number(option.value) === Number(draft.plantId))) crops.push({ value: String(draft.plantId), label: (draft.plantName || draft.plantId) + ' (unavailable)' }); // CHANGE
             const crop = select('Crop', null, [{ value: '', label: 'Choose crop' }, ...crops], draft.plantId || ''); field('Crop', crop, fields); crop.disabled = !!draft.id; // CHANGE
@@ -185,28 +215,28 @@
         } // CHANGE
         /** Copy review makes foreign identity adoption explicit before any definition is written. */ // CHANGE
         async function beginCopy() { // CHANGE
-            const entry = selected; if (fingerprint(api.read(selected.source.garden).find(recipe => recipe.id === selected.recipe.id)) !== baseline) throw new Error('The source recipe changed. Select it again before copying.'); // CHANGE
-            const plan = await api.copyPlan(entry.source.garden, garden, entry.recipe.id), sourceGarden = entry.source.garden; if (disposed || selected !== entry) return; copyReview = { plan, sourceGarden, mappings: {}, name: selected.recipe.name }; content.replaceChildren(); node('h3', 'Copy recipe to this garden', content); node('p', 'Reuse shared definitions. Match other definitions to this garden or approve importing them.', content, 'tr-muted'); // CHANGE
+            const entry = selected; if (!selected.source.external && fingerprint(api.read(selected.source.garden).find(recipe => recipe.id === selected.recipe.id)) !== baseline) throw new Error('The source recipe changed. Select it again before copying.'); // CHANGE
+            const plan = await api.copyPlan(entry.source.garden || entry.source.source, garden, entry.recipe.id), sourceGarden = entry.source.garden || entry.source.source; if (disposed || selected !== entry) return; copyReview = { plan, sourceGarden, mappings: {}, name: selected.recipe.name }; content.replaceChildren(); node('h3', 'Import recipe to this garden', content); node('p', 'Reuse shared definitions. Match other definitions to this garden or approve importing them.', content, 'tr-muted'); // CHANGE
             const name = input('Copied recipe name'); name.value = selected.recipe.name; field('Recipe name', name, content); const mappings = copyReview.mappings; name.addEventListener('input', () => { copyReview.name = name.value; }); // CHANGE
             plan.dependencies.forEach(dependency => { // CHANGE
                 if (dependency.shared) { node('p', dependency.label + ' · shared definition', content, 'tr-muted'); return; } // CHANGE
                 const canImport = api.canImport(garden); const choice = select('Copy definition: ' + dependency.label, null, [{ value: canImport ? '' : '__choose__', label: canImport ? 'Import as a new definition' : 'Choose a match (owner required to import)' }, ...dependency.choices], canImport ? '' : '__choose__'); if (!canImport) mappings[dependency.entityId] = '__choose__'; field(dependency.label + ' (' + dependency.kind.replace('table:', '') + ')', choice, content); choice.addEventListener('change', () => { mappings[dependency.entityId] = choice.value; }); // CHANGE
             }); // CHANGE
-            const actions = node('div', null, content, 'tr-inline'); button('Copy recipe', () => saveCopy(), actions, 'add'); button('Cancel', () => { copyReview = null; renderEditor().catch(showError); }, actions, 'close'); refreshActions(); // CHANGE
+            const actions = node('div', null, content, 'tr-inline'); button('Import recipe', () => saveCopy(), actions, 'add'); button('Cancel', () => { copyReview = null; renderEditor().catch(showError); }, actions, 'close'); refreshActions(); // CHANGE
         } // CHANGE
         async function saveCopy() { // CHANGE
             let success = false; await working(async () => { // CHANGE
                 const { sourceGarden, plan, mappings, name } = copyReview; const recipe = await api.copy(sourceGarden, garden, plan, clone(mappings), name); // CHANGE
-                if (disposed) return; tab = 'current'; copyReview = null; refreshSources(); refreshFilters(); await selectRecipe({ source: sources.find(source => source.garden === garden), recipe }); renderList(); feedback.textContent = 'Recipe copied.'; success = true; // CHANGE
+                if (disposed) return; tab = 'current'; copyReview = null; refreshSources(); refreshFilters(); await selectRecipe({ source: sources.find(source => source.garden === garden), recipe }); renderList(); savedRecipeIds.add(recipe.id); feedback.textContent = 'Recipe imported.'; success = true; // CHANGE
             }); return success; // CHANGE
         } // CHANGE
         function historyChanged() { // CHANGE
             if (disposed || busy) return; refreshSources(); refreshFilters(); renderList(); // CHANGE
-            if (selected && !dirty() && !copyReview) { const source = sources.find(source => source.garden === selected.source.garden), recipe = source?.recipes.find(recipe => recipe.id === selected.recipe.id); if (recipe) selectRecipe({ source, recipe }).catch(showError); else { selected = null; draft = null; renderEmpty(); } } // CHANGE
+            if (selected && !dirty() && !copyReview) { const source = sources.find(source => sourceKey(source) === sourceKey(selected.source)), recipe = source?.recipes.find(recipe => recipe.id === selected.recipe.id); if (recipe) selectRecipe({ source, recipe }).catch(showError); else { selected = null; draft = null; renderEmpty(); } } // CHANGE
             else if (dirty()) feedback.textContent = 'Garden history changed. Your draft is retained; saving will check for conflicting changes.'; // CHANGE
         } // CHANGE
         function keydown(event) { if (ui.dialog !== dialog) return; if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); requestClose().catch(showError); } } // CHANGE
-        function cleanup() { if (disposed) return; disposed = true; generation++; ruleGeneration++; root.removeEventListener('trellisReferencesChanged', historyChanged); root.removeEventListener('trellisTaskRecipesChanged', historyChanged); model.removeListener?.(historyChanged); document.removeEventListener('keydown', keydown, true); pendingTransition?.(false); resolveClosed({ savedRecipeIds: [...savedRecipeIds] }); if (opener?.isConnected) opener.focus(); } // CHANGE
+        function cleanup() { if (disposed) return; disposed = true; generation++; ruleGeneration++; importGeneration++; root.removeEventListener('trellisReferencesChanged', historyChanged); root.removeEventListener('trellisTaskRecipesChanged', historyChanged); model.removeListener?.(historyChanged); document.removeEventListener('keydown', keydown, true); pendingTransition?.(false); resolveClosed({ savedRecipeIds: [...savedRecipeIds] }); if (opener?.isConnected) opener.focus(); } // CHANGE
         search.addEventListener('input', renderList); cropFilter.addEventListener('change', renderList); methodFilter.addEventListener('change', renderList); stageFilter.addEventListener('change', renderList); panel.addEventListener('input', refreshActions); panel.addEventListener('change', refreshActions); // CHANGE
         let allowClose = false, dialog; // CHANGE
         ui.showDialog(panel, Math.min(1260, Math.max(650, (root.innerWidth || 1400) - 80)), Math.min(800, Math.max(480, (root.innerHeight || 900) - 100)), true, false, cleanup, false, false, { width: 500, height: 400 }, true); dialog = ui.dialog; // CHANGE
@@ -216,7 +246,7 @@
         try { // CHANGE
             refreshSources(); refreshFilters(); renderList(); // CHANGE
             const source = sources.find(source => cellId(source.garden) === (options.sourceGardenId || cellId(garden))), recipe = source?.recipes.find(recipe => recipe.id === options.recipeId); // CHANGE
-            if (recipe) { tab = source.garden === garden ? 'current' : 'other'; await selectRecipe({ source, recipe }); } else renderEmpty(); search.focus(); // CHANGE
+            if (recipe) { tab = source.garden === garden ? 'current' : 'other'; await selectRecipe({ source, recipe }); } else renderEmpty(); if (tab === 'other') await loadImportSources(); search.focus(); // CHANGE
         } catch (error) { showError(error); } // CHANGE
         return closed; // CHANGE
         function cellId(cell) { return String(cell.id || cell.getId?.() || ''); } // CHANGE

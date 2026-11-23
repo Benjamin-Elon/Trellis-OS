@@ -22,7 +22,7 @@
         ['Use the existing undo and redo controls to review layout changes. The guide does not move or create objects.']
     ]);
     section('structures', 'Structures', 'Garden', [
-        ['Review the selected structure’s name. Use Edit Footprint to adjust its shape and position in the intended garden.'],
+        ['Review the selected structure’s name. Use Edit Footprint to adjust its shape and position in the intended garden.'], // CHANGE
         ['Use the footprint controls to adjust dimensions and position. Side lengths remain visible while editing.'],
         ['Review the footprint before confirming it. View options can show structure side lengths outside editing.']
     ]);
@@ -69,7 +69,7 @@
     section('tasks', 'Task boards', 'Modules', [
         ['Choose the intended task board and date range. Planting schedules and linked Roadmap work create tasks connected to their source.'], // CHANGE
         ['Use Full or Week view, column controls and date navigation to inspect work. Open Edit Card for the available note, date and seed-quantity corrections.'], // CHANGE
-        ['Review the visible board lanes before updating task progress through its native controls. Check the occurrence or series choice before changing recurring work.']
+        ['Review the visible board lanes before updating task progress through its native controls. Check the occurrence or series choice before changing recurring work.'] // CHANGE
     ]);
     section('task-guide', 'Task instructions', 'Modules', [
         ['Task Guide contains instructions for performing the selected garden task. Quickstart explains how to use that editor.'],
@@ -77,9 +77,9 @@
         ['Use the native recipe actions for future reuse. Updating instructions does not change task scheduling rules.']
     ]);
     section('recipes', 'Task recipes', 'Planning', [
-        ['Choose This garden to create, duplicate or edit a reusable task schedule for a crop.'],
+        ['Choose This Garden to create, duplicate or edit a reusable task schedule for a crop.'], // CHANGE
         ['Review compatible methods, grown-for stages and each task’s instructions, timing and recurrence.'],
-        ['Save explicitly. Other gardens provides read-only recipes and an explicit dependency review before copying; existing plantings retain their snapshots.']
+        ['Save explicitly. import recipes browses locally available projects by community, project and crop, with dependency review before importing. Existing plantings retain their snapshots.'] // CHANGE
     ]);
     section('roadmap', 'Roadmaps', 'Modules', [
         ['Use roadmap boards and processes to organize objects and goals. Select an object to see its available actions.'],

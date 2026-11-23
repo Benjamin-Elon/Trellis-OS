@@ -21,6 +21,14 @@ function associationEntry(receipt, canvas, state) { // NEW
     if (p?.schema !== canvas.protocolVersion || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || p.kind !== 'receipt' || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || p.sequence > state.sequence || !verifyRecord(receipt, signer) || p.payloadHash !== digest(canonical(proposal)) || proposal.kind !== 'community-command' || command.kind !== 'bootstrap' || command.shareId !== canvas.shareId || command.diagramId !== canvas.diagramId || command.data.entry.id !== command.data.communityId) throw new Error('Access request has no accepted project association.'); // NEW
     return command.data.entry; // NEW
 } // NEW
+/** Called only after request/manager verification; keep the unique owner binding and Users suspension boundary. */ // NEW
+export function communityRequestAccount(state, request, manager, at) { // NEW
+    const user = state.store.users.find(user => user.portableIdentityId === request.actorIdentityId); // NEW
+    if (user?.disabled && !manager.admin) throw new Error('Only a project administrator may restore a suspended account.'); // NEW
+    if ((!user || user.disabled) && state.store.invites?.some(invite => invite.status === 'pending' && invite.pendingUserId === (user?.id || request.data.workerId))) throw new Error('This account has a pending project invitation. Complete or revoke it first.'); // NEW
+    if (user) { if (user.disabled) user.disabled = false; return user; } // NEW
+    const created = { id: request.data.workerId, portableIdentityId: request.actorIdentityId, name: request.data.name, admin: false, disabled: false, pinSalt: '', pinHash: '', createdAt: at }; state.store.users.push(created); return created; // NEW
+} // NEW
 export function applyCommunityAccess(previous, proposal, canvas) { // NEW
     const grant = proposal.grant, request = grant?.request, decision = grant?.decision, r = request?.payload, d = decision?.payload?.data; // NEW
     if (proposal.deviceId !== canvas.coordinatorDeviceId || proposal.kind !== 'community-access' || r?.schema !== SYNC_PROTOCOL.community || r.kind !== 'access-request' || r.data?.shareId !== canvas.shareId || r.data.diagramId !== canvas.diagramId || decision?.payload?.kind !== 'access-decision' || d?.approved !== true || d.requestId !== r.id || d.requestHash !== communityHash(request) || d.shareId !== canvas.shareId || !Object.hasOwn(COMMUNITY_PRESETS, d.preset) || !Array.isArray(d.scopes) || !d.scopes.length) throw new Error('Invalid immutable access-manager decision.'); // NEW
@@ -34,9 +42,7 @@ export function applyCommunityAccess(previous, proposal, canvas) { // NEW
     if (selected.some(cell => !cell || !managesCommunityScope(state, manager, cell))) throw new Error('The approving manager cannot grant these scopes.'); // NEW
     safeId(r.data.workerId); if (typeof r.data.name !== 'string' || !r.data.name.trim() || r.data.name.length > 120 || state.store.users.some(user => user.id === r.data.workerId && user.portableIdentityId !== r.actorIdentityId)) throw new Error('Invalid requester account.'); // NEW
     for (const incoming of r.data.devices) { const bound = canvas.members.find(member => member.deviceId === incoming.deviceId), owner = state.store.users.find(user => user.id === bound?.userId); if (owner && !owner.disabled && owner.portableIdentityId !== r.actorIdentityId) throw new Error('The requester device belongs to another account.'); } // NEW
-    let user = state.store.users.find(user => user.portableIdentityId === r.actorIdentityId && !user.disabled); // NEW
-    if (!user && state.store.invites?.some(invite => invite.status === 'pending' && invite.pendingUserId === r.data.workerId)) throw new Error('This account has a pending project invitation. Complete or revoke it first.'); // CHANGE
-    if (!user) { user = { id: r.data.workerId, portableIdentityId: r.actorIdentityId, name: r.data.name, admin: false, disabled: false, pinSalt: '', pinHash: '', createdAt: proposal.at }; state.store.users.push(user); } // NEW
+    const user = communityRequestAccount(state, r, manager, proposal.at); // CHANGE
     const policy = permissionSnapshot(state); // CHANGE: community requests can change personal garden grants too.
     for (const [index, cell] of selected.entries()) { // CHANGE
         const key = JSON.stringify([d.scopes[index].pageId || '', cell.id]); // CHANGE

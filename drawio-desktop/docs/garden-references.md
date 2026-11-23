@@ -2,7 +2,7 @@
 
 New garden modules embed their reusable definitions in the diagram. Garden Settings offers **Local defaults** and garden templates from the current diagram (including other pages) and readable, locally available Garden Library diagrams. A template creates an empty garden through the existing module factory, retaining fresh ownership and linked module identities. It copies definitions, units, dimensions, paths, city settings, and circle limits. Equipment becomes wishlist inventory; irrigation stock becomes unknown with zero quantity. People, tasks, plantings, collaboration history, and pending proposals are omitted.
 
-The local SQLite database supplies creation defaults only. Restoring or editing that source does not replace an existing portable garden's accepted definitions. Existing diagrams are intentionally left on their original workflow; phase 1 does not migrate them. The database seeder remains phase 2.
+The local SQLite database supplies creation defaults only. Restoring or editing that source does not replace a garden’s accepted definitions. Trellis garden workflows require document-owned reference definitions. Older gardens without them are unsupported and are rejected when opening, replacing, or publishing a document. There is no automatic conversion and saved files are not deleted. Unfinished new gardens remain supported through their required setup flow. <!-- CHANGE -->
 
 ## Editing and review
 

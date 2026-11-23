@@ -5,7 +5,7 @@ const path = require('node:path'); // NEW
 const assert = require('node:assert/strict'); // NEW
 const project = path.resolve(__dirname, '../..'), output = path.join(project, '.test-artifacts', 'garden-dialog', String(process.pid)); // NEW
 fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(output, 'profile')); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: isolate captures from the user's running app and match the other restricted-host renderer fixtures.
-const deadline = setTimeout(() => { console.error('Dialog renderer test timed out'); app.exit(1); }, 60000); // NEW
+const deadline = setTimeout(() => { console.error('Dialog renderer test timed out'); app.exit(1); }, 120000); // CHANGE: the extended access-removal captures retain a bounded budget on shared test hosts.
 app.whenReady().then(async () => { // NEW
     const window = new BrowserWindow({ width: 1100, height: 850, show: false, webPreferences: { sandbox: false, backgroundThrottling: false } }); // CHANGE: use the same isolated renderer setup as the other Chromium fixtures.
     window.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW: report actionable browser errors from the rendering assertions.
@@ -90,10 +90,10 @@ app.whenReady().then(async () => { // NEW
     assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel input")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW
     assert.equal(await run('getComputedStyle(document.querySelector(".trellis-account-panel input")).color'), 'rgb(61, 53, 44)'); // NEW
     window.webContents.focus(); window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); // NEW: verify Chromium's real implicit form submission rather than dispatching a submit event.
-    await run('new Promise(resolve=>setTimeout(resolve,20))'); assert.equal(await run('accountSubmissions'), 1); // NEW
+    await run(`(async()=>{const deadline=performance.now()+1500;while(!accountSubmissions&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20));})()`); assert.equal(await run('accountSubmissions'), 1); // CHANGE: wait for Chromium's implicit submission under concurrent fixture load.
     assert.equal(await run(`testUi.__trellisGardenHome.accountHost.contains(document.activeElement)`), true); // NEW
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // NEW
-    await run(`finishAccountPassword({});new Promise(resolve=>setTimeout(resolve,20));`); // NEW
+    await run(`finishAccountPassword({});(async()=>{const deadline=performance.now()+1500;while((accountSummary.parentNode.open||document.activeElement!==accountSummary)&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20));})()`); // CHANGE: await the native Escape event and asynchronous response before checking restored focus.
     assert.equal(await run(`!accountSummary.parentNode.open&&testUi.__trellisGardenHome.projectsRoot.isConnected&&document.activeElement===accountSummary`), true); // NEW
     await run(`testUi.hideDialog();const editor=document.createElement('section');editor.className='trellis-surfaces';editor.dataset.trellisSurface='section';document.body.append(editor);window.editorScopeProbe=editor;void 0;`); // NEW
     assert.equal(await run('getComputedStyle(editorScopeProbe).backgroundColor'), 'rgb(42, 51, 53)'); assert.equal(await run('Trellis.ui.dialogTheme.getNightMode()'), true); // NEW
@@ -113,8 +113,19 @@ app.whenReady().then(async () => { // NEW
     window.setSize(1100, 850); await capture('status-dots-cached.png'); // NEW
     assert.equal(await run(`TrellisGardenHome.openPath(cacheUi,null,{diagramId:'private0'})`), true); // NEW
     assert.equal(await run(`cacheSelected.diagramId==='private0'&&cacheCurrent.fileObject.path==='/current.drawio'&&cacheUi.__trellisGardenHome.sectionLoads.shared.loading`), true); // NEW
-    await run(`cacheCurrent.setModified(true);finishCacheLibrary({gardens:[],accessRemovedDiagramIds:['private0']});new Promise(resolve=>setTimeout(resolve,50));`); // NEW
+    await run(`window.redNotice={entityType:'garden',entityId:'private0',lossId:'revoked-private0',cycle:1,display:{name:'Private garden 1',classification:'private'},request:null,canRequest:false};cacheCurrent.setModified(true);finishCacheLibrary({gardens:[],accessRemovedDiagramIds:['private0'],accessNotices:[redNotice]});new Promise(resolve=>setTimeout(resolve,50));`); // CHANGE
     assert.equal(await run(`cacheCurrent===null&&cacheSaves===0&&cachePrompts===0&&cacheUi.__trellisGardenHome.projectsRoot.isConnected&&cacheUi.__trellisGardenHome.projectsStatus.textContent.includes('access to this garden project was removed')`), true); // NEW
+    assert.equal(await run(`(()=>{const row=cacheUi.__trellisGardenHome.projectsRoot.querySelector('[data-access-loss]'),indicator=row?.querySelector('[data-project-refresh]'),dot=indicator?.querySelector('.trellis-project-refresh-dot');window.redDotColor=dot&&getComputedStyle(dot).backgroundColor;return indicator?.textContent==='Access removed'&&indicator.dataset.projectRefreshState==='access-removed'&&dot.getAttribute('aria-hidden')==='true'&&[...row.querySelectorAll('button')].map(b=>b.textContent).join(',')==='Remove from library'&&row.textContent.includes('New invitation required')&&!row.querySelector('.trellis-project-menu');})()`), true); // NEW
+    await run(`cacheUi.__trellisGardenHome.projectsRoot.querySelector('[data-access-loss]').scrollIntoView({block:'center'});void 0;`); await capture('access-removed.png'); // CHANGE
+    await run(`window.redState=cacheUi.__trellisGardenHome;redState.searchControl.value='unmatched';redState.searchControl.dispatchEvent(new Event('input'));void 0;`); // NEW
+    assert.equal(await run(`!redState.projectsRoot.querySelector('[data-access-loss]')`), true); // NEW
+    await run(`redState.searchControl.value='';redState.searchControl.dispatchEvent(new Event('input'));redState.projectSectionToggles.private.click();void 0;`); // NEW
+    assert.equal(await run(`redState.privateRows.hidden&&redState.privateRows.querySelector('[data-access-loss]')!==null`), true); // NEW
+    await run(`redState.projectSectionToggles.private.click();redState.projectsBody.scrollTop=100;window.redScroll=redState.projectsBody.scrollTop;redState.searchControl.focus({preventScroll:true});trellisGardenLibrary.list=async()=>({gardens:[],accessNotices:[redNotice]});redState.projectLoadHeaders.private.reload.click();new Promise(resolve=>setTimeout(resolve,50));`); // NEW
+    assert.equal(await run(`document.activeElement===redState.searchControl&&redState.projectsBody.scrollTop===redScroll&&redState.projectsRoot.querySelector('[data-access-loss] [data-project-refresh]').textContent==='Access removed'&&getComputedStyle(redState.projectsRoot.querySelector('[data-access-loss] .trellis-project-refresh-dot')).backgroundColor===redDotColor`), true); // NEW
+    await run(`trellisGardenLibrary.dismissAccessNotice=async input=>({ok:true,dismissedLossIds:[input.lossId]});redState.projectsRoot.querySelector('[data-access-loss] button').click();new Promise(resolve=>setTimeout(resolve,50));`); // NEW
+    assert.equal(await run(`!redState.projectsRoot.querySelector('[data-access-loss]')&&JSON.parse(localStorage.getItem('trellis.gardenProjects.snapshot.v1.alice')).accessNotices[0].dismissed&&cacheSaves===0&&cachePrompts===0`), true); // NEW
+    console.log('LIBRARY_ACCESS_REMOVAL_OK'); // NEW
     console.log('LIBRARY_CACHE_RENDER_OK'); // NEW
     console.log('LIBRARY_STATUS_DOTS_OK'); // NEW
     console.log('DIALOG_RENDER_OK', output); console.log('DIALOG_MEASURES',JSON.stringify(await run('dialogMeasures'))); console.log('DIALOG_TIMING', JSON.stringify(await run('dialogTimings'))); // CHANGE

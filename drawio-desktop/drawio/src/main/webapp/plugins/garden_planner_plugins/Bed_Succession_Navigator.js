@@ -2312,6 +2312,7 @@ Draw.loadPlugin(function (ui) {
         if (!st.miniRail) {
             const rail = document.createElement('div');
             rail.dataset.occupancyNavigator = '1'; // CHANGE: Occupancy now lives above the cluster instead of inside the selected overlay.
+            window.TrellisQuickstartCatalog?.bindSurface(rail, 'succession'); // NEW
             styleMiniRail(rail);
             host.appendChild(rail);
             graph.__trellisOverlayVisibility?.mark(rail); // NEW: informational overlays must not obstruct manipulation.
@@ -2320,6 +2321,7 @@ Draw.loadPlugin(function (ui) {
             host.appendChild(st.miniRail);
         }
         const rail = st.miniRail;
+        window.TrellisQuickstartCatalog?.bindSurface(rail, 'succession', { objectId: st.anchorId }); // NEW
         const items = miniRailItemsForState(st);
         const span = miniRailSpan(items);
         const today = currentLocalDayNumber(); // CHANGE
@@ -2331,6 +2333,7 @@ Draw.loadPlugin(function (ui) {
         title.style.color = '#202124';
         title.style.marginBottom = '4px';
         rail.appendChild(title);
+        window.TrellisQuickstartCatalog?.bindControls({ 'succession-bed': title }); // NEW: semantic guide targets retain native behavior.
         const axis = document.createElement('div');
         axis.dataset.occupancyNavigatorAxis = '1';
         axis.style.display = 'grid';
@@ -2356,9 +2359,11 @@ Draw.loadPlugin(function (ui) {
         axis.appendChild(ticks);
         appendTimelineMarker(ticks, today, span, 'Today'); // CHANGE
         rail.appendChild(axis);
+        window.TrellisQuickstartCatalog?.bindControls({ 'succession-windows': axis }); // NEW: semantic guide targets retain native behavior.
         items.forEach(item => {
             const row = document.createElement('div');
             row.dataset.occupancyNavigatorRow = item.cellId;
+            window.TrellisQuickstartCatalog?.bindControls({ 'succession-edit': row }); // NEW: semantic guide targets retain native behavior.
             row.style.display = 'grid';
             row.style.gridTemplateColumns = '112px 1fr';
             row.style.columnGap = '8px';

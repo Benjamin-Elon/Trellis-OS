@@ -50,21 +50,25 @@ export function createInventoryService({ identities, library }) { // NEW
     } // NEW
     function seedState(context) { if (!context.workspace) throw new Error('Only the owner may read the shared inventory.'); return seeds.normalize(context.workspace.value.seeds); } // NEW
     async function list() { // NEW
-        const login = await session(), projects = await library.list(), gardens = [], inventories = [], errors = [...(projects.errors || [])]; // NEW
-        for (const entry of projects.gardens.filter(row => row.available && row.path)) { // NEW
+        const login = await session(), projects = await library.list(), gardens = [], inventories = [], errors = [...(projects.errors || [])], authorityProjects = [], catalogComplete = errors.length === 0; // CHANGE
+        for (const entry of projects.gardens) { // CHANGE: distinguish unknown authority from a confirmed absence of rights.
+            const authority = { diagramId: entry.diagramId, complete: false }; authorityProjects.push(authority); // NEW
+            if (!entry.available || !entry.path) continue; // NEW
             try { // NEW
                 const state = inspectDiagram(await readBounded(entry.path, LIMITS.diagram)), user = state.store.users?.find(row => row.id === entry.workerId && row.portableIdentityId === login.identityId && !row.disabled); // NEW
+                authority.complete = true; // NEW
                 if (!user || !hasCanvasAccess(state, user.id)) continue; // NEW
                 inventories.push({ diagramId: entry.diagramId, ownerIdentityId: login.identityId, name: entry.name + ' / My inventory' }); // CHANGE: inventory ownership is independent of whether a garden still exists.
                 const policy = permissionSnapshot(state); // NEW
                 for (const cell of state.cells.filter(cell => cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')) { // NEW
                     const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
                     const key = JSON.stringify([pageId, cell.id]); // CHANGE
-                    gardens.push({ diagramId: entry.diagramId, pageId, gardenId: cell.id, name: entry.name + ' / ' + (cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id), canTrade: permissions.authorize(policy, user.id, 'manage_seed_exchange', key, Date.now()).allowed }); // CHANGE
+                    const can = action => permissions.authorize(policy, user.id, action, key, Date.now()).allowed; // NEW: each business guide consumes its own native permission decision.
+                    gardens.push({ diagramId: entry.diagramId, pageId, gardenId: cell.id, name: entry.name + ' / ' + (cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id), selfCreated: cell.node.getAttribute('createdByUserId') === user.id && cell.node.getAttribute('trellis_owner_user_id') === user.id, canTrade: can('manage_seed_exchange'), canManageCsa: can('manage_csa'), canPublishCsa: can('publish_csa') }); // CHANGE: no private inventory content enters the summary.
                 } // NEW
-            } catch (error) { errors.push({ diagramId: entry.diagramId, message: error.message }); } // NEW
+            } catch (error) { authority.complete = false; errors.push({ diagramId: entry.diagramId, message: error.message }); } // CHANGE
         } // NEW
-        assertSession(login); return { gardens, inventories, errors }; // CHANGE
+        assertSession(login); return { gardens, inventories, errors, authorityProjects, catalogComplete }; // CHANGE: a missing download must not look like revoked business authority.
     } // NEW
     async function read(input) { // NEW
         return access(input.garden, async context => { // NEW

@@ -6,7 +6,9 @@ const path = require('node:path'); // NEW
 const vm = require('node:vm'); // NEW
 const project = path.resolve(__dirname, '..'), webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
 function data(name, property) { // NEW
-    const window = {}; vm.runInNewContext(fs.readFileSync(path.join(webapp, name), 'utf8'), { window }); return window[property]; // NEW
+    const window = {}; // CHANGE: section transcripts participate in shipped recording coverage.
+    if (property === 'TrellisNarrationCatalog') vm.runInNewContext(fs.readFileSync(path.join(webapp, 'js/trellis-quickstart-catalog.js'), 'utf8'), { window }); // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(webapp, name), 'utf8'), { window }); return window[property]; // CHANGE
 } // NEW
 test('every current complete prompt has an exact transcript and readable bundled MP3', () => { // NEW
     const catalog = data('js/trellis-narration-catalog.js', 'TrellisNarrationCatalog'); // NEW
@@ -23,7 +25,7 @@ test('every current complete prompt has an exact transcript and readable bundled
 }); // NEW
 test('browser startup loads the catalog and recording manifest before the player and license shell', () => { // NEW
     const index = fs.readFileSync(path.join(webapp, 'index.html'), 'utf8'); // NEW
-    const scripts = ['js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js', 'js/trellis-splash.js']; // NEW
+    const scripts = ['js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js', 'js/trellis-splash.js']; // CHANGE
     const positions = scripts.map(script => index.indexOf('src="' + script + '"')); // NEW
     assert.ok(positions.every(position => position >= 0)); assert.deepEqual(positions, [...positions].sort((a,b) => a-b)); // NEW
 }); // NEW
@@ -37,6 +39,6 @@ test('all installers exclude development models and generator tooling without ex
         const filter = new FileMatcher(project, project, value => value, config.files).createFilter(); // NEW
         const stats = { isDirectory: () => false }; // NEW
         for (const file of ['tools/narration/package.json', 'tools/narration/node_modules/kokoro-js/dist/kokoro.js', '.test-artifacts/narration-model/pinned/onnx/model.onnx']) assert.equal(filter(path.join(project, file), stats), false, name + ': ' + file); // NEW
-        for (const file of ['js/trellis-narration-catalog.js', 'js/trellis-narration.js', 'audio/narration/manifest.js', 'audio/narration/clip-0001.mp3']) assert.equal(filter(path.join(webapp, file), stats), true, name + ': ' + file); // NEW
+        for (const file of ['js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'js/trellis-narration.js', 'audio/narration/manifest.js', 'audio/narration/clip-0001.mp3']) assert.equal(filter(path.join(webapp, file), stats), true, name + ': ' + file); // CHANGE: ship the shared contextual catalog with its narration.
     } // NEW
 }); // NEW

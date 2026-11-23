@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url'; // NEW
+import { deflateRawSync } from 'node:zlib'; // CHANGE
 import { createReferenceDatabaseService, materialize, snapshotDatabase, referenceCore as C } from '../src/main/trellis-reference-database.js';
 import { validateReferenceChanges } from '../src/main/trellis-reference-policy.js';
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
@@ -17,6 +18,33 @@ function fixture(name = 'Lettuce') {
 const plantEntity = store => Object.entries(store.bindings).find(([, value]) => value.table === 'Plants')[0];
 function edit(store, patch) { const entity = plantEntity(store), old = store.revisions[store.manifests[store.current].heads[entity]]; return C.publish(store, [C.revision(entity, old.kind, { ...old.data, ...patch }, false, { source: 'test' })]); }
 const proposal = (base, candidate) => C.proposal(base, candidate, 'editor', { gardenId: 'source' }, { gardenId: 'garden' });
+
+/** Independent garden identities deliberately reuse numeric crop keys and equipment IDs. */ // CHANGE
+function recipeCopyFixture(name) { // CHANGE
+    const snapshot = C.project(fixture(name)); snapshot.schema.PlantingMethods = table([['method_id', 'TEXT'], ['method_name', 'TEXT']], ['method_id']); snapshot.tables.PlantingMethods = [{ method_id: 'direct_sow.field', method_name: 'Direct sow' }]; // CHANGE
+    let store = C.capture(snapshot); // CHANGE
+    store = C.putCatalogBatch(store, { task_recipe_library_json: { version: 1, items: [] }, task_type_registry_json: { version: 1, items: [{ id: 'feed', name: 'Feed' }] }, equipment_inventory_json: { version: 1, items: [{ id: 'can', name: 'Watering can', relevantTaskTypes: ['feed'], quantity: 99 }] } }); return store; // CHANGE
+} // CHANGE
+
+test('recipe copying reviews foreign identities and atomically remaps crop, method, task type and equipment dependencies', () => { // CHANGE
+    let source = recipeCopyFixture('Tomato'), target = recipeCopyFixture('Carrot'); // CHANGE
+    source = C.putCatalog(source, 'task_recipe_library_json', { version: 1, items: [{ id: 'organic', name: 'Organic feeding', plantId: 1, plantName: 'Tomato', methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], template: { version: 2, rules: [{ id: 'feed-rule', title: 'Feed', taskTypeId: 'feed', equipmentIds: ['can'] }] } }] }); // CHANGE
+    const before = C.canonical(target), plan = C.recipeCopyPlan(source, target, 'organic'); assert.equal(plan.dependencies.filter(row => row.shared).length, 0); // CHANGE
+    const mappings = Object.fromEntries(plan.dependencies.filter(row => row.kind !== 'table:Plants').map(row => [row.entityId, row.choices[0]?.value]).filter(([, value]) => value)); // CHANGE
+    const result = C.copyRecipe(source, target, plan, mappings, 'Copied feeding'); // CHANGE
+    assert.equal(C.canonical(target), before); assert.equal(result.recipe.plantId, 2); assert.equal(result.recipe.plantName, 'Tomato'); assert.notEqual(result.recipe.id, 'organic'); // CHANGE
+    assert.deepEqual(result.recipe.methodIds, ['direct_sow.field']); assert.deepEqual(result.recipe.template.rules[0].equipmentIds, ['can']); // CHANGE
+    assert.equal(C.project(result.store).tables.Plants.length, 2); assert.equal(C.catalog(result.store, 'equipment_inventory_json').items.length, 1); // CHANGE
+    assert.throws(() => C.copyRecipe(source, result.store, plan, mappings, 'Again'), /changed/); // CHANGE
+    assert.throws(() => C.copyRecipe(source, target, plan, { ...mappings, [plan.dependencies[0].entityId]: 'unknown' }, 'Bad mapping'), /valid destination/); // CHANGE
+}); // CHANGE
+
+test('recipe copying reuses shared identities, omits unrelated definitions and rejects a duplicate crop recipe name', () => { // CHANGE
+    let source = recipeCopyFixture('Tomato'); source = C.putCatalog(source, 'task_recipe_library_json', { version: 1, items: [{ id: 'source', name: 'Standard', plantId: 1, plantName: 'Tomato', methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], template: { version: 2, rules: [] } }] }); // CHANGE
+    const target = C.putCatalog(source, 'task_recipe_library_json', { version: 1, items: [] }), plan = C.recipeCopyPlan(source, target, 'source'); assert.ok(plan.dependencies.every(row => row.shared)); // CHANGE
+    const result = C.copyRecipe(source, target, plan, {}, 'Standard'); assert.equal(result.recipe.plantId, 1); assert.equal(Object.keys(result.store.bindings).length, Object.keys(target.bindings).length); // CHANGE
+    const second = C.recipeCopyPlan(source, result.store, 'source'); assert.throws(() => C.copyRecipe(source, result.store, second, {}, ' standard '), /already exists/); // CHANGE
+}); // CHANGE
 
 test('variety default saves allow updated timestamps while protecting identity and unrelated overrides', () => { // CHANGE
     const snapshot = C.project(fixture()); // CHANGE
@@ -189,19 +217,20 @@ test('signed default saves let editors fill a gap and require a designated manag
     assert.ok(result.accepted.some(item => (item.id || item) === 'save-default'), JSON.stringify(result.rejected));
 }); // CHANGE
 
-test('diagram-stored defaults preserve existing values and legacy bed defaults when editors fill gaps', () => { // CHANGE
-    const recipe = { id: 'one', plantId: 1, name: 'Sow', template: { rules: [] } };
-    const season = 'season_extension_defaults_json', recipes = 'task_recipe_library_json';
-    const prior = { [season]: JSON.stringify({ tunnel: { advance: 5 } }) };
-    const added = { [season]: JSON.stringify({ schemaVersion: 1, defaults: { tunnel: { advance: 5 }, cover: { advance: 2 } } }), [recipes]: JSON.stringify({ items: [recipe] }) };
-    const duplicate = { ...added, [recipes]: JSON.stringify({ items: [recipe, { ...recipe, id: 'two', name: ' sow ' }] }) };
-    const replace = { ...added, [season]: JSON.stringify({ schemaVersion: 1, defaults: { tunnel: { advance: 9 }, cover: { advance: 2 } } }) };
-    const diagram = garden => canvas(null, null, null, '', garden);
-    assert.doesNotThrow(() => validateReferenceChanges(diagram(prior), diagram(added), 'editor'));
-    assert.throws(() => validateReferenceChanges(diagram(prior), diagram(added), 'admin'), /permission/);
-    assert.throws(() => validateReferenceChanges(diagram(added), diagram(duplicate), 'editor'), /name already exists/);
-    assert.throws(() => validateReferenceChanges(diagram(added), diagram(replace), 'editor'), /replace an existing default/);
-    assert.doesNotThrow(() => validateReferenceChanges(diagram(added), diagram(replace), 'manager'));
+test('older garden formats are rejected even when an edit changes only diagram-stored defaults', () => { // CHANGE
+    const oldGarden = canvas(null, null, null, '', { season_extension_defaults_json: JSON.stringify({ tunnel: { advance: 5 } }) }); // CHANGE
+    assert.throws(() => validateReferenceChanges(oldGarden, oldGarden, 'owner'), /unsupported older format/); // CHANGE
+    assert.throws(() => validateReferenceChanges(oldGarden, oldGarden, 'editor'), /unsupported older format/); // CHANGE
+    const compressed = '<mxfile><diagram id="old">' + deflateRawSync(Buffer.from(encodeURIComponent(oldGarden))).toString('base64') + '</diagram></mxfile>'; // CHANGE
+    assert.throws(() => validateReferenceChanges(compressed, compressed, 'owner'), /unsupported older format/); // CHANGE: compressed pages cannot bypass publication checks.
+}); // CHANGE
+
+test('native garden format requires document definitions and only permits pending gardens during creation', () => { // CHANGE
+    const cell = attrs => ({ getAttribute: key => attrs[key] || '' }); // CHANGE
+    assert.throws(() => C.requireGarden(cell({ garden_module: '1' })), /unsupported older format/); // CHANGE
+    const pending = cell({ garden_module: '1', trellis_reference_pending: '1' }); // CHANGE
+    assert.equal(C.requireGarden(pending, true), pending); assert.throws(() => C.requireGarden(pending), /Finish the new garden settings/); // CHANGE
+    const native = cell({ garden_module: '1', [C.ATTR]: JSON.stringify(fixture()) }); assert.equal(C.requireGarden(native), native); // CHANGE
 }); // CHANGE
 
 test('signed setup cannot disguise an existing companion default as a new record', () => { // CHANGE

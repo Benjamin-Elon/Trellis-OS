@@ -179,6 +179,17 @@ test('listing batches trust and registry reads without journal replay or filesys
     assert.equal(scans, 1); assert.equal(trust, 1); assert.equal(journals, 0); t.mock.restoreAll(); // NEW
 }); // NEW
 
+test('a newer verified directory loss blocks an older local replica and a direct opening attempt', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Older local replica' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
+    const accepted = daemon.libraryAccessEvidence({ shareId: created.entry.shareId, userId: created.entry.workerId }); assert.equal(accepted.accessible, true); // NEW
+    await f.library.accessNotices.observe(session, [{ entityType: 'garden', entityId: created.entry.diagramId, accessible: false, evidence: { ...accepted.evidence, sequence: accepted.evidence.sequence + 1 }, display: { name: 'Older local replica', classification: 'shared', communityId: 'community', communityName: 'Original community' } }]); // NEW
+    const listed = await f.library.list(); assert.equal(listed.gardens.length, 0); assert.ok(listed.accessRemovedDiagramIds.includes(created.entry.diagramId)); // NEW
+    const opened = await f.library.prepareOpen({ diagramId: created.entry.diagramId }); assert.equal(opened.code, 'PROJECT_ACCESS_REMOVED'); assert.ok(opened.accessNotices.some(n => !n.restored)); // NEW
+    await f.library.accessNotices.observe(session, [{ entityType: 'garden', entityId: created.entry.diagramId, accessible: true, evidence: { ...accepted.evidence, sequence: accepted.evidence.sequence + 2 }, display: { name: 'Older local replica', classification: 'shared' } }]); // NEW
+    daemon.libraryAccessEvidence = () => ({ ...accepted, accessible: false, evidence: { ...accepted.evidence, sequence: accepted.evidence.sequence + 1 } }); // NEW
+    const restored = await f.library.list(); assert.equal(restored.gardens.length, 1); assert.equal(restored.gardens[0].available, false); assert.equal(restored.gardens[0].state, 'not-downloaded'); assert.equal(restored.accessRemovedDiagramIds.length, 0); assert.equal(restored.accessNotices[0].restored, true); // NEW
+}); // NEW
+
 test('library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Reference recipient' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = state.document.pages[0], doc = page.doc; // NEW
     const store = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }); // NEW
@@ -396,10 +407,14 @@ test('signed location snapshots survive a missing city catalog and revoked proje
     const f = await fixture(t, { listCities: async () => catalog }), created = await f.library.create({ name: 'Cached geography' }); // NEW
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), document = parsed.document.pages[0].doc; // NEW
     const module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE
+    const reference = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references.newStore({})); module.setAttribute(references.ATTR, JSON.stringify(reference)); // NEW: use the current native scope contract in the revocation fixture.
     await saveProject(f, created, parsed.document.serialize()); await f.library.setReferenceCity({ cityId: 'city' }); assert.equal((await f.library.list()).gardens[0].distanceKm, 0); // NEW
     catalog = []; const cached = (await f.library.list()).gardens[0]; assert.equal(cached.moduleCities[0].name, 'Known city'); assert.equal(cached.metadataStale, true); assert.equal(cached.distanceKm, 0); // NEW
     parsed.store.users[0].disabled = true; parsed.store.users.push({ id: 'replacement-admin', admin: true }); document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
     const removed = await f.library.list(); assert.equal(removed.gardens.length, 0); assert.deepEqual(removed.accessRemovedDiagramIds, [created.entry.diagramId]); // CHANGE
+    const notice = removed.accessNotices.find(n => n.entityId === created.entry.diagramId); assert.ok(notice); assert.equal(notice.display.name, 'Cached geography'); assert.equal(notice.display.moduleCities[0].name, 'Known city'); assert.equal(notice.request, null); // NEW
+    const restarted = createGardenLibraryService({ identities: f.identities, legacyService: f.legacyService, listCities: async () => catalog }); assert.equal((await restarted.list()).accessNotices.find(n => n.entityId === created.entry.diagramId).lossId, notice.lossId); // NEW
+    await restarted.dismissAccessNotice(notice); assert.equal((await f.library.list()).accessNotices.find(n => n.entityId === created.entry.diagramId).dismissed, true); await fs.stat(created.path); // NEW
     assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).code, 'PROJECT_ACCESS_REMOVED'); // NEW
 }); // NEW
 

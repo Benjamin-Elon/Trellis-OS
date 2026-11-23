@@ -5678,6 +5678,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         } // CHANGE
         const saveButton = mxUtils.button('Save', () => cardEditor ? cardEditor.commit() : applyCardEdit()); // CHANGE
         saveButton.title = "Save the edits to this task card."; // CHANGE: explicit action tooltip.
+        window.TrellisQuickstartCatalog?.bindSurface(div, 'task-card', { objectId: card.id }); window.TrellisQuickstartCatalog?.bindControls({ 'task-card-identity': titleInput, 'task-card-fields': [noteInput, seedQuantityInput, startInput, endInput], 'task-card-save': [saveButton, error] }); // NEW: semantic guide targets retain native behavior.
 
         applyTaskButtonStyle(saveButton, 'add');
         buttons.appendChild(cancelButton);
@@ -5860,6 +5861,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function showTaskManagerDialogImpl(node, width, height, modal, closable, editorSpec) {
+        if (!node.dataset.quickstartSection) window.TrellisQuickstartCatalog?.bindSurface(node, 'tasks', { objectId: editorSpec?.cells?.[0]?.id }); // CHANGE: retain specialized task and roadmap form ownership.
         node.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         const editor = editorSpec && graph.__trellisSharing?.registerObjectForm?.({ ...editorSpec, element: node, targets: editorSpec.cells.map(cell => JSON.stringify([pageId, String(cell.id)])), discard: () => ui.hideDialog() }); // CHANGE
@@ -7442,6 +7444,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!host) return;
         const bar = document.createElement('div');
         bar.className = 'trellis-task-board-header-controls';
+        window.TrellisQuickstartCatalog?.bindSurface(bar, 'tasks'); // NEW: semantic guide targets retain native behavior.
         bar.style.cssText = 'position:absolute;display:none;flex-direction:column;gap:4px;align-items:flex-start;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial,sans-serif;pointer-events:auto;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         bar.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
         host.appendChild(bar);
@@ -7469,6 +7472,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         laneToggleRow.className = 'trellis-task-board-lane-toggles';
         laneToggleRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap;';
         columnsPanel.appendChild(laneToggleRow);
+        window.TrellisQuickstartCatalog?.bindControls({ 'tasks-board': [nameSlot, dateInput], 'tasks-edit': row, 'tasks-progress': laneToggleRow }); // NEW: semantic guide targets retain native behavior.
         let columnsExpanded = false;
         let columnsContextKey = null;
 
@@ -7588,6 +7592,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const mode = getBoardViewMode(board);
             const nextColumnsContextKey = taskCellId(board) + ':' + mode;
             if (columnsContextKey !== nextColumnsContextKey) { columnsExpanded = false; columnsContextKey = nextColumnsContextKey; }
+            bar.dataset.quickstartObject = taskCellId(board); // NEW
             const nextBoardNameContextKey = taskCellId(board);
             if (boardNameContextKey !== nextBoardNameContextKey || !boardNameInput) {
                 nameSlot.innerHTML = '';

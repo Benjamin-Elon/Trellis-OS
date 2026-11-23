@@ -14,14 +14,24 @@ class Sqlite {
     exec(sql) { return this.db.exec(sql); } close() { this.db.close(); }
     transaction(fn) { return () => { this.exec('BEGIN'); try { const result = fn(); this.exec('COMMIT'); return result; } catch (error) { this.exec('ROLLBACK'); throw error; } }; }
 }
-function fixture(t, storage) { // CHANGE
-    const h = loadPlantTilerMxGraph(), w = h.window, model = h.graph.getModel(), errors = [], dialogs = [];
+function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
+    const h = loadPlantTilerMxGraph(), w = h.window, model = h.graph.getModel(), errors = [], dialogs = []; // CHANGE
+    h.graph.removeCells([h.moduleCell], true); // CHANGE: every garden in this native fixture is initialized through the reference API.
     const service = createReferenceDatabaseService({ Database: Sqlite, readDefaults: () => new Sqlite(database, { readonly: true }) });
     const user = { id: 'owner', admin: false }, policy = { attrs: { owner: 'trellis_owner_user_id' }, isEnabled: () => true, isAdmin: () => user.admin, getCurrentUser: () => user, effectiveCapabilitiesForCell: () => user.id === 'viewer' ? [] : ['create_plantings'], getDiagramKey: () => 'diagram', canManagePlanting: () => true, canCreatePlanting: () => true }; // CHANGE
+    Object.assign(h.ui, fileHandlers); // CHANGE: file-boundary fixtures install the same wrappers as the application.
     h.graph.__trellisUsers = policy; w.Trellis = { users: policy };
     if (storage) w.TrellisReferenceDrafts = storage; // NEW
     w.dbBridge = { resolvePath() { throw new Error('Unexpected local database access.'); }, open() { throw new Error('Unexpected local database access.'); } };
-    w.trellisReferenceDatabase = { request: async (method, payload) => JSON.parse(JSON.stringify(await service.request(1, method, JSON.parse(JSON.stringify(payload || {}))))) }; // CHANGE: emulate Electron IPC's plain structured row objects rather than node:sqlite's null prototypes.
+    w.trellisReferenceDatabase = { request: async (method, payload) => { // CHANGE
+        const result = JSON.parse(JSON.stringify(await service.request(1, method, JSON.parse(JSON.stringify(payload || {}))))); // CHANGE
+        if (recipeScope && method === 'defaults') { // CHANGE: recipe tests use real schema and rows without unrelated nutrition/weather catalogs.
+            const tables = result.snapshot.tables, plants = tables.Plants.filter((plant, index) => index < 2 || plant.plant_name === 'Lettuce'), cropIds = new Set(plants.map(plant => plant.plant_id)); // CHANGE
+            const shared = new Set(['Cities', 'PlantingMethods', 'PlantingMethodCategories']); // CHANGE
+            result.snapshot.tables = Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, name === 'Plants' ? plants : name === 'Cities' ? [rows.find(row => row.timezone) || rows[0]] : shared.has(name) ? rows : ['PlantVarieties', 'PlantGrowthStages', 'PlantAllowedMethodCategories'].includes(name) ? rows.filter(row => cropIds.has(row.plant_id)) : []])); // CHANGE
+        } // CHANGE
+        return result; // CHANGE
+    } }; // CHANGE
     h.ui.editor.addListener = () => {}; h.ui.setStatus = message => { h.status = message; }; h.ui.handleError = error => { errors.push(error); };
     h.ui.showDialog = (panel, _width, _height, _modal, _closable, onClose) => { w.document.body.appendChild(panel); dialogs.push({ panel, onClose }); h.ui.dialog = { container: panel }; };
     h.ui.hideDialog = () => { const dialog = dialogs.pop(); if (dialog) { dialog.panel.remove(); dialog.onClose?.(); } h.ui.dialog = dialogs.length ? { container: dialogs.at(-1).panel } : null; };
@@ -35,12 +45,118 @@ function fixture(t, storage) { // CHANGE
     return { ...h, w, model, user, api, C, errors, dialogs, load, attrs, garden, initialize };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+
+test('native file opening rejects older gardens on every page before replacing the active document', t => { // CHANGE
+    const opened = [], errors = [], h = fixture(t, null, { validateFileData: data => data, fileLoaded(file) { opened.push(file); return true; }, handleError(error) { errors.push(error.message); } }); // CHANGE
+    h.ui.editor.extractGraphModel = node => node; // CHANGE
+    const oldXml = '<mxGraphModel><root><object garden_module="1"><mxCell id="old"/></object></root></mxGraphModel>'; // CHANGE
+    h.w.Editor = { parseDiagramNode: page => page.firstElementChild || h.w.mxUtils.parseXml(page.textContent === 'packed-old' ? oldXml : page.textContent).documentElement }; // CHANGE: exercise the file boundary independently of the existing page decompressor.
+    const plain = { getData: () => '<mxGraphModel><root/></mxGraphModel>' }; assert.equal(h.ui.fileLoaded(plain), true); // CHANGE
+    assert.equal(h.ui.fileLoaded({ getData: () => oldXml }), false); assert.equal(opened.length, 1); assert.match(h.errors.at(-1).message, /unsupported older format/); // CHANGE
+    const multiPage = '<mxfile><diagram id="first"><mxGraphModel><root/></mxGraphModel></diagram><diagram id="second">packed-old</diagram></mxfile>'; // CHANGE
+    assert.throws(() => h.ui.validateFileData(multiPage), /unsupported older format/); assert.equal(opened.length, 1); // CHANGE
+    const native = h.w.mxUtils.parseXml(oldXml); native.getElementsByTagName('object')[0].setAttribute(h.C.ATTR, JSON.stringify({ version: 2, digest: 'a'.repeat(64) })); // CHANGE
+    assert.equal(h.ui.fileLoaded({ getData: () => h.w.mxUtils.getXml(native) }), true); assert.equal(opened.length, 2); // CHANGE
+}); // CHANGE
+
+test('older gardens cannot open a SQL view, read raw catalogs or enter the recipe library', async t => { // CHANGE
+    const h = fixture(t), old = h.garden('unsupported'); const value = old.value.cloneNode(true); value.removeAttribute('trellis_reference_pending'); h.model.setValue(old, value); // CHANGE
+    assert.throws(() => h.api.sqlContext(old), /unsupported older format/); assert.throws(() => h.api.catalog(old, 'task_recipe_library_json'), /unsupported older format/); // CHANGE
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name); // CHANGE
+    await assert.rejects(h.w.USL.scheduler.recipeLibrary.open(h.ui, old), /unsupported older format/); assert.equal(h.dialogs.length, 0); // CHANGE
+}); // CHANGE
+
+/** Exercise the actual library and scheduler against accepted native reference snapshots. */ // CHANGE
+async function recipeManagementFixture(t) { // CHANGE
+    const h = fixture(t, null, {}, true), garden = h.garden('recipe-garden'); await h.initialize(garden); // CHANGE
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js', 'Garden_Task_Recipes.js']) h.load('plugins/garden_planner_plugins/' + name); // CHANGE
+    const library = h.w.USL.scheduler.recipeLibrary, plants = await library.options(garden), crop = plants.plants.find(plant => plant.label === 'Lettuce') || plants.plants[0], options = await library.options(garden, Number(crop.value)); // CHANGE
+    const methodId = options.methods.find(method => method.value === 'direct_sow.field')?.value || options.methods[0].value; // CHANGE
+    const recipe = { name: 'Standard schedule', plantId: Number(crop.value), plantName: crop.label, methodIds: [methodId], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: await library.defaults(garden, Number(crop.value), methodId) }; // CHANGE
+    return { ...h, makeGarden: h.garden, garden, library, recipe }; // CHANGE
+} // CHANGE
+
+test('recipe library saves a complete native schedule, rejects stale or invalid writes and preserves existing planting snapshots', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), { library, garden } = h, before = h.api.read(garden); // CHANGE
+    assert.ok(h.recipe.template.rules.length > 0); const saved = await library.save(garden, h.recipe, 'null'); assert.ok(saved.id); // CHANGE
+    assert.notEqual(h.api.read(garden).current, before.current); assert.equal(library.read(garden).length, 1); // CHANGE
+    const planting = h.graph.insertVertex(garden, 'recipe-planting', '', 0, 0, 50, 50, ''); h.attrs(planting, { tiler_group: '1', task_template_json: JSON.stringify(saved.template), task_recipe_source_json: JSON.stringify(library.captureSource(garden, saved)) }); // CHANGE
+    const snapshot = planting.value.outerHTML, baseline = JSON.stringify(library.read(garden)[0]), edited = { ...saved, name: 'Updated schedule' }; // CHANGE
+    await library.save(garden, edited, baseline); assert.equal(planting.value.outerHTML, snapshot); // CHANGE
+    await assert.rejects(library.save(garden, { ...edited, name: 'Stale overwrite' }, baseline), /changed while/); // CHANGE
+    const latest = library.read(garden)[0]; await assert.rejects(library.save(garden, { ...latest, template: { version: 2, rules: [] } }, JSON.stringify(latest)), /at least one task/); // CHANGE
+    h.user.id = 'viewer'; await assert.rejects(library.save(garden, { ...latest, name: 'Forbidden' }, JSON.stringify(latest)), /permission|changed|access/i); // CHANGE
+    h.user.id = 'owner'; await library.remove(garden, latest.id, JSON.stringify(latest)); assert.equal(library.read(garden).length, 0); assert.equal(planting.value.outerHTML, snapshot); // CHANGE
+}); // CHANGE
+
+test('recipe library native dialog edits through the shared rule form and protects dirty navigation with Discard and Cancel', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), saved = await h.library.save(h.garden, h.recipe, 'null'), closed = h.library.open(h.ui, h.garden); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.classList.contains('trellis-task-recipes'))); const panel = h.dialogs.at(-1).panel; // CHANGE
+    const button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); // CHANGE
+    panel.querySelector('[role=option]').click(); await until(() => panel.querySelector('[aria-label="Recipe name"]')); // CHANGE
+    button('Edit').click(); await until(() => panel.querySelector('[aria-label="Task instructions"]')); // CHANGE
+    const instructions = panel.querySelector('[aria-label="Task instructions"]'); instructions.value = 'Use the selected fertilizing technique.'; instructions.dispatchEvent(new h.w.Event('input', { bubbles: true })); // CHANGE
+    button('Save recipe').click(); await until(() => /Recipe saved\./.test(panel.textContent)); // CHANGE
+    assert.equal(h.library.read(h.garden)[0].template.rules[0].instructions, 'Use the selected fertilizing technique.'); // CHANGE
+    const name = panel.querySelector('[aria-label="Recipe name"]'); name.value = 'Unsaved name'; name.dispatchEvent(new h.w.Event('input', { bubbles: true })); button('Other gardens').click(); // CHANGE
+    await until(() => panel.querySelector('[role=alertdialog]')); const prompt = panel.querySelector('[role=alertdialog]'); // CHANGE
+    [...prompt.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); await tick(); assert.equal(panel.querySelector('[aria-label="Recipe name"]').value, 'Unsaved name'); // CHANGE
+    button('Other gardens').click(); await until(() => !prompt.hidden); [...prompt.querySelectorAll('button')].find(button => button.textContent === 'Discard changes').click(); await until(() => button('Other gardens').getAttribute('aria-selected') === 'true'); // CHANGE
+    assert.equal(h.library.read(h.garden)[0].name, saved.name); button('Close').click(); await closed; assert.equal(panel.isConnected, false); // CHANGE
+}); // CHANGE
+
+test('recipe library copies shared native recipes as independent definitions and retains the source unchanged', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), destination = h.makeGarden('recipe-destination'); await h.initialize(destination); const sourceRecipe = await h.library.save(h.garden, h.recipe, 'null'); // CHANGE
+    const before = h.api.read(h.garden).current, plan = h.library.copyPlan(h.garden, destination, sourceRecipe.id); assert.ok(plan.dependencies.every(dependency => dependency.shared)); // CHANGE
+    const copied = await h.library.copy(h.garden, destination, plan, {}, 'Copied schedule'); assert.notEqual(copied.id, sourceRecipe.id); assert.equal(h.library.read(destination).length, 1); assert.equal(h.api.read(h.garden).current, before); // CHANGE
+    const nextPlan = h.library.copyPlan(h.garden, destination, sourceRecipe.id), targetBefore = h.api.read(destination).current; h.user.id = 'viewer'; // CHANGE
+    await assert.rejects(h.library.copy(h.garden, destination, nextPlan, {}, 'Forbidden copy'), /permission|access|changed/i); assert.equal(h.api.read(destination).current, targetBefore); // CHANGE
+}); // CHANGE
+
+test('recipe library creates from crop defaults and duplication retains the schedule when adapting to another crop', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), closed = h.library.open(h.ui, h.garden); await until(() => h.dialogs.some(dialog => dialog.panel.classList.contains('trellis-task-recipes'))); // CHANGE
+    const panel = h.dialogs.at(-1).panel, button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); button('+ New recipe').click(); // CHANGE
+    await until(() => panel.querySelector('[aria-label=Crop]')?.options.length > 1); const crop = panel.querySelector('[aria-label=Crop]'); crop.value = String(h.recipe.plantId); crop.dispatchEvent(new h.w.Event('change', { bubbles: true })); // CHANGE
+    await until(() => panel.querySelectorAll('[aria-label^="Planting methods:"]').length); const method = [...panel.querySelectorAll('[aria-label^="Planting methods:"]')].find(input => input.value === h.recipe.methodIds[0]); method.click(); // CHANGE
+    await until(() => panel.querySelectorAll('.tr-rule').length === h.recipe.template.rules.length); const name = panel.querySelector('[aria-label="Recipe name"]'); name.value = 'Created in library'; name.dispatchEvent(new h.w.Event('input', { bubbles: true })); button('Save recipe').click(); // CHANGE
+    await until(() => /Recipe saved\./.test(panel.textContent)); assert.equal(h.library.read(h.garden).length, 1); assert.equal(panel.querySelector('[aria-label=Crop]').disabled, true); // CHANGE
+    button('Duplicate').click(); await until(() => panel.querySelector('[aria-label=Crop]')?.disabled === false); const duplicateCrop = panel.querySelector('[aria-label=Crop]'), count = panel.querySelectorAll('.tr-rule').length; duplicateCrop.value = [...duplicateCrop.options].find(option => option.value && Number(option.value) !== h.recipe.plantId).value; duplicateCrop.dispatchEvent(new h.w.Event('change', { bubbles: true })); // CHANGE
+    await until(() => panel.querySelector('[aria-label=Crop]')?.value === duplicateCrop.value); assert.equal(panel.querySelectorAll('.tr-rule').length, count); // CHANGE
+    button('Close').click(); await until(() => panel.querySelector('[role=alertdialog]')); [...panel.querySelector('[role=alertdialog]').querySelectorAll('button')].find(button => button.textContent === 'Discard changes').click(); await closed; // CHANGE
+}); // CHANGE
+
+test('recipe library imports missing native crop compatibility with explicit destination mappings', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), destination = h.makeGarden('independent-destination'), sourceStore = h.api.read(h.garden); // CHANGE
+    let independent = h.C.capture(h.C.project(sourceStore)); independent = h.C.putCatalogBatch(independent, Object.fromEntries(h.C.CATALOGS.map(kind => [kind, h.C.catalog(sourceStore, kind)]))); // CHANGE
+    const prepared = await h.api.initialize(destination, { references: independent, source: {}, settings: {} }), city = h.C.project(prepared.store).tables.Cities.find(city => city.timezone); prepared.finalize(city.city_id); prepared.apply(); // CHANGE
+    async function acceptCatalogs(garden, payloads) { const base = h.api.read(garden), candidate = h.C.putCatalogBatch(base, payloads), request = h.api.submit(garden, garden, base, candidate); h.api.commit(await h.api.preview(garden, request.id, request.changes.filter(item => !item.dependency).map(item => item.entityId))); } // CHANGE
+    const types = { version: 1, items: [{ id: 'feeding', name: 'Feeding' }] }, can = { id: 'can', name: 'Watering can', relevantTaskTypes: ['feeding'] }; // CHANGE
+    await acceptCatalogs(h.garden, { task_type_registry_json: types, equipment_inventory_json: { version: 1, items: [can, { id: 'spreader', name: 'Spreader', relevantTaskTypes: ['feeding'] }] } }); // CHANGE
+    await acceptCatalogs(destination, { task_type_registry_json: types, equipment_inventory_json: { version: 1, items: [can] } }); // CHANGE
+    h.attrs(destination, { equipment_inventory_json: JSON.stringify({ version: 1, items: [{ ...can, status: 'owned', purchaseCost: 17, notes: 'Destination notes' }] }) }); // CHANGE
+    h.attrs(h.garden, { equipment_inventory_json: JSON.stringify({ version: 1, items: [{ ...can, status: 'owned', purchaseCost: 99 }, { id: 'spreader', status: 'owned', purchaseCost: 123, notes: 'Source notes' }] }) }); // CHANGE
+    h.recipe.template.rules[0].taskTypeId = 'feeding'; h.recipe.template.rules[0].equipmentIds = ['can', 'spreader']; // CHANGE
+    const saved = await h.library.save(h.garden, h.recipe, 'null'), plan = h.library.copyPlan(h.garden, destination, saved.id); // CHANGE
+    const mappings = Object.fromEntries(plan.dependencies.filter(row => !['table:Plants', 'table:PlantAllowedMethodCategories'].includes(row.kind)).map(row => [row.entityId, row.choices.find(choice => choice.label === row.label)?.value]).filter(([, value]) => value)); // CHANGE
+    const state = () => ({ references: destination.getAttribute(h.C.ATTR), proposals: destination.getAttribute(h.C.PROPOSALS), catalogs: Object.fromEntries(h.C.CATALOGS.map(kind => [kind, destination.getAttribute(kind)])) }), original = state(); // CHANGE
+    const before = h.api.read(destination).current, copied = await h.library.copy(h.garden, destination, plan, mappings, 'Imported crop schedule'); // CHANGE
+    assert.notEqual(copied.plantId, saved.plantId); assert.notEqual(h.api.read(destination).current, before); assert.ok((await h.library.options(destination, copied.plantId)).methods.some(method => method.value === copied.methodIds[0])); // CHANGE
+    const inventory = h.api.catalog(destination, 'equipment_inventory_json').items; assert.equal(inventory.find(item => item.id === 'can').purchaseCost, 17); assert.equal(inventory.find(item => item.id === 'can').notes, 'Destination notes'); assert.equal(inventory.find(item => item.id === 'spreader').status, 'wishlist'); assert.equal(inventory.find(item => item.id === 'spreader').purchaseCost, undefined); // CHANGE
+    assert.doesNotThrow(() => h.C.validateTransition(original, state(), { actor: 'owner', owner: true, editor: true, defaults: { create: true, replace: true }, gardenId: destination.id })); // CHANGE
+}); // CHANGE
+
+test('recipe library browses another page without switching pages and captures an independent applied baseline', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), saved = await h.library.save(h.garden, h.recipe, 'null'), sourcePage = { getId: () => 'current', root: h.model.getRoot() }, otherPage = { getId: () => 'other', getName: () => 'Other page', root: new h.w.mxGraphModel().getRoot() }; // CHANGE
+    h.ui.currentPage = sourcePage; h.ui.pages = [sourcePage, otherPage]; const other = new h.w.mxCell(); other.id = 'off-page-recipes'; h.attrs(other, { garden_module: '1', garden_name: 'Other garden', trellis_owner_user_id: 'owner', [h.C.ATTR]: h.garden.getAttribute(h.C.ATTR) }); otherPage.root.children[0].insert(other); // CHANGE
+    const source = h.library.sources(h.garden).find(source => source.garden === other); assert.equal(source.pageId, 'other'); assert.match(source.name, /Other page/); assert.equal(h.library.read(other)[0].id, saved.id); assert.equal(h.ui.currentPage, sourcePage); // CHANGE
+    const origin = h.library.captureSource(other, saved); assert.equal(origin.pageId, 'other'); assert.equal(origin.recipeId, saved.id); origin.template.rules[0].title = 'Local edit'; assert.notEqual(h.library.read(other)[0].template.rules[0].title, 'Local edit'); // CHANGE
+}); // CHANGE
 async function until(predicate) { for (let attempt = 0; attempt < 400; attempt++) { if (predicate()) return; await tick(); } throw new Error('Timed out waiting for the reference UI.'); }
 function changed(C, store, patch) { const [entity] = Object.entries(store.bindings).find(([, value]) => value.table === 'Plants'), revision = store.revisions[store.manifests[store.current].heads[entity]]; return C.publish(store, [C.revision(entity, revision.kind, { ...revision.data, ...patch }, false, { source: 'manual-test' })]); }
 
 /** Open actual allocation setup with deterministic accepted data and native mxGraph ancestry. */ // CHANGE
 async function allocationSetupFixture(t, { variety = false, missingMethod = false, missingGrowth = false, revalidateDraft, editDefaults = false } = {}) { // CHANGE
-    const h = fixture(t), garden = h.garden('allocation-setup'); await h.initialize(garden); // CHANGE
+    const h = fixture(t, null, {}, true), garden = h.garden('allocation-setup'); await h.initialize(garden); // CHANGE
     const original = h.api.read(garden), snapshot = h.C.project(original), plant = snapshot.tables.Plants[0]; // CHANGE
     const plantId = plant.plant_id; // CHANGE: first-time setup also supports a previously removed stage set.
     Object.assign(plant, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: null, days_germ: 5, days_transplant: 0, harvest_window_days: 7, default_planting_method: 'direct_sow.field', default_planting_method_category: 'direct_sow', tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, yield_per_plant_kg: 1, spacing_cm: 30 }); // CHANGE
@@ -59,7 +175,7 @@ async function allocationSetupFixture(t, { variety = false, missingMethod = fals
     const bed = h.graph.insertVertex(garden, 'allocation-bed', '', 30, 30, 300, 120, ''); h.attrs(bed, { garden_bed: '1', label: 'Bed 1' }); // CHANGE
     const draft = { moduleCell: garden, bed, city, allocationYear: 2030, crop: { id: 'crop', plantId: String(plantId), varietyId: selectedVariety ? String(selectedVariety.variety_id) : '', label: plant.plant_name, method: 'direct_sow.field', growthStageKey: 'mature', referenceManifestId: h.api.read(garden).current }, plantResolution: resolution, actionStartISO: '2030-04-01', targetDemandStartISO: '2030-05-01', targetDemandEndISO: '2030-05-08' }; // CHANGE
     draft.lifecycle = await scheduler.proposeLifecycle({ plant: resolution.plant, city, primaryDateISO: draft.actionStartISO, methodId: 'direct_sow.field', methodCategoryId: 'direct_sow', seasonStartYear: 2030 }); assert.ok(draft.lifecycle.ok, draft.lifecycle.reason); // CHANGE
-    const status = await scheduler.resolveAllocationDefaultStatus(draft); assert.ok(status.missing.includes('tasks')); // CHANGE
+    const status = await scheduler.resolveAllocationDefaultStatus(draft); assert.equal(status.missing.includes('tasks'), false); // CHANGE
     const pending = scheduler.openAllocationScheduleDialog(h.ui, draft, { previewOnly: true, defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault: 'tasks', revalidateDraft, editDefaults }); // CHANGE
     await until(() => h.dialogs.some(dialog => dialog.panel.classList.contains('usl-scheduler-dialog'))); // CHANGE
     const panel = h.dialogs.at(-1).panel, button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); // CHANGE
@@ -86,15 +202,19 @@ for (const variety of [false, true]) test(`explicit defaults editor saves edited
     assert.equal(JSON.stringify(h.draft.crop.referenceManifestId), JSON.stringify(before.current)); assert.equal(result.draft.commitAllocationDefaults, undefined); // CHANGE
 }); // CHANGE
 
-test('explicit variety task edits save their complete template without copying lifecycle inheritance', async t => { // CHANGE
+test('explicit task recipe saves are immediate and never write legacy variety templates', async t => { // CHANGE
     const h = await allocationSetupFixture(t, { variety: true, editDefaults: true }), before = h.C.project(h.api.read(h.garden)).tables, cells = Object.keys(h.model.cells).sort(); // CHANGE
-    h.w.confirm = () => true; h.button('Tasks').click(); await until(() => h.button('Delete')); // CHANGE
-    h.button('Delete').click(); await until(() => !h.button('Save plant defaults').disabled); h.button('Save plant defaults').click(); // CHANGE
-    await until(() => !h.panel.isConnected || /Scheduling error/.test(h.panel.textContent)); assert.equal(h.panel.isConnected, false, h.panel.textContent); // CHANGE
-    const result = await h.pending, after = h.C.project(h.api.read(h.garden)).tables, row = after.VarietyTaskTemplates.find(row => row.variety_id === h.selectedVariety.variety_id); // CHANGE
-    assert.ok(row); assert.equal(JSON.parse(row.template_json).rules.length, h.draft.lifecycle.taskTemplate.rules.length - 1); // CHANGE
-    assert.equal(after.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json, before.PlantVarieties.find(row => row.variety_id === h.selectedVariety.variety_id).overrides_json); // CHANGE
-    assert.equal(after.Plants.find(row => row.plant_id === h.plantId).harvest_window_days, 7); assert.equal(result.defaultsSaved, true); // CHANGE
+    h.w.confirm = () => true; h.button('Tasks').click(); h.button('Delete').click(); await until(() => h.button('Save as recipe')); // CHANGE
+    assert.equal(h.button('Save plant defaults').disabled, true); h.button('Save as recipe').click(); // CHANGE
+    await until(() => h.panel.querySelector('input[placeholder="Recipe name"]')?.closest('div').isConnected && h.button('Save recipe now')); // CHANGE
+    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); name.value = 'Variety care'; name.dispatchEvent(new h.w.Event('input')); // CHANGE
+    h.button('Save recipe now').click(); await until(() => h.w.USL.scheduler.recipeLibrary.read(h.garden).some(recipe => recipe.name === 'Variety care')); // CHANGE
+    const saved = h.w.USL.scheduler.recipeLibrary.read(h.garden).find(recipe => recipe.name === 'Variety care'); // CHANGE
+    assert.equal(saved.template.rules.length, h.draft.lifecycle.taskTemplate.rules.length - 1); // CHANGE
+    assert.equal(h.w.USL.scheduler.recipeLibrary.listDefaultAssignments(h.garden).length, 0); // CHANGE
+    h.button('Cancel').click(); assert.equal((await h.pending).action, 'cancel'); // CHANGE
+    const after = h.C.project(h.api.read(h.garden)).tables; // CHANGE
+    assert.deepEqual(after.VarietyTaskTemplates, before.VarietyTaskTemplates); assert.deepEqual(after.PlantVarieties, before.PlantVarieties); // CHANGE
     assert.deepEqual(Object.keys(h.model.cells).sort(), cells); // CHANGE
 }); // CHANGE
 
@@ -111,13 +231,13 @@ test('explicit defaults return a saved result with a failed refreshed fit and no
 
 for (const variety of [false, true]) test(`allocation accepts scoped ${variety ? 'variety' : 'plant'} defaults and named recipe while preserving unrelated drafts`, async t => { // CHANGE
     let failFit = !variety; // CHANGE
-    const h = await allocationSetupFixture(t, { variety, revalidateDraft: async draft => ({ ...draft, ok: !failFit, reason: failFit ? 'Injected saved-default bed-fit failure' : '' }) }), oldPin = h.draft.crop.referenceManifestId, savedCrop = JSON.stringify(h.draft.crop); // CHANGE
+    const h = await allocationSetupFixture(t, { variety, missingMethod: true, missingGrowth: true, revalidateDraft: async draft => ({ ...draft, ok: !failFit, reason: failFit ? 'Injected saved-default bed-fit failure' : '' }) }), oldPin = h.draft.crop.referenceManifestId, savedCrop = JSON.stringify(h.draft.crop); // CHANGE
     const baseline = h.api.read(h.garden); await h.api.putDraft(h.garden, baseline, changed(h.C, baseline, { spacing_cm: 123 })); // CHANGE
     const timeline = [...h.panel.querySelectorAll('[data-trellis-surface="section"]')].find(section => section.textContent.includes('Generated task timeline')); await until(() => timeline.textContent.includes('task occurrences shown')); // CHANGE
     h.button('Edit').click(); await until(() => h.panel.querySelector('[aria-label="Task instructions"]')); assert.doesNotMatch(h.panel.textContent, /Unable to open task editor/); // CHANGE
     const editor = h.panel.querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; [...editor.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // CHANGE
-    const saveRecipe = [...h.panel.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Save task recipe').querySelector('input'); saveRecipe.checked = true; saveRecipe.dispatchEvent(new h.w.Event('change')); // CHANGE
-    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); name.value = "Benny's kale"; name.dispatchEvent(new h.w.Event('input')); // CHANGE
+    h.w.confirm = () => true; h.button('Delete').click(); await until(() => h.button('Save as recipe')); h.button('Save as recipe').click(); // CHANGE
+    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); name.value = "Benny's kale"; name.dispatchEvent(new h.w.Event('input')); h.button('Save recipe now').click(); await until(() => h.w.USL.scheduler.recipeLibrary.read(h.garden).some(recipe => recipe.name === name.value)); // CHANGE
     const forGarden = h.w.USL.scheduler.forGarden; // CHANGE
     const priorDecisions = h.api.messages(h.garden).decisions.length; // CHANGE
     h.w.TrellisEditContext.install(h.ui); // CHANGE
@@ -163,89 +283,42 @@ for (const variety of [false, true]) test(`allocation accepts scoped ${variety ?
     assert.equal(h.errors.length, 0, h.errors.map(error => error.message).join('; ')); // CHANGE
 }); // CHANGE
 
-test('garden and project holds block allocation defaults until released', async t => { // CHANGE
-    const h = await allocationSetupFixture(t); // CHANGE
-    h.w.TrellisEditContext.install(h.ui); // CHANGE
-    const pageId = h.ui.currentPage?.getId?.() || ''; // CHANGE
-    const gardenKey = JSON.stringify([pageId, h.garden.id]); // CHANGE
-    const decisionsBefore = h.api.messages(h.garden).decisions.length; // CHANGE
-    const manifestBefore = h.api.read(h.garden).current; // CHANGE
-    const saveRecipe = [...h.panel.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Save task recipe').querySelector('input'); // CHANGE
-    saveRecipe.checked = true; // CHANGE
-    saveRecipe.dispatchEvent(new h.w.Event('change')); // CHANGE
-    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); // CHANGE
-    name.value = 'Kale with editing holds'; // CHANGE
-    name.dispatchEvent(new h.w.Event('input')); // CHANGE
-    let hold, blocked; // CHANGE
-    h.graph.__trellisSharing = { automationHolds: () => hold ? [hold] : [], showBlockedEdit: error => { blocked = error; } }; // CHANGE
-    const submit = h.button('Save defaults & preview'); // CHANGE
-    for (const conflict of [ // CHANGE
-        { key: gardenKey, local: true, active: true }, // CHANGE
-        { key: gardenKey, local: false, name: 'Collaborator' }, // CHANGE
-        { key: '*', local: false, name: 'Collaborator' } // CHANGE
-    ]) { // CHANGE
-        hold = conflict; // CHANGE
-        blocked = null; // CHANGE
-        submit.click(); // CHANGE
-        await until(() => !h.panel.isConnected || (!submit.disabled && blocked)); // CHANGE
-        assert.ok(h.panel.isConnected, 'A conflicting hold must keep the scheduler open'); // CHANGE
-        assert.equal(blocked.code, 'TRELLIS_EDIT_BLOCKED'); // CHANGE
-        assert.deepEqual(Array.from(blocked.targets), [hold.key]); // CHANGE
-        assert.match(h.panel.textContent, /Save failed: Changes were blocked/); // CHANGE
-        assert.equal(name.value, 'Kale with editing holds'); // CHANGE
-        assert.ok(saveRecipe.checked); // CHANGE
-        assert.equal(h.api.read(h.garden).current, manifestBefore); // CHANGE
-        assert.equal(h.api.messages(h.garden).decisions.length, decisionsBefore); // CHANGE
+test('garden and project holds block immediate recipe saves until released', async t => { // CHANGE
+    const h = await allocationSetupFixture(t); h.w.TrellisEditContext.install(h.ui); h.w.confirm = () => true; // CHANGE
+    h.button('Tasks').click(); h.button('Delete').click(); await until(() => h.button('Save as recipe')); h.button('Save as recipe').click(); // CHANGE
+    const name = h.panel.querySelector('input[placeholder="Recipe name"]'); name.value = 'Care with editing holds'; name.dispatchEvent(new h.w.Event('input')); // CHANGE
+    const gardenKey = JSON.stringify([h.ui.currentPage?.getId?.() || '', h.garden.id]), manifestBefore = h.api.read(h.garden).current; // CHANGE
+    let hold; h.graph.__trellisSharing = { automationHolds: () => hold ? [hold] : [], showBlockedEdit() {} }; // CHANGE
+    for (const conflict of [{ key: gardenKey, local: true, active: true }, { key: gardenKey, local: false, name: 'Collaborator' }, { key: '*', local: false, name: 'Collaborator' }]) { // CHANGE
+        hold = conflict; h.button('Save recipe now').click(); // CHANGE
+        try { await until(() => /blocked/i.test(h.panel.textContent) && !h.button('Save recipe now').disabled); } catch (error) { throw new Error(error.message + ' disabled=' + h.button('Save recipe now').disabled + ' manifestChanged=' + (h.api.read(h.garden).current !== manifestBefore) + '\n' + h.panel.textContent.slice(-1800)); } // CHANGE
+        assert.equal(h.api.read(h.garden).current, manifestBefore); assert.equal(name.value, 'Care with editing holds'); // CHANGE
     } // CHANGE
-    hold = null; // CHANGE
-    submit.click(); // CHANGE
-    await until(() => !h.panel.isConnected || (!submit.disabled && h.panel.textContent.includes('Save failed:'))); // CHANGE
-    assert.ok(!h.panel.isConnected, h.panel.textContent); // CHANGE
-    assert.equal((await h.pending).action, 'preview'); // CHANGE
-    assert.equal(h.api.messages(h.garden).decisions.length, decisionsBefore + 1); // CHANGE
-    const current = h.w.USL.scheduler.forGarden(h.garden); // CHANGE
-    assert.equal(current.taskGuide.readRecipes(h.garden).filter(recipe => recipe.name === 'Kale with editing holds').length, 1); // CHANGE
-    assert.equal((await current.resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
+    hold = null; h.button('Save recipe now').click(); // CHANGE
+    await until(() => h.w.USL.scheduler.recipeLibrary.read(h.garden).some(recipe => recipe.name === 'Care with editing holds')); // CHANGE
+    h.button('Cancel').click(); assert.equal((await h.pending).action, 'cancel'); // CHANGE
 }); // CHANGE
 
-test('an editor can fill a missing allocation task default without creating a planting', async t => { // CHANGE
-    const h = await allocationSetupFixture(t); h.button('Cancel').click(); await h.pending; h.user.id = 'editor'; // CHANGE
-    const scheduler = h.w.USL.scheduler.forGarden(h.garden), status = await scheduler.resolveAllocationDefaultStatus(h.draft), before = h.model.getChildCount(h.garden); // CHANGE
-    const pending = scheduler.openAllocationScheduleDialog(h.ui, h.draft, { previewOnly: true, defaultStatus: status, requiredDefaults: status.missing, focusMissingDefault: 'tasks' }); await until(() => h.dialogs.length); // CHANGE
-    const panel = h.dialogs.at(-1).panel, button = label => [...panel.querySelectorAll('button')].find(button => button.textContent === label); button('Save defaults & preview').click(); // CHANGE
-    await until(() => !panel.isConnected || panel.textContent.includes('Save failed:')); assert.ok(!panel.isConnected, panel.textContent); // CHANGE
-    assert.equal((await pending).action, 'preview'); assert.equal(h.model.getChildCount(h.garden), before); // CHANGE
-    assert.equal((await h.w.USL.scheduler.forGarden(h.garden).resolveAllocationDefaultStatus(h.draft)).complete, true); // CHANGE
-    assert.equal(h.api.messages(h.garden).decisions.at(-1).actor, 'editor'); // CHANGE
-    const pin = h.api.read(h.garden).current; // CHANGE
-    h.user.id = 'owner';
-    await h.api.saveDefaults(h.garden, async scope => { // CHANGE
-        const { dbId } = await scope.bridge.open('', { readOnly: false });
-        try { await scope.bridge.exec(dbId, 'DELETE FROM PlantTaskTemplates WHERE plant_id = ? AND method_id = ?', [h.plantId, 'direct_sow.field']); }
-        finally { await scope.bridge.close(dbId); }
-    });
-    const latest = h.w.USL.scheduler.forGarden(h.garden);
-    const missing = await latest.resolveAllocationDefaultStatus(h.draft);
-    assert.ok(missing.missing.includes('tasks'));
-    const pinned = h.w.USL.scheduler.forGarden(h.api.consumerCell(h.garden, pin));
-    assert.ok((await pinned.resolveAllocationDefaultStatus(h.draft)).complete);
-    h.user.id = 'editor';
-    const restore = h.w.USL.scheduler.forGarden(h.garden).openAllocationScheduleDialog(h.ui, h.draft, { previewOnly: true, defaultStatus: missing, requiredDefaults: missing.missing, focusMissingDefault: 'tasks' }); // CHANGE
-    await until(() => h.dialogs.length);
-    const restoredPanel = h.dialogs.at(-1).panel;
-    [...restoredPanel.querySelectorAll('button')].find(button => button.textContent === 'Save defaults & preview').click();
-    await until(() => !restoredPanel.isConnected || restoredPanel.textContent.includes('Save failed:'));
-    assert.ok(!restoredPanel.isConnected, restoredPanel.textContent);
-    assert.equal((await restore).action, 'preview');
+test('an editor can assign a missing named default while pinned contexts retain prior assignments', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), recipe = await h.library.save(h.garden, h.recipe, 'null'), beforeCells = Object.keys(h.model.cells).sort(); // CHANGE
+    const context = { plantId: recipe.plantId, varietyId: null, methodId: recipe.methodIds[0], growthStageKey: 'mature' }; // CHANGE
+    h.user.id = 'editor'; await h.library.setDefault(h.garden, context, recipe.id); // CHANGE
+    assert.equal(h.library.resolveDefault(h.garden, context).recipe.id, recipe.id); assert.equal(h.api.messages(h.garden).decisions.at(-1).actor, 'editor'); // CHANGE
+    const pin = h.api.read(h.garden).current; h.user.id = 'owner'; await h.library.clearDefault(h.garden, context); // CHANGE
+    assert.equal(h.library.resolveDefault(h.garden, context).recipe, null); // CHANGE
+    const pinned = h.w.USL.scheduler.forGarden(h.api.consumerCell(h.garden, pin)); assert.equal(pinned.recipeLibrary.resolveDefault(h.garden, context).recipe.id, recipe.id); // CHANGE
+    h.user.id = 'editor'; await h.library.setDefault(h.garden, context, recipe.id); // CHANGE
+    await assert.rejects(h.library.clearDefault(h.garden, context), /replace an existing default/); // CHANGE
+    assert.deepEqual(Object.keys(h.model.cells).sort(), beforeCells); // CHANGE
 }); // CHANGE
 
 test('failed allocation default saves publish nothing and retry as one action', async t => { // CHANGE
     const h = await allocationSetupFixture(t, { missingMethod: true, missingGrowth: true }), request = h.w.trellisReferenceDatabase.request, writes = []; let fail = true; // CHANGE
     h.w.trellisReferenceDatabase.request = async (method, payload) => { // CHANGE
-        if (method === 'exec') { writes.push(payload.sql); if (fail && /INSERT INTO PlantTaskTemplates/.test(payload.sql)) throw new Error('Injected task storage failure'); } // CHANGE
+        if (method === 'exec') { writes.push(payload.sql); if (fail && /UPDATE PlantGrowthStages|INSERT INTO PlantGrowthStages/.test(payload.sql)) throw new Error('Injected stage storage failure'); } // CHANGE
         return request(method, payload); // CHANGE
     }; // CHANGE
-    h.button('Save defaults & preview').click(); await until(() => h.panel.textContent.includes('Injected task storage failure') && !h.button('Save defaults & preview').disabled); // CHANGE
+    h.button('Save defaults & preview').click(); await until(() => h.panel.textContent.includes('Injected stage storage failure') && !h.button('Save defaults & preview').disabled); // CHANGE
     assert.equal(h.panel.querySelector('[data-allocation-reference-review]'), null); assert.equal(h.api.getDraft(h.garden), undefined); // CHANGE
     assert.ok((await h.scheduler.resolveAllocationDefaultStatus(h.draft)).missing.includes('method')); // CHANGE
     const methodWrites = writes.filter(sql => /UPDATE Plants/.test(sql)).length; assert.equal(methodWrites, 1); // CHANGE
@@ -455,9 +528,8 @@ test('cancelling first setup leaves the garden geometry and pending initializati
     assert.equal(target.geometry, before); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); // CHANGE
 }); // CHANGE
 
-for (const legacy of [false, true]) test(`editing ${legacy ? 'legacy' : 'initialized'} settings preserves exact geometry when units change`, async t => { // CHANGE
+test('editing initialized settings preserves exact geometry when units change', async t => { // CHANGE
     const h = fixture(t), target = h.garden('existing-size'); await h.initialize(target); // CHANGE
-    if (legacy) { const value = target.value.cloneNode(true); value.removeAttribute('trellis_reference_pending'); h.model.setValue(target, value); } // CHANGE
     const geometry = target.geometry.clone(); geometry.width = 713.123456789; geometry.height = 823.987654321; h.model.setGeometry(target, geometry); // CHANGE
     h.graph.setSelectionCell(target); h.graph.__plantTilerRefreshGardenModuleOverlay(); // CHANGE
     await until(() => [...h.w.document.querySelectorAll('button')].some(button => button.textContent === 'Edit Garden Settings')); // CHANGE
@@ -641,3 +713,50 @@ test('real task series planning changes use one undoable model edit and leave sc
     h.undoManager.undo(); assert.equal(source.getAttribute('task_template_json'), before); assert.ok(tasks.every(task => task.getAttribute('task_type_id') === 'direct_sowing')); // NEW
     h.undoManager.redo(); assert.ok(tasks.every(task => task.getAttribute('task_type_id') === 'pruning')); // NEW
 }); // NEW
+
+
+test('named recipe defaults resolve by method, stage and variety without changing planting snapshots', async t => { // CHANGE
+    const h = await recipeManagementFixture(t), library = h.library, context = { plantId: h.recipe.plantId, varietyId: null, methodId: h.recipe.methodIds[0], growthStageKey: 'mature' }; // CHANGE
+    const standard = await library.save(h.garden, h.recipe, 'null'), heavy = await library.save(h.garden, { ...h.recipe, name: 'Heavy feeder care' }, 'null'); // CHANGE
+    const options = await library.options(h.garden, context.plantId), varietyId = Number(options.varieties[0].value); // CHANGE
+    assert.equal(library.resolveDefault(h.garden, context).recipe, null); // CHANGE
+    await library.setDefault(h.garden, context, standard.id); // CHANGE
+    assert.equal(library.resolveDefault(h.garden, { ...context, varietyId }).inherited, true); // CHANGE
+    await library.setDefault(h.garden, { ...context, varietyId }, heavy.id); // CHANGE
+    assert.equal(library.resolveDefault(h.garden, { ...context, varietyId }).recipe.id, heavy.id); // CHANGE
+    await assert.rejects(library.remove(h.garden, heavy.id, JSON.stringify(heavy)), /Clear or reassign/); // CHANGE
+    await library.clearDefault(h.garden, { ...context, varietyId }); // CHANGE
+    assert.equal(library.resolveDefault(h.garden, { ...context, varietyId }).recipe.id, standard.id); // CHANGE
+    const planting = h.graph.insertVertex(h.garden, 'snapshot', '', 0, 0, 20, 20, ''); h.attrs(planting, { task_template_json: JSON.stringify(heavy.template), task_recipe_source_json: JSON.stringify(library.captureSource(h.garden, heavy)) }); // CHANGE
+    const snapshot = planting.value.outerHTML; await library.setDefault(h.garden, context, heavy.id); assert.equal(planting.value.outerHTML, snapshot); // CHANGE
+    const pin = h.api.read(h.garden).current; await assert.rejects(library.setDefault(h.garden, context, standard.id, 'null'), /changed while/); assert.equal(h.api.read(h.garden).current, pin); // CHANGE
+    const closed = library.open(h.ui, h.garden, { recipeId: heavy.id, context }); await until(() => h.dialogs.at(-1)?.panel.querySelector('[aria-label="Default recipe assignments"]')); // CHANGE
+    const panel = h.dialogs.at(-1).panel; assert.equal(panel.querySelector('[aria-label="Recipe name"]').value, heavy.name); assert.match(panel.textContent, /Clear default/); // CHANGE
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Clear default').click(); await until(() => library.resolveDefault(h.garden, context).recipe === null); // CHANGE
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); await closed; // CHANGE
+}); // CHANGE
+
+test('scheduler contextual recipe actions save immediately, guard navigation and open the selected editor', async t => { // CHANGE
+    const h = await allocationSetupFixture(t, { variety: true }), library = h.w.USL.scheduler.recipeLibrary; h.load('plugins/garden_planner_plugins/Garden_Task_Recipes.js'); h.w.confirm = () => true; // CHANGE
+    const recipe = { name: 'Selected care', plantId: h.plantId, plantName: h.draft.plantResolution.plant.plant_name, methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: h.draft.lifecycle.taskTemplate }; // CHANGE
+    const saved = await library.save(h.garden, recipe, 'null'); // CHANGE
+    h.button('Tasks').click(); h.panel.querySelector('[aria-label="Task recipe"]').click(); // CHANGE
+    await until(() => [...h.panel.querySelectorAll('input[name="trellis-task-recipe"]')].some(input => input.closest('label').textContent.includes(saved.name))); // CHANGE
+    const choose = name => { const input = [...h.panel.querySelectorAll('input[name="trellis-task-recipe"]')].find(input => input.closest('label').textContent.includes(name)); input.checked = true; input.dispatchEvent(new h.w.Event('change')); }; // CHANGE
+    assert.doesNotMatch(h.panel.querySelector('[aria-label="Task recipe"]').textContent, /Selected care/); // CHANGE: one saved recipe is not an implicit default.
+    choose(saved.name); await until(() => h.button('Edit recipe…') && !h.button('Edit recipe…').hidden); // CHANGE
+    assert.equal(h.button('Update recipe'), undefined); assert.equal(h.button('Save as new recipe'), undefined); // CHANGE
+    h.button('Delete').click(); await until(() => h.button('Update recipe')); // CHANGE
+    choose('Built-in method'); await until(() => !h.panel.querySelector('[aria-label="Unsaved task changes"]').hidden); // CHANGE
+    h.button('Cancel').click(); assert.ok(h.button('Update recipe')); // CHANGE: navigation prompt is earlier in DOM than the planting footer.
+    h.button('Update recipe').click(); await until(() => library.read(h.garden).find(item => item.id === saved.id).template.rules.length === saved.template.rules.length - 1); // CHANGE
+    await until(() => !h.button('Update recipe')); assert.ok(h.panel.isConnected); // CHANGE
+    h.button('Set as default recipe').click(); await until(() => h.panel.querySelector('[aria-label="Default recipe scope"]')); // CHANGE
+    const scope = h.panel.querySelector('[aria-label="Default recipe scope"]'); assert.equal(scope.querySelectorAll('button').length, 2); scope.querySelector('button').click(); // CHANGE
+    await until(() => library.listDefaultAssignments(h.garden).length === 1); assert.equal(library.listDefaultAssignments(h.garden)[0].varietyId, h.selectedVariety.variety_id); // CHANGE
+    await until(() => !h.button('Edit recipe…').disabled); h.button('Edit recipe…').click(); // CHANGE
+    await until(() => h.dialogs.at(-1)?.panel.classList.contains('trellis-task-recipes') && h.dialogs.at(-1).panel.querySelector('[aria-label="Recipe name"]')); // CHANGE
+    const editor = h.dialogs.at(-1).panel; assert.equal(editor.querySelector('[aria-label="Recipe name"]').value, saved.name); // CHANGE
+    [...editor.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); await until(() => !editor.isConnected); // CHANGE
+    h.button('Cancel').click(); assert.equal((await h.pending).action, 'cancel'); assert.equal(library.listDefaultAssignments(h.garden).length, 1); // CHANGE
+}); // CHANGE

@@ -24,8 +24,9 @@ const SCHEDULER_CORE_PATHS = [
 
 function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration can supply reference-data fixtures.
     const dom = new JSDOM('<!doctype html><html><body></body></html>');
+    const hostGraph = options.graph || {}; // CHANGE
     const context = vm.createContext({
-        console,
+        console, crypto: require('node:crypto').webcrypto, // CHANGE
         Date,
         Math,
         Promise,
@@ -35,7 +36,7 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, // CHANGE
         mxUtils: { button(label, callback) { const button = dom.window.document.createElement('button'); button.textContent = label; button.addEventListener('click', callback); return button; } }, // CHANGE: exercise the actual scheduler UI.
         window: {
-            __TRELLIS_PLANTING_SCHEDULER_TEST__: true,
+            __TRELLIS_PLANTING_SCHEDULER_TEST__: true, crypto: require('node:crypto').webcrypto, // CHANGE
             document: dom.window.document,
             dispatchEvent: dom.window.dispatchEvent.bind(dom.window), // CHANGE: reusable stage saves notify active planners.
             addEventListener: dom.window.addEventListener.bind(dom.window), removeEventListener: dom.window.removeEventListener.bind(dom.window), // CHANGE
@@ -44,12 +45,13 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         },
         Draw: {
             loadPlugin(register) {
-                register({ editor: { graph: options.graph || {} } }); // CHANGE: exercise read-only growth context against an explicit graph fixture.
+                register({ editor: { graph: hostGraph } }); // CHANGE: exercise read-only growth context against an explicit graph fixture.
             }
         },
         ...options.globals // CHANGE: real mxGraph save integration supplies the production change/geometry constructors.
     });
 
+    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
     for (const corePath of SCHEDULER_CORE_PATHS) {
         vm.runInContext(fs.readFileSync(corePath, 'utf8'), context, {
             filename: corePath
@@ -60,9 +62,13 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         filename: SCHEDULER_PATH
     });
 
-    const hooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__;
+    const rootHooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__; // CHANGE
+    const C = context.window.TrellisReferenceCore; const store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
+    const projection = { store, manifestId: store.current, bridge: new Proxy({}, { get: (_target, key) => context.window.dbBridge?.[key] }), filterRows: (_table, rows) => rows, ...options.referenceScope }; // CHANGE: SQL model fixtures explicitly supply a captured view.
+    const hooks = rootHooks.forReferenceScope(projection); // CHANGE
     if (!hooks) throw new Error('Garden scheduler test hooks were not installed.');
-    hooks.__testWindow = context.window;
+    context.window.USL.scheduler = { ...context.window.USL.scheduler, ...hooks.schedulerApi }; // CHANGE: public calls share the captured view while retaining registered calculation cores.
+    hooks.__testWindow = context.window; hooks.__testGraph = hostGraph; hooks.__referenceScope = projection; // CHANGE
     return hooks;
 }
 

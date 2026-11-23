@@ -98,6 +98,7 @@
             root.classList.add('trellis-surfaces'); root.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
             root.style.cssText = 'box-sizing:border-box;padding:16px;font:13px Arial,sans-serif;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow:hidden;overflow-wrap:anywhere;'; // CHANGE: long names wrap and the footer remains accessible.
             const heading = document.createElement('h2'); heading.textContent = 'Guide — ' + (attr(card, 'title') || 'Task'); heading.style.margin = '0'; root.appendChild(heading);
+            window.TrellisQuickstartCatalog?.bindSurface(root, 'task-guide', { objectId: card.id }, heading); // NEW
             const crop = document.createElement('div'); crop.textContent = [attr(card, 'plant_name'), attr(card, 'variety_name'), attr(card, 'scheduler_method_id') || attr(card, 'method')].filter(Boolean).join(' · '); root.appendChild(crop);
             const label = document.createElement('label'); label.textContent = 'Task instructions — changes save automatically'; root.appendChild(label);
             const textarea = document.createElement('textarea'); textarea.rows = 10; textarea.setAttribute('aria-label', 'Task instructions'); textarea.style.cssText = 'box-sizing:border-box;width:100%;min-height:160px;resize:vertical;font:13px/1.5 Arial,sans-serif;'; label.appendChild(textarea);
@@ -109,6 +110,7 @@
             const recipeNotice = document.createElement('div'); recipeNotice.setAttribute('role', 'status'); root.appendChild(recipeNotice); // CHANGE: disabled recipe actions have a visible explanation.
             const actions = document.createElement('div'); actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;'; root.appendChild(actions);
             const recipePanel = document.createElement('div'); recipePanel.style.display = 'none'; root.appendChild(recipePanel);
+            window.TrellisQuickstartCatalog?.bindControls({ 'guide-editor': textarea, 'guide-status': [status, provenanceNode], 'guide-recipes': actions }); // NEW: semantic guide targets retain native behavior.
             recipePanel.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
             let context = null, inherited = attr(card, 'task_instructions'), disposed = false, discardUnsaved = false, requestId = 0, editingStarted = false, writing = false;
             if (inherited == null) inherited = attr(card, 'notes') || '';

@@ -156,7 +156,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
             const orphan = await optional(decisionFile(next.sequence + 1)); // NEW
             if (orphan) { next = apply(orphan, next); await recordReceipt(orphan); await publishHead({ ...incoming, sequence: next.sequence, hash: next.hash }); } else head = incoming; // NEW
         } else head = incoming; // NEW
-        await remember(next); current = next; return structuredClone(next); // NEW
+        await remember(next); current = next; return { ...structuredClone(next), epoch, ancestry: structuredClone(canvas.coordinatorAncestry || []) }; // CHANGE: expose the already verified position to internal access-notice observers.
     } // NEW
     async function initialize(genesis, evidence = []) { // NEW
         requireCapability(); if (genesis.payload.communityId !== communityId || communityHash(genesis) !== genesisHash) throw new Error('Invalid community initialization authority.'); // CHANGE

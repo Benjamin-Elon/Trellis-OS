@@ -289,7 +289,7 @@
             if (options.joinRequest || root.trellisGardenLibrary?.prepareOpen) { // CHANGE
                 const prepared = await operation.wait(options.joinRequest ? root.trellisGardenJoin.prepareOpen(options.joinRequest) : root.trellisGardenLibrary.prepareOpen({ path: filename, requestId: operation.requestId, ...(operation.diagramId ? { diagramId: operation.diagramId } : {}) })); // CHANGE
                 validateReplacement(ui, snapshot); // CHANGE
-                if (prepared?.code === 'PROJECT_ACCESS_REMOVED') { removeProjectAccess(ui, ui.__trellisGardenHome, prepared.diagramId); return false; } // NEW
+                if (prepared?.code === 'PROJECT_ACCESS_REMOVED') { const state = ui.__trellisGardenHome; if (state) mergeAccessNotices(state.projectSnapshot, prepared.accessNotices); removeProjectAccess(ui, state, prepared.diagramId); return false; } // CHANGE
                 if (prepared?.ok === false) throw new Error(prepared.reason || 'This garden project is unavailable.'); // NEW
                 operation.diagramId ||= prepared?.diagramId; // NEW
                 if (prepared?.path) filename = prepared.path; // CHANGE
@@ -589,7 +589,7 @@
     function installProjectPopovers(panel) { // NEW
         const selector = 'details[data-project-popover][open]'; // NEW
         function close(popover) { popover.open = false; popover.__trellisDismiss?.(); } // CHANGE: clear account drafts synchronously, before the native toggle event.
-        function outside(event) { for (const popover of panel.querySelectorAll(selector)) if (!popover.contains(event.target)) close(popover); } // CHANGE
+        function outside(event) { for (const popover of panel.querySelectorAll(selector)) if (!popover.contains(event.target) && !root.Trellis?.quickstart?.getCompanion?.(popover)?.contains(event.target)) close(popover); } // CHANGE: a private account form stays mounted while its companion is used.
         function escape(event) { // NEW
             if (event.key !== 'Escape' || !panel.contains(document.activeElement)) return; // NEW
             const opened = [...panel.querySelectorAll(selector)].at(-1); // NEW
@@ -601,6 +601,7 @@
     } // NEW
     /** Only portable-identity tokens can establish distinct people across gardens. */ // NEW
     function peopleText(projects, aggregate = false, includeOnline = true) { // NEW
+        projects = projects.filter(project => !project.accessNotice); // NEW: retained removals contribute no current membership or presence.
         const keys = new Set(), onlineKeys = new Set(); let membersComplete = true, presenceComplete = true; // NEW
         for (const project of projects) { // NEW
             for (const key of project.people?.memberKeys || []) keys.add(key); for (const key of project.people?.onlineMemberKeys || []) onlineKeys.add(key); // NEW
@@ -615,11 +616,13 @@
     } // NEW
     /** Totals cover all visible gardens; presence explicitly covers accessible gardens only. */ // NEW
     function communityPeopleText(gardens) { // NEW
+        gardens = gardens.filter(garden => !garden.accessNotice && !garden.project?.accessNotice); // NEW
         const projects = gardens.map(garden => garden.project || garden), accessible = gardens.filter(garden => garden.joined).map(garden => garden.project || garden); // NEW
         return peopleText(projects, true, false) + (accessible.length ? ' · ' + peopleText(accessible, true).split(' / ')[0] + ' in accessible gardens' : ''); // NEW
     } // NEW
     function entityCount(shown, total, noun) { return (shown === total ? shown : shown + ' of ' + total) + ' ' + (shown === total && total === 1 ? { projects: 'project', communities: 'community' }[noun] || noun : noun); } // CHANGE
-    function sectionCount(state, kind, shown, total, noun, projects) { state.projectSectionCounts[kind].textContent = entityCount(shown, total, noun) + (projects ? ' · ' + (kind === 'communities' ? communityPeopleText(projects) : peopleText(projects, true)) : ''); } // CHANGE
+    function sectionCount(state, kind, shown, total, noun, projects) { state.projectSectionCounts[kind].textContent = entityCount(shown, total, noun) + (projects ? ' · ' + (kind === 'communities' ? communityPeopleText(projects) : peopleText(projects, true)) + removedCount(projects) : ''); } // CHANGE
+    function removedCount(rows) { const count = rows.filter(row => row.accessNotice || row.project?.accessNotice).length; return count ? ' · ' + count + ' access removed' : ''; } // NEW
     function matchesRadius(state, project) { // NEW
         if (!state.referenceCity || state.maxDistanceKm == null) return true; // NEW
         if (!Number.isFinite(project.distanceKm)) { state.unknownDistanceIds.add(project.diagramId || project.path); return false; } // NEW
@@ -754,10 +757,10 @@
         async function finishRequest(request, valid, pin = '', displayName) { // CHANGE
             const login = projectLoginKey(state.session), sameLogin = () => login === projectLoginKey(state.session); // NEW
             const samePath = String(ui.getCurrentFile()?.fileObject?.path || '').replace(/\\/g, '/').toLowerCase() === String(request.path).replace(/\\/g, '/').toLowerCase(); // NEW
-            const quickstart = ui.editor?.graph?.__trellisQuickstart, handoff = quickstart?.beginProjectJoin?.(request.path, request.id); // NEW
+            const quickstart = ui.editor?.graph?.__trellisQuickstart, handoff = quickstart?.beginProjectJoin?.(request.path, request.id, request.state !== 'complete'); // CHANGE: only a fresh native join introduces first-visit management access.
             try { // CHANGE
-                if (!samePath && !await openPath(ui, request.path, { isActive: valid, joinRequest: { ...auth(), id: request.id } })) { quickstart?.endProjectJoin?.(handoff, false); return; } // CHANGE
-            } catch (error) { quickstart?.endProjectJoin?.(handoff, false); throw error; } // NEW
+                if (!samePath && !await openPath(ui, request.path, { isActive: valid, joinRequest: { ...auth(), id: request.id } })) { quickstart?.endProjectJoin?.(handoff, false, request.id); return; } // CHANGE
+            } catch (error) { quickstart?.endProjectJoin?.(handoff, false, request.id); throw error; } // NEW
             const opened = ui.getCurrentFile(); if (!sameLogin()) return; // NEW
             showProjects(ui, { focus: 'join' }); const nextOwner = state.projectsRoot; // NEW
             const active = () => nextOwner?.isConnected && state.projectsRoot === nextOwner && sameLogin() && ui.getCurrentFile() === opened; // NEW
@@ -771,7 +774,7 @@
             if (!sharing?.finishIdentityJoin) { await sharing?.refresh?.(); if (!active()) return; await new Promise((resolve, reject) => opened.save(false, resolve, reject, null, null, () => reject(new Error('Saving was cancelled. Resume this invitation to finish.')))); if (!active()) return; } // CHANGE: older sharing builds retain the existing save fallback.
             await root.trellisGardenJoin.complete({ ...auth(), id: request.id }); if (!active()) return; // NEW
             ui.hideDialog(); // NEW: a successful explicit Open enters the linked project.
-            (ui.editor?.graph?.__trellisQuickstart || quickstart)?.endProjectJoin?.(handoff, true); // NEW
+            (ui.editor?.graph?.__trellisQuickstart || quickstart)?.endProjectJoin?.(handoff, true, request.id); // NEW
         } // NEW
         function drawRequest() { // NEW
             if (!alive() || !selected) return; const request = selected; details.replaceChildren(element('h4', request.label), element('p', progressLabel(request)), element('p', 'Invited email: ' + request.email)); // NEW
@@ -856,6 +859,7 @@
         activeTab.setAttribute('aria-pressed', 'true'); trashTab.setAttribute('aria-pressed', 'false'); navigation.append(activeTab, trashTab); header.append(navigation); state.trashTab = trashTab; state.searchControl = search.control; // CHANGE
         updateNavigation(); // CHANGE
         state.projectsRoot = panel; state.panel = identity; state.referenceHost = reference; state.projectsStatus = status; // NEW
+        root.TrellisQuickstartCatalog?.bindControls({ 'projects-list': search.control, 'projects-status': [reference, status], 'projects-actions': navigation }); // NEW: semantic guide targets retain native behavior.
         state.referenceKey = null; // NEW
         mountJoinGuide(ui, state, body, options); // NEW
         state.libraryProjects ||= []; state.localProjects ||= []; state.creationButtons = []; state.renderedRows = {}; state.projectRowNodes = new Map(); state.sectionLoads ||= {}; state.projectLoadHeaders = {}; // CHANGE
@@ -1142,7 +1146,7 @@
     /** Runtime snapshots stay window-local; only public display fields survive restarts. */ // CHANGE
     function projectLoginKey(session) { return session ? session.identityId + ':' + session.generation : ''; } // CHANGE
     function projectPathKey(filename) { const normalized = String(filename || '').replace(/\\/g, '/'); return /^[a-z]:/i.test(normalized) || /Win/i.test(root.navigator?.platform || '') ? normalized.toLowerCase() : normalized; } // CHANGE
-    const snapshotDefaults = () => ({ libraryProjects: [], localProjects: [], communities: [], communityRequests: [], trashedProjects: [], sectionLoads: {}, referenceCity: null, referenceData: null, localFolder: '', communityUnknownDistanceIds: [] }); // CHANGE
+    const snapshotDefaults = () => ({ accessNotices: [], libraryProjects: [], localProjects: [], communities: [], communityRequests: [], trashedProjects: [], sectionLoads: {}, referenceCity: null, referenceData: null, localFolder: '', communityUnknownDistanceIds: [] }); // CHANGE
     /** Keep standalone copies distinct from managed records even when they share a diagram ID. */ // NEW
     function projectRefreshKey(project) { // NEW
         return project.source === 'local' ? 'local:' + projectPathKey(project.path) : 'project:' + (project.diagramId || projectPathKey(project.path)); // NEW
@@ -1187,6 +1191,7 @@
         if (!state.projectsRoot?.isConnected) return; // NEW
         for (const task of state.projectSnapshot.reads?.values() || []) { const request = task.rowRefreshRequest; if (request?.phase === 'pending') beginRowRefresh(state.projectSnapshot, request.source, request.options, request); } // NEW: rows discovered by another source inherit the matching unfinished read.
         for (const indicator of state.projectsRoot.querySelectorAll('[data-project-refresh]')) { // NEW
+            if (indicator.dataset.projectRefreshState === 'access-removed') continue; // NEW
             const refresh = state.projectSnapshot.rowRefresh?.get(indicator.dataset.projectRefresh), status = refresh?.state === 'checking' && refresh.request?.phase === 'failed' ? 'last-known' : refresh?.state || 'last-known'; // NEW
             if (indicator.dataset.projectRefreshState === status) continue; // NEW
             indicator.dataset.projectRefreshState = status; indicator.querySelector('.trellis-project-refresh-label').textContent = { checking: 'Checking…', 'last-known': 'Last-known', updated: 'Updated' }[status]; // NEW
@@ -1206,6 +1211,38 @@
         const userCount = value.people?.userCount ?? value.userCount; result.people = { userCount: Number.isFinite(userCount) ? userCount : null, onlineCount: null, memberKeys: [], onlineMemberKeys: [], membershipComplete: false, presenceComplete: false }; // NEW
         return result; // CHANGE: runtime row refresh status is deliberately excluded from persistence.
     } // NEW
+    /** Safe display-only notice DTOs survive restart; private intent and loss evidence stay in main. */ // NEW
+    function cachedAccessNotice(value) { // NEW
+        if (!value || !['garden', 'community'].includes(value.entityType) || typeof value.entityId !== 'string' || typeof value.lossId !== 'string' || typeof value.display?.name !== 'string') throw new Error('Invalid access notice.'); // NEW
+        const garden = cachedGarden({ ...value.display, diagramId: value.entityId }), display = {}; // NEW
+        for (const key of ['name', 'description', 'classification', 'distanceKm', 'moduleCities', 'gardenModuleCount', 'locationsComplete']) if (garden[key] !== undefined) display[key] = garden[key]; // NEW
+        for (const key of ['communityId', 'communityName']) if (typeof value.display[key] === 'string') display[key] = value.display[key]; // NEW
+        if (Array.isArray(value.display.gardenIds)) display.gardenIds = value.display.gardenIds.filter(id => typeof id === 'string'); // NEW
+        return { entityType: value.entityType, entityId: value.entityId, lossId: value.lossId, cycle: Number.isSafeInteger(value.cycle) ? value.cycle : 1, display, dismissed: value.dismissed === true, restored: value.restored === true, inactive: value.inactive === true, deviceOnly: value.deviceOnly === true, canRequest: value.canRequest === true, ...(typeof value.requestCommunityId === 'string' || value.requestCommunityId === null ? { requestCommunityId: value.requestCommunityId } : {}), request: value.request && typeof value.request.id === 'string' && ['queued', 'pending', 'waiting', 'approved', 'denied', 'unavailable'].includes(value.request.status) ? { id: value.request.id, status: value.request.status } : null }; // NEW
+    } // NEW
+    /** Causal cycles and monotone terminal states prevent late reads from resurrecting removed controls. */ // NEW
+    function mergeAccessNotices(cache, incoming) { // NEW
+        const notices = new Map(cache.accessNotices.map(n => [n.entityType + ':' + n.entityId + ':' + n.deviceOnly, n])); // NEW
+        for (const raw of incoming || []) { // NEW
+            const next = cachedAccessNotice(raw), key = next.entityType + ':' + next.entityId + ':' + next.deviceOnly, previous = notices.get(key); // NEW
+            if (previous && previous.cycle > next.cycle) continue; // NEW
+            if (previous?.lossId === next.lossId) { // NEW
+                const order = ['queued', 'pending', 'waiting', 'approved', 'denied', 'unavailable']; // NEW
+                next.dismissed ||= previous.dismissed; next.restored ||= previous.restored; next.inactive ||= previous.inactive; // CHANGE
+                if (previous.request && (!next.request || order.indexOf(previous.request.status) > order.indexOf(next.request.status))) next.request = previous.request; // NEW
+                if (!Object.hasOwn(raw, 'requestCommunityId')) { next.canRequest = previous.canRequest; next.requestCommunityId = previous.requestCommunityId; } // NEW
+                if (!next.display.communityId && previous.display.communityId) next.display = { ...previous.display, ...next.display }; // NEW
+            } // NEW
+            notices.set(key, next); // NEW
+        } // NEW
+        cache.accessNotices = [...notices.values()]; // NEW
+        for (const notice of cache.accessNotices) if (notice.entityType === 'garden' && notice.restored && !cache.accessNotices.some(other => other.entityType === 'garden' && other.entityId === notice.entityId && !other.restored && !other.inactive)) cache.accessRemoved?.delete(notice.entityId); // NEW: verified restoration releases the old opening/discovery fence before community rows merge.
+    } // NEW
+    /** A response naming an older loss cannot close, delete, or regroup a subsequently restored row. */ // NEW
+    function staleAccessRemoval(cache, response, entityId, entityType = 'garden') { // NEW
+        const removals = (response?.accessNotices || []).filter(n => n.entityType === entityType && n.entityId === entityId && !n.restored && !n.inactive); // NEW
+        return removals.length > 0 && removals.every(n => !cache.accessNotices.some(current => current.lossId === n.lossId && !current.restored && !current.inactive)); // NEW
+    } // NEW
     /** Read a replaceable display snapshot, never a source of opening or write authority. */ // NEW
     function restoreProjectSnapshot(scope) { // NEW
         const cache = { ...snapshotDefaults(), reads: new Map() }; // NEW
@@ -1218,7 +1255,8 @@
                 return { id: community.id, name: community.name, description: typeof community.description === 'string' ? community.description : '', gardens: community.gardens.map(cachedGarden) }; // NEW
             }); // NEW
             if (scope === 'signed-out' && (libraryProjects.length || communities.length)) return cache; // NEW
-            Object.assign(cache, { libraryProjects, localProjects, communities, localFolder: typeof saved.localFolder === 'string' ? saved.localFolder : '' }); // NEW
+            const accessNotices = scope === 'signed-out' ? [] : (saved.accessNotices || []).map(cachedAccessNotice); // NEW
+            Object.assign(cache, { accessNotices, libraryProjects, localProjects, communities, localFolder: typeof saved.localFolder === 'string' ? saved.localFolder : '' }); // CHANGE
             for (const kind of ['communities', 'shared', 'private']) cache.sectionLoads[kind] = { lastKnown: true, ...(Number.isFinite(saved.updatedAt?.[kind]) ? { updatedAt: saved.updatedAt[kind] } : {}) }; // NEW: local-action rows can be cached before the first full listing succeeds.
         } catch (_) { /* NEW: missing, corrupt, obsolete or unavailable storage follows ordinary loading. */ } // NEW
         return cache; // NEW
@@ -1228,7 +1266,7 @@
         const cache = state.projectSnapshot, scope = state.projectSnapshotKey; // NEW
         if (state.projectSnapshots.get(scope) !== cache) return; // NEW
         try { // NEW
-            const saved = { version: 1, scope, libraryProjects: scope === 'signed-out' ? [] : cache.libraryProjects.map(cachedGarden), localProjects: cache.localProjects.map(cachedGarden), localFolder: cache.localFolder, communities: scope === 'signed-out' ? [] : cache.communities.map(community => ({ id: community.id, name: community.name, description: community.description, gardens: community.gardens.map(cachedGarden) })), updatedAt: {} }; // NEW
+            const saved = { version: 1, scope, accessNotices: scope === 'signed-out' ? [] : cache.accessNotices.map(cachedAccessNotice), libraryProjects: scope === 'signed-out' ? [] : cache.libraryProjects.map(cachedGarden), localProjects: cache.localProjects.map(cachedGarden), localFolder: cache.localFolder, communities: scope === 'signed-out' ? [] : cache.communities.map(community => ({ id: community.id, name: community.name, description: community.description, gardens: community.gardens.map(cachedGarden) })), updatedAt: {} }; // NEW
             for (const kind of ['communities', 'shared', 'private']) if (Number.isFinite(cache.sectionLoads[kind]?.updatedAt)) saved.updatedAt[kind] = cache.sectionLoads[kind].updatedAt; // NEW
             const raw = JSON.stringify(saved); if (raw.length <= PROJECT_CACHE_LIMIT && raw !== cache.persisted) { root.localStorage.setItem(PROJECT_CACHE_PREFIX + scope, raw); cache.persisted = raw; } // NEW
         } catch (_) { /* NEW: quota or storage failure never prevents browsing or opening. */ } // NEW
@@ -1299,7 +1337,7 @@
         const assigned = new Set(cache.communities.flatMap(community => community.gardens.map(garden => garden.diagramId))); // CHANGE
         const category = garden => assigned.has(garden.diagramId) ? 'communities' : garden.classification === 'shared' || garden.shared ? 'shared' : 'private'; // CHANGE
         const old = new Map(cache.libraryProjects.map(garden => [garden.diagramId || projectPathKey(garden.path), garden])), fresh = new Map(gardens.map(garden => [garden.diagramId || projectPathKey(garden.path), garden])), published = new Set(); // CHANGE
-        for (const [id, garden] of old) { if ((cache.rowVersions?.get(id) || 0) > revision) continue; const next = fresh.get(id); if (diagramId ? garden.diagramId === diagramId : section === 'all' || category(garden) === section || next && category(next) !== category(garden)) old.delete(id); } // CHANGE
+        for (const [id, garden] of old) { if ((cache.rowVersions?.get(id) || 0) > revision || staleAccessRemoval(cache, response, id)) continue; const next = fresh.get(id); if (diagramId ? garden.diagramId === diagramId : section === 'all' || category(garden) === section || next && category(next) !== category(garden)) old.delete(id); } // CHANGE
         for (const [id, garden] of fresh) { if ((cache.rowVersions?.get(id) || 0) > revision) continue; const previous = cache.libraryProjects.find(row => (row.diagramId || projectPathKey(row.path)) === id); if (diagramId ? garden.diagramId === diagramId : section === 'all' || category(garden) === section || !previous && category(garden) === 'communities' || previous && category(previous) !== category(garden)) { old.set(id, garden); published.add(garden.diagramId); cache.accessRemoved?.delete(garden.diagramId); acceptRowRefresh(cache, projectRefreshKey(garden), garden, response); } } // CHANGE
         cache.libraryProjects = [...old.values()]; cache.trashedProjects = cache.trashedProjects.filter(garden => !garden.diagramId || !published.has(garden.diagramId)); // CHANGE: an authoritative active row transfers out of cached Trash.
         settleRowRefresh(cache, response); // NEW: unrelated pending requests cannot leave an unpublished project labeled as checking.
@@ -1336,7 +1374,7 @@
         } // CHANGE
         const library = () => read('library:' + (options.diagramId || ''), async () => { // CHANGE
             const revision = cache.revision || 0, result = identityId ? await root.trellisGardenLibrary.list(options.diagramId ? { diagramId: options.diagramId } : undefined) : { gardens: [] }; // NEW
-            if (valid()) for (const diagramId of result.accessRemovedDiagramIds || []) removeProjectAccess(ui, state, diagramId, revision); return result; // NEW
+            if (valid()) { mergeAccessNotices(cache, result.accessNotices); for (const diagramId of result.accessRemovedDiagramIds || []) if (!staleAccessRemoval(cache, result, diagramId)) removeProjectAccess(ui, state, diagramId, revision); } return result; // CHANGE
         }, 'library'); // CHANGE
         const trash = () => read('trash', () => root.trellisGardenLibrary.listTrash?.() || { gardens: [] }); // CHANGE
         async function trashTransfers() { // CHANGE: distinguish restored managed gardens from purged records with targeted reads.
@@ -1348,7 +1386,7 @@
         async function editProject() { // CHANGE: publish a targeted local edit independently of an older section read.
             cache.revision = (cache.revision || 0) + 1; cache.rowVersions ||= new Map(); cache.rowVersions.set(options.diagramId, cache.revision); cache.edits ||= new Map(); // CHANGE
             const row = cache.libraryProjects.find(garden => garden.diagramId === options.diagramId), section = cache.communities.some(community => community.gardens.some(garden => garden.diagramId === options.diagramId)) ? 'communities' : row?.classification === 'shared' || row?.shared ? 'shared' : 'private', edit = { section, revision: cache.revision }; cache.edits.set(options.diagramId, edit); if (state.projectsRoot?.isConnected) updateLoadHeaders(state); // CHANGE
-            try { const result = await read('edit:' + options.diagramId + ':' + edit.revision, () => root.trellisGardenLibrary.list({ diagramId: options.diagramId }), 'library'); if (!valid() || cache.edits.get(options.diagramId) !== edit) return; for (const diagramId of result.accessRemovedDiagramIds || []) removeProjectAccess(ui, state, diagramId, edit.revision); if (result.errors?.length) throw new Error(result.errors.join(' · ')); publishProjectRows(cache, result.gardens, section, options.diagramId, edit.revision, result); } // CHANGE
+            try { const result = await read('edit:' + options.diagramId + ':' + edit.revision, () => root.trellisGardenLibrary.list({ diagramId: options.diagramId }), 'library'); if (!valid() || cache.edits.get(options.diagramId) !== edit) return; mergeAccessNotices(cache, result.accessNotices); for (const diagramId of result.accessRemovedDiagramIds || []) if (!staleAccessRemoval(cache, result, diagramId)) removeProjectAccess(ui, state, diagramId, edit.revision); if (result.errors?.length) throw new Error(result.errors.join(' · ')); publishProjectRows(cache, result.gardens, section, options.diagramId, edit.revision, result); } // CHANGE
             catch (error) { if (valid()) { cache.sectionLoads[section] ||= {}; cache.sectionLoads[section].error = error.message; } } // CHANGE
             finally { if (valid() && cache.edits.get(options.diagramId) === edit) { cache.edits.delete(options.diagramId); render(); } } // CHANGE
         } // CHANGE
@@ -1372,12 +1410,16 @@
                     if (result.errors?.length || local?.errors?.length || communityProjects?.errors?.length) throw new Error([...(result.errors || []), ...(local?.errors || []), ...(communityProjects?.errors || [])].join(' · ')); // CHANGE
                     if (kind === 'shared' || kind === 'private') { publishProjectRows(cache, result.gardens, options.reopen ? 'all' : kind, options.diagramId, revision, result); if (local) { cache.localProjects = local.gardens; cache.localFolder = local.folder || ''; const paths = new Set(local.gardens.map(garden => projectPathKey(garden.path))); cache.trashedProjects = cache.trashedProjects.filter(garden => garden.source !== 'local' || !paths.has(projectPathKey(garden.originalPath || garden.restorePath))); } } // CHANGE
                     else if (kind === 'communities') { // CHANGE
-                        const before = new Set(cache.communities.flatMap(community => community.gardens.map(garden => garden.diagramId))); cache.communities = result.communities.map(community => ({ ...community, gardens: community.gardens.map(garden => cache.accessRemoved?.has(garden.diagramId) ? { ...garden, joined: false, canAdminister: false } : garden) })); // CHANGE: stale community proofs cannot reinstate revoked access.
+                        mergeAccessNotices(cache, result.accessNotices); // NEW
+                        for (const notice of result.accessNotices || []) if (notice.entityType === 'garden' && !notice.restored && !notice.inactive && cache.accessNotices.some(n => n.lossId === notice.lossId && !n.restored && !n.inactive)) removeProjectAccess(ui, state, notice.entityId, revision); // NEW: verified directory loss also fences an opening before the garden replica catches up.
+                        const retainedGroups = cache.communities.filter(community => staleAccessRemoval(cache, result, community.id, 'community') && !result.communities.some(row => row.id === community.id)); // NEW
+                        const before = new Set(cache.communities.flatMap(community => community.gardens.map(garden => garden.diagramId))); cache.communities = result.communities.map(community => ({ ...community, gardens: community.gardens.map(garden => staleAccessRemoval(cache, result, garden.diagramId) ? { ...garden, joined: cache.libraryProjects.some(row => row.diagramId === garden.diagramId) } : cache.accessRemoved?.has(garden.diagramId) ? { ...garden, joined: false, canAdminister: false } : garden) })); // CHANGE: stale community proofs cannot reinstate revoked access.
+                        cache.communities.push(...retainedGroups); // NEW
                         for (const community of cache.communities) { acceptRowRefresh(cache, 'community:' + community.id, community, result); for (const garden of community.gardens) if (!garden.joined) acceptRowRefresh(cache, 'discovery:' + community.id + ':' + garden.diagramId, garden, result); } settleRowRefresh(cache, result); // NEW
                         const after = new Set(cache.communities.flatMap(community => community.gardens.map(garden => garden.diagramId))); // CHANGE
-                        if (communityProjects) { const affected = new Set([...before, ...after].filter(id => (cache.rowVersions?.get(id) || 0) <= revision)); cache.libraryProjects = [...cache.libraryProjects.filter(row => !affected.has(row.diagramId)), ...communityProjects.gardens.filter(row => affected.has(row.diagramId))]; for (const garden of communityProjects.gardens.filter(row => affected.has(row.diagramId))) acceptRowRefresh(cache, projectRefreshKey(garden), garden, communityProjects); settleRowRefresh(cache, communityProjects); } // CHANGE: publish transfers without refreshing unrelated metadata or overwriting newer local edits.
+                        if (communityProjects) { const affected = new Set([...before, ...after].filter(id => (cache.rowVersions?.get(id) || 0) <= revision && !staleAccessRemoval(cache, communityProjects, id))); cache.libraryProjects = [...cache.libraryProjects.filter(row => !affected.has(row.diagramId)), ...communityProjects.gardens.filter(row => affected.has(row.diagramId))]; for (const garden of communityProjects.gardens.filter(row => affected.has(row.diagramId))) acceptRowRefresh(cache, projectRefreshKey(garden), garden, communityProjects); settleRowRefresh(cache, communityProjects); } // CHANGE: publish transfers without refreshing unrelated metadata or overwriting newer local edits.
                         for (const community of cache.communities) for (const garden of community.gardens) if (garden.joined && (cache.rowVersions?.get(garden.diagramId) || 0) <= revision) { const { name, people, distanceKm, moduleCities, gardenModuleCount, locationsComplete } = garden; cache.libraryProjects = cache.libraryProjects.map(row => row.diagramId === garden.diagramId ? { ...row, name, people, distanceKm, moduleCities, gardenModuleCount, locationsComplete } : row); } // CHANGE: community proof fields do not become project membership or action state.
-                    } else if (kind === 'requests') cache.communityRequests = result.requests; else { // CHANGE
+                    } else if (kind === 'requests') { cache.communityRequests = result.requests; for (const notice of cache.accessNotices) { const request = result.requests.find(r => r.id === notice.request?.id); if (request) mergeAccessNotices(cache, [{ ...notice, request: { id: request.id, status: request.status } }]); } } else { // CHANGE
                         cache.trashedProjects = result.gardens; const ids = new Set(result.gardens.map(garden => garden.diagramId).filter(Boolean)), paths = new Set(result.gardens.map(garden => projectPathKey(garden.originalPath || garden.restorePath || garden.path)).filter(Boolean)); // CHANGE
                         cache.libraryProjects = cache.libraryProjects.filter(garden => !ids.has(garden.diagramId)); cache.localProjects = cache.localProjects.filter(garden => !ids.has(garden.diagramId) && !paths.has(projectPathKey(garden.path))); cache.communities = cache.communities.map(community => ({ ...community, gardens: community.gardens.filter(garden => !ids.has(garden.diagramId)) })).filter(community => community.gardens.length); // CHANGE
                         for (const response of result.restored) for (const garden of response.gardens) publishProjectRows(cache, [garden], 'trash', garden.diagramId, revision, response); // CHANGE
@@ -1394,6 +1436,35 @@
     } // CHANGE
     function distanceBand(distance) { return !Number.isFinite(distance) ? 4 : distance < 25 ? 0 : distance < 100 ? 1 : distance < 500 ? 2 : 3; } // CHANGE: retain the existing exported utility for compatibility.
     /** Render only changed sections, preserving row identity during unrelated source completions. */ // CHANGE
+    /** Compose retained public rows without adding them to the accessible arrays or discovery results. */ // NEW
+    function projectPresentation(state) { // NEW
+        const notices = state.accessNotices.filter(n => !n.restored && !n.inactive), identityLosses = new Set(notices.filter(n => n.entityType === 'garden' && !n.deviceOnly).map(n => n.entityId)); // CHANGE
+        const gardens = notices.filter(n => n.entityType === 'garden' && (!n.deviceOnly || !identityLosses.has(n.entityId))), ids = new Set(gardens.map(n => n.entityId)); // NEW: a later identity-wide attestation supersedes a provisional device-only display.
+        const communities = state.communities.map(community => ({ ...community, gardens: community.gardens.filter(garden => !ids.has(garden.diagramId)) })); // NEW
+        const projects = [...state.libraryProjects, ...state.localProjects].filter(project => !ids.has(project.diagramId)); // NEW
+        const retired = new Set(state.trashedProjects.map(project => project.diagramId)); // NEW
+        for (const notice of state.accessNotices.filter(n => n.entityType === 'garden' && n.restored && !n.inactive).sort((a, b) => Number(a.deviceOnly) - Number(b.deviceOnly) || b.cycle - a.cycle)) { // NEW
+            if (ids.has(notice.entityId) || retired.has(notice.entityId) || projects.some(project => project.diagramId === notice.entityId)) continue; // NEW
+            const classification = notice.display.classification || 'shared'; // NEW
+            projects.push({ ...notice.display, diagramId: notice.entityId, classification, shared: classification === 'shared', source: 'library', available: false, metadataStale: true, reason: 'Access restored. Download the current garden before opening.' }); // NEW: presentation only; the opening bridge still verifies the current garden before reading it.
+        } // NEW
+        for (const notice of gardens.filter(n => !n.dismissed)) { // NEW
+            const original = state.communities.find(c => c.gardens.some(g => g.diagramId === notice.entityId)), communityId = notice.display.communityId || original?.id; // NEW
+            const project = { ...notice.display, diagramId: notice.entityId, source: 'library', accessNotice: notice, joined: true }; projects.push(project); // NEW
+            if (communityId) { // NEW
+                let community = communities.find(c => c.id === communityId); // NEW
+                if (!community) { community = { id: communityId, name: notice.display.communityName || original?.name || 'Garden community', description: '', gardens: [] }; communities.push(community); } // NEW
+                community.gardens.push(project); // NEW
+            } // NEW
+        } // NEW
+        for (const notice of notices.filter(n => n.entityType === 'community')) { // NEW
+            const index = communities.findIndex(c => c.id === notice.entityId), previous = index >= 0 ? communities[index] : null; // NEW
+            if (notice.dismissed) { if (index >= 0) communities.splice(index, 1); continue; } // NEW
+            const community = { ...notice.display, id: notice.entityId, accessNotice: notice, gardens: (previous?.gardens || []).filter(g => g.accessNotice) }; // NEW
+            if (index >= 0) communities[index] = community; else communities.push(community); // NEW
+        } // NEW
+        return { projects, communities }; // NEW
+    } // NEW
     function drawProjects(ui, state) { // CHANGE
         const panel = state.projectsRoot; if (!panel?.isConnected) return; // CHANGE
         const started = root.performance.now(), scroller = state.projectsBody, scroll = scroller.scrollTop, focused = document.activeElement?.getAttribute('data-project-focus'); // CHANGE
@@ -1401,8 +1472,9 @@
         const expanded = new Set([...panel.querySelectorAll('details[data-project-details][open]')].map(node => node.getAttribute('data-project-details'))); // CHANGE
         const pathKey = projectPathKey; // CHANGE
         const knownPaths = new Set(state.libraryProjects.map(project => pathKey(project.path)).filter(Boolean)), knownIds = new Set(state.libraryProjects.map(project => project.diagramId).filter(Boolean)); // CHANGE
-        const allProjects = [...state.libraryProjects, ...state.localProjects.filter(project => !knownPaths.has(pathKey(project.path)) && !(project.diagramId && knownIds.has(project.diagramId)))]; // CHANGE
-        const assigned = new Set((state.communities || []).flatMap(c => c.gardens.map(g => g.diagramId))), query = state.search.toLowerCase(); // CHANGE
+        const presentation = projectPresentation(state), communities = presentation.communities; // NEW
+        const allProjects = presentation.projects.filter(project => project.source !== 'local' || !knownPaths.has(pathKey(project.path)) && !(project.diagramId && knownIds.has(project.diagramId))); // CHANGE
+        const assigned = new Set(communities.flatMap(c => c.gardens.map(g => g.diagramId))), query = state.search.toLowerCase(); // CHANGE
         const unassigned = allProjects.filter(project => !assigned.has(project.diagramId)), allShared = unassigned.filter(project => project.classification === 'shared' || project.shared), allPrivate = unassigned.filter(project => !(project.classification === 'shared' || project.shared)); // CHANGE
         const shared = allShared.filter(project => project.name.toLowerCase().includes(query) && matchesRadius(state, project)), privateProjects = allPrivate.filter(project => project.name.toLowerCase().includes(query)); // CHANGE
         function changed(kind, value) { // NEW
@@ -1423,11 +1495,11 @@
         if (changed('private', allPrivate)) { // NEW
             state.privateRows.replaceChildren(); privateProjects.sort((a, b) => a.name.localeCompare(b.name)).forEach(project => state.privateRows.append(projectRow(ui, state, project))); // CHANGE
             if (!privateProjects.length) state.privateRows.append(element('p', query ? 'No matching private projects.' : 'No private projects in your library or local folder.', 'trellis-home-muted')); // CHANGE
-            sectionCount(state, 'private', privateProjects.length, allPrivate.length, 'projects'); // CHANGE
+            sectionCount(state, 'private', privateProjects.length, allPrivate.length, 'projects', privateProjects.some(project => project.accessNotice) ? privateProjects : undefined); // CHANGE
         } // NEW
-        if (state.communitiesRows && changed('communities', [state.communities, allProjects.filter(project => assigned.has(project.diagramId)), state.communityRequests])) { // CHANGE
+        if (state.communitiesRows && changed('communities', [communities, allProjects.filter(project => assigned.has(project.diagramId)), state.communityRequests])) { // CHANGE
             const projectUnknown = state.unknownDistanceIds; state.unknownDistanceIds = new Set(); // NEW
-            state.communitiesRows.replaceChildren(); drawCommunityGroups(ui, state, allProjects); state.communityUnknownDistanceIds = [...state.unknownDistanceIds]; state.unknownDistanceIds = projectUnknown; // NEW
+            state.communitiesRows.replaceChildren(); drawCommunityGroups(ui, state, allProjects, communities); state.communityUnknownDistanceIds = [...state.unknownDistanceIds]; state.unknownDistanceIds = projectUnknown; // CHANGE
         } // NEW
         for (const id of state.communityUnknownDistanceIds || []) state.unknownDistanceIds.add(id); // NEW: unchanged community DOM retains its radius-filter contribution.
         if (changed('requests', state.communityRequests)) drawCommunityRequests(ui, state); // NEW
@@ -1443,6 +1515,7 @@
         const cache = state.projectSnapshot, login = projectLoginKey(state.session), valid = () => cache === state.projectSnapshot && login === projectLoginKey(state.session); // CHANGE
         const { panel, close } = projectActionPanel(state, title), form = element('form', null, 'trellis-home-form'), status = element('p', '', 'trellis-home-muted'), submit = button(submitLabel, null, variant); // CHANGE
         status.setAttribute('aria-live', 'polite'); status.setAttribute('data-trellis-quickstart', 'community-status'); submit.type = 'submit'; form.append(...fields, status, submit, button('Cancel', close, 'close')); panel.append(form); // CHANGE
+        root.TrellisQuickstartCatalog?.bindSurface(panel, 'community'); // NEW
         form.addEventListener('submit', async event => { event.preventDefault(); if (submit.disabled || !valid() || !panel.isConnected) return; submit.disabled = true; try { const result = await action(); if (!valid()) return; close(); state.communityNotice = result?.status === 'waiting' || result?.status === 'queued' ? result.reason || 'Queued. Waiting for peers to connect.' : result?.status === 'pending' ? 'Garden admission is waiting for community approval.' : ''; await refreshProjects(ui, state, { section: reloadSection }); } catch (error) { if (valid()) { showFeedback(status, error.message, 'error'); submit.disabled = false; } } }); // CHANGE
         applyProjectHighlight(state); // NEW: disable submission while its explicit current-project choice is unavailable.
         form.querySelector('input,select,textarea')?.focus(); return form; // NEW
@@ -1488,14 +1561,16 @@
         form.querySelector('button[type="submit"]').setAttribute('data-trellis-quickstart', 'community-submit'); // NEW
     } // NEW
     function requestCommunityGarden(ui, state, community, garden) { // NEW
-        const role = roleField(), note = descriptionField('Optional note'); note.control.maxLength = 4000; // NEW
-        communityForm(ui, state, 'Request access to ' + garden.name, [element('p', garden.description), role, note.wrap], 'Send request', () => root.trellisGardenCommunities.requestAccess({ communityId: community.id, diagramId: garden.diagramId, preset: role.value, note: note.control.value }), 'add', 'requests'); // CHANGE
+        const role = roleField(), note = descriptionField('Optional note'), cache = state.projectSnapshot, login = projectLoginKey(state.session); note.control.maxLength = 4000; // CHANGE // NEW
+        communityForm(ui, state, 'Request access to ' + garden.name, [element('p', garden.description), role, note.wrap], 'Send request', async () => { const result = await root.trellisGardenCommunities.requestAccess({ communityId: community.id, diagramId: garden.diagramId, preset: role.value, note: note.control.value, ...(garden.accessNotice ? { lossId: garden.accessNotice.lossId } : {}) }); if (garden.accessNotice && cache === state.projectSnapshot && login === projectLoginKey(state.session)) { mergeAccessNotices(cache, [{ ...garden.accessNotice, request: { id: result.id, status: result.status }, canRequest: false }]); persistProjectSnapshot(state); drawProjects(ui, state); } return result; }, 'add', 'requests'); // CHANGE
     } // NEW
     function manageCommunity(ui, state, community) { // NEW
         const name = input('Community name'), description = descriptionField('Community description', community.description); name.control.value = community.name; name.control.required = true; name.control.maxLength = 120; // NEW
         const identities = element('fieldset'); identities.append(element('legend', 'Community administrators')); // NEW
         for (const identityId of community.memberIds || []) { const label = element('label'), control = element('input'); control.type = 'checkbox'; control.value = identityId; control.checked = community.administrators.includes(identityId); label.append(control, document.createTextNode(identityId === state.session.identityId ? 'You' : identityId)); identities.append(label); } // NEW
-        communityForm(ui, state, 'Manage ' + community.name, [name.wrap, description.wrap, identities], 'Save community', async () => { await root.trellisGardenCommunities.update({ communityId: community.id, name: name.control.value, description: description.control.value }); await root.trellisGardenCommunities.setAdministrators({ communityId: community.id, identityIds: [...identities.querySelectorAll('input:checked')].map(c => c.value) }); }); // NEW
+        const form = communityForm(ui, state, 'Manage ' + community.name, [name.wrap, description.wrap, identities], 'Save community', async () => { await root.trellisGardenCommunities.update({ communityId: community.id, name: name.control.value, description: description.control.value }); await root.trellisGardenCommunities.setAdministrators({ communityId: community.id, identityIds: [...identities.querySelectorAll('input:checked')].map(c => c.value) }); }); // NEW
+        root.TrellisQuickstartCatalog?.bindSurface(form.closest('[data-quickstart-section]') || form, 'manage-community', { communityId: community.id }); // NEW
+        root.TrellisQuickstartCatalog?.bindControls({ 'community-details': [name.control, description.control], 'community-admins': Array.from(identities.querySelectorAll('input')) }); // NEW: semantic guide targets retain native behavior.
     } // NEW
     function addCommunityGarden(ui, state, community) { // NEW
         const assigned = new Set((state.communities || []).flatMap(c => c.gardens.map(g => g.diagramId))), garden = gardenSelector(state, assigned), description = descriptionField('Garden description'); // NEW
@@ -1529,7 +1604,10 @@
     } // CHANGE
     /** Read review pages explicitly and render peer-authored text through textContent. */ // CHANGE
     function showDirectoryReviews(ui, state, community) { // CHANGE
+        const helpCommunity = community.id; // NEW: bind the review to its named community.
         const { panel, close } = projectActionPanel(state, 'Community changes to review'), rows = element('div'), status = element('p', '', 'trellis-home-muted'), more = button('More changes', () => load()); // CHANGE
+        root.TrellisQuickstartCatalog?.bindSurface(panel, 'manage-community', { communityId: helpCommunity }); // NEW
+        root.TrellisQuickstartCatalog?.bindControls({ 'community-reviews': [rows, more] }); // NEW: semantic guide targets retain native behavior.
         const cache = state.projectSnapshot, login = projectLoginKey(state.session), valid = () => panel.isConnected && state.projectSnapshot === cache && projectLoginKey(state.session) === login; // CHANGE
         let after = null, busy = false; status.setAttribute('aria-live', 'polite'); panel.append(rows, status, more, button('Close', close, 'close')); // CHANGE
         async function load() { // CHANGE
@@ -1549,22 +1627,23 @@
         } // CHANGE
         void load(); // CHANGE
     } // CHANGE
-    function drawCommunityGroups(ui, state, projects) { // NEW
+    function drawCommunityGroups(ui, state, projects, communities = state.communities) { // CHANGE
         const search = state.search.toLowerCase(), visibleGardens = []; let shown = 0; // NEW
-        for (const community of state.communities || []) { // NEW
+        for (const community of communities || []) { // CHANGE
             const matchesCommunity = (community.name + ' ' + community.description).toLowerCase().includes(search); // CHANGE
             const gardens = community.gardens.map(g => ({ ...g, project: projects.find(p => p.diagramId === g.diagramId) })).filter(g => (matchesCommunity || (g.name + ' ' + g.description + ' ' + (g.project?.name || '')).toLowerCase().includes(search)) && matchesRadius(state, g.project || g)); // CHANGE // NEW
             if (!gardens.length && (search || state.referenceCity && state.maxDistanceKm != null)) continue; shown++; visibleGardens.push(...gardens); // NEW
             const group = foldedGroup(state, 'community:' + community.id, community.name); // CHANGE
-            group.querySelector('summary').append(rowRefreshIndicator('community:' + community.id), document.createTextNode(' · ' + entityCount(gardens.length, community.gardens.length, 'projects') + ' · ' + communityPeopleText(gardens))); // NEW
+            group.querySelector('summary').append(community.accessNotice ? accessRemovedIndicator() : rowRefreshIndicator('community:' + community.id), document.createTextNode(' · ' + entityCount(gardens.length, community.gardens.length, 'projects') + ' · ' + communityPeopleText(gardens) + removedCount(gardens))); // CHANGE
             if (community.description) group.append(element('p', community.description)); // NEW
             if (community.administrators?.length) group.append(element('p', 'Community administrators: ' + community.administrators.map(id => id === state.session?.identityId ? 'You' : id).join(', '), 'trellis-home-muted')); // NEW
             if (community.automaticSuccessor) group.append(element('p', 'An administrator was selected automatically because no previous administrator remains eligible.', 'trellis-home-muted')); // NEW
-            const addGarden = button('Add garden', () => addCommunityGarden(ui, state, community), 'add'); addGarden.dataset.quickstartCommunityAdd = ''; group.append(addGarden); // NEW
+            if (community.accessNotice) group.append(element('span', 'New invitation required', 'trellis-home-muted'), removeAccessNoticeButton(ui, state, community.accessNotice)); // NEW
+            else { const addGarden = button('Add garden', () => addCommunityGarden(ui, state, community), 'add'); addGarden.dataset.quickstartCommunityAdd = ''; group.append(addGarden); } // CHANGE
             group.addEventListener('toggle', () => applyProjectHighlight(state)); // CHANGE
             if (community.canAdminister) group.append(button('Manage community', () => manageCommunity(ui, state, community), 'neutral')); // CHANGE
             if (community.canAdminister) group.append(button('Review community changes', () => showDirectoryReviews(ui, state, community), 'neutral')); // CHANGE
-            if (root.TrellisSyncContract?.capabilities.backup) group.append(button('Community backups', async () => { const result = await root.trellisGardenCommunities.listBackups({ communityId: community.id }), rows = element('div'); for (const backup of result.backups) { const row = element('div', backup.name + (backup.enabled ? ' · backup enabled' : ' · awaiting consent')); if (backup.canDecide) row.append(button(backup.enabled ? 'Withdraw backup consent' : 'Accept backup', () => communityForm(ui, state, backup.enabled ? 'Withdraw backup consent' : 'Accept community backup', [element('p', backup.enabled ? 'Coordination will hand off when another eligible device is available. Existing copies are retained.' : 'This computer will receive the complete project and may coordinate it in the background. This grants no personal editing permissions.')], backup.enabled ? 'Withdraw consent' : 'Accept backup', () => root.trellisGardenCommunities.decideBackup({ communityId: community.id, shareId: backup.shareId, enabled: !backup.enabled })), 'neutral')); rows.append(row); } communityForm(ui, state, 'Community backups', [rows], 'Close', async () => {}); }, 'neutral')); // CHANGE
+            if (!community.accessNotice && root.TrellisSyncContract?.capabilities.backup) group.append(button('Community backups', async () => { const result = await root.trellisGardenCommunities.listBackups({ communityId: community.id }), rows = element('div'); for (const backup of result.backups) { const row = element('div', backup.name + (backup.enabled ? ' · backup enabled' : ' · awaiting consent')); if (backup.canDecide) row.append(button(backup.enabled ? 'Withdraw backup consent' : 'Accept backup', () => communityForm(ui, state, backup.enabled ? 'Withdraw backup consent' : 'Accept community backup', [element('p', backup.enabled ? 'Coordination will hand off when another eligible device is available. Existing copies are retained.' : 'This computer will receive the complete project and may coordinate it in the background. This grants no personal editing permissions.')], backup.enabled ? 'Withdraw consent' : 'Accept backup', () => root.trellisGardenCommunities.decideBackup({ communityId: community.id, shareId: backup.shareId, enabled: !backup.enabled })), 'neutral')); rows.append(row); } communityForm(ui, state, 'Community backups', [rows], 'Close', async () => {}); }, 'neutral')); // CHANGE
             for (const admission of community.admissions || []) { // NEW
                 const row = element('div', 'Garden admission: ' + admission.name); // NEW
                 for (const approved of [true, false]) row.append(button(approved ? 'Admit garden' : 'Decline garden', () => communityForm(ui, state, approved ? 'Admit garden' : 'Decline garden', [element('p', admission.name + ' — ' + (admission.description || ''))], approved ? 'Admit' : 'Decline', () => root.trellisGardenCommunities.decideAdmission({ communityId: community.id, admissionId: admission.id, approved }), approved ? 'add' : 'danger'), approved ? 'add' : 'danger')); group.append(row); // CHANGE
@@ -1572,8 +1651,9 @@
             for (const joined of [true, false]) { // CHANGE
                 const members = gardens.filter(g => g.joined === joined), total = community.gardens.filter(g => g.joined === joined).length; // CHANGE
                 if (!members.length && (search || state.referenceCity && state.maxDistanceKm != null)) continue; // CHANGE
-                const membershipGroup = foldedGroup(state, 'community:' + community.id + (joined ? ':joined' : ':not-joined'), (joined ? 'Joined gardens' : 'Not joined gardens') + ' · ' + entityCount(members.length, total, 'projects') + ' · ' + peopleText(members.map(g => g.project || g), true, joined && members.length > 0), joined); // CHANGE
+                const membershipGroup = foldedGroup(state, 'community:' + community.id + (joined ? ':joined' : ':not-joined'), (joined ? 'Joined gardens' : 'Not joined gardens') + ' · ' + entityCount(members.length, total, 'projects') + ' · ' + peopleText(members.map(g => g.project || g), true, joined && members.length > 0) + removedCount(members), joined); // CHANGE
                 for (const garden of members.sort((a, b) => compareGardens(state, a.project || a, b.project || b))) { // NEW
+                    if (garden.accessNotice) { membershipGroup.append(projectRow(ui, state, garden)); continue; } // NEW
                     const nodeKey = 'community:' + community.id + ':' + garden.diagramId, token = JSON.stringify([garden, community.canAdminister, state.communityRequests.filter(request => request.diagramId === garden.diagramId)]), cached = state.projectRowNodes.get(nodeKey); if (cached?.token === token) { membershipGroup.append(cached.row); continue; } // CHANGE: unrelated community updates preserve garden controls.
                     const project = projects.find(p => p.diagramId === garden.diagramId), row = garden.joined && project ? projectRow(ui, state, project, token) : element('div', null, 'trellis-project-row'); // CHANGE
                     if (!garden.joined || !project) row.append(element('strong', garden.name), rowRefreshIndicator(garden.joined ? projectRefreshKey(garden) : 'discovery:' + community.id + ':' + garden.diagramId), element('span', peopleText([garden], false, garden.joined) + (Number.isFinite(garden.distanceKm) ? ' · ' + Math.round(garden.distanceKm) + ' km nearest' : ''), 'trellis-home-muted')); // CHANGE
@@ -1591,7 +1671,8 @@
             for (const action of group.querySelectorAll(':scope > button')) action.setAttribute('data-project-focus', 'community:' + community.id + ':' + action.textContent); // NEW
             state.communitiesRows.append(group); // NEW
         } // NEW
-        sectionCount(state, 'communities', shown, (state.communities || []).length, 'communities', visibleGardens); // CHANGE
+        sectionCount(state, 'communities', shown, (communities || []).length, 'communities', visibleGardens); // CHANGE
+        const removedCommunities = [...state.communitiesRows.querySelectorAll(':scope > details')].filter(group => group.querySelector(':scope > summary [data-project-refresh-state="access-removed"]')).length; if (removedCommunities) state.projectSectionCounts.communities.textContent += ' · ' + removedCommunities + ' community access removed'; // NEW
         if (!shown) state.communitiesRows.append(element('p', state.session ? 'No matching garden communities.' : 'Log in to see garden communities.', 'trellis-home-muted')); // CHANGE
     } // NEW
     function drawCommunityRequests(ui, state) { // NEW
@@ -1799,8 +1880,34 @@
         }, 'add')); // CHANGE
         row.append(info, controls); state.projectRowNodes.set(nodeKey, { token, row }); return row; // CHANGE
     } // NEW
+    function accessRemovedIndicator() { // NEW
+        const indicator = rowRefreshIndicator('access-removed'); indicator.dataset.projectRefreshState = 'access-removed'; indicator.querySelector('.trellis-project-refresh-label').textContent = 'Access removed'; return indicator; // NEW
+    } // NEW
+    /** Dismiss only presentation records; this action never deletes files or changes request history. */ // NEW
+    function removeAccessNoticeButton(ui, state, notice) { // NEW
+        const control = button('Remove from library', async () => { // NEW
+            const cache = state.projectSnapshot, login = projectLoginKey(state.session); control.disabled = true; // NEW
+            try { // NEW
+                const result = await root.trellisGardenLibrary.dismissAccessNotice({ entityType: notice.entityType, entityId: notice.entityId, lossId: notice.lossId }); // NEW
+                if (cache !== state.projectSnapshot || login !== projectLoginKey(state.session)) return; // NEW
+                const ids = new Set(result.dismissedLossIds || [notice.lossId]); mergeAccessNotices(cache, cache.accessNotices.filter(n => ids.has(n.lossId)).map(n => ({ ...n, dismissed: true }))); persistProjectSnapshot(state); drawProjects(ui, state); // NEW
+            } catch (error) { if (cache === state.projectSnapshot) showFeedback(state.projectsStatus, error.message, 'error'); } finally { if (control.isConnected) control.disabled = false; } // NEW
+        }, 'neutral'); // NEW
+        control.setAttribute('data-project-focus', 'access:' + notice.lossId + ':remove'); return control; // NEW
+    } // NEW
+    function accessRemovedRow(ui, state, project) { // NEW
+        const notice = project.accessNotice, row = element('div', null, 'trellis-home-garden'), info = element('div'), controls = element('div', null, 'trellis-project-controls'); // NEW
+        row.dataset.accessLoss = notice.lossId; info.append(element('strong', project.name), accessRemovedIndicator()); // NEW
+        if (project.description) info.append(element('span', project.description, 'trellis-home-muted')); // NEW
+        if (Number.isFinite(project.distanceKm)) info.append(element('span', Math.round(project.distanceKm) + ' km nearest', 'trellis-home-muted')); // NEW
+        if (notice.request) info.append(element('span', 'Access request ' + notice.request.status, 'trellis-home-muted')); // NEW
+        else if (notice.canRequest && notice.requestCommunityId && !notice.deviceOnly) { const request = button('Request access', () => requestCommunityGarden(ui, state, { id: notice.requestCommunityId }, project), 'add'); request.setAttribute('data-project-focus', 'access:' + notice.lossId + ':request'); controls.append(request); } // NEW
+        else info.append(element('span', 'New invitation required', 'trellis-home-muted')); // NEW
+        controls.append(removeAccessNoticeButton(ui, state, notice)); row.append(info, controls); return row; // NEW
+    } // NEW
     function projectRow(ui, state, project, context = '') { // CHANGE
         const token = JSON.stringify([projectLoginKey(state.session), project, context]), nodeKey = project.diagramId || projectPathKey(project.path), cached = state.projectRowNodes.get(nodeKey); if (cached?.token === token) return cached.row; // CHANGE: contextual controls rebuild only when their garden data changes.
+        if (project.accessNotice) { const row = accessRemovedRow(ui, state, project); state.projectRowNodes.set(nodeKey, { token, row }); return row; } // NEW
         const row = element('div', null, 'trellis-home-garden'), info = element('div'), controls = element('div', null, 'trellis-project-controls'); // CHANGE
         const key = project.diagramId || project.path; // NEW
         info.append(element('strong', project.name), rowRefreshIndicator(projectRefreshKey(project)), element('span', project.localOnly ? 'Local only · Sharing off' : project.departing ? 'Leaving… Waiting for acknowledgement' : project.source === 'local' ? 'Local file' : project.available ? 'Downloaded' : 'Not downloaded', 'trellis-home-muted')); // CHANGE
@@ -1850,10 +1957,12 @@
         state.accountPopover?.dispose(); host.replaceChildren(); // NEW
         const account = element('details', null, 'trellis-account-menu'), summary = element('summary', state.session.username); // NEW
         const menu = element('section', null, 'trellis-project-menu-items trellis-account-panel'), content = element('div'), status = element('p', null, 'trellis-home-muted'), notices = element('div', null, 'trellis-account-notices'); // NEW
+        root.TrellisQuickstartCatalog?.bindSurface(menu, 'accounts'); // NEW
         account.setAttribute('data-project-popover', 'account'); summary.setAttribute('aria-label', 'Account: ' + state.session.username); // NEW
         menu.setAttribute('aria-label', 'Account & devices'); menu.tabIndex = -1; status.setAttribute('aria-live', 'polite'); // NEW
         root.Trellis?.ui?.applyButtonStyle?.(summary, 'neutral'); // NEW
         menu.append(element('h3', 'Account & devices'), content, status); account.append(summary, menu); host.append(account, notices); // NEW
+        root.TrellisQuickstartCatalog?.bindControls({ 'account-identity': menu.firstElementChild }); // NEW: semantic guide targets retain native behavior.
         let view = 'overview', pending = null, message = '', messageIsError = false, devices = null, disposed = false; // NEW
         const controller = state.accountPopover = { host, owner, update, dispose }; // NEW
         function active() { return !disposed && state.accountPopover === controller && state.accountHost === host && host.isConnected && projectLoginKey(state.session) === owner; } // NEW
@@ -1918,6 +2027,7 @@
             current.control.autocomplete = 'current-password'; next.control.autocomplete = 'new-password'; // NEW
             const submit = button(state.session.passwordConflict ? 'Resolve password conflict' : 'Change password', null, 'add'); submit.type = 'submit'; // NEW
             form.append(current.wrap, next.wrap, submit); // NEW
+            root.TrellisQuickstartCatalog?.bindControls({ 'account-security': [current.control, next.control, submit] }); // NEW: semantic guide targets retain native behavior.
             const cancel = button('Cancel', () => navigate('overview'), 'close'); cancel.setAttribute('data-account-navigation', ''); form.append(cancel); // NEW
             form.addEventListener('submit', event => { // NEW
                 event.preventDefault(); if (pending || !active()) return; // NEW
@@ -1935,6 +2045,7 @@
         /** Render a complete device snapshot; removal updates this snapshot rather than appending rows. */ // NEW
         function devicesView() { // NEW
             content.append(element('h4', 'Manage devices')); // NEW
+            root.TrellisQuickstartCatalog?.bindControls({ 'account-devices': content }); // NEW: semantic guide targets retain native behavior.
             const back = button('Back', () => navigate('overview'), 'close'); back.setAttribute('data-account-navigation', ''); content.append(back); // NEW
             if (!devices) return; // NEW
             if (!devices.length) content.append(element('p', 'No paired devices.', 'trellis-home-muted')); // NEW
@@ -1957,6 +2068,7 @@
             else if (view === 'devices') devicesView(); // NEW
             else { // NEW
                 content.append(button('Change password', () => navigate('password'), 'neutral')); // NEW
+                root.TrellisQuickstartCatalog?.bindControls({ 'account-security': content.lastElementChild }); // NEW
                 content.append(button('Approve a device request', () => run('Approving device request…', async () => { // NEW
                     const file = await chooseJson(active); if (!file || !active()) return; // NEW
                     const result = await root.trellisIdentity.approvePairRequest({ request: file }); if (!active()) return; // NEW
@@ -1966,9 +2078,11 @@
                 content.append(button('Manage devices', () => { // NEW
                     navigate('devices'); run('Loading devices…', async () => { const result = await root.trellisIdentity.getDevices(); if (active()) devices = result; }); // NEW
                 }, 'open')); // NEW
+                root.TrellisQuickstartCatalog?.bindControls({ 'account-devices': content.lastElementChild }); // NEW
                 const logout = element('div', null, 'trellis-account-logout'); logout.append(button('Log out', () => run('Logging out…', () => root.trellisIdentity.lock()), 'close')); content.append(logout); // NEW
             } // NEW
             update(); if (focus && account.open) (content.querySelector('input') || content.querySelector('button'))?.focus({ preventScroll: true }); // NEW
+            menu.dataset.quickstartTab = view === 'password' ? 'security' : view === 'devices' ? 'pairing' : 'identity'; // CHANGE
         } // NEW
         account.__trellisDismiss = dismiss; // NEW
         summary.addEventListener('click', () => { if (account.open) dismiss(); }); // NEW: native disclosure closes after this handler, including keyboard activation.

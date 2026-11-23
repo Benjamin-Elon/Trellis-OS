@@ -302,7 +302,9 @@ function loadPlugin(options = {}) {
         }
     };
     if (options.currentUser) dom.window.Trellis = { users: { getCurrentUser() { return options.currentUser; } } }; // NEW
+    require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
+    moduleCell.value.setAttribute(graph.__trellisIrrigationPlanner.attrs.CATALOG_JSON, JSON.stringify(graph.__trellisIrrigationPlanner.starterCatalog())); // CHANGE: seed creation defaults explicitly, before exercising native reads.
     return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers, previewGraphs }; // CHANGE
 }
 
@@ -1867,56 +1869,23 @@ test("hydraulics use minimum operating psi and warn over maximum operating psi",
 test("unit-cost line categories use route length when available", () => {
     const { api, moduleCell, bed, bed2 } = loadPlugin();
     const catalog = { items: [part("dripline_costed", "Costed dripline", "dripline", "in_stock", 50, 1, 1, "barb", "1/2", "barb", "1/2", { flowGpm: 1, minOperatingPressurePsi: 10 }, 2, true)] };
+    api.writeCatalog(moduleCell, catalog); // CHANGE: report consumers read the garden's accepted catalog projection.
     const pathRecord = { sourceEndpointId: bed.getId(), targetEndpointId: bed2.getId() };
     const lengthFt = api.__test.pathRouteLengthFeet(moduleCell, pathRecord);
     assert.ok(lengthFt > 0);
     assert.equal(api.__test.partCostForReport(moduleCell, catalog, pathRecord, "dripline_costed"), 2 * lengthFt);
 });
 
-test("starter catalog upgrade merges new parts into existing catalogs without overwriting user edits", () => {
-    const { api, moduleCell } = loadPlugin();
-    api.writeCatalog(moduleCell, { items: [
-        part("filter", "User Edited Filter", "filter", "in_stock", 99, 1, 1, "barb", "3/4", "barb", "3/4", { pressureLossPsi: 4 }),
-        part("custom_micro", "Custom micro part", "fitting", "in_stock", 1, 1, 1, "barb", "1/4", "barb", "1/4", { pressureLossPsi: 0.1 }),
-        part("custom_push_quarter", "Custom push quarter", "fitting", "in_stock", 1, 1, 1, "push_connect", "1/4", "push_connect", "1/4", { pressureLossPsi: 0.1 }, undefined, true), // NEW
-        part("twist_lock_tubing_custom", "Custom twist fitting with obsolete prefix", "fitting", "in_stock", 2, 1, 1, "twist_lock", "1/2", "twist_lock", "1/2", { pressureLossPsi: 0.1 }, undefined, true),
-        part("twist_lock_coupler_1_4", "Obsolete generated twist-lock 1/4 coupler", "fitting", "in_stock", 2, 1, 1, "twist_lock", "1/4", "twist_lock", "1/4", { pressureLossPsi: 0.1 }, undefined, true), // NEW
-        part("fpt_to_1_4_push_connect_adapter", "Obsolete generated FPT to 1/4 push adapter", "fitting", "in_stock", 2, 1, 1, "fpt", "1/4", "push_connect", "1/4", { pressureLossPsi: 0.1 }, undefined, true), // NEW
-        part("twist_lock_tubing_1_2", "Obsolete twist tubing", "pipe_tubing", "in_stock", 0, 1, 1, "twist_lock", "1/2", "twist_lock", "1/2", { innerDiameterIn: 0.6 }, 0.4, true),
-        part("push_connect_tubing_3_4", "Obsolete push tubing", "pipe_tubing", "in_stock", 0, 1, 1, "push_connect", "3/4", "push_connect", "3/4", { innerDiameterIn: 0.824 }, 0.5, true),
-        part("micro_emitter_0_5_gph", "1/4\" drip emitter, 0.5 gph", "emitter", "unknown", 0.45, 1, 0, "barb", "1/4", "", "", { flowGpm: 0.0083, operatingPressurePsi: 15, coveragePattern: "circle", throwRadiusFt: 0.5 }, undefined, true), // NEW
-        part("micro_emitter_1_0_gph", "User tuned emitter", "emitter", "unknown", 1.25, 1, 0, "barb", "1/4", "", "", { flowGpm: 0.02, operatingPressurePsi: 12, coveragePattern: "circle", throwRadiusFt: 0.75 }, undefined, true) // NEW
-    ] });
-    const stored = JSON.parse(moduleCell.getAttribute(api.attrs.CATALOG_JSON));
-    stored.version = 4;
-    moduleCell.value.setAttribute(api.attrs.CATALOG_JSON, JSON.stringify(stored));
-    const upgraded = api.seedStarterCatalogIfEmpty(moduleCell);
-    const filter = upgraded.items.find(item => item.id === "filter");
-    assert.equal(upgraded.version, 5);
-    assert.equal(filter.name, "User Edited Filter");
-    assert.equal(filter.cost, 99);
-    assert.ok(upgraded.items.some(item => item.id === "poly_mainline_1"));
-    assert.ok(upgraded.items.some(item => item.id === "micro_tubing_1_4"));
-    assert.ok(upgraded.items.some(item => item.id === "twist_lock_reducing_tee_1_to_3_4")); // CHANGE
-    assert.ok(upgraded.items.some(item => item.id === "push_connect_reducing_tee_3_4_to_1_2")); // CHANGE
-    assert.equal(upgraded.items.some(item => item.id === "mpt_to_1_2_twist_lock_adapter"), true); // CHANGE
-    assert.ok(upgraded.items.some(item => item.id === "micro_dripline_1_4_non_pc")); // NEW
-    assert.ok(upgraded.items.some(item => item.id === "micro_bubbler_adjustable_1_4")); // NEW
-    assert.ok(upgraded.items.some(item => item.id === "custom_micro"));
-    assert.ok(upgraded.items.some(item => item.id === "custom_push_quarter")); // NEW
-    assert.ok(upgraded.items.some(item => item.id === "twist_lock_tubing_custom"));
-    assert.equal(upgraded.items.some(item => item.id === "twist_lock_coupler_1_4"), true); // CHANGE
-    assert.equal(upgraded.items.some(item => item.id === "fpt_to_1_4_push_connect_adapter"), true); // CHANGE
-    assert.equal(upgraded.items.some(item => item.id === "twist_lock_tubing_1_2"), true); // CHANGE
-    assert.equal(upgraded.items.some(item => item.id === "push_connect_tubing_3_4"), true); // CHANGE
-    const upgradedDefaultEmitter = upgraded.items.find(item => item.id === "micro_emitter_0_5_gph"); // NEW
-    assert.equal(upgradedDefaultEmitter.name, "PC self-piercing drip emitter, 0.5 gph"); // NEW
-    assert.equal(upgradedDefaultEmitter.connectors.input.alternates[0].nominalSize, "1/2"); // NEW
-    const customizedEmitter = upgraded.items.find(item => item.id === "micro_emitter_1_0_gph"); // NEW
-    assert.equal(customizedEmitter.name, "User tuned emitter"); // NEW
-    assert.equal(customizedEmitter.cost, 1.25); // NEW
-    assert.equal(customizedEmitter.connectors.input.alternates.length, 0); // NEW
-});
+test("native catalog reads preserve intentionally empty and customized definitions", () => { // CHANGE
+    const { api, moduleCell, model } = loadPlugin(); // CHANGE
+    api.writeCatalog(moduleCell, { version: 1, items: [] }); // CHANGE
+    const before = model.valuesWritten; // CHANGE
+    assert.equal(api.readCatalog(moduleCell).items.length, 0); // CHANGE
+    assert.equal(model.valuesWritten, before); // CHANGE
+    api.writeCatalog(moduleCell, { items: [part("filter", "User filter", "filter", "in_stock", 99, 1, 1, "barb", "3/4", "barb", "3/4", { pressureLossPsi: 4 })] }); // CHANGE
+    const catalog = api.readCatalog(moduleCell); // CHANGE
+    assert.equal(catalog.items.length, 1); assert.equal(catalog.items[0].name, 'User filter'); assert.equal(catalog.items[0].cost, 99); // CHANGE
+}); // CHANGE
 
 test("fitting intent grouping infers granular buckets from existing part data", () => { // NEW
     const { api } = loadPlugin(); // NEW

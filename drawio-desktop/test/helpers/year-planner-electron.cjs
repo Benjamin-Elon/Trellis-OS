@@ -34,12 +34,9 @@ app.whenReady().then(async () => { // CHANGE
         await load('plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
         await run(` // CHANGE
             window.api=__uslYearPlannerTestApi; // CHANGE
-            api.DbClient.getPlantsBasicCached=async()=>[{plant_id:1,plant_name:'Tomato',annual:1,yield_per_plant_kg:1},{plant_id:2,plant_name:'Basil',annual:1,yield_per_plant_kg:1}]; // CHANGE
-            api.DbClient.queryVarietiesByPlantId=async()=>[]; // CHANGE
-            api.DbClient.queryPlantingMethodsForPlantId=async()=>[{method_id:'direct_sow.field',method_name:'Direct sow',method_category_id:'direct_sow'}]; // CHANGE
-            api.DbClient.queryNutritionByPlantIds=async()=>({available:true,mappings:[],values:[]}); // CHANGE
-            api.DbClient.queryNutritionRequirements=async()=>({available:true,requirements:[]}); // CHANGE
-            window.button=label=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);void 0; // CHANGE
+            window.button=label=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label); // CHANGE: drive the existing controls through their visible labels.
+            graph.__trellisReferences={consumerCell:garden=>garden,sqlContext:cell=>({garden:cell,manifestId:'native-fixture',filterRows:(_table,rows)=>rows,release:async()=>{},bridge:{open:async()=>({dbId:'fixture'}),close:async()=>({}),query:async(_id,sql)=>({rows:/FROM Plants/i.test(sql)?[{plant_id:1,plant_name:'Tomato',annual:1,yield_per_plant_kg:1},{plant_id:2,plant_name:'Basil',annual:1,yield_per_plant_kg:1}]:/FROM PlantingMethods/i.test(sql)?[{method_id:'direct_sow.field',method_name:'Direct sow',method_category_id:'direct_sow'}]:[]})}})}; // CHANGE: the modal reads a captured native view, never a global database client.
+            void 0; // CHANGE: native catalog adapters contain functions and cannot cross Electron's result boundary.
         `); // CHANGE
         /** Dispatch mouse events through Chromium to cover focus/blur behavior before button handlers. */ // CHANGE
         async function click(expression) { // CHANGE
@@ -73,7 +70,8 @@ app.whenReady().then(async () => { // CHANGE
             await win.webContents.insertText('2'); // CHANGE
             await click('button("Packages")'); // CHANGE
             assert.equal(await run('!!document.querySelector("[data-trellis-edit-decision]")'), false); // CHANGE
-            await click('button("Add/Remove crops")'); // CHANGE
+            await until('!!button("Add/Remove crops") && !button("Add/Remove crops").disabled'); await click('button("Add/Remove crops")'); // CHANGE: wait for the native catalog query before opening choices.
+            await until('!!document.querySelector(".yp-picker-search")'); // CHANGE
             await run(`(()=>{const search=document.querySelector('.yp-picker-search');search.value='Basil';search.dispatchEvent(new Event('input',{bubbles:true}));})();void 0;`); // CHANGE
             await click(`([...document.querySelectorAll('.yp-package-transfer-pane')].find(node=>node.querySelector('.yp-package-transfer-pane-head').textContent.includes('Available')).querySelector('button'))`); // CHANGE
             await click('button("Apply changes")'); // CHANGE

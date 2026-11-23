@@ -1908,6 +1908,28 @@ Draw.loadPlugin(function (ui) {
         return permissionDecision('transferOwnership', cell).allowed; // CHANGE
     } // CHANGE
 
+    /** Read accepted authority once for contextual guidance; native commands still perform their own authorization. */ // NEW
+    function getManagementSummary() {
+        try {
+            const snapshot = acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)), actor = currentUser();
+            const metadata = metadataCell(), diagram = metadata?.getAttribute?.(ATTR_HISTORY_ID) || metadata?.getAttribute?.(ATTR_REMEMBER_DIAGRAM_ID), summaryPageId = graph.__trellisSharedPolicy?.diagramId === diagram ? null : permissionPageId(); // NEW: standalone pages must not replace one another's authority baseline.
+            if (!actor || !snapshot.store.usersEnabled) return { complete: true, summaryPageId, admin: false, scopes: [], ownedGardens: [] }; // CHANGE
+            const core = window.TrellisPermissionCore, at = nowMs(), facts = Object.values(snapshot.cells);
+            const account = snapshot.store.users.find(user => user.id === actor.id && !user.disabled), admin = !!account?.admin;
+            if (!account) return { complete: false, admin: false, scopes: [], ownedGardens: [] }; // NEW: invitation proof is not an accepted management grant.
+            const allowed = (action, fact) => core.authorize(snapshot, actor.id, action, fact.key, at).allowed;
+            const managed = new Set(facts.filter(fact => allowed('manageScopeGrants', fact)).map(fact => fact.key));
+            function describe(fact) {
+                const ancestors = [], seen = new Set(); let parent = snapshot.cells[fact.parent];
+                while (parent && !seen.has(parent.key)) { seen.add(parent.key); ancestors.push(parent.key); parent = snapshot.cells[parent.parent]; }
+                return { key: fact.key, id: fact.id, pageId: fact.pageId, label: fact.attributes.garden_name || fact.attributes.label || fact.id, ancestors, selfCreated: fact.attributes.createdByUserId === actor.id && fact.attributes[ATTR_OWNER] === actor.id };
+            }
+            const scopes = admin ? [] : facts.filter(fact => managed.has(fact.key)).map(describe).filter(item => !item.ancestors.some(key => managed.has(key)));
+            const ownedGardens = facts.filter(fact => allowed('manage_inventory', fact)).map(describe);
+            return { complete: true, summaryPageId, admin, scopes, ownedGardens }; // CHANGE
+        } catch (_) { return { complete: false, admin: false, scopes: [], ownedGardens: [] }; }
+    }
+
     function eligibleScopeType(cell) {
         if (!cell || cell === model.getRoot() || cell === graph.getDefaultParent()) return "";
         if (isModuleCell(cell)) return "module";
@@ -2564,6 +2586,7 @@ Draw.loadPlugin(function (ui) {
         const pin = Array.from(random, value => value.toString(16).padStart(2, '0')).join(''); // NEW
         const result = acceptInviteState({ email: source.email, code: source.code, name: source.displayName, pin }, session.identityId); // NEW
         if (result.ok) pendingIdentityJoin = { user: result.user, identityId: session.identityId, diagramKey, inviteId: store.invites.find(invite => invite.pendingUserId === source.userId)?.id }; // NEW
+        if (result.ok && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisManagementChanged', { detail: { confirmedInvitation: true, identityId: session.identityId } })); // CHANGE: accepted policy subsequently determines notice eligibility for this identity only.
         if (result.ok) finalizePublicAuthMutation('Invitation accepted.', !!authOverlay); // NEW
         return result; // NEW
     } // NEW
@@ -3933,14 +3956,17 @@ Draw.loadPlugin(function (ui) {
         label.textContent = user ? user.name + " (" + (user.admin ? "admin" : "regular") + ")" : "Not logged in";
         label.style.cssText = "font-weight:700;margin-bottom:8px;";
         accountMenu.appendChild(label);
+        window.TrellisQuickstartCatalog?.bindSurface(accountMenu, 'accounts', {}, label); // NEW
+        window.TrellisQuickstartCatalog?.bindControls({ 'account-identity': label }); // NEW: semantic guide targets retain native behavior.
         const actions = document.createElement("div");
         actions.style.cssText = "display:grid;grid-template-columns:1fr;gap:6px;";
         actions.appendChild(makeButton("People & Access", function () { closeAccountMenu(); togglePanel(); }, "open", "Open the People & Access panel for this diagram.")); // CHANGE: explicit action tooltip.
         actions.appendChild(makeButton("Logout", function () { logout(); }, "neutral", "End your login session for this diagram.")); // CHANGE: explicit action tooltip.
         accountMenu.appendChild(actions);
+        window.TrellisQuickstartCatalog?.bindControls({ 'account-security': actions, 'account-devices': actions }); // NEW: semantic guide targets retain native behavior.
         host.appendChild(accountMenu);
         accountMenuOutsideHandler = function (evt) {
-            if (evt && (evt.target === toolbarButton || (accountMenu && accountMenu.contains(evt.target)))) return;
+            if (evt && (evt.target === toolbarButton || (accountMenu && accountMenu.contains(evt.target)) || window.Trellis?.quickstart?.getCompanion?.(accountMenu)?.contains(evt.target))) return; // CHANGE
             closeAccountMenu();
         };
         accountMenuKeyHandler = function (evt) { if (evt && evt.key === "Escape") closeAccountMenu(); };
@@ -4051,6 +4077,7 @@ Draw.loadPlugin(function (ui) {
         header.style.cssText = "display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;";
         const title = document.createElement("div");
         title.textContent = "People & Access";
+        window.TrellisQuickstartCatalog?.bindSurface(panel, 'people', {}, header); // NEW
         title.style.cssText = "font-weight:700;font-size:14px;";
         header.appendChild(title);
         header.appendChild(makeButton("Close", function () { if (panel) panel.style.display = "none"; updateToolbarButton(); }, "close")); // CHANGE: closing the panel clears the user button active state
@@ -4067,6 +4094,7 @@ Draw.loadPlugin(function (ui) {
         accessNode = document.createElement("div");
         panel.appendChild(rosterNode);
         panel.appendChild(accessNode);
+        window.TrellisQuickstartCatalog?.bindControls({ 'share-create': rosterNode, 'share-role': accessNode, 'share-status': statusNode, 'access-area': peopleFilterNode, 'access-grants': accessNode, 'access-requests': statusNode, 'access-accounts': rosterNode }); // NEW: semantic guide targets retain native behavior.
         host.appendChild(panel);
         installGardenAccessDismissHandlers();
         installSelectionListener();
@@ -4604,6 +4632,7 @@ Draw.loadPlugin(function (ui) {
         header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;";
         const title = document.createElement("div");
         title.textContent = titleText;
+        window.TrellisQuickstartCatalog?.bindSurface(box, 'people', {}, header); // CHANGE: delivery and request dialogs are available to ordinary users.
         title.style.cssText = "font-weight:700;font-size:15px;";
         header.appendChild(title);
         header.appendChild(makeButton("Close", function () { closeAccessDialog(overlay); }, "close")); // CHANGE
@@ -4648,6 +4677,7 @@ Draw.loadPlugin(function (ui) {
             if (!result.ok) { status.textContent = result.reason; return; }
             closeAccessDialog(shell.overlay);
         }, "add", "Submit the chosen access request and note for this scope.")); // CHANGE: explicit action tooltip.
+        window.TrellisQuickstartCatalog?.bindSurface(shell.box, 'access-request', { objectId: cell.id }); window.TrellisQuickstartCatalog?.bindControls({ 'request-area': scopeText, 'request-fields': [preset, note], 'request-send': [actions, status] }); // NEW
         shell.box.appendChild(scopeText);
         shell.box.appendChild(preset);
         shell.box.appendChild(note);
@@ -4699,8 +4729,10 @@ Draw.loadPlugin(function (ui) {
             return { ok: false, reason: "Login required." };
         }
         const shell = makeAccessDialogShell("Messages", 560);
+        window.TrellisQuickstartCatalog?.bindSurface(shell?.box, 'messages'); // NEW
         if (!shell) return { ok: false, reason: "Document UI is unavailable." };
         const list = document.createElement("div");
+        window.TrellisQuickstartCatalog?.bindControls({ 'message-list': list }); // NEW
         list.className = "trellis-users-messages-list";
         const render = function () {
             clearNode(list);
@@ -5554,6 +5586,7 @@ Draw.loadPlugin(function (ui) {
         effectiveCapabilitiesForCell,
         directCapabilitiesForCell, // CHANGE: default saves require a grant independent of administrator rank.
         getAccessSummary,
+        getManagementSummary, // NEW: read-only section eligibility and access-expansion baselines.
         withActorMetadata,
         listUsers,
         enableUsers,

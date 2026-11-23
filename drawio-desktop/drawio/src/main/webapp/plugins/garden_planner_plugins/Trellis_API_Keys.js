@@ -18,6 +18,7 @@ Draw.loadPlugin(function (ui) {
         const root = document.createElement('div');
         root.style.cssText = 'padding:20px;box-sizing:border-box;';
         const title = document.createElement('h2'); title.textContent = 'API keys'; root.appendChild(title);
+        window.TrellisQuickstartCatalog?.bindSurface(root, 'api-keys', {}, title); // NEW
         root.classList.add('trellis-surfaces'); root.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         const profile = document.createElement('p'); profile.textContent = 'Loading profile…'; root.appendChild(profile);
         const note = document.createElement('p'); note.textContent = 'Keys are encrypted on this device for your Trellis profile. Enter a new key to replace a saved key.'; root.appendChild(note);
@@ -66,6 +67,7 @@ Draw.loadPlugin(function (ui) {
             const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save / replace'; save.className = 'geBtn gePrimaryBtn'; save.addEventListener('click', () => change('save', provider, input)); group.appendChild(save);
             const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.className = 'geBtn'; remove.addEventListener('click', () => { if (!busy && snapshot) ui.confirm('Remove the ' + label + ' key for this profile on this device?', () => change('remove', provider, input)); }); group.appendChild(remove);
             controls.push(input, save, remove); rows[provider] = { status, input, save };
+            window.TrellisQuickstartCatalog?.bindControls({ 'keys-provider': legend, 'keys-value': input, 'keys-save': [save, remove], 'keys-status': status }); // NEW: semantic guide targets retain native behavior.
             input.addEventListener('input', enable); root.appendChild(group);
         }
         const done = document.createElement('button'); done.type = 'button'; done.className = 'geBtn'; done.textContent = 'Close'; done.addEventListener('click', close); root.appendChild(done);

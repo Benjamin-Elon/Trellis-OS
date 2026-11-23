@@ -209,6 +209,7 @@ Draw.loadPlugin(function (ui) { // NEW
     function buildPanel(cell) { // NEW
         if (panel) panel.remove(); // NEW
         panelCell = cell; panel = document.createElement('div'); panel.className = 'trellis-structure-overlay'; // NEW
+        window.TrellisQuickstartCatalog?.bindSurface(panel, 'structures', { objectId: cell.id }); // NEW
         panel.style.cssText = 'position:absolute;z-index:10020;display:flex;flex-direction:column;gap:4px;padding:4px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent);border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:6px;box-shadow:0 2px 8px #0003;font:12px Arial;max-width:280px;pointer-events:auto'; // NEW
         panel.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL); // NEW
         panel.addEventListener('mousedown', event => event.stopPropagation()); panel.addEventListener('click', event => event.stopPropagation()); // NEW
@@ -226,6 +227,7 @@ Draw.loadPlugin(function (ui) { // NEW
             if (event.key === 'Escape') { input.value = initial; event.preventDefault(); } // CHANGE
         }); // CHANGE
         nameInput = input; panel.appendChild(input); // CHANGE
+        window.TrellisQuickstartCatalog?.bindControls({ 'structure-name': input }); // NEW: semantic guide targets retain native behavior.
         if (session) { // NEW
             panel.appendChild(button('Done', 'add', done)); panel.appendChild(button('Cancel', 'close', cancel)); // CHANGE
         } else { // NEW
@@ -234,6 +236,7 @@ Draw.loadPlugin(function (ui) { // NEW
         } // NEW
         const status = document.createElement('div'); status.className = 'trellis-structure-status'; status.setAttribute('role', 'status'); panel.appendChild(status); // NEW
         graph.container.appendChild(panel); graph.__trellisOverlayVisibility?.mark(panel); // NEW
+        window.TrellisQuickstartCatalog?.bindControls({ 'structure-dimensions': status, 'structure-commit': Array.from(panel.querySelectorAll('button')) }); // NEW: semantic guide targets retain native behavior.
     } // NEW
 
     function refresh() { // NEW

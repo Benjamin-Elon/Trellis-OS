@@ -1,7 +1,7 @@
 // USL Trellis plugin: Garden Scheduler dialog and runtime facade.
 //
 // - Schedule entry is rendered by Vertex_Linking_Standalone.js
-// - Fetches plant/city from SQLite via window.dbBridge
+// - Reads plant/city definitions from captured native reference SQL views. // CHANGE
 // - Computes schedule, plants, timelines, and writes attrs
 //
 // Key changes in this version:
@@ -101,7 +101,7 @@
 
 (function () { // NEW: each reference view gets its own existing models, caches and dialog closures.
 function createScheduler(ui, referenceScope = null) { // NEW
-    const dbBridge = referenceScope ? referenceScope.bridge : new Proxy({}, { get: (_target, key) => window.dbBridge?.[key] }); // CHANGE: captured garden handles remain fixed; legacy bridges retain their existing late-initialization behavior.
+    const dbBridge = referenceScope?.bridge; // CHANGE: garden queries require a captured native reference view.
     const graph = ui.editor && ui.editor.graph;
     if (!graph) return;
 
@@ -633,7 +633,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         if (!dbBridge || typeof dbBridge.resolvePath !== "function") {
-            throw new Error("dbBridge.resolvePath not available; add dbResolvePath wiring");
+            throw new Error('Select a native Trellis garden before querying definitions.');
         }
 
         const r = await dbBridge.resolvePath({
@@ -698,7 +698,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     async function queryAll(sql, params) {
         if (!dbBridge || typeof dbBridge.open !== 'function') {
-            throw new Error('dbBridge not available; check preload/main wiring');
+            throw new Error('Select a native Trellis garden before querying definitions.');
         }
         const dbPath = await getDbPath();
         const opened = await dbBridge.open(dbPath, { readOnly: true });
@@ -731,102 +731,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
     }
 
-    const PHYSIOLOGY_PLANT_COLUMNS = Object.freeze({
-        establishment_temp_max_c: 'REAL',
-        establishment_heat_window_days: 'INTEGER',
-        establishment_heat_policy: 'TEXT',
-        quality_temp_max_c: 'REAL',
-        heat_stress_stage: 'TEXT',
-        quality_heat_policy: 'TEXT',
-        photoperiod_response: 'TEXT',
-        critical_daylength_hours: 'REAL',
-        photoperiod_stage: 'TEXT',
-        photoperiod_policy: 'TEXT',
-        chilling_required_days: 'REAL',
-        chilling_required_hours: 'REAL',
-        chilling_temp_min_c: 'REAL',
-        chilling_temp_max_c: 'REAL',
-        chilling_stage: 'TEXT',
-        chilling_policy: 'TEXT',
-        killtemp_c: 'REAL',
-        diagnostic_policy: 'TEXT',
-        spacing_x_cm: 'REAL',
-        spacing_y_cm: 'REAL', // CHANGE
-        allowed_overhang_pct: 'REAL' // CHANGE: nullable legacy values resolve to 30% without rewriting crop records.
-    });
-    const PHYSIOLOGY_CITY_COLUMNS = Object.freeze({ // CHANGED: scheduler owns lightweight city geography columns for grouped city selection.
-        country_name: 'TEXT',
-        country_code: 'TEXT',
-        region_name: 'TEXT',
-        region_code: 'TEXT'
-    });
     const COMPANION_LAYOUT_TEMPLATES = Object.freeze(['beside', 'interplant', 'staggered']);
-    const COMPANION_TIMING_COLUMNS = Object.freeze({
-        source_plant_id: 'INTEGER',
-        companion_plant_id: 'INTEGER',
-        start_offset_days: 'INTEGER',
-        layout_template: 'TEXT',
-        layout_spacing_x_cm: 'REAL',
-        layout_spacing_y_cm: 'REAL',
-        layout_offset_x_cm: 'REAL',
-        layout_offset_y_cm: 'REAL'
-    });
-    let schedulerPhysiologySchemaEnsured = false;
-
-    async function ensureTableColumns(dbId, tableName, columns) {
-        const tableRows = await queryAllOnDb(dbId, `SELECT name FROM sqlite_master WHERE type='table' AND name=?;`, [tableName]);
-        if (!tableRows.length) return;
-        const existing = new Set((await queryAllOnDb(dbId, `PRAGMA table_info(${tableName});`, [])).map(row => String(row.name || '').toLowerCase()));
-        for (const [column, type] of Object.entries(columns)) {
-            if (existing.has(column.toLowerCase())) continue;
-            await execRunOnDb(dbId, `ALTER TABLE ${tableName} ADD COLUMN ${column} ${type};`, []);
-        }
-    }
-
-    async function ensureSchedulerPhysiologySchema() {
-        if (referenceScope) return; // NEW: accepted reference schemas are immutable.
-        if (schedulerPhysiologySchemaEnsured) return;
-        await withDbWrite(async dbId => {
-            await ensureTableColumns(dbId, 'Plants', PHYSIOLOGY_PLANT_COLUMNS);
-            await ensureTableColumns(dbId, 'Cities', PHYSIOLOGY_CITY_COLUMNS);
-            await ensureTableColumns(dbId, 'Companions', COMPANION_TIMING_COLUMNS);
-            await execRunOnDb(dbId, `CREATE TABLE IF NOT EXISTS CompanionLayoutGroupDefaults (
-                group_default_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                plant_set_key TEXT NOT NULL,
-                anchor_plant_id INTEGER NOT NULL,
-                layout_json TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                UNIQUE(plant_set_key, anchor_plant_id)
-            );`, []);
-            await execRunOnDb(dbId, `CREATE TABLE IF NOT EXISTS CompanionSetLayoutDefaults (
-                set_default_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                crop_set_key TEXT NOT NULL UNIQUE,
-                layout_json TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );`, []); // CHANGE: anchorless companion-set defaults are keyed only by the unordered active crop set.
-            await execRunOnDb(dbId, `CREATE TABLE IF NOT EXISTS PlantGrowthStages (
-                stage_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                plant_id INTEGER NOT NULL REFERENCES Plants(plant_id) ON DELETE CASCADE,
-                stage_key TEXT NOT NULL,
-                stage_label TEXT NOT NULL,
-                gdd_ratio REAL NOT NULL,
-                yield_ratio REAL NOT NULL DEFAULT 1,
-                spacing_ratio REAL,
-                plant_diameter_ratio REAL,
-                plant_height_ratio REAL,
-                sort_order INTEGER NOT NULL DEFAULT 0,
-                active INTEGER NOT NULL DEFAULT 1,
-                is_default INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                UNIQUE(plant_id, stage_key)
-            );`, []);
-            await ensureTableColumns(dbId, 'PlantGrowthStages', { yield_ratio: 'REAL NOT NULL DEFAULT 1' }); // CHANGE: upgrade existing stage tables without rewriting rows.
-            await execRunOnDb(dbId, `CREATE INDEX IF NOT EXISTS idx_PlantGrowthStages_plant_id ON PlantGrowthStages (plant_id);`, []);
-        });
-        schedulerPhysiologySchemaEnsured = true;
-    }
-
 
     // -------------------- Models ----------------------------------------------------------
     class PlantModel {
@@ -853,7 +758,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
 
         static async loadByName(name) {
-            await ensureSchedulerPhysiologySchema();
             const sql = `
           SELECT *,
                  COALESCE(direct_sow,0) AS direct_sow,
@@ -867,7 +771,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async loadById(id, { readOnly = false } = {}) { // CHANGE: visual reads must not run schema maintenance.
-            if (!readOnly) await ensureSchedulerPhysiologySchema(); // CHANGE
             const sql = `
           SELECT *,
                  COALESCE(direct_sow,0) AS direct_sow,
@@ -880,9 +783,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async listBasic() {
-            await ensureSchedulerPhysiologySchema();
             const sql = `
-          SELECT plant_id, plant_name, abbr, yield_per_plant_kg, gdd_to_maturity, 
+          SELECT plant_id, plant_name, abbr, yield_per_plant_kg, gdd_to_maturity,
                  tmin_c, topt_low_c, topt_high_c, tmax_c, tbase_c, killtemp_c,
                  harvest_window_days, days_maturity, days_transplant, days_germ,
                  direct_sow, transplant, default_planting_method_category, default_planting_method, overwinter_ok, start_cooling_threshold_c,
@@ -895,7 +797,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
           WHERE abbr IS NOT NULL
           ORDER BY plant_name;`;
             const rows = await queryAll(sql, []);
-            return (referenceScope ? referenceScope.filterRows('Plants', rows) : rows).map(r => new PlantModel(r)); // CHANGE: retirement affects future choices; pinned views retain their earlier rows.
+            return (referenceScope.filterRows('Plants', rows)).map(r => new PlantModel(r)); // CHANGE: retirement affects future choices; pinned views retain their earlier rows.
         }
 
         static async listAllowedMethodCategoriesForPlant(plantId) {
@@ -914,7 +816,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                        LOWER(TRIM(pam.method_category_id));`;
             const rows = await queryAll(sql, [Number(plantId)]);
             const seen = new Set(); // FIX: collapse invalid case-only duplicates deterministically
-            return (referenceScope ? referenceScope.filterRows('PlantingMethodCategories', referenceScope.filterRows('PlantAllowedMethodCategories', rows)) : rows).flatMap(row => { // CHANGE: retired definitions cannot become new method choices.
+            return (referenceScope.filterRows('PlantingMethodCategories', referenceScope.filterRows('PlantAllowedMethodCategories', rows))).flatMap(row => { // CHANGE: retired definitions cannot become new method choices.
                 const methodCategoryId = normId(row?.method_category_id);
                 if (!methodCategoryId || seen.has(methodCategoryId)) return [];
                 seen.add(methodCategoryId);
@@ -942,7 +844,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                        method_name;`;
             const rows = await queryAll(sql, [mcid]);
             const seen = new Set();
-            return (referenceScope ? referenceScope.filterRows('PlantingMethods', rows) : rows).flatMap(row => { // CHANGE
+            return (referenceScope.filterRows('PlantingMethods', rows)).flatMap(row => { // CHANGE
                 const methodId = normId(row?.method_id);
                 if (!methodId || seen.has(methodId)) return [];
                 seen.add(methodId);
@@ -1030,7 +932,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async create(patch) {
-            await ensureSchedulerPhysiologySchema();
             const cols = [];
             const qs = [];
             const vals = [];
@@ -1062,7 +963,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async update(plantId, patch) {
-            await ensureSchedulerPhysiologySchema();
             const id = Number(plantId);
             if (!Number.isFinite(id)) throw new Error('Invalid plantId');
 
@@ -1088,7 +988,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async saveWithAllowedMethodCategories(plantId, patch, methodCategoryIds) { // FIX: save plant and allowed methods together
-            await ensureSchedulerPhysiologySchema();
             const existingId = finiteNumberOrNull(plantId); // FIX: distinguish insert from update without another connection
             const ids = Array.from(new Set((methodCategoryIds || [])
                 .map(normId)
@@ -1151,7 +1050,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async listForSourcePlant(plantId) {
             const sourceId = Number(plantId);
             if (!Number.isFinite(sourceId)) return [];
-            await ensureSchedulerPhysiologySchema();
             const sql = `
                 SELECT c.relation_id,
                        c.source_plant_id,
@@ -1224,7 +1122,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async saveLayoutDefaults(relationId, layout, relationship = null) {
             const id = finiteNumberOrNull(relationId);
             if (id == null) throw new Error('Companion relationship is required before saving layout defaults.');
-            await ensureSchedulerPhysiologySchema();
             const inverse = String(relationship?.direction || '').toLowerCase() === 'inverse';
             const offsetX = layoutNumberOrNull(layout?.offsetXCm);
             const offsetY = layoutNumberOrNull(layout?.offsetYCm);
@@ -1248,44 +1145,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 ]);
             });
             return String(id);
-        }
-        static async ensurePairDefaultsRelationship(sourcePlant, companionPlant, relationship = null, opts = {}) {
-            if (referenceScope) return; // NEW
-            const existingId = finiteNumberOrNull(relationship?.relationId);
-            if (existingId != null) return Object.assign({}, relationship, { relationId: String(existingId) });
-            const sourceId = finiteNumberOrNull(sourcePlant?.plant_id ?? relationship?.sourcePlantId ?? relationship?.storedSourcePlantId);
-            const companionId = finiteNumberOrNull(companionPlant?.plant_id ?? relationship?.companionPlantId ?? relationship?.storedCompanionPlantId);
-            if (sourceId == null || companionId == null) throw new Error('Source and companion plants are required before saving pair defaults.');
-            await ensureSchedulerPhysiologySchema();
-            const existing = (await CompanionRelationshipModel.listForSourcePlant(sourceId)).find(rel => String(rel.companionPlantId) === String(companionId));
-            if (existing?.relationId) return existing;
-            const sourceName = String(sourcePlant?.plant_name || relationship?.p1 || `Plant ${sourceId}`);
-            const companionName = String(companionPlant?.plant_name || relationship?.p2 || `Plant ${companionId}`);
-            const startOffsetDays = layoutNumberOrNull(opts.startOffsetDays ?? relationship?.recommendedStartOffsetDays ?? relationship?.storedStartOffsetDays) ?? 0;
-            let relationId = '';
-            await withDbTransaction(async dbId => {
-                await execRunOnDb(dbId, `INSERT INTO Companions
-                    (p1, p2, rating, companion_type, source_plant_id, companion_plant_id, start_offset_days)
-                    VALUES (?, ?, ?, ?, ?, ?, ?);`, [
-                    sourceName,
-                    companionName,
-                    0,
-                    'user',
-                    sourceId,
-                    companionId,
-                    startOffsetDays
-                ]);
-                const rows = await queryAllOnDb(dbId, 'SELECT last_insert_rowid() AS relation_id;', []);
-                relationId = String(rows?.[0]?.relation_id || '');
-            });
-            if (!relationId) throw new Error('Pair default relationship was inserted but no relation_id was returned.');
-            return Object.assign(buildGraphCreatedCompanionRelationship(sourcePlant, companionPlant, { startOffsetDays }), {
-                relationId,
-                known: true,
-                graphCreated: true,
-                companionType: 'user',
-                rating: 0
-            });
         }
     }
 
@@ -1339,7 +1198,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async load(plantIds, anchorPlantId = null) {
             const key = CompanionLayoutGroupDefaultModel.plantSetKey(plantIds);
             if (!key) return null;
-            await ensureSchedulerPhysiologySchema();
             const anchorId = finiteNumberOrNull(anchorPlantId);
             const rows = anchorId == null
                 ? await queryAll('SELECT * FROM CompanionLayoutGroupDefaults WHERE plant_set_key = ? ORDER BY updated_at DESC LIMIT 1;', [key])
@@ -1350,7 +1208,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async listForPlant(plantId) {
             const id = finiteNumberOrNull(plantId);
             if (id == null) return [];
-            await ensureSchedulerPhysiologySchema();
             const token = String(Math.trunc(id));
             const rows = await queryAll(`SELECT * FROM CompanionLayoutGroupDefaults
                 WHERE plant_set_key = ? OR plant_set_key LIKE ? OR plant_set_key LIKE ? OR plant_set_key LIKE ?
@@ -1363,7 +1220,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const anchorId = finiteNumberOrNull(anchorPlantId);
             if (!key || anchorId == null) throw new Error('Plant set and anchor plant are required before saving group layout defaults.');
             const normalized = CompanionLayoutGroupDefaultModel.normalizeLayout(layout, plantIds, anchorId);
-            await ensureSchedulerPhysiologySchema();
             await withDbTransaction(async dbId => {
                 await execRunOnDb(dbId, `INSERT INTO CompanionLayoutGroupDefaults
                     (plant_set_key, anchor_plant_id, layout_json, updated_at)
@@ -1432,7 +1288,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async loadByKey(key) {
             const cropSetKey = String(key || '').trim();
             if (!cropSetKey) return null;
-            await ensureSchedulerPhysiologySchema();
             const rows = await queryAll('SELECT * FROM CompanionSetLayoutDefaults WHERE crop_set_key = ? LIMIT 1;', [cropSetKey]);
             return CompanionSetLayoutDefaultModel.parseRow(rows[0]);
         }
@@ -1450,7 +1305,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         static async save(rows) {
             const normalized = CompanionSetLayoutDefaultModel.normalizeLayout(rows, false);
             if (!normalized.cropSetKey || normalized.rows.length < 2) throw new Error('At least two crop identities are required before saving a set default.');
-            await ensureSchedulerPhysiologySchema();
             await withDbTransaction(async dbId => {
                 await execRunOnDb(dbId, `INSERT INTO CompanionSetLayoutDefaults
                     (crop_set_key, layout_json, updated_at)
@@ -1486,69 +1340,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
 
     class TaskTemplateModel {
-        static async ensureTables() {
-            if (referenceScope) return; // NEW
-            const plantTemplateSql = `
-                CREATE TABLE IF NOT EXISTS PlantTaskTemplates (
-                  plant_id      INTEGER NOT NULL,
-                  method_id     TEXT    NOT NULL,
-                  template_json TEXT    NOT NULL,
-                  updated_at    TEXT    NOT NULL,
-                  recipe_id     TEXT,
-                  recipe_name   TEXT,
-                  method_ids_json TEXT,
-                  growth_stage_keys_json TEXT,
-                  growth_stage_labels_json TEXT,
-                  recipe_origin TEXT,
-                  visibility    TEXT,
-                  owner_user_id TEXT,
-                  owner_name    TEXT,
-                  source_url    TEXT,
-                  source_note   TEXT,
-                  provenance_json TEXT,
-                  review_status TEXT,
-                  created_at    TEXT,
-                  PRIMARY KEY (plant_id, method_id)
-                );`;
-            const varietyTemplateSql = `
-                CREATE TABLE IF NOT EXISTS VarietyTaskTemplates (
-                  variety_id    INTEGER NOT NULL,
-                  method_id     TEXT    NOT NULL,
-                  template_json TEXT    NOT NULL,
-                  updated_at    TEXT    NOT NULL,
-                  PRIMARY KEY (variety_id, method_id)
-                );`;
-            await execAll(plantTemplateSql, []); // FIX: dbBridge.exec prepares one SQL statement per call
-            await execAll(varietyTemplateSql, []); // FIX: keep table creation single-statement for better-sqlite3
-            await this._ensurePlantRecipeColumns(); // NEW: migrate legacy plant defaults into first-class recipe metadata.
-        }
-
-        static async _ensurePlantRecipeColumns() {
-            if (referenceScope) return; // NEW
-            const existing = new Set((await queryAll("PRAGMA table_info(PlantTaskTemplates);", [])).map(row => String(row.name || row[1] || "")));
-            for (const [name, type] of Object.entries(this._plantRecipeColumnDefinitions())) {
-                if (!existing.has(name)) await execAll(`ALTER TABLE PlantTaskTemplates ADD COLUMN ${name} ${type};`, []); // NEW
-            }
-        }
-
-        static _plantRecipeColumnDefinitions() {
-            return {
-                recipe_id: "TEXT",
-                recipe_name: "TEXT",
-                method_ids_json: "TEXT",
-                growth_stage_keys_json: "TEXT",
-                growth_stage_labels_json: "TEXT",
-                recipe_origin: "TEXT",
-                visibility: "TEXT",
-                owner_user_id: "TEXT",
-                owner_name: "TEXT",
-                source_url: "TEXT",
-                source_note: "TEXT",
-                provenance_json: "TEXT",
-                review_status: "TEXT",
-                created_at: "TEXT"
-            };
-        }
 
         static _safeParseTemplateRow(row) {
             if (!row) return null;
@@ -1561,7 +1352,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async loadPlantTemplate(plantId, methodId) {
-            await this.ensureTables();
             const normalizedMethodId = normId(methodId);
             const sql = `
                 SELECT *
@@ -1574,7 +1364,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                           method_id
                 ;`;
             const rows = await queryAll(sql, [Number(plantId)]);
-            const active = referenceScope ? referenceScope.filterRows('PlantTaskTemplates', rows) : rows; // CHANGE
+            const active = referenceScope.filterRows('PlantTaskTemplates', rows); // CHANGE
             const match = active.find(row => this._rowMatchesMethod(row, normalizedMethodId)); // CHANGE
             return this._safeParseTemplateRow(match || null);
         }
@@ -1595,7 +1385,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async loadVarietyTemplate(varietyId, methodId) {
-            await this.ensureTables();
             const vid = Number(varietyId);
             const normalizedMethodId = normId(methodId);
             if (!Number.isFinite(vid) || !normalizedMethodId) return null;
@@ -1609,7 +1398,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                          END,
                          method_id;`; // CHANGE: a retired row may sort ahead of an active alias.
             const rows = await queryAll(sql, [vid, normalizedMethodId]);
-            const active = referenceScope ? referenceScope.filterRows('VarietyTaskTemplates', rows) : rows; // CHANGE
+            const active = referenceScope.filterRows('VarietyTaskTemplates', rows); // CHANGE
             return this._safeParseTemplateRow(active[0] || null); // CHANGE
         }
 
@@ -1618,7 +1407,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async savePlantTemplate(plantId, methodId, template) {
-            await this.ensureTables();
             const normalizedMethodId = normId(methodId);
             if (!normalizedMethodId) throw new Error('methodId is required.');
             const json = JSON.stringify(template ?? {});
@@ -1650,7 +1438,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async saveVarietyTemplate(varietyId, methodId, template) {
-            await this.ensureTables();
             const vid = Number(varietyId);
             const normalizedMethodId = normId(methodId);
             if (!Number.isFinite(vid)) throw new Error('varietyId is required.');
@@ -1676,7 +1463,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async deletePlantTemplate(plantId, methodId) {
-            await this.ensureTables();
             const sql = `
               DELETE FROM PlantTaskTemplates
               WHERE plant_id = ? AND LOWER(TRIM(method_id)) = ?;`;
@@ -1713,7 +1499,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
 
     // =====================================================================
-    // PlantVarietyModel (JSON overrides)                                    
+    // PlantVarietyModel (JSON overrides)
     // =====================================================================
     const VARIETY_MATURITY_CLASS_LABELS = Object.freeze({
         very_early: 'Very early varieties',
@@ -1917,35 +1703,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             this.maturity_class = normalizeVarietyMaturityClass(this.maturity_class);
         }
 
-        static async ensureTable() {
-            if (referenceScope) return; // NEW
-            const sql = `
-                    CREATE TABLE IF NOT EXISTS PlantVarieties (
-                        variety_id     INTEGER PRIMARY KEY AUTOINCREMENT,
-                        plant_id       INTEGER NOT NULL,
-                        variety_name   TEXT NOT NULL,
-                        maturity_class TEXT,
-                        overrides_json TEXT NOT NULL,
-                        created_at     TEXT NOT NULL,
-                        updated_at     TEXT NOT NULL
-                    );`;
-            await execAll(sql, []);
-
-            const columns = new Set((await queryAll(`PRAGMA table_info(PlantVarieties);`, [])).map(row => String(row.name || '').toLowerCase()));
-            if (!columns.has('maturity_class')) await execAll(`ALTER TABLE PlantVarieties ADD COLUMN maturity_class TEXT;`, []);
-
-            await execAll(
-                `CREATE INDEX IF NOT EXISTS idx_PlantVarieties_plant_id
-                     ON PlantVarieties (plant_id);`,
-                []
-            );
-
-            await execAll(
-                `CREATE UNIQUE INDEX IF NOT EXISTS idx_PlantVarieties_unique
-                     ON PlantVarieties (plant_id, variety_name);`,
-                []
-            );
-        }
 
         static _parseOverrides(jsonStr) {
             if (jsonStr == null || jsonStr === '') return {};
@@ -1963,7 +1720,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async listByPlantId(plantId) {
-            await this.ensureTable();
             const pid = Number(plantId);
             if (!Number.isFinite(pid)) return [];
 
@@ -1973,11 +1729,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     WHERE plant_id = ?
                     ORDER BY variety_name COLLATE NOCASE;`;
             const rows = await queryAll(sql, [pid]);
-            return (referenceScope ? referenceScope.filterRows('PlantVarieties', rows) : rows).map(r => new PlantVarietyModel(r)); // CHANGE
+            return (referenceScope.filterRows('PlantVarieties', rows)).map(r => new PlantVarietyModel(r)); // CHANGE
         }
 
         static async loadById(varietyId, { readOnly = false } = {}) { // CHANGE
-            if (!readOnly) await this.ensureTable(); // CHANGE: growth estimates never create or alter variety tables.
             const vid = Number(varietyId);
             if (!Number.isFinite(vid)) return null;
 
@@ -1991,7 +1746,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async create({ plantId, varietyName, maturityClass, overrides }) {
-            await this.ensureTable();
             const pid = Number(plantId);
             if (!Number.isFinite(pid)) throw new Error('create: invalid plantId');
 
@@ -2008,7 +1762,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     VALUES (?, ?, ?, ?, ?, ?);`;
             await execAll(sql, [pid, name, normalizedMaturityClass, json, now, now]);
 
-            // Return the created row (SQLite last_insert_rowid not exposed here)        
+            // Return the created row (SQLite last_insert_rowid not exposed here)
             const rows = await queryAll(
                 `SELECT variety_id, plant_id, variety_name, maturity_class, overrides_json, created_at, updated_at
                      FROM PlantVarieties
@@ -2020,7 +1774,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async update(payload) {
-            await this.ensureTable();
             const { varietyId, varietyName, overrides } = payload || {};
             const vid = Number(varietyId);
             if (!Number.isFinite(vid)) throw new Error('update: invalid varietyId');
@@ -2031,7 +1784,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             );
             const now = new Date().toISOString();
 
-            // Build dynamic update: only set provided fields                            
+            // Build dynamic update: only set provided fields
             const sets = [];
             const params = [];
             if (name != null) { sets.push('variety_name = ?'); params.push(name); }
@@ -2050,7 +1803,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async deleteById(varietyId) {
-            await this.ensureTable();
             const vid = Number(varietyId);
             if (!Number.isFinite(vid)) return;
             const sql = `DELETE FROM PlantVarieties WHERE variety_id = ?;`;
@@ -2077,13 +1829,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             this.updated_at = row?.updated_at || '';
         }
 
-        static async ensureTable() {
-            if (referenceScope) return; // NEW
-            await ensureSchedulerPhysiologySchema();
-        }
 
         static async listByPlantId(plantId, { includeInactive = false } = {}) {
-            await this.ensureTable();
             const pid = Number(plantId);
             if (!Number.isFinite(pid)) return [];
             const whereActive = includeInactive ? '' : 'AND active <> 0';
@@ -2094,11 +1841,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 FROM PlantGrowthStages
                 WHERE plant_id = ? ${whereActive}
                 ORDER BY is_default DESC, sort_order ASC, stage_label COLLATE NOCASE;`, [pid]);
-            return (referenceScope ? referenceScope.filterRows('PlantGrowthStages', rows) : rows).map(row => new PlantGrowthStageModel(row)); // CHANGE
+            return (referenceScope.filterRows('PlantGrowthStages', rows)).map(row => new PlantGrowthStageModel(row)); // CHANGE
         }
 
         static async saveForPlant(plantId, stages) {
-            await this.ensureTable();
             const pid = Number(plantId);
             if (!Number.isFinite(pid)) throw new Error('Invalid plantId for growth stages.');
             const normalized = (Array.isArray(stages) ? stages : [])
@@ -2122,8 +1868,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             });
             const restoredStageIds = []; // CHANGE
             await withDbTransaction(async dbId => {
-                const prior = referenceScope ? await queryAllOnDb(dbId, 'SELECT * FROM PlantGrowthStages WHERE plant_id = ?;', [pid]) : []; // NEW
-                if (referenceScope && unique.length) await execRunOnDb(dbId, 'DELETE FROM PlantGrowthStages WHERE plant_id = ? AND stage_key NOT IN (' + unique.map(() => '?').join(',') + ');', [pid, ...unique.map(entry => entry.stage.stageKey)]); // NEW
+                const prior = await queryAllOnDb(dbId, 'SELECT * FROM PlantGrowthStages WHERE plant_id = ?;', [pid]); // CHANGE
+                if (unique.length) await execRunOnDb(dbId, 'DELETE FROM PlantGrowthStages WHERE plant_id = ? AND stage_key NOT IN (' + unique.map(() => '?').join(',') + ');', [pid, ...unique.map(entry => entry.stage.stageKey)]); // CHANGE
                 else await execRunOnDb(dbId, 'DELETE FROM PlantGrowthStages WHERE plant_id = ?;', [pid]); // CHANGE
                 const now = new Date().toISOString();
                 for (let index = 0; index < unique.length; index += 1) {
@@ -2162,7 +1908,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     }
 
     // =====================================================================
-    // helper to apply overrides to a base plant row          
+    // helper to apply overrides to a base plant row
     // =====================================================================
     function applyPlantOverrides(basePlantRow, overridesObj) {
         const out = Object.assign({}, basePlantRow || {});
@@ -2178,54 +1924,45 @@ function createScheduler(ui, referenceScope = null) { // NEW
     async function resolveEffectivePlant(plantId, varietyId = null, options = {}) { // CHANGE: reuse variety override mechanics for read-only visual context.
         const pid = Number(plantId);
         if (!Number.isFinite(pid)) return null;
-    
+
         const basePlant = await PlantModel.loadById(pid, options); // CHANGE
         if (!basePlant) return null;
-    
+
         const vid = finiteNumberOrNull(varietyId); // CHANGE: empty variety selections inherit plant defaults without looking up variety zero.
         if (vid == null || vid <= 0) { // CHANGE
             return basePlant;
         }
-    
+
         const variety = await PlantVarietyModel.loadById(vid, options); // CHANGE
-        if (!variety) {
-            if (referenceScope) throw new Error('The pinned variety definition is missing.'); // NEW
-            return basePlant;
-        }
-    
+        if (!variety) throw new Error('The pinned variety definition is missing.'); // CHANGE
+
         // Safety: ensure the variety belongs to the requested plant
         if (Number(variety.plant_id) !== pid) {
-            if (referenceScope) throw new Error('The pinned variety does not belong to this crop.'); // NEW
-            console.warn("[resolveEffectivePlant] variety does not belong to plant", {
-                plantId: pid,
-                varietyId: vid,
-                varietyPlantId: variety.plant_id
-            });
-            return basePlant;
+            throw new Error('The pinned variety does not belong to this crop.'); // CHANGE
         }
-    
+
         const overrides = variety.overridesObject();
         const mergedRow = applyPlantOverrides(toPlainDict(basePlant), overrides);
-    
+
         // Preserve canonical ids/names
         mergedRow.plant_id = basePlant.plant_id;
         mergedRow.plant_name = basePlant.plant_name;
         mergedRow.abbr = basePlant.abbr;
-    
+
         return new PlantModel(mergedRow);
     }
 
     async function resolveVarietyName(varietyId, currentVarieties = null) {
         const vid = Number(varietyId);
         if (!Number.isFinite(vid)) return '';
-    
+
         if (Array.isArray(currentVarieties)) {
             const found = currentVarieties.find(v => Number(v?.variety_id) === vid);
             if (found) {
                 return String(found.variety_name || '').trim();
             }
         }
-    
+
         const row = await PlantVarietyModel.loadById(vid);
         return row ? String(row.variety_name || '').trim() : '';
     }
@@ -2236,21 +1973,18 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async loadAll() {
-            await ensureSchedulerPhysiologySchema();
             const sql = `SELECT * FROM Cities ORDER BY city_name;`;
             const rows = await queryAll(sql, []);
-            return (referenceScope ? referenceScope.filterRows('Cities', rows) : rows).map(r => new CityClimate(r)); // CHANGE
+            return (referenceScope.filterRows('Cities', rows)).map(r => new CityClimate(r)); // CHANGE
         }
 
         static async loadByName(name) {
-            await ensureSchedulerPhysiologySchema();
             const sql = `SELECT * FROM Cities WHERE city_name = ? LIMIT 1;`;
             const rows = await queryAll(sql, [name]);
             return rows[0] ? new CityClimate(rows[0]) : null;
         }
 
         static async loadUniqueByName(name, { readOnly = false } = {}) { // CHANGE
-            if (!readOnly) await ensureSchedulerPhysiologySchema(); // CHANGE
             const trimmed = String(name || '').trim();
             if (!trimmed) return null;
             const rows = await queryAll(`SELECT * FROM Cities WHERE city_name = ? LIMIT 2;`, [trimmed]);
@@ -2258,7 +1992,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async loadById(cityId, { readOnly = false } = {}) { // CHANGE
-            if (!readOnly) await ensureSchedulerPhysiologySchema(); // CHANGE
             const id = Number(cityId);
             if (!Number.isFinite(id)) return null;
             const rows = await queryAll(`SELECT * FROM Cities WHERE city_id = ? LIMIT 1;`, [id]);
@@ -2274,7 +2007,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         static async updateLatitude(cityName, latitudeDeg) {
-            await ensureSchedulerPhysiologySchema();
             const name = String(cityName || '').trim();
             if (!name) throw new Error('Select a city before saving latitude.');
             const normalized = normalizeLatitudeDeg(latitudeDeg);
@@ -3588,7 +3320,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return fmtISO(scanEndHard); // ADDED: annual latest-harvest display state must not constrain feasibility.
     }
 
-    // Convert model instance to plain {column: value} dict (primitives only)           
+    // Convert model instance to plain {column: value} dict (primitives only)
     function toPlainDict(obj) {
         const out = {};
         if (!obj) return out;
@@ -3719,7 +3451,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     async function resolveInitialMethodSelection(cell, plant) {
         const cellMethodCategoryId = normId(cell?.getAttribute?.('method_category_id'));
         const cellMethodId = normId(cell?.getAttribute?.('method_id'));
-    
+
         // 1) Prefer fully-specified cell selection
         if (cellMethodCategoryId && cellMethodId) {
             try {
@@ -3727,7 +3459,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     methodCategoryId: cellMethodCategoryId,
                     methodId: cellMethodId
                 });
-    
+
                 return {
                     methodCategoryId: resolved.methodCategoryId,
                     methodId: resolved.methodId,
@@ -3737,7 +3469,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 // fall through
             }
         }
-    
+
         // 2) Plant default planting method
         const defaultMethodId = normId(plant?.default_planting_method);
         if (defaultMethodId) {
@@ -3759,7 +3491,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 });
             }
         }
-    
+
         // 3) First allowed category + first method in that category
         let allowedCategories = [];
         try {
@@ -3801,13 +3533,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 });
             }
         }
-    
+
         // 4) Final hard fallback
         const resolved = resolveMethodBehavior({
             methodCategoryId: 'direct_sow',
             methodId: 'direct_sow.field'
         });
-    
+
         return {
             methodCategoryId: resolved.methodCategoryId,
             methodId: resolved.methodId,
@@ -4442,7 +4174,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const hasVal = (v) => v !== undefined && v !== null && v !== '';
 
-        // Derive canonical spacing X/Y: prefer explicit x/y, fall back to spacing_cm    
+        // Derive canonical spacing X/Y: prefer explicit x/y, fall back to spacing_cm
         let spacingX = hasVal(sx) ? sx : (hasVal(s) ? s : null);
         let spacingY = hasVal(sy) ? sy : (hasVal(s) ? s : null);
 
@@ -4824,7 +4556,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     }
 
 
-    // -------------------- View helpers (schema → rows, layout) --------------------------  
+    // -------------------- View helpers (schema → rows, layout) --------------------------
     function buildFieldRows(schema, rowFactory = row) {
         const fieldRows = {};
         const ordered = [];
@@ -6174,7 +5906,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
 
             ui.hideDialog = function () {
-                // Only treat it as a cancel if THIS dialog is the active one                   
+                // Only treat it as a cancel if THIS dialog is the active one
                 const active = ui.dialog && ui.dialog.container;
                 const isThis = active === container || container.contains(active);
                 try {
@@ -6184,14 +5916,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 }
             };
 
-            // commit channel                                                                    
+            // commit channel
             container.__commit = (val) => {
                 settle(val);
-                // Close after settling; hideDialog wrapper is already restored                 
+                // Close after settling; hideDialog wrapper is already restored
                 try { originalHide(); } catch (_) { }
             };
 
-            // explicit cancel channel (optional, but clearer at call sites)                      
+            // explicit cancel channel (optional, but clearer at call sites)
             container.__cancel = () => {
                 ui.hideDialog();
             };
@@ -6375,7 +6107,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const NEW_PLANT_VALUE = "__NEW_PLANT__";
         const NEW_VARIETY_VALUE = "__NEW__";
-        let currentVarietyMode = null; // 'add' | 'edit' | null       
+        let currentVarietyMode = null; // 'add' | 'edit' | null
 
         let currentVarietyId = null;
         let currentVarietyRow = null;
@@ -6743,7 +6475,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         async function listVarietiesForPlant(pid) {
-            await PlantVarietyModel.ensureTable();
             // ASSUMPTION: table name PlantVarieties; change if your schema differs
             const sql = `
         SELECT variety_id, variety_name, maturity_class, overrides_json
@@ -6758,7 +6489,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
         }
 
-        // -------------------- Top selectors (Plant + Variety) --------------------   
+        // -------------------- Top selectors (Plant + Variety) --------------------
         const selectorWrap = document.createElement('div');
         selectorWrap.style.display = 'flex';
         selectorWrap.style.gap = '8px';
@@ -7049,7 +6780,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         function lifecycleToFixedYears(lifecycle) {
             if (lifecycle === 'annual') return 1;
             if (lifecycle === 'biennial') return 2;
-            return null; // perennial is variable                                             
+            return null; // perennial is variable
         }
 
         function syncLifecycleFields() {
@@ -7063,7 +6794,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 return;
             }
 
-            // Perennial: enabled (unless variety-mode disables later) and min 3            
+            // Perennial: enabled (unless variety-mode disables later) and min 3
             lifespanInput.min = '3';
             const cur = Number(String(lifespanInput.value || '').trim());
             if (!Number.isFinite(cur) || cur < 3) lifespanInput.value = '3';
@@ -7082,7 +6813,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const allowedMethodsRow = row('Allowed methods:', methodsBox);
         leftCol.appendChild(allowedMethodsRow.row);
 
-        const methodChecksById = new Map(); // method_category_id -> checkbox                      
+        const methodChecksById = new Map(); // method_category_id -> checkbox
 
         const categories = await listActiveMethodCategories();
         const allowedInitial = isEdit ? await listAllowedmethodCategoryIdsForPlant(Number(plantId)) : [];
@@ -7167,7 +6898,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return String(v);
         }
 
-        const overrideInlineByKey = {}; // key -> { def, chk, input, wrap, baseHint }     
+        const overrideInlineByKey = {}; // key -> { def, chk, input, wrap, baseHint }
 
         function makeInlineOverrideControls(def) {
             const wrap = document.createElement('div');
@@ -8101,7 +7832,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
             for (const chk of methodChecksById.values()) chk.disabled = !enabled;
 
-            // Lifespan obeys lifecycle + global enabled flag                               
+            // Lifespan obeys lifecycle + global enabled flag
             syncLifecycleFields();
             const isPerennial = (String(typeSel.value) === 'perennial');
             lifespanInput.disabled = (!enabled) || (!isPerennial);
@@ -8177,7 +7908,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 daysMatInput.value = '';
                 syncBudgetModeUI();
 
-                // Reset methods + default method                                        
+                // Reset methods + default method
                 for (const chk of methodChecksById.values()) chk.checked = false;
                 await rebuildDefaultMethodOptions();
                 defaultMethodSel.value = '';
@@ -8472,7 +8203,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             else saveBtn.textContent = 'Save plant';
         }
 
-        // Choose initial dropdown selection based on dialog mode and inputs                  
+        // Choose initial dropdown selection based on dialog mode and inputs
         const initialPlantSelValue = isEdit
             ? String(parsePositiveId(plantId) ?? '')
             : (initialPlantId ? String(initialPlantId) : NEW_PLANT_VALUE);
@@ -8671,7 +8402,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const initialGrowthStage = readGrowthStageFromCell(cell);
         let hasPersistedSchedule = !!initialHasPersistedSchedule; // FIX: provenance changes after an automatic replacement
 
-        // Helper to centralize plant mode (perennial vs annual/biennial)          
+        // Helper to centralize plant mode (perennial vs annual/biennial)
         function getModeForPlant(plant) {
             const perennial = !!(plant && plant.isPerennial && plant.isPerennial());
             return { perennial };
@@ -8696,7 +8427,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const summaryView = renderScheduleSummary();
         div.appendChild(summaryView.root);
 
-        // ---- inline error bar --------------------------------------------------- 
+        // ---- inline error bar ---------------------------------------------------
         const errorBar = document.createElement('div');
         errorBar.style.display = 'none';
         errorBar.style.marginBottom = '8px';
@@ -9019,7 +8750,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const plantNameSpan = document.createElement('span');
         plantNameSpan.textContent = selPlant.plant_name;
 
-        // Variety selector + Add button                                       
+        // Variety selector + Add button
         const varietySel = document.createElement('select');
         varietySel.style.width = '100%';
         varietySel.style.padding = '6px';
@@ -9174,8 +8905,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         combinedMethodSel.style.width = '100%';
         combinedMethodSel.style.padding = '6px';
 
-        let currentAllowedMethodCategories = [];   // [{method_category_id, method_category_name}]  
-        let currentMethods = [];                  // [{method_id, method_name, method_category_id, ...}] 
+        let currentAllowedMethodCategories = [];   // [{method_category_id, method_category_name}]
+        let currentMethods = [];                  // [{method_id, method_name, method_category_id, ...}]
         const currentMethodsByCategory = new Map();
 
         async function resetMethodOptionsForPlant(plantId, { preferMethodCategoryId = null } = {}) {
@@ -9375,7 +9106,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         // User-selectable derived sowing season
         const sowingSeasonSel = makeSelect([], '');
 
-        // User-controlled first sow date (used for schedule startISO)                   
+        // User-controlled first sow date (used for schedule startISO)
         const derivedPrimaryStartISO = String(derivedContext?.defaultPrimaryStartISO || '').trim();
         const initialPrimaryDateISO = derivedPrimaryStartISO || primaryDateFromSowDate(initialStartISO, methodSel.value, transplantDaysOverrideInitial ?? plantDefaultTransplantDays(effectivePlant));
         const initialInternalStartISO = derivedPrimaryStartISO
@@ -9406,7 +9137,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let allocationRequiredStatus = allocationDraftContext?.defaultStatus || { missing: allocationDraftContext?.requiredDefaults || [] }; // CHANGE
         let allocationSetupSave = null, acceptedAllocationScheduler = null; // CHANGE: retries retain the captured recipe identity and completed save.
         const allocationOptionalLifecycle = allocationSaveLifecycle.checked; // CHANGE
-        let allocationLifecycleForced = false, allocationTaskDefaultForced = false; // CHANGE: mandatory saves cannot erase separate optional checkbox intent during method refits.
+        let allocationLifecycleForced = false; // CHANGE: mandatory saves cannot erase separate optional checkbox intent during method refits.
         function renderDefaultOutcome(result) { // CHANGE: the shared retry notice remains available after editor close or handoff.
             if (allocationDialogClosed || !tabsContainer.isConnected) return; // CHANGE
             if (result.status !== 'failed') { clearErrorInline(); if (referenceScope && result.completed?.length) ui.editor.setStatus?.('Planting applied. Reusable defaults are private drafts awaiting reference review.'); return; } // CHANGE
@@ -9501,12 +9232,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         let taskTemplate = null;
         let taskRules = Array.isArray(taskTemplate?.rules) ? [...taskTemplate.rules] : [];
-        // --- task reset helpers ----------------------------------------------------   
+        // --- task reset helpers ----------------------------------------------------
         let taskDirty = false;
-        let taskTemplateResetRequested = false;
-        let plantDefaultTaskDeleteRequested = false;
         let selectedTaskRecipeRef = { kind: "resolved", recipeId: "", moduleId: "" }; // NEW
-        let recipeSaveEnabled = false; // NEW
+        let selectedRecipeSource = safeJsonParse(cell?.getAttribute?.("task_recipe_source_json") || "null", null); // CHANGE: retain the original recipe baseline while local rules evolve.
+        let recipeSaveEnabled = false; // CHANGE: explicit creation mode, independent of planting submission.
+        let recipeMetadataBaseline = null, recipeCreationBaseline = null, recipeNameEditing = false, recipeNameBeforeEdit = ""; // CHANGE
+        const recipeGroupExpansion = new Map(); // CHANGE: search does not overwrite collapsed groups.
         let recipeSaveNameValue = ""; // NEW
         let recipeSaveMethodIds = []; // NEW
         let recipeSaveGrowthStageKeys = []; // NEW: recipes are compatible with explicit grown-for stages.
@@ -9515,8 +9247,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let taskRecipePickerRequestId = 0; // NEW: ignore stale async climate-sort renders.
         let recipeComboOpen = false; // NEW: combobox popup state for the recipe tree.
         let taskRecipeUserSelectionMade = false; // NEW: auto-select only before the user makes an explicit recipe choice.
+        let taskRecipeBaseline = null, taskNavigationBaseline = null, taskRecipeRecordBaseline = null, recipeActionBusy = false, recipeNavigationPending = false, activeTaskRuleEditor = null; // CHANGE
 
-        const saveDefaultChk = makeCheckbox(false);
         const climateModelModuleCell = (() => {
             if (allocationDraftContext) return allocationDraftContext.draft.moduleCell || null; // CHANGE
             const graph = ui?.editor?.graph;
@@ -9531,7 +9263,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return Number.isFinite(n) && n > 0 ? n : null;
         })();
 
-        // --- Central form state ---------------------------------------------------- 
+        // --- Central form state ----------------------------------------------------
         const formState = {
             plantId: initId,
             varietyId: cellVarietyId0,
@@ -10428,7 +10160,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             setDisplayFieldValue(daysToFirstHarvestInput, String(dtm));
         }
 
-        // -------------------- Form schema for simple labeled fields ---------------- 
+        // -------------------- Form schema for simple labeled fields ----------------
         const FIELD_SCHEMA = [
             { key: 'seasonStartYear', label: 'Season start year:', control: seasonYearInput },
             { key: 'methodSelection', label: 'Planting method:', control: combinedMethodSel },
@@ -10957,7 +10689,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 formState.firstHarvestISO = null;
                 formState.lastHarvestISO = autoHarvestISO;
 
-                // Optionally reset user-chosen first sow date to earliest           
+                // Optionally reset user-chosen first sow date to earliest
                 const preserveGenuineStart = hasPersistedSchedule || userEditedStartThisSession;
                 const activeWindow = getActiveSowingSeason(formState);
                 formState.startISO = resolveStartAfterWindow({
@@ -11023,14 +10755,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
             if (mode.perennial) {
                 const lifespanYears = requirePerennialLifespanYears(plant);
-                // Ensure start date exists                                           
+                // Ensure start date exists
                 if (!startInput.value) {
                     const sISO = asUTCDate(Number(seasonYearInput.value), 1, 1)
                         .toISOString().slice(0, 10);
                     startInput.value = sISO;
                 }
 
-                // Compute lifespan end based on current start                         
+                // Compute lifespan end based on current start
                 seasonEndInput.value = computePerennialEndISO(
                     startInput.value,
                     lifespanYears
@@ -11049,7 +10781,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 formState.windowFeasible = true;
 
             } else {
-                // Non-perennial: reset HW default and clear dirty flag               
+                // Non-perennial: reset HW default and clear dirty flag
                 harvestWindowInput.value = (plant?.defaultHW() ?? '').toString();
                 formState.seasonEndISO = ''; // ADDED: annual schedules use lifecycle scan end internally.
                 syncStateFromControls();
@@ -11098,15 +10830,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!allocationEditBaseline) return null; // CHANGE
             const values = { days_transplant: transplantDaysOverrideChk.checked ? normalizeTransplantDays(transplantDaysInput.value) : plantDefaultTransplantDays(baseEffectivePlant || effectivePlant), harvest_window_days: harvestWindowInput.value === '' ? null : Number(harvestWindowInput.value) }; // CHANGE
             const patch = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== allocationEditBaseline.values[key])); // CHANGE
-            const template = normalizeTaskTemplate({ version: 2, rules: taskRules }); // CHANGE
-            return { baseline: allocationDraftContext.defaultBaseline, patch, ...(JSON.stringify(template) !== allocationEditBaseline.template ? { template } : {}) }; // CHANGE
+            return { baseline: allocationDraftContext.defaultBaseline, patch }; // CHANGE: reusable task rules save only through explicit recipe actions.
         } // CHANGE
 
         /** Preserve ordinary scheduler eligibility while requiring a meaningful edit in defaults mode. */ // CHANGE
         function refreshAllocationDefaultSave() { // CHANGE
             if (!allocationEditDefaults) return; // CHANGE
             const edits = allocationDefaultEdits(); // CHANGE
-            const changed = edits && (Object.keys(edits.patch).length || edits.template || saveTaskRecipeChk.checked || allocationSaveSpacing.checked); // CHANGE
+            const changed = edits && (Object.keys(edits.patch).length || allocationSaveSpacing.checked); // CHANGE
             okBtn.disabled = scheduleSavePending || allocationFitPending || !!allocationFitError || !changed; // CHANGE
             previewBtn.disabled = scheduleSavePending || allocationFitPending || !!allocationFitError; // CHANGE
         } // CHANGE
@@ -11164,9 +10895,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (missing.has('method')) allocationSaveLifecycle.checked = true; else if (allocationLifecycleForced) allocationSaveLifecycle.checked = allocationOptionalLifecycle; // CHANGE
             allocationLifecycleForced = missing.has('method'); allocationSaveLifecycle.disabled = allocationLifecycleForced; // CHANGE
             allocationSaveLifecycle.title = missing.has('method') ? 'Saving the missing planting-method default is required.' : ''; // CHANGE
-            if (missing.has('tasks')) saveDefaultChk.checked = true; else if (allocationTaskDefaultForced) saveDefaultChk.checked = false; // CHANGE
-            allocationTaskDefaultForced = missing.has('tasks'); saveDefaultChk.disabled = allocationTaskDefaultForced; // CHANGE: missing task rules save through the plant/variety-aware required-default path.
-            saveDefaultChk.setAttribute('data-allocation-save-tasks', '1'); saveDefaultChk.title = missing.has('tasks') ? 'Saving the missing task-recipe default is required.' : ''; // CHANGE
             allocationSaveGrowthStage.checked = missing.has('grownFor'); allocationSaveGrowthStage.disabled = true; // CHANGE
             allocationSaveGrowthStage.parentElement.style.display = missing.has('grownFor') ? 'flex' : 'none'; // CHANGE
             tasksTabBtn.textContent = missing.has('tasks') ? 'Tasks — default required' : 'Tasks'; // CHANGE
@@ -11340,8 +11068,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 case 'cityChanged':
                 case 'climateModelChanged':
                 case 'methodChanged': {
-                    // City/method change → keep user sow date if dirty,              
-                    // but don't force end update unless you want to:                 
+                    // City/method change → keep user sow date if dirty,
+                    // but don't force end update unless you want to:
                     await recomputeAnchors(false, false);
 
                     await recomputeLastHarvestFromSchedule();
@@ -11349,7 +11077,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 }
 
                 case 'startChanged':
-                    // User explicitly changed first sow; keep it, but recompute schedule 
+                    // User explicitly changed first sow; keep it, but recompute schedule
                     if (!applySelectedDateOnlyFastPath()) await recomputeAnchors(false, false);
                     await recomputeLastHarvestFromSchedule();
                     break;
@@ -11831,7 +11559,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
 
 
-            // Let the orchestrator recompute feasibility + schedule                      
+            // Let the orchestrator recompute feasibility + schedule
             await recomputeAll('plantChanged');
             await refreshTaskTemplateFromSelection();
             scheduleCropPickerSuitabilityRefresh();
@@ -12392,22 +12120,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         } // CHANGE
                     } }); // CHANGE
                 } // CHANGE
-                if (recipeSelection.enabled && !allocationRequiredMode) defaultTasks.push({ name: 'task recipe', save: guard => persistTaskRecipeSelection(recipeSelection, guard) }); // CHANGE: explicit allocation setup saves its recipe before creation.
-                if (saveDefaultChk.checked && !allocationRequiredMode && !allocationEditDefaults) defaultTasks.push({ name: 'plant task default', save: async guard => { // CHANGE: the explicit editor uses variety-aware immediate writes.
-                    if (!defaultMethodId) throw new Error('Select a planting method before saving a plant default.'); // CHANGE
-                    const args = { plantId: defaultPlantId, methodId: defaultMethodId, template: defaultTemplate }; // CHANGE
-                    await saveGardenDefaults(climateModelModuleCell, writers => writers.saveTask(args), async access => { // CHANGE
-                        requireGardenDefaultChange(access, await TaskTemplateModel.loadPlantTemplate(defaultPlantId, defaultMethodId), defaultTemplate);
-                        guard(); await TaskTemplateModel.saveForSelection(args);
-                    }, guard); // CHANGE
-                } }); // CHANGE
-                else if (plantDefaultTaskDeleteRequested && !allocationEditDefaults) defaultTasks.push({ name: 'remove plant task default', save: async guard => { // CHANGE: resetting a variety must not delete its base plant's recipe.
-                    const args = { plantId: defaultPlantId, methodId: defaultMethodId };
-                    await saveGardenDefaults(climateModelModuleCell, writers => writers.deleteTask(args), async access => {
-                        requireGardenDefaultChange(access, await TaskTemplateModel.loadPlantTemplate(defaultPlantId, defaultMethodId), null);
-                        guard(); await TaskTemplateModel.deleteForSelection(args);
-                    }, guard);
-                } }); // CHANGE
+                // Recipe/default actions publish explicitly; the planting footer never saves them. // CHANGE
                 if (saveLayoutDefaultChk.checked) { // CHANGE
                     const layoutDraft = JSON.parse(JSON.stringify(syncLayoutDraftFromControls())); // CHANGE
                     if (derivedContext?.mode === 'companion') { // CHANGE
@@ -12415,11 +12128,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         const startOffsetDays = derivedContext.sourceOccupancy ? daysDeltaISO(derivedContext.sourceOccupancy.startISO, derivedOccupancyStartISO(scheduleResult)) : null; // CHANGE
                         defaultTasks.push({ name: 'companion layout default', save: async guard => { // CHANGE
                             if (referenceScope && !relationship?.relationId) throw new Error('Save the companion relationship before setting its layout defaults.'); // CHANGE
-                            await saveGardenDefaults(climateModelModuleCell, writers => writers.savePair(relationship.relationId, layoutDraft, relationship), async access => {
-                                requireGardenDefaultChange(access, relationship?.layoutDefaults, layoutDraft);
-                                guard(); const ensured = await CompanionRelationshipModel.ensurePairDefaultsRelationship(sourcePlant, companionPlant, relationship, { startOffsetDays });
-                                guard(); await CompanionRelationshipModel.saveLayoutDefaults(ensured.relationId, layoutDraft, ensured);
-                            }, guard); // CHANGE
+                            await saveGardenDefaults(climateModelModuleCell, writers => writers.savePair(relationship.relationId, layoutDraft, relationship), guard); // CHANGE
                         } }); // CHANGE
                     } else { // CHANGE
                         const patch = {}; if (layoutDraft.spacingXCm != null) patch.spacing_x_cm = layoutDraft.spacingXCm; if (layoutDraft.spacingYCm != null) patch.spacing_y_cm = layoutDraft.spacingYCm; // CHANGE
@@ -12431,9 +12140,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const defaultsCurrent = () => defaultDocument === (ui.getCurrentFile?.() || ui.editor.graph.getModel().getRoot()) && defaultActor === window.Trellis?.users?.getCurrentUser?.()?.id; // CHANGE
                 const persistPlantTaskDefault = () => defaultTasks.length ? (ui.editor.graph.__trellisEditContext || window.TrellisEditContext.install(ui)).saveDefaults({ id: 'scheduler-defaults:' + (climateModelModuleCell?.id || '') + ':' + defaultPlantId, isCurrent: defaultsCurrent, notify: true, title: 'Planting applied', onOutcome: renderDefaultOutcome, tasks: defaultTasks }) : Promise.resolve({ status: 'saved', failures: [] }); // CHANGE
 
-                const taskTemplateJson = (taskDirty || (saveTaskRecipeChk && saveTaskRecipeChk.checked))
+                const taskTemplateJson = (taskDirty || recipeSaveEnabled)
                     ? JSON.stringify(taskTemplate)
-                    : (taskTemplateResetRequested ? "" : undefined);
+                    : undefined; // CHANGE: built-in task selection saves a local snapshot.
 
                 let targetCell = cell;
                 let createdDerivedCell = null;
@@ -12448,7 +12157,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         sowingSeasonId: activeWindow?.id || '', sowingSeasonLabel: activeWindow?.label || '',
                         transplantDaysOverrideEnabled: formState.transplantDaysOverrideEnabled,
                         effectiveTransplantDays: inputs?.plant?.days_transplant,
-                        taskTemplateSource
+                        taskTemplateSource, taskRecipeSource: selectedRecipeSource // CHANGE
                     });
                     if (!allocationRequestIsCurrent(allocationVersion)) return; // CHANGE
                     if (allocationEditDefaults) { // CHANGE: persist reusable edits now, independently of creation and bed fit.
@@ -12458,7 +12167,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         const signature = JSON.stringify([edits, { ...recipeSelection, moduleCell: undefined, recipeId: undefined, savedRecipe: undefined }]); // CHANGE: generated identities do not turn a retry into a second recipe save.
                         if (!allocationEditSave || allocationEditSave.signature !== signature) allocationEditSave = { signature, saved: false, recipeSelection }; // CHANGE
                         if (!allocationEditSave.saved) { // CHANGE
-                            await saveGardenDefaults(climateModelModuleCell, writers => writers.saveAllocationEdits(next, edits, allocationEditSave.recipeSelection, guard), () => persistAllocationDefaultEdits(next, edits, allocationEditSave.recipeSelection, guard), guard); // CHANGE
+                            await saveGardenDefaults(climateModelModuleCell, writers => writers.saveAllocationEdits(next, edits, allocationEditSave.recipeSelection, guard), guard); // CHANGE
                             allocationEditSave.saved = true; // CHANGE: a failed post-save refresh must never repeat successful writes.
                         } // CHANGE
                         next.saveLifecycleDefaults = false; next.saveSpacingDefaults = false; delete next.commitAllocationDefaults; // CHANGE
@@ -12492,7 +12201,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         recipeSelection = allocationSetupSave.recipeSelection; // CHANGE
                         try { // CHANGE
                             await validateCapturedTaskRecipe(recipeSelection); guard(); // CHANGE: invalid recipe fields cannot partially save other setup records.
-                            if (referenceScope) { // CHANGE
+                            { // CHANGE
                                 const references = graph.__trellisReferences;
                                 if (!allocationSetupSave.manifestId) {
                                     const saved = await references.saveDefaults(climateModelModuleCell, scope =>
@@ -12512,9 +12221,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
                                     if (!next?.ok) throw new Error(next?.reason || 'The saved schedule no longer fits the selected bed.');
                                 } // CHANGE
                                 allocationCurrentDraft = next;
-                            } else { // CHANGE
-                                next.requiredDefaultsSaved = await persistAllocationRequiredDefaults(next, { isCurrent: () => { guard(); return true; } }); // CHANGE
-                                if (recipeSelection.enabled && !allocationSetupSave.recipeSaved) { await persistTaskRecipeSelection(recipeSelection, guard); allocationSetupSave.recipeSaved = true; } // CHANGE
                             } // CHANGE
                         } finally { // CHANGE: partial failures show only records that still need saving.
                             if (allocationRequestIsCurrent(allocationVersion)) await refreshAllocationRequiredDefaults(allocationVersion); // CHANGE
@@ -12526,9 +12232,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         if (!createdCell) throw new Error('A created planting is required before saving allocation defaults.'); // CHANGE
                         const context = ui.editor.graph.__trellisEditContext || window.TrellisEditContext.install(ui); // CHANGE
                         const tasks = [...defaultTasks]; // CHANGE: required defaults were saved before preview.
-                        if (next.saveLifecycleDefaults) tasks.push({ name: 'allocation lifecycle defaults', save: guard => saveGardenDefaults(climateModelModuleCell,
-                            writers => writers.saveLifecycle(next, { defaultStatus: { missing: [] } }),
-                            access => persistAllocationReusableDefaults(next, { defaultStatus: { missing: [] }, access, guard }), guard) }); // CHANGE
+                        if (next.saveLifecycleDefaults) tasks.push({ name: 'allocation lifecycle defaults', save: guard => saveGardenDefaults(climateModelModuleCell, writers => writers.saveLifecycle(next, { defaultStatus: { missing: [] } }), guard) }); // CHANGE
                         if (next.saveSpacingDefaults) tasks.push({ name: 'allocation spacing defaults', save: guard => persistAllocationSpacingDefaults(ui.editor.graph, next, createdCell, guard) }); // CHANGE
                         const result = await context.saveDefaults({ id: 'allocation-scheduler-defaults:' + createdCell.id, isCurrent: defaultsCurrent, tasks }); // CHANGE
                         if (result.status === 'failed') throw Object.assign(new Error(result.failures.map(item => item.name + ': ' + item.reason).join('; ')), { retryDefaults: result.retry }); // CHANGE
@@ -12570,6 +12274,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     sowingSeasonLabel: activeWindow?.label || '',
                     transplantDaysOverrideEnabled: formState.transplantDaysOverrideEnabled,
                     effectiveTransplantDays: inputs?.plant?.days_transplant,
+                    taskRecipeSource: taskTemplateJson !== undefined ? selectedRecipeSource : undefined, // CHANGE
                     targetAttributePatch: targetLayoutPatch,
                     targetGeometryRect: layoutGraphApplication.targetRect,
                     preserveTargetGeometry: !!derivedContext || !!bedCreationContext,
@@ -12582,7 +12287,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     recoveryEditor: collaborationEditor // CHANGE: submitSchedule owns completion; failed compensation freezes and preserves its draft.
                     });
                     cell = savedTarget || targetCell; bedCreationContext = null; derivedContext = null; // CHANGE: never recreate the target after a tab commit.
-                    hasPersistedSchedule = true; taskDirty = false; taskTemplateResetRequested = false; // CHANGE
+                    hasPersistedSchedule = true; taskDirty = false; // CHANGE
                 } catch (saveError) {
                     if (createdDerivedCell) removeDerivedSiblingIfPresent(ui?.editor?.graph, createdDerivedCell);
                     throw saveError;
@@ -12682,17 +12387,30 @@ function createScheduler(ui, referenceScope = null) { // NEW
             cell,
             plantId: formState.plantId,
             varietyId: formState.varietyId,
-            methodId: formState.methodId
+            methodId: formState.methodId, growthStageKey: formState.growthStageKey // CHANGE
         });
 
         taskTemplate = normalizeTaskTemplate(resolved?.template ?? null);
         taskTemplateSource = allocationEditDefaults ? allocationDraftContext.defaultBaseline.taskTemplateSource : resolved?.source ?? 'unknown'; // CHANGE: virtual allocation cells must not disguise inherited or built-in defaults as cell overrides.
 
         taskRules = Array.isArray(taskTemplate.rules) ? [...taskTemplate.rules] : [];
+        taskRecipeBaseline = clonePlain(normalizeTaskTemplate(selectedRecipeSource?.template || taskTemplate)); taskNavigationBaseline = clonePlain(taskTemplate); // CHANGE
+        if (resolved.recipeSource) selectedRecipeSource = resolved.recipeSource; // CHANGE
+        if (selectedRecipeSource) { // CHANGE: restore identity only from recorded provenance, never crop or recipe names.
+            const source = graph.__trellisReferences?.recipeGardens?.().find(entry => cellStableId(entry.garden) === selectedRecipeSource.gardenId && (!selectedRecipeSource.diagramId || entry.diagramId === selectedRecipeSource.diagramId) && (!selectedRecipeSource.pageId || entry.pageId === selectedRecipeSource.pageId)); // CHANGE
+            if (source) { // CHANGE
+                selectedTaskRecipeRef = { kind: 'recipe', moduleId: cellStableId(source.garden), recipeId: selectedRecipeSource.recipeId, moduleCell: source.garden }; // CHANGE
+                const store = graph.__trellisReferences.read(source.garden), original = store.manifests[selectedRecipeSource.revision] && window.TrellisReferenceCore.catalog(store, TASK_RECIPE_LIBRARY_ATTR, selectedRecipeSource.revision)?.items.find(item => item.id === selectedRecipeSource.recipeId); // CHANGE
+                taskRecipeRecordBaseline = original ? JSON.stringify(normalizeTaskRecipe(original)) : null; taskRecipeBaseline = clonePlain(normalizeTaskTemplate(selectedRecipeSource.template)); // CHANGE
+            } // CHANGE
+        } // CHANGE
 
         // 2. Build the Tasks tab body
-        const tasksTab = document.createElement("div");
-        // Current method/method category header                                            
+        const tasksTab = document.createElement("div"); tasksTab.className = "usl-tasks-layout"; // CHANGE
+        const taskWorkspace = document.createElement("div"); taskWorkspace.className = "usl-tasks-workspace"; // CHANGE
+        const recipeSidebar = document.createElement("aside"); recipeSidebar.className = "usl-recipe-sidebar"; recipeSidebar.setAttribute("aria-label", "Task recipe management"); // CHANGE
+        tasksTab.append(taskWorkspace, recipeSidebar); // CHANGE
+        // Current method/method category header
         const tasksHeaderRow = document.createElement("div");
         tasksHeaderRow.style.display = "flex";
         tasksHeaderRow.style.justifyContent = "space-between";
@@ -12719,7 +12437,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         tasksHeaderRow.appendChild(leftHeaderCol);
 
-        tasksTab.appendChild(tasksHeaderRow);
+        taskWorkspace.appendChild(tasksHeaderRow); // CHANGE
 
         const recipePickerSection = document.createElement('div'); // NEW
         recipePickerSection.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
@@ -12728,17 +12446,22 @@ function createScheduler(ui, referenceScope = null) { // NEW
         recipePickerTitle.textContent = 'Task recipe'; // NEW
         recipePickerTitle.dataset.trellisSurface = 'header'; // NEW: main section heading.
         recipePickerTitle.style.cssText = 'font-weight:600;margin-bottom:8px;'; // NEW
-        const recipeComboButton = document.createElement('button'); // NEW
-        recipeComboButton.type = 'button'; // NEW
-        recipeComboButton.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--trellis-control-border,#bbb);border-radius:6px;background:var(--trellis-surface-base,#fff);text-align:left;'; // NEW
-        const recipeComboLabel = document.createElement('span'); // NEW
-        recipeComboLabel.textContent = 'Resolved task rules'; // NEW
-        recipeComboLabel.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; // NEW
-        const recipeComboChevron = document.createElement('span'); // NEW
-        recipeComboChevron.textContent = 'v'; // NEW
-        recipeComboChevron.style.cssText = 'flex:0 0 auto;color:var(--trellis-surface-muted,#6b7280);'; // NEW
-        recipeComboButton.appendChild(recipeComboLabel); // NEW
-        recipeComboButton.appendChild(recipeComboChevron); // NEW
+        const recipeComboControl = document.createElement('div'); recipeComboControl.className = 'usl-recipe-combo'; // CHANGE
+        const recipeComboButton = document.createElement('button'); recipeComboButton.type = 'button'; recipeComboButton.className = 'usl-recipe-label'; // CHANGE
+        recipeComboButton.setAttribute('aria-label', 'Task recipe'); recipeComboButton.setAttribute('aria-expanded', 'false'); // CHANGE
+        const recipeComboLabel = document.createElement('span'); recipeComboButton.appendChild(recipeComboLabel); // CHANGE
+        const taskRecipeNameInput = document.createElement('input'); taskRecipeNameInput.type = 'text'; taskRecipeNameInput.placeholder = 'Recipe name'; taskRecipeNameInput.setAttribute('aria-label', 'Recipe name'); taskRecipeNameInput.hidden = true; // CHANGE
+        const recipeNameEditBtn = mxUtils.button('✎', () => beginRecipeNameEdit()); recipeNameEditBtn.setAttribute('aria-label', 'Rename recipe'); recipeNameEditBtn.title = 'Edit recipe name'; // CHANGE
+        const recipeComboChevron = mxUtils.button('⌄', () => { recipeComboOpen = !recipeComboOpen; void renderTaskRecipePicker(); }); recipeComboChevron.setAttribute('aria-label', 'Choose task recipe'); // CHANGE
+        recipeComboControl.append(recipeComboButton, taskRecipeNameInput, recipeNameEditBtn, recipeComboChevron); // CHANGE: sibling controls avoid nested buttons.
+        const recipeNameError = document.createElement('div'); recipeNameError.setAttribute('role', 'alert'); recipeNameError.hidden = true; recipeNameError.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE
+        const recipeSourceLabel = document.createElement('div'); recipeSourceLabel.className = 'usl-recipe-context'; // CHANGE
+        const recipeProjectCrop = document.createElement('div'); recipeProjectCrop.className = 'usl-recipe-context'; // CHANGE
+        taskRecipeNameInput.addEventListener('input', () => { recipeSaveNameValue = taskRecipeNameInput.value; recipeNameError.hidden = true; renderContextualRecipeActions(); }); // CHANGE
+        taskRecipeNameInput.addEventListener('blur', () => finishRecipeNameEdit(false)); // CHANGE
+        taskRecipeNameInput.addEventListener('keydown', event => { // CHANGE
+            if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finishRecipeNameEdit(event.key === 'Escape'); } // CHANGE
+        }); // CHANGE
         const recipeComboPopup = document.createElement('div'); // NEW
         recipeComboPopup.style.cssText = 'display:none;margin-top:6px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;padding:8px;background:var(--trellis-surface-base,#fff);'; // NEW
         recipeComboButton.addEventListener('click', function () { recipeComboOpen = !recipeComboOpen; void renderTaskRecipePicker(); }); // NEW
@@ -12749,12 +12472,18 @@ function createScheduler(ui, referenceScope = null) { // NEW
         recipeSearchInput.addEventListener('input', function () { recipeSearchQuery = recipeSearchInput.value; void renderTaskRecipePicker(); }); // NEW
         const recipePickerTree = document.createElement('div'); // NEW
         recipePickerTree.style.cssText = 'display:flex;flex-direction:column;gap:6px;'; // NEW
+        const addRecipesBtn = mxUtils.button('Add recipes…', () => { void navigateRecipeTasks(openSchedulerRecipeEditor).catch(error => showErrorInline(error.message)); }); applySharedButtonStyle(addRecipesBtn, 'open'); // CHANGE
+        const recipeDefaultStatus = document.createElement('div'); recipeDefaultStatus.style.cssText = 'font-size:12px;color:var(--trellis-surface-muted,#666);margin-top:6px;'; recipeDefaultStatus.setAttribute('role', 'status'); // CHANGE
+        const recipeActionFeedback = document.createElement('div'); recipeActionFeedback.setAttribute('role', 'alert'); recipeActionFeedback.style.cssText = 'font-size:12px;color:var(--trellis-red,#b91c1c);margin-top:6px;'; recipeActionFeedback.hidden = true; // CHANGE
+        const recipeContextActions = document.createElement('div'); recipeContextActions.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;'; // CHANGE
+        const recipeNavigationPrompt = document.createElement('div'); recipeNavigationPrompt.hidden = true; recipeNavigationPrompt.setAttribute('role', 'alertdialog'); recipeNavigationPrompt.setAttribute('aria-label', 'Unsaved task changes'); // CHANGE
         recipePickerSection.appendChild(recipePickerTitle); // NEW
-        recipePickerSection.appendChild(recipeComboButton); // NEW
+        recipePickerSection.append(recipeProjectCrop, recipeComboControl, recipeNameError, recipeSourceLabel); // CHANGE
         recipeComboPopup.appendChild(recipeSearchInput); // NEW
-        recipeComboPopup.appendChild(recipePickerTree); // NEW
+        recipeComboPopup.append(recipePickerTree, addRecipesBtn); // CHANGE
         recipePickerSection.appendChild(recipeComboPopup); // NEW
-        tasksTab.appendChild(recipePickerSection); // NEW
+        recipePickerSection.append(recipeDefaultStatus, recipeContextActions, recipeActionFeedback, recipeNavigationPrompt); // CHANGE
+        recipeSidebar.appendChild(recipePickerSection); // CHANGE
 
         const taskPreviewSection = document.createElement('div');
         taskPreviewSection.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
@@ -12787,14 +12516,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
         taskPreviewSection.appendChild(taskPreviewControls);
         taskPreviewSection.appendChild(taskPreviewStatus);
         taskPreviewSection.appendChild(taskPreviewTimeline);
-        tasksTab.appendChild(taskPreviewSection);
+        taskWorkspace.appendChild(taskPreviewSection); // CHANGE
 
         // "Add Task" button
         const addTaskBtn = mxUtils.button("Add Task", () => openTaskEditor(null, null, addTaskBtn));
         addTaskBtn.title = "Add a task rule to this planting's task template."; // CHANGE: explicit action tooltip.
         applySharedButtonStyle(addTaskBtn, 'add');
         addTaskBtn.style.marginTop = "12px";
-        tasksTab.appendChild(addTaskBtn);
+        taskWorkspace.appendChild(addTaskBtn); // CHANGE
 
         // List container
         const tasksListDiv = document.createElement("div");
@@ -12886,12 +12615,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
             });
         }
 
-        tasksTab.appendChild(tasksListDiv);
+        taskWorkspace.appendChild(tasksListDiv); // CHANGE
 
         // 3. Task editor (inline)
         const taskEditorDiv = document.createElement("div");
         let taskEditorVersion = 0; // CHANGE: older asynchronous openings cannot replace a newer editor.
-        tasksTab.appendChild(taskEditorDiv);
+        taskWorkspace.appendChild(taskEditorDiv); // CHANGE
 
         function placeTaskEditorAfter(anchorEl) {
             if (anchorEl?.parentNode) {
@@ -12943,34 +12672,116 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         function selectedTaskRecipeRecord() {
             if (selectedTaskRecipeRef.kind !== "recipe" || !selectedTaskRecipeRef.moduleCell) return null; // NEW
-            return readTaskRecipeLibrary(selectedTaskRecipeRef.moduleCell).find(function (recipe) { return recipe.id === selectedTaskRecipeRef.recipeId; }) || null; // NEW
+            return window.USL.scheduler.recipeLibrary.read(selectedTaskRecipeRef.moduleCell).find(function (recipe) { return recipe.id === selectedTaskRecipeRef.recipeId; }) || null; // CHANGE: immediate saves must not read the dialog's old manifest.
         }
+
+        /** Compare content rather than the planting-save flag, which also records explicit recipe selections. */ // CHANGE
+        function taskRulesDiffer(baseline = taskRecipeBaseline) { // CHANGE
+            return window.TrellisReferenceCore.canonical(normalizeTaskTemplate({ version: 2, rules: taskRules })) !== window.TrellisReferenceCore.canonical(normalizeTaskTemplate(baseline)); // CHANGE
+        } // CHANGE
+
+        /** A navigation prompt never saves reusable data as a side effect. */ // CHANGE
+        async function navigateRecipeTasks(action) { // CHANGE
+            if (recipeActionBusy || recipeNavigationPending || allocationDialogClosed) return; // CHANGE
+            if (taskRulesDiffer(taskNavigationBaseline) || recipeMetadataDiffer() || recipeSaveEnabled || activeTaskRuleEditor?.dirty()) { // CHANGE
+                const discard = await new Promise(resolve => { // CHANGE
+                    recipeNavigationPending = true; recipeNavigationPrompt.hidden = false; recipeNavigationPrompt.replaceChildren(document.createTextNode('Discard unsaved task and recipe changes before continuing? ')); // CHANGE
+                    for (const [label, value] of [['Discard changes', true], ['Cancel', false]]) { const button = mxUtils.button(label, () => { recipeNavigationPending = false; recipeNavigationPrompt.hidden = true; recipeNavigationPrompt.replaceChildren(); resolve(value); }); applySharedButtonStyle(button, value ? 'danger' : 'close'); recipeNavigationPrompt.appendChild(button); } // CHANGE
+                }); // CHANGE
+                if (!discard || allocationDialogClosed) return; // CHANGE
+                taskRules = clonePlain(taskNavigationBaseline.rules); taskTemplate = clonePlain(taskNavigationBaseline); taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); resetRecipeMetadataDraft(); // CHANGE
+            } // CHANGE
+            return action(); // CHANGE
+        } // CHANGE
+
+        async function openSchedulerRecipeEditor() { // CHANGE
+            await openTaskRecipeLibrary(ui, climateModelModuleCell, { mode: 'import', context: recipeDefaultContext(formState) }); // CHANGE
+            if (!allocationDialogClosed) await refreshTasksTabUI(); // CHANGE: imports never replace this planting's draft or selection.
+        } // CHANGE
+
+        /** Immediate actions are isolated from the planting footer and retain drafts on failure. */ // CHANGE
+        async function runRecipeAction(action) { // CHANGE
+            if (recipeActionBusy || allocationDialogClosed) return; // CHANGE
+            const controls = [...tasksTab.querySelectorAll('input,select,textarea,button'), okBtn].map(control => [control, control.disabled]); // CHANGE
+            recipeActionFeedback.textContent = ''; recipeActionFeedback.hidden = true; // CHANGE
+            recipeActionBusy = true; controls.forEach(([control]) => { control.disabled = true; }); renderContextualRecipeActions(); // CHANGE
+            let failure = null; // CHANGE
+            try { await action(); } catch (error) { failure = error; } finally { // CHANGE
+                recipeActionBusy = false; controls.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; }); // CHANGE
+                if (!allocationDialogClosed) { // CHANGE
+                    try { await refreshTasksTabUI(); } catch (error) { failure ||= error; } // CHANGE
+                    if (failure) { recipeActionFeedback.textContent = failure.message || String(failure); recipeActionFeedback.hidden = false; } // CHANGE: independent preview refreshes must not erase save or editing-hold errors.
+                } // CHANGE
+            } // CHANGE
+        } // CHANGE
+
+        function renderContextualRecipeActions() { // CHANGE
+            recipeContextActions.querySelectorAll('[data-recipe-context-action]').forEach(node => node.remove()); // CHANGE
+            const selected = selectedTaskRecipeRecord(), changed = taskRulesDiffer() || recipeMetadataDiffer(), local = selected && selectedTaskRecipeRef.moduleCell === climateModelModuleCell, access = gardenDefaultAccess(climateModelModuleCell); // CHANGE
+            addRecipesBtn.disabled = recipeActionBusy; // CHANGE
+            function action(label, handler, variant = 'neutral', saves = true) { const button = mxUtils.button(label, () => { if (saves) void runRecipeAction(handler); else void handler(); }); button.dataset.recipeContextAction = '1'; button.disabled = recipeActionBusy; applySharedButtonStyle(button, variant); recipeContextActions.appendChild(button); return button; } // CHANGE
+            if (!recipeSaveEnabled && access.create) { // CHANGE
+                if (changed && local && access.replace && taskRecipeRecordBaseline) action('Update recipe', () => saveSchedulerRecipe(true), 'add'); // CHANGE
+                if (changed || selected && !local) action(selected && !local ? 'Save a copy in this garden…' : selected ? 'Save as new recipe' : 'Save as recipe', beginNewRecipe, 'neutral', false); // CHANGE
+            } // CHANGE
+            const context = recipeDefaultContext(formState), defaults = window.USL.scheduler.recipeLibrary.resolveDefault(climateModelModuleCell, context); // CHANGE
+            recipeDefaultStatus.textContent = defaults.recipe ? 'Current default: ' + defaults.recipe.name + (defaults.inherited ? ' · inherited from crop' : context.varietyId == null ? ' · default for this crop' : ' · default for this variety') : 'No default recipe · using built-in tasks unless a recipe is selected.'; // CHANGE
+            const targetScopes = context.varietyId == null ? [null] : [context.varietyId, null]; // CHANGE
+            const canAssign = local && access.create && selected.methodIds.includes(context.methodId) && selected.growthStageKeys.includes(context.growthStageKey) && targetScopes.some(varietyId => { const target = window.USL.scheduler.recipeLibrary.resolveDefault(climateModelModuleCell, { ...context, varietyId }); return target.recipe?.id !== selected.id && (!target.assignment || access.replace); }); // CHANGE
+            if (canAssign) { // CHANGE
+                const button = action('Set as default recipe', async () => { // CHANGE
+                    if (changed) return; // CHANGE
+                    const cropName = selPlant?.plant_name || 'this crop', varietyName = currentVarieties.find(item => Number(item.variety_id) === context.varietyId)?.variety_name || 'This variety'; // CHANGE
+                    const targets = context.varietyId == null ? [{ value: null, label: 'All ' + cropName + ' varieties' }] : [{ value: context.varietyId, label: varietyName + ' only' }, { value: null, label: 'All ' + cropName + ' varieties (keeps existing variety overrides)' }]; // CHANGE
+                    const assignments = window.USL.scheduler.recipeLibrary.listDefaultAssignments(climateModelModuleCell); // CHANGE
+                    const menu = document.createElement('div'); menu.dataset.recipeContextAction = '1'; menu.setAttribute('aria-label', 'Default recipe scope'); recipeContextActions.appendChild(menu); // CHANGE
+                    for (const target of targets) { const value = { ...context, varietyId: target.value }, effective = window.USL.scheduler.recipeLibrary.resolveDefault(climateModelModuleCell, value), baseline = JSON.stringify(assignments.find(item => sameRecipeDefaultContext(item, value)) || null); const choice = mxUtils.button(target.label + (effective.recipe?.id === selected.id ? ' · already default' : ''), () => { void runRecipeAction(async () => { await window.USL.scheduler.recipeLibrary.setDefault(climateModelModuleCell, value, selected.id, baseline); menu.remove(); }); }); choice.disabled = effective.recipe?.id === selected.id || !!effective.assignment && !access.replace; applySharedButtonStyle(choice, 'add'); menu.appendChild(choice); } // CHANGE
+                }, 'add', false); button.disabled = recipeActionBusy || changed; button.title = changed ? 'Save your changes first.' : 'Save immediately for this planting method and grown-for stage.'; // CHANGE
+            } // CHANGE
+        } // CHANGE
 
         function hasCellTaskTemplateSnapshot() {
             return String(cell?.getAttribute?.('task_template_json') || '').trim().length > 0; // NEW
         }
 
-        function selectedTaskRecipeLabel() {
-            if (selectedTaskRecipeRef.kind === "built_in") return "Built-in method recipe"; // NEW
-            const recipe = selectedTaskRecipeRecord(); // NEW
-            if (recipe) { // NEW
-                const moduleName = selectedTaskRecipeRef.moduleCell ? formatGardenName(selectedTaskRecipeRef.moduleCell) : ""; // NEW
-                return [moduleName, recipe.name].filter(Boolean).join(" / "); // NEW
-            }
-            return taskTemplateSource === "recipe" ? "Selected task recipe" : "Resolved task rules"; // NEW
-        }
-
-        function updateTaskRecipeComboboxChrome() {
-            recipeComboLabel.textContent = selectedTaskRecipeLabel(); // NEW
-            recipeComboButton.title = recipeComboOpen ? "Close the task recipe chooser." : "Choose saved task rules to use for this planting."; // CHANGE
-            recipeComboPopup.style.display = recipeComboOpen ? "block" : "none"; // NEW
-            recipeComboChevron.textContent = recipeComboOpen ? "^" : "v"; // NEW
-        }
-
-        function selectedTaskRecipeCanDelete() {
-            const recipe = selectedTaskRecipeRecord(); // NEW
-            return !!(recipe && selectedTaskRecipeRef.moduleCell && canUpdateTaskRecipe(recipe, selectedTaskRecipeRef.moduleCell)); // CHANGE
-        }
+        function selectedTaskRecipeLabel() { // CHANGE
+            if (recipeSaveEnabled) return recipeSaveNameValue.trim() || 'New recipe'; // CHANGE
+            const recipe = selectedTaskRecipeRecord(); // CHANGE
+            return recipe ? recipeSaveNameValue.trim() || recipe.name : selectedTaskRecipeRef.kind === 'built_in' || taskTemplateSource === 'method_builtin' ? 'Built-in method recipe' : "This planting's tasks"; // CHANGE
+        } // CHANGE
+        /** Comparing normalized metadata makes reverting an edit restore the clean state. */ // CHANGE
+        function recipeMetadata() { return { name: recipeSaveNameValue.trim(), methodIds: uniqueMethodIds(recipeSaveMethodIds).sort(), growthStageKeys: uniqueGrowthStageKeys(recipeSaveGrowthStageKeys).sort() }; } // CHANGE
+        function recipeMetadataDiffer() { return !!recipeMetadataBaseline && window.TrellisReferenceCore.canonical(recipeMetadata()) !== window.TrellisReferenceCore.canonical(recipeMetadataBaseline); } // CHANGE
+        function resetRecipeMetadataDraft() { // CHANGE
+            recipeSaveEnabled = false; recipeCreationBaseline = null; recipeNameEditing = false; // CHANGE
+            const value = recipeMetadataBaseline || { name: '', methodIds: [formState.methodId], growthStageKeys: [formState.growthStageKey] }; // CHANGE
+            recipeSaveNameValue = value.name; recipeSaveMethodIds = value.methodIds.slice(); recipeSaveGrowthStageKeys = value.growthStageKeys.slice(); recipeSaveContext = null; taskRecipeNameInput.value = value.name; recipeNameError.hidden = true; // CHANGE
+        } // CHANGE
+        function beginRecipeNameEdit() { // CHANGE
+            recipeNameBeforeEdit = recipeSaveNameValue; recipeComboOpen = false; recipeNameEditing = true; taskRecipeNameInput.value = recipeSaveNameValue; updateTaskRecipeComboboxChrome(); taskRecipeNameInput.focus(); taskRecipeNameInput.select(); // CHANGE
+        } // CHANGE
+        function finishRecipeNameEdit(cancel) { // CHANGE
+            if (!recipeNameEditing) return true; // CHANGE
+            const name = cancel ? recipeNameBeforeEdit : taskRecipeNameInput.value.trim(); // CHANGE
+            if (!cancel && !name) { recipeNameError.textContent = 'Recipe name is required.'; recipeNameError.hidden = false; taskRecipeNameInput.setAttribute('aria-invalid', 'true'); return false; } // CHANGE
+            recipeSaveNameValue = name; taskRecipeNameInput.value = name; recipeNameEditing = false; recipeNameError.hidden = true; taskRecipeNameInput.removeAttribute('aria-invalid'); updateTaskRecipeComboboxChrome(); renderContextualRecipeActions(); return true; // CHANGE
+        } // CHANGE
+        function beginNewRecipe() { // CHANGE
+            recipeCreationBaseline = { ...recipeMetadata(), context: recipeSaveContext && { ...recipeSaveContext } }; recipeSaveEnabled = true; recipeSaveNameValue = ''; renderTaskRecipeSaveControls(); beginRecipeNameEdit(); // CHANGE
+        } // CHANGE
+        function cancelNewRecipe() { // CHANGE
+            const prior = recipeCreationBaseline; recipeSaveEnabled = false; recipeCreationBaseline = null; recipeNameEditing = false; recipeNameError.hidden = true; // CHANGE
+            if (prior) { recipeSaveNameValue = prior.name; recipeSaveMethodIds = prior.methodIds.slice(); recipeSaveGrowthStageKeys = prior.growthStageKeys.slice(); recipeSaveContext = prior.context; } // CHANGE
+            taskRecipeNameInput.value = recipeSaveNameValue; renderTaskRecipeSaveControls(); // CHANGE: task edits remain in this planting.
+        } // CHANGE
+        function updateTaskRecipeComboboxChrome() { // CHANGE
+            const selected = selectedTaskRecipeRecord(), local = selectedTaskRecipeRef.moduleCell === climateModelModuleCell; // CHANGE
+            recipeComboLabel.textContent = selectedTaskRecipeLabel() + (taskRulesDiffer() || recipeMetadataDiffer() ? ' · Modified' : ''); recipeComboButton.hidden = recipeNameEditing; taskRecipeNameInput.hidden = !recipeNameEditing; // CHANGE
+            recipeNameEditBtn.hidden = recipeNameEditing || !(recipeSaveEnabled || selected && local && gardenDefaultAccess(climateModelModuleCell).replace); // CHANGE
+            recipeComboPopup.style.display = recipeComboOpen ? 'block' : 'none'; recipeComboButton.setAttribute('aria-expanded', String(recipeComboOpen)); recipeComboChevron.setAttribute('aria-expanded', String(recipeComboOpen)); recipeComboChevron.textContent = recipeComboOpen ? '⌃' : '⌄'; // CHANGE
+            recipeSourceLabel.textContent = selected ? 'Source garden: ' + formatGardenName(selectedTaskRecipeRef.moduleCell) + (local ? '' : ' · Read only') : 'Built-in or planting-specific tasks'; // CHANGE
+            recipeProjectCrop.textContent = (ui.getCurrentFile?.()?.getTitle?.() || 'This garden project') + ' · ' + (selPlant?.plant_name || 'Selected crop'); // CHANGE
+        } // CHANGE
 
         function taskRecipeMethodOptions() {
             const options = []; // NEW
@@ -13024,11 +12835,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
         } // CHANGE
 
         function syncTaskRecipeSaveState() {
-            recipeSaveEnabled = !!(saveTaskRecipeChk && saveTaskRecipeChk.checked); // NEW
-            recipeSaveNameValue = String(taskRecipeNameInput && taskRecipeNameInput.value || "").trim(); // NEW
+            if (recipeNameEditing) recipeSaveNameValue = taskRecipeNameInput.value; // CHANGE
             recipeSaveMethodIds = Array.from(taskRecipeMethodsDiv.querySelectorAll('input[type="checkbox"]')).filter(function (input) { return input.checked; }).map(function (input) { return normId(input.value); }).filter(Boolean); // NEW
             recipeSaveGrowthStageKeys = Array.from(taskRecipeGrowthStagesDiv.querySelectorAll('input[type="checkbox"]')).filter(function (input) { return input.checked; }).map(function (input) { return normalizeGrowthStageKey(input.value); }).filter(Boolean); // NEW
-            if (recipeSaveEnabled) reconcileTaskRecipeSaveContext(); // CHANGE: save capture includes required values even if a stale control was unchecked.
+            if (recipeSaveEnabled || selectedTaskRecipeRef.moduleCell === climateModelModuleCell) reconcileTaskRecipeSaveContext(); // CHANGE
+            renderContextualRecipeActions(); updateTaskRecipeComboboxChrome(); // CHANGE
         }
 
         function seedTaskRecipeSaveFields(recipe) {
@@ -13039,16 +12850,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         function renderTaskRecipeSaveControls() {
-            recipeSaveEnabled = saveTaskRecipeChk.checked; // CHANGE: disabling recipe saving also stops context reconciliation.
-            taskRecipeSaveFields.style.display = recipeSaveEnabled ? "flex" : "none"; // CHANGE
-            if (!recipeSaveEnabled) return; // CHANGE
-            reconcileTaskRecipeSaveContext(); // CHANGE: ensure required values are also available as checkbox options.
-            const selectedRecipe = selectedTaskRecipeRecord(); // NEW
-            const canUpdateSelected = selectedRecipe && selectedTaskRecipeRef.moduleCell === climateModelModuleCell && canUpdateTaskRecipe(selectedRecipe, climateModelModuleCell); // CHANGE
-            if (!taskRecipeNameInput.value && selectedRecipe) taskRecipeNameInput.value = selectedRecipe.name; // NEW
-            if (!taskRecipeNameInput.value) taskRecipeNameInput.value = recipeSaveNameValue || ""; // NEW
-            taskRecipeModeHint.textContent = canUpdateSelected ? "Updates the selected recipe in this garden module." : "Saves a new recipe in the current garden module."; // NEW
-            deleteSelectedTaskRecipeBtn.style.display = !allocationDraftContext && selectedTaskRecipeCanDelete() ? "" : "none"; // CHANGE: draft editing cannot delete a saved garden recipe.
+            const selectedRecipe = selectedTaskRecipeRecord(), local = selectedRecipe && selectedTaskRecipeRef.moduleCell === climateModelModuleCell; // CHANGE
+            const visible = recipeSaveEnabled || !!selectedRecipe; taskRecipeSaveFields.style.display = visible ? 'flex' : 'none'; // CHANGE
+            if (recipeSaveEnabled || local) reconcileTaskRecipeSaveContext(); // CHANGE
+            renderContextualRecipeActions(); updateTaskRecipeComboboxChrome(); // CHANGE
+            saveNewRecipeBtn.hidden = cancelNewRecipeBtn.hidden = !recipeSaveEnabled; // CHANGE
+            taskRecipeModeHint.textContent = recipeSaveEnabled ? 'Save a new recipe in this garden.' : local ? 'Edit compatibility, then choose Update recipe.' : 'Save a copy in this garden to edit this recipe.'; // CHANGE
+            if (!visible) return; // CHANGE
             const selectedIds = new Set(uniqueMethodIds(recipeSaveMethodIds.length ? recipeSaveMethodIds : (selectedRecipe ? selectedRecipe.methodIds : [formState.methodId]))); // NEW
             taskRecipeMethodsDiv.innerHTML = ""; // NEW
             taskRecipeMethodOptions().forEach(function (option) { // NEW
@@ -13056,7 +12864,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.cssText = "display:inline-flex;align-items:center;gap:4px;margin-right:10px;margin-bottom:4px;"; // NEW
                 const chk = makeCheckbox(selectedIds.has(option.methodId)); // NEW
                 chk.value = option.methodId; // NEW
-                chk.disabled = option.methodId === recipeSaveContext.methodId; // CHANGE
+                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.methodId === recipeSaveContext?.methodId; // CHANGE // CHANGE
                 if (chk.disabled) { // CHANGE
                     label.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE
                     label.title = chk.title = 'Required because this recipe is being saved for the currently selected planting method.'; // CHANGE
@@ -13075,7 +12883,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 label.style.cssText = "display:inline-flex;align-items:center;gap:4px;margin-right:10px;margin-bottom:4px;"; // NEW
                 const chk = makeCheckbox(selectedStageKeys.has(option.stageKey)); // NEW
                 chk.value = option.stageKey; // NEW
-                chk.disabled = option.stageKey === recipeSaveContext.growthStageKey; // CHANGE
+                chk.disabled = !recipeSaveEnabled && (!local || !gardenDefaultAccess(climateModelModuleCell).replace) || option.stageKey === recipeSaveContext?.growthStageKey; // CHANGE // CHANGE
                 if (chk.disabled) { // CHANGE
                     label.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE
                     label.title = chk.title = 'Required because this recipe is being saved for the currently selected grown-for stage.'; // CHANGE
@@ -13090,34 +12898,29 @@ function createScheduler(ui, referenceScope = null) { // NEW
             syncTaskRecipeSaveState(); // NEW
         }
 
-        function captureTaskRecipeSelection() { // CHANGE
+        function captureTaskRecipeSelection(options = {}) { // CHANGE
             syncTaskRecipeSaveState(); const selected = selectedTaskRecipeRecord(); // CHANGE
-            const allowUpdateId = selected && selectedTaskRecipeRef.moduleCell === climateModelModuleCell && canUpdateTaskRecipe(selected, climateModelModuleCell) ? selected.id : ''; // CHANGE
+            const allowUpdateId = options.update && selected && selectedTaskRecipeRef.moduleCell === climateModelModuleCell && canUpdateTaskRecipe(selected, climateModelModuleCell) ? selected.id : ''; // CHANGE
             const stages = new Map(taskRecipeGrowthStageOptions().map(option => [option.stageKey, option.label])); // CHANGE
             const growthStageKeys = uniqueGrowthStageKeys(recipeSaveGrowthStageKeys); // CHANGE
-            return { enabled: recipeSaveEnabled, moduleCell: climateModelModuleCell, name: recipeSaveNameValue, methodIds: uniqueMethodIds(recipeSaveMethodIds), growthStageKeys, growthStageLabels: growthStageKeys.map(key => stages.get(key) || (key === DEFAULT_GROWTH_STAGE_KEY ? DEFAULT_GROWTH_STAGE_LABEL : key)), template: normalizeTaskTemplate({ version: 2, rules: JSON.parse(JSON.stringify(taskRules)) }), recipeId: allowUpdateId || (climateModelModuleCell ? generateTaskRecipeId(climateModelModuleCell) : ''), plantId: formState.plantId, plantName: String(selPlant?.plant_name || selPlant?.abbr || formState.plantId || ''), allowUpdateId }; // CHANGE
+            return { enabled: options.enabled === true, moduleCell: climateModelModuleCell, name: recipeSaveNameValue.trim(), methodIds: uniqueMethodIds(recipeSaveMethodIds), growthStageKeys, growthStageLabels: growthStageKeys.map(key => stages.get(key) || (key === DEFAULT_GROWTH_STAGE_KEY ? DEFAULT_GROWTH_STAGE_LABEL : key)), template: normalizeTaskTemplate({ version: 2, rules: JSON.parse(JSON.stringify(taskRules)) }), recipeId: allowUpdateId || (climateModelModuleCell ? generateTaskRecipeId(climateModelModuleCell) : ''), plantId: formState.plantId, plantName: String(selPlant?.plant_name || selPlant?.abbr || formState.plantId || ''), allowUpdateId }; // CHANGE
+        } // CHANGE
+        async function saveSchedulerRecipe(update) { // CHANGE
+            if (!finishRecipeNameEdit(false)) { taskRecipeNameInput.focus(); return; } // CHANGE
+            const selection = captureTaskRecipeSelection({ enabled: true, update }); // CHANGE
+            const saved = await window.USL.scheduler.recipeLibrary.save(climateModelModuleCell, { ...selection, id: selection.recipeId }, update ? taskRecipeRecordBaseline : 'null'); // CHANGE
+            recipeSaveEnabled = false; recipeCreationBaseline = null; taskEditorDiv.replaceChildren(); // CHANGE
+            await applySavedTaskRecipe({ moduleCell: climateModelModuleCell, moduleId: cellStableId(climateModelModuleCell) }, saved); // CHANGE
         } // CHANGE
         async function persistTaskRecipeSelection(selection = captureTaskRecipeSelection(), guard = () => {}) { // CHANGE
             if (!selection.enabled) return null; // CHANGE
             const saved = await persistCapturedTaskRecipe(selection, guard); // CHANGE: ordinary and allocation setup share recipe validation and persistence.
             selectedTaskRecipeRef = { kind: "recipe", moduleId: cellStableId(climateModelModuleCell), recipeId: saved.id, moduleCell: climateModelModuleCell }; // NEW
+            selectedRecipeSource = captureRecipeSource(climateModelModuleCell, saved); // CHANGE
             recipeSaveNameValue = saved.name; // NEW
             recipeSaveMethodIds = saved.methodIds.slice(); // NEW
             recipeSaveGrowthStageKeys = saved.growthStageKeys.slice(); // NEW
             return saved; // NEW
-        }
-
-        async function deleteSelectedTaskRecipe() {
-            const recipe = selectedTaskRecipeRecord(); // NEW
-            const moduleCell = selectedTaskRecipeRef.moduleCell; // NEW
-            if (!recipe || !moduleCell) return; // NEW
-            if (!canUpdateTaskRecipe(recipe, moduleCell)) throw new Error("Only the garden owner or a designated manager can delete this task recipe."); // CHANGE
-            const ok = confirm(`Delete task recipe "${recipe.name}"? Existing plantings that already saved task snapshots will not change.`); // NEW
-            if (!ok) return; // NEW
-            await saveGardenDefaults(moduleCell, writers => writers.deleteRecipe(moduleCell, recipe.id), () => deleteTaskRecipe(moduleCell, recipe.id)); // CHANGE
-            recipeSaveNameValue = ""; // NEW
-            if (typeof taskRecipeNameInput !== "undefined" && taskRecipeNameInput) taskRecipeNameInput.value = ""; // NEW
-            await applyBuiltInTaskRecipe({ fallback: true }); // NEW
         }
 
         async function applyBuiltInTaskRecipe(options = {}) {
@@ -13126,14 +12929,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskTemplate = normalizeTaskTemplate(methodTemplate); // NEW
             taskTemplateSource = methodTemplate ? "method_builtin" : "none"; // NEW
             taskRules = Array.isArray(taskTemplate.rules) ? [...taskTemplate.rules] : []; // NEW
+            taskRecipeBaseline = clonePlain(taskTemplate); taskNavigationBaseline = clonePlain(taskTemplate); taskRecipeRecordBaseline = null; // CHANGE
             selectedTaskRecipeRef = { kind: "built_in", recipeId: "", moduleId: "" }; // NEW
+            selectedRecipeSource = null; // CHANGE: a deliberate switch clears the old recipe association.
             if (!options.autoSelect && !options.fallback) taskRecipeUserSelectionMade = true; // NEW
             recipeComboOpen = false; // NEW
             recipeSaveMethodIds = uniqueMethodIds([formState.methodId]); // NEW
             recipeSaveGrowthStageKeys = uniqueGrowthStageKeys([formState.growthStageKey]); // NEW
-            recipeSaveContext = null; // CHANGE: choosing built-in rules explicitly starts fresh compatibility.
-            taskTemplateResetRequested = false; // NEW
-            plantDefaultTaskDeleteRequested = false; // NEW
+            recipeSaveNameValue = ""; recipeMetadataBaseline = null; resetRecipeMetadataDraft(); // CHANGE
             taskDirty = true; // NEW
             taskEditorDiv.innerHTML = ""; // NEW
             await refreshTasksTabUI(); // NEW
@@ -13143,16 +12946,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskTemplate = normalizeTaskTemplate(clonePlain(recipe.template)); // NEW
             taskTemplateSource = "recipe"; // NEW
             taskRules = Array.isArray(taskTemplate.rules) ? [...taskTemplate.rules] : []; // NEW
+            taskRecipeBaseline = clonePlain(taskTemplate); taskNavigationBaseline = clonePlain(taskTemplate); taskRecipeRecordBaseline = JSON.stringify(recipe); // CHANGE
             selectedTaskRecipeRef = { kind: "recipe", moduleId: group.moduleId, recipeId: recipe.id, moduleCell: group.moduleCell }; // NEW
+            selectedRecipeSource = window.USL.scheduler.recipeLibrary.captureSource(group.moduleCell, recipe); // CHANGE: an explicit selection captures the current source, not the dialog's older pin.
             if (!options.autoSelect) taskRecipeUserSelectionMade = true; // NEW
             recipeComboOpen = false; // NEW
             recipeSaveNameValue = recipe.name; // NEW
             recipeSaveMethodIds = recipe.methodIds.slice(); // NEW
             recipeSaveGrowthStageKeys = recipe.growthStageKeys.slice(); // NEW
-            recipeSaveContext = null; // CHANGE: an explicit recipe choice retains its compatibility and adds the current context.
+            recipeSaveContext = null; recipeMetadataBaseline = recipeMetadata(); recipeSaveEnabled = false; recipeCreationBaseline = null; recipeNameEditing = false; // CHANGE
             if (typeof taskRecipeNameInput !== "undefined" && taskRecipeNameInput) taskRecipeNameInput.value = recipe.name; // NEW
-            taskTemplateResetRequested = false; // NEW
-            plantDefaultTaskDeleteRequested = false; // NEW
             taskDirty = true; // NEW
             taskEditorDiv.innerHTML = ""; // NEW
             await refreshTasksTabUI(); // NEW
@@ -13177,21 +12980,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
             builtInRadio.type = "radio"; // NEW
             builtInRadio.name = "trellis-task-recipe"; // NEW
             builtInRadio.checked = selectedTaskRecipeRef.kind === "built_in"; // NEW
-            builtInRadio.addEventListener("change", function () { if (builtInRadio.checked) void applyBuiltInTaskRecipe(); }); // NEW
+            builtInRadio.addEventListener('change', function () { if (builtInRadio.checked) void navigateRecipeTasks(() => applyBuiltInTaskRecipe()).then(() => renderTaskRecipePicker()).catch(error => showErrorInline(error.message)); }); // CHANGE
             const builtInText = document.createElement("span"); // NEW
             builtInText.textContent = "Built-in method recipe"; // NEW
             builtInLabel.appendChild(builtInRadio); // NEW
             builtInLabel.appendChild(builtInText); // NEW
             recipePickerTree.appendChild(builtInLabel); // NEW
-        }
-
-        function autoSelectableCurrentGardenRecipe(groups) {
-            return autoSelectableTaskRecipeFromGroups(groups, { // NEW
-                taskDirty: taskDirty || recipeSaveEnabled, // CHANGE: automatic selection must not replace an active recipe-save draft.
-                userSelectionMade: taskRecipeUserSelectionMade, // NEW
-                hasCellTemplate: hasCellTaskTemplateSnapshot(), // NEW
-                selectionKind: selectedTaskRecipeRef.kind // NEW
-            }); // NEW
         }
 
         async function renderTaskRecipePicker() {
@@ -13211,11 +13005,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             recipePickerTree.appendChild(loading); // NEW
             const groups = await listCompatibleTaskRecipesByModule(model, climateModelModuleCell, formState.plantId, formState.methodId, formState.growthStageKey); // NEW
             if (allocationDialogClosed || requestId !== taskRecipePickerRequestId) return; // CHANGE
-            const autoSelection = autoSelectableCurrentGardenRecipe(groups); // NEW
-            if (autoSelection) { // NEW
-                await applySavedTaskRecipe(autoSelection.group, autoSelection.recipe, { autoSelect: true }); // NEW
-                return; // NEW
-            }
+            // Explicit assignments, rather than the number of compatible recipes, choose defaults. // CHANGE
             recipePickerTree.innerHTML = ""; // NEW
             appendBuiltInTaskRecipeOption(); // NEW
             updateTaskRecipeComboboxChrome(); // NEW
@@ -13227,7 +13017,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             visibleGroups.forEach(function (group) { // NEW
                 const details = document.createElement("details"); // NEW
                 details.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-                details.open = group.current || group.recipes.some(function (recipe) { return taskRecipeSelectionKey("recipe", group.moduleId, recipe.id) === currentTaskRecipeSelectionKey(); }); // NEW
+                details.open = !!searchQuery || (recipeGroupExpansion.get(group.moduleId) ?? group.current); // CHANGE
+                details.addEventListener("toggle", () => { if (!searchQuery && details.isConnected) recipeGroupExpansion.set(group.moduleId, details.open); }); // CHANGE
                 const summary = document.createElement("summary"); // NEW
                 summary.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
                 summary.textContent = (group.current ? "Current garden: " : "") + group.moduleName; // NEW
@@ -13242,24 +13033,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     radio.type = "radio"; // NEW
                     radio.name = "trellis-task-recipe"; // NEW
                     radio.checked = taskRecipeSelectionKey("recipe", group.moduleId, recipe.id) === currentTaskRecipeSelectionKey(); // NEW
-                    radio.addEventListener("change", function () { if (radio.checked) void applySavedTaskRecipe(group, recipe); }); // NEW
+                    radio.addEventListener('change', function () { if (radio.checked) void navigateRecipeTasks(() => applySavedTaskRecipe(group, recipe)).then(() => renderTaskRecipePicker()).catch(error => showErrorInline(error.message)); }); // CHANGE
                     const text = document.createElement("span"); // NEW
                     text.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; // NEW
                     const stageText = recipe.growthStageKeys.map(function (key, index) { return stageLabels.get(key) || recipe.growthStageLabels[index] || key; }).join(", "); // NEW
-                    text.textContent = recipe.name + (recipe.ownerName ? " - " + recipe.ownerName : "") + (stageText ? " (" + stageText + ")" : ""); // NEW
+                    const defaultInfo = window.USL.scheduler.recipeLibrary.resolveDefault(climateModelModuleCell, formState); // CHANGE
+                    text.textContent = recipe.name + (group.current && defaultInfo.recipe?.id === recipe.id ? (defaultInfo.inherited ? ' · Inherited crop default' : ' · Default') : '') + (stageText ? ' (' + stageText + ')' : ''); // CHANGE
                     label.appendChild(radio); // NEW
                     label.appendChild(text); // NEW
                     rowWrap.appendChild(label); // NEW
-                    if (radio.checked && canUpdateTaskRecipe(recipe, group.moduleCell)) { // CHANGE
-                        const deleteBtn = document.createElement("button"); // NEW
-                        deleteBtn.type = "button"; // NEW
-                        deleteBtn.textContent = "Delete"; // NEW
-                        deleteBtn.title = "Delete selected task recipe"; // NEW
-                        deleteBtn.style.flex = "0 0 auto"; // CHANGE: keep the recipe-row layout while sharing destructive styling.
-                        applySharedButtonStyle(deleteBtn, 'danger', { compact: true }); // CHANGE: deleting a saved recipe uses red fill.
-                        deleteBtn.addEventListener("click", function (event) { event.preventDefault(); event.stopPropagation(); void deleteSelectedTaskRecipe(); }); // NEW
-                        rowWrap.appendChild(deleteBtn); // NEW
-                    }
                     details.appendChild(rowWrap); // NEW
                 });
                 recipePickerTree.appendChild(details); // NEW
@@ -13413,7 +13195,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 cell,
                 plantId: formState.plantId,
                 varietyId: formState.varietyId,
-                methodId: formState.methodId
+                methodId: formState.methodId, growthStageKey: formState.growthStageKey // CHANGE
             });
             if (allocationDialogClosed) return; // CHANGE
 
@@ -13421,10 +13203,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskTemplateSource = resolved?.source ?? "unknown";
             taskRules = Array.isArray(taskTemplate.rules) ? [...taskTemplate.rules] : [];
             selectedTaskRecipeRef = { kind: "resolved", recipeId: "", moduleId: "" }; // NEW
-            if (!recipeSaveEnabled) { // CHANGE: task-template refreshes retain active recipe compatibility choices.
-                recipeSaveMethodIds = uniqueMethodIds([formState.methodId]); // CHANGE
-                recipeSaveGrowthStageKeys = uniqueGrowthStageKeys([formState.growthStageKey]); // CHANGE
-            } // CHANGE
+            selectedRecipeSource = resolved.recipeSource || null; // CHANGE
+            taskRecipeBaseline = clonePlain(taskTemplate); taskNavigationBaseline = clonePlain(taskTemplate); taskRecipeRecordBaseline = resolved.recipe ? JSON.stringify(resolved.recipe) : null; // CHANGE
+            if (resolved.recipe) selectedTaskRecipeRef = { kind: 'recipe', moduleId: cellStableId(climateModelModuleCell), recipeId: resolved.recipe.id, moduleCell: climateModelModuleCell }; // CHANGE
+            if (!recipeSaveEnabled) { seedTaskRecipeSaveFields(resolved.recipe || null); taskRecipeNameInput.value = recipeSaveNameValue; recipeMetadataBaseline = resolved.recipe ? recipeMetadata() : null; } // CHANGE
 
             taskEditorDiv.innerHTML = '';
             renderTasksList();
@@ -13452,400 +13234,47 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskTemplateSource
         });
 
-        function getTaskTypeEditorOptions() {
-            const graph = ui && ui.editor && ui.editor.graph;
-            const model = graph && typeof graph.getModel === "function" ? graph.getModel() : null;
-            const moduleCell = model ? findGardenModuleAncestor(model, cell) : null;
-            const equipment = graph && graph.__trellisEquipment;
-            if (!equipment || typeof equipment.readTaskTypeRegistry !== "function" || !moduleCell) {
-                return { available: false, options: [{ value: "general", label: "General Task" }] };
-            }
-            const rows = equipment.readTaskTypeRegistry(moduleCell) || [];
-            const options = rows
-                .map(function (tt) { return { value: normalizeTaskTypeId(tt && tt.id), label: String(tt && (tt.name || tt.id) || "").trim() }; })
-                .filter(function (tt) { return tt.value && tt.label; })
-                .sort(function (a, b) { return a.label.localeCompare(b.label); });
-            if (!options.length) return { available: false, options: [{ value: "general", label: "General Task" }] };
-            return { available: true, options: [{ value: "", label: "Choose task type" }].concat(options) };
-        }
-
-        async function openTaskEditor(rule, index, anchorEl = null) {
+        /** Preserve scheduler-specific ordering checks while sharing the recipe rule form. */ // CHANGE
+        async function openTaskEditor(rule, index, anchorEl = null) { // CHANGE
             const editorVersion = ++taskEditorVersion; // CHANGE
-            try { // CHANGE: initialization errors must not leave a blank editor shell.
-            taskEditorDiv.innerHTML = "";
-            placeTaskEditorAfter(anchorEl);
-
-            const editing = !!rule;
-
-            // --------------------------------------------------
-            // Editor header
-            // --------------------------------------------------
-            const editorHeader = document.createElement("div");
-            editorHeader.style.marginTop = "14px";
-            editorHeader.style.marginBottom = "8px";
-            editorHeader.style.paddingTop = "8px";
-            editorHeader.style.borderTop = "1px solid var(--trellis-surface-border,#ccc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-            editorHeader.style.fontWeight = "600";
-            editorHeader.textContent = editing ? "Edit task" : "Add task";
-
-            taskEditorDiv.appendChild(editorHeader);
-
-            const editorBody = document.createElement("div");
-            editorBody.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-            editorBody.style.display = "flex";
-            editorBody.style.flexDirection = "column";
-            editorBody.style.gap = "8px";
-
-            editorBody.style.background = "var(--trellis-surface-inset,#fafafa)"; // CHANGE
-            editorBody.style.padding = "8px";
-            editorBody.style.border = "1px solid var(--trellis-surface-border,#ddd)"; // CHANGE
-            editorBody.style.borderRadius = "6px"; // CHANGE
-
-            taskEditorDiv.appendChild(editorBody);
-
-            const r = normalizeTaskRule(
-                rule ? JSON.parse(JSON.stringify(rule)) : {
-                    id: "rule_" + Date.now(),
-                    title: "",
-                    startAnchorStage: "SOW",
-                    startOffsetDays: 0,
-                    startOffsetDirection: "after",
-                    endMode: "fixed_days",
-                    durationDays: 1,
-                    endAnchorStage: null,
-                    endAnchorOffsetDays: 0,
-                    endAnchorOffsetDirection: "after",
-                    repeatMode: "none",
-                    repeatEveryDays: 1,
-                    repeatUntilMode: "x_times",
-                    repeatTimes: 1,
-                    repeatUntilAnchorStage: "HARVEST_END",
-                    repeatCutoffOffsetDays: 0,
-                    repeatCutoffOffsetDirection: "after"
-                }
-            );
-
-            const allowedStages = await getAllowedAnchorStagesForMethod(formState.methodId);
-            if (allocationDialogClosed || editorVersion !== taskEditorVersion) return; // CHANGE
-            let stageOptions = allowedStages.map(k => ({
-                value: k,
-                label: TASK_STAGE_LABELS[k] || k
-            }));
-
-            function appendLegacyOptionIfMissing(options, value) {
-                const v = String(value || "").trim();
-                if (!v) return options;
-                if (options.some(o => o.value === v)) return options;
-                return options.concat([{
-                    value: v,
-                    label: `${humanStageLabel(v)} (not available for current method)`
-                }]);
-            }
-
-            const startStageOptions = appendLegacyOptionIfMissing(stageOptions, r.startAnchorStage);
-            const endStageOptions = appendLegacyOptionIfMissing(stageOptions, r.endAnchorStage);
-            const repeatUntilStageOptions = appendLegacyOptionIfMissing(stageOptions, r.repeatUntilAnchorStage);
-
-            const titleInput = document.createElement("input");
-            titleInput.type = "text";
-            titleInput.value = r.title;
-            const titleRow = row("Title", titleInput).row;
-            const instructionsInput = document.createElement('textarea'); // CHANGE: recipe instructions remain independent of timing controls.
-            instructionsInput.rows = 5; instructionsInput.value = typeof r.instructions === 'string' ? r.instructions : ''; // CHANGE
-            instructionsInput.setAttribute('aria-label', 'Task instructions'); // CHANGE
-            const instructionsRow = row('Instructions', instructionsInput).row; // CHANGE
-            const customTaskRule = !isCanonicalTaskId(r.id);
-            const taskTypeState = getTaskTypeEditorOptions(); // CHANGE
-            const taskTypeSel = makeSelect(taskTypeState.options, r.taskTypeId || (customTaskRule ? (taskTypeState.available ? "" : "general") : resolveTaskRuleTaskTypeId(r))); // CHANGE
-            if (taskTypeSel && !taskTypeState.available) taskTypeSel.disabled = true;
-            const taskTypeRow = row("Task Type", taskTypeSel).row; // CHANGE
-
-            const startOffsetNum = makeNumber(r.startOffsetDays);
-            const startOffsetDir = makeSelect([
-                { value: "before", label: "before" },
-                { value: "after", label: "after" }
-            ], r.startOffsetDirection);
-            const startAnchorSel = makeSelect(startStageOptions, r.startAnchorStage);
-
-            const startWrap = document.createElement("div");
-            startWrap.style.display = "flex";
-            startWrap.style.gap = "8px";
-            startWrap.appendChild(startOffsetNum);
-            startWrap.appendChild(startOffsetDir);
-            startWrap.appendChild(startAnchorSel);
-            const startRow = row("Start", startWrap).row;
-
-            const endModeSel = makeSelect([
-                { value: "fixed_days", label: "Fixed duration" },
-                { value: "anchor_range", label: "Until anchor" }
-            ], r.endMode);
-
-            const endModeRow = row("Duration mode", endModeSel).row;
-
-            const durationNum = makeNumber(r.durationDays ?? 1);
-            const durationRow = row("Duration days", durationNum).row;
-
-            const endAnchorOffsetNum = makeNumber(r.endAnchorOffsetDays ?? 0);
-            const endAnchorOffsetDir = makeSelect([
-                { value: "before", label: "before" },
-                { value: "after", label: "after" }
-            ], r.endAnchorOffsetDirection || "after");
-            const endAnchorSel = makeSelect(
-                endStageOptions,
-                r.endAnchorStage || "HARVEST_END"
-            );
-
-            const endAnchorWrap = document.createElement("div");
-            endAnchorWrap.style.display = "flex";
-            endAnchorWrap.style.gap = "8px";
-            endAnchorWrap.appendChild(endAnchorOffsetNum);
-            endAnchorWrap.appendChild(endAnchorOffsetDir);
-            endAnchorWrap.appendChild(endAnchorSel);
-            const endAnchorRow = row("End anchor", endAnchorWrap).row;
-
-            const repeatCheck = makeCheckbox(r.repeatMode === "interval");
-            const repeatModeRow = row("Repeat", repeatCheck).row;
-
-            const repeatConfigDiv = document.createElement("div");
-            repeatConfigDiv.style.marginLeft = "20px";
-
-            const repeatEveryNum = makeNumber(r.repeatEveryDays);
-            const repeatEveryRow = row("Every (days)", repeatEveryNum).row;
-
-            const repeatUntilModeSel = makeSelect([
-                { value: "x_times", label: "Repeat X total times" },
-                { value: "until_anchor", label: "Repeat until anchor" }
-            ], r.repeatUntilMode);
-            const repeatUntilModeRow = row("Stop mode", repeatUntilModeSel).row;
-
-            const repeatTimesNum = makeNumber(r.repeatTimes ?? 1);
-            const repeatTimesRow = row("Times", repeatTimesNum).row;
-
-            const repeatCutoffOffsetNum = makeNumber(r.repeatCutoffOffsetDays ?? 0);
-            const repeatCutoffOffsetDir = makeSelect([
-                { value: "before", label: "before" },
-                { value: "after", label: "after" }
-            ], r.repeatCutoffOffsetDirection || "after");
-            const repeatUntilAnchorSel = makeSelect(
-                repeatUntilStageOptions,
-                r.repeatUntilAnchorStage || "HARVEST_END"
-            );
-
-            const repeatCutoffAnchorWrap = document.createElement("div");
-            repeatCutoffAnchorWrap.style.display = "flex";
-            repeatCutoffAnchorWrap.style.gap = "8px";
-            repeatCutoffAnchorWrap.appendChild(repeatCutoffOffsetNum);
-            repeatCutoffAnchorWrap.appendChild(repeatCutoffOffsetDir);
-            repeatCutoffAnchorWrap.appendChild(repeatUntilAnchorSel);
-            const repeatUntilAnchorRow = row("Cutoff anchor", repeatCutoffAnchorWrap).row;
-
-            repeatConfigDiv.appendChild(repeatEveryRow);
-            repeatConfigDiv.appendChild(repeatUntilModeRow);
-            repeatConfigDiv.appendChild(repeatTimesRow);
-            repeatConfigDiv.appendChild(repeatUntilAnchorRow);
-
-            function setTaskEditorRowVisible(rowEl, visible) {
-                rowEl.style.setProperty("display", visible ? "flex" : "none", "important");
-            }
-
-            function syncTaskEditorVisibility() {
-                const endMode = endModeSel.value;
-                const anchorRange = endMode === "anchor_range";
-            
-                setTaskEditorRowVisible(durationRow, endMode === "fixed_days");
-                setTaskEditorRowVisible(endAnchorRow, anchorRange);
-            
-                if (anchorRange && repeatCheck.checked) {
-                    repeatCheck.checked = false;
-                }
-                repeatCheck.disabled = anchorRange;
-            
-                const repeating = !anchorRange && repeatCheck.checked;
-                repeatConfigDiv.style.display = repeating ? "" : "none";
-            
-                const untilMode = repeatUntilModeSel.value;
-                setTaskEditorRowVisible(repeatTimesRow, repeating && untilMode === "x_times");
-                setTaskEditorRowVisible(repeatUntilAnchorRow, repeating);
-            }
-
-            endModeSel.addEventListener("change", syncTaskEditorVisibility);
-            repeatCheck.addEventListener("change", syncTaskEditorVisibility);
-            repeatUntilModeSel.addEventListener("change", syncTaskEditorVisibility);
-
-            editorBody.appendChild(titleRow);
-            editorBody.appendChild(instructionsRow); // CHANGE
-            if (taskTypeRow) editorBody.appendChild(taskTypeRow);
-            editorBody.appendChild(startRow);
-            editorBody.appendChild(endModeRow);
-            editorBody.appendChild(durationRow);
-            editorBody.appendChild(endAnchorRow);
-            editorBody.appendChild(repeatModeRow);
-            editorBody.appendChild(repeatConfigDiv);
-
-            syncTaskEditorVisibility();
-
-            const btnWrap = document.createElement("div");
-            btnWrap.style.marginTop = "8px";
-            btnWrap.style.display = "flex";
-            btnWrap.style.gap = "8px";
-
-            const saveBtn = mxUtils.button("Save", async () => {
-                try {
-                    r.title = titleInput.value.trim();
-                    if (instructionsInput.value !== (r.instructions || '')) { r.instructions = instructionsInput.value; r.instructionProvenance = { ...(r.instructionProvenance || {}), status: 'customized' }; } // CHANGE
-                    if (taskTypeState.available && !taskTypeSel.value) throw new Error('Task type is required.'); // NEW
-                    const selectedTaskType = taskTypeSel.value || resolveTaskRuleTaskTypeId(r); // NEW
-                    if (customTaskRule || r.taskTypeId || selectedTaskType !== resolveTaskRuleTaskTypeId(r)) r.taskTypeId = selectedTaskType; // CHANGE: preserve implicit canonical defaults unless changed.
-
-                    r.startOffsetDays = Number(startOffsetNum.value);
-                    r.startOffsetDirection = startOffsetDir.value;
-                    r.startAnchorStage = startAnchorSel.value;
-
-                    r.endMode = endModeSel.value;
-                    r.durationDays = (r.endMode === "fixed_days") ? Number(durationNum.value) : null;
-                    r.endAnchorStage = (r.endMode === "anchor_range") ? endAnchorSel.value : null;
-                    r.endAnchorOffsetDays = (r.endMode === "anchor_range") ? Number(endAnchorOffsetNum.value) : 0;
-                    r.endAnchorOffsetDirection = (r.endMode === "anchor_range") ? endAnchorOffsetDir.value : "after";
-
-                    r.repeatMode = (repeatCheck.checked && r.endMode === "fixed_days") ? "interval" : "none";
-                    r.repeatEveryDays = Number(repeatEveryNum.value);
-                    r.repeatUntilMode = repeatUntilModeSel.value;
-                    r.repeatTimes = (r.repeatMode === "interval" && r.repeatUntilMode === "x_times")
-                        ? Number(repeatTimesNum.value)
-                        : 1;
-                    r.repeatUntilAnchorStage = (r.repeatMode === "interval")
-                        ? repeatUntilAnchorSel.value
-                        : "HARVEST_END";
-                    r.repeatCutoffOffsetDays = (r.repeatMode === "interval") ? Number(repeatCutoffOffsetNum.value) : 0;
-                    r.repeatCutoffOffsetDirection = (r.repeatMode === "interval") ? repeatCutoffOffsetDir.value : "after";
-
-                    const allowedStages = await getAllowedAnchorStagesForMethod(formState.methodId);
-                    const normalized = validateTaskRule(r, { allowedStages, requireTaskType: customTaskRule });
-                    try {
-                        const { inputs } = await buildScheduleContextFromForm(formState, selPlant, { currentVarieties });
-                        const result = computeScheduleResult(inputs);
-                        validateTaskRuleAnchorOrder(normalized, { schedule: result.schedule, timelines: result.timelines });
-                    } catch (orderErr) {
-                        if (/^Start must/.test(String(orderErr?.message || ""))) throw orderErr;
-                    }
-
-                    if (!editing && isCanonicalTaskId(r.id)) {
-                        throw new Error("Canonical task IDs are reserved.");
-                    }
-
-                    if (editing) taskRules[index] = normalized;
-                    else taskRules.push(normalized);
-                    taskDirty = true;
-
-                    taskEditorDiv.innerHTML = "";
-                    await refreshTasksTabUI();
-                } catch (e) {
-                    showErrorInline("Save task error: " + (e?.message || String(e)));
-                }
-            });
-            saveBtn.title = "Save this task rule to the current template."; // CHANGE: explicit action tooltip.
-
-            const cancelBtn = mxUtils.button("Cancel", () => {
-                taskEditorDiv.innerHTML = "";
-            });
-            applySharedButtonStyle(saveBtn, 'add');
-            applySharedButtonStyle(cancelBtn, 'close'); // CHANGE: cancellation uses the shared red outline.
-
-            btnWrap.appendChild(saveBtn);
-            btnWrap.appendChild(cancelBtn);
-            taskEditorDiv.appendChild(btnWrap);
+            placeTaskEditorAfter(anchorEl); // CHANGE
+            const isCurrent = () => !allocationDialogClosed && editorVersion === taskEditorVersion; // CHANGE
+            try { // CHANGE
+                activeTaskRuleEditor = await renderTaskRuleEditor(taskEditorDiv, rule, { // CHANGE
+                    garden: climateModelModuleCell, isCurrent, // CHANGE
+                    allowedStages: () => getAllowedAnchorStagesForMethod(formState.methodId), // CHANGE
+                    validateOrder: async normalized => { // CHANGE
+                        try { // CHANGE
+                            const { inputs } = await buildScheduleContextFromForm(formState, selPlant, { currentVarieties }); // CHANGE
+                            const result = computeScheduleResult(inputs); // CHANGE
+                            validateTaskRuleAnchorOrder(normalized, { schedule: result.schedule, timelines: result.timelines }); // CHANGE
+                        } catch (error) { if (/^Start must/.test(String(error?.message || ''))) throw error; } // CHANGE
+                    }, // CHANGE
+                    onSave: async normalized => { // CHANGE
+                        if (!isCurrent()) throw new Error('The task editor changed.'); // CHANGE
+                        if (rule) taskRules[index] = normalized; else taskRules.push(normalized); // CHANGE
+                        taskDirty = true; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); await refreshTasksTabUI(); // CHANGE
+                    }, // CHANGE
+                    onCancel: () => { taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); }, // CHANGE
+                    onError: showErrorInline // CHANGE
+                }); // CHANGE
             } catch (error) { // CHANGE
-                if (allocationDialogClosed || editorVersion !== taskEditorVersion) return; // CHANGE
-                taskEditorDiv.replaceChildren(); const message = document.createElement('div'); message.setAttribute('role', 'alert'); message.style.color = 'var(--trellis-red,#b91c1c)'; message.textContent = 'Unable to open task editor: ' + (error.message || String(error)); taskEditorDiv.appendChild(message); // CHANGE
+                if (!isCurrent()) return; // CHANGE
+                taskEditorDiv.replaceChildren(); const message = document.createElement('div'); message.setAttribute('role', 'alert'); message.textContent = 'Unable to open task editor: ' + error.message; taskEditorDiv.appendChild(message); // CHANGE
             } // CHANGE
-        }
+        } // CHANGE
 
-
-        // Reset to defaults button
-        const resetTasksBtn = mxUtils.button("Reset tasks to plant-default", async () => {
-            try {
-                syncStateFromControls();
-
-                const methodId = normId(formState.methodId);
-                const methodTemplate = methodId
-                    ? await getDefaultTaskTemplateForPlantingMethods(methodId)
-                    : null;
-
-                taskTemplate = normalizeTaskTemplate(methodTemplate);
-                taskTemplateSource = methodTemplate ? "method_builtin" : "none";
-                taskRules = Array.isArray(taskTemplate.rules) ? [...taskTemplate.rules] : [];
-                selectedTaskRecipeRef = { kind: "built_in", recipeId: "", moduleId: "" }; // NEW
-                taskRecipeUserSelectionMade = true; // NEW
-                recipeComboOpen = false; // NEW
-                recipeSaveMethodIds = uniqueMethodIds([formState.methodId]); // NEW
-                recipeSaveGrowthStageKeys = uniqueGrowthStageKeys([formState.growthStageKey]); // NEW
-                taskTemplateResetRequested = true;
-                plantDefaultTaskDeleteRequested = true;
-                taskDirty = false;
-                taskEditorDiv.innerHTML = "";
-                await refreshTasksTabUI();
-            } catch (e) {
-                showErrorInline("Reset tasks error: " + (e?.message || String(e)));
-            }
-        });
-        resetTasksBtn.title = "Replace this planting's task rules with the selected plant's defaults."; // CHANGE: explicit action tooltip.
-        if (allocationEditDefaults) { resetTasksBtn.textContent = 'Use built-in tasks'; resetTasksBtn.title = 'Replace the draft with built-in method rules. Save plant defaults to save this change.'; } // CHANGE
-
-        applySharedButtonStyle(resetTasksBtn, 'danger');
-
-        const saveTaskRecipeChk = makeCheckbox(false); // NEW
-        const taskRecipeNameInput = document.createElement("input"); // NEW
-        taskRecipeNameInput.type = "text"; // NEW
-        taskRecipeNameInput.placeholder = "Recipe name"; // NEW
-        taskRecipeNameInput.style.cssText = "min-width:190px;padding:5px 6px;border:1px solid var(--trellis-control-border,#bbb);border-radius:4px;"; // NEW
-        taskRecipeNameInput.addEventListener("input", syncTaskRecipeSaveState); // NEW
-        const taskRecipeModeHint = document.createElement("div"); // NEW
-        taskRecipeModeHint.style.cssText = "font-size:12px;color:var(--trellis-surface-muted,#6b7280);"; // NEW
-        const deleteSelectedTaskRecipeBtn = mxUtils.button("Delete selected recipe", function () { void deleteSelectedTaskRecipe(); }); // NEW
-        deleteSelectedTaskRecipeBtn.title = "Delete the selected saved task recipe."; // CHANGE: explicit action tooltip.
-        applySharedButtonStyle(deleteSelectedTaskRecipeBtn, "danger"); // NEW
-        deleteSelectedTaskRecipeBtn.style.display = "none"; // NEW
-        const taskRecipeMethodsDiv = document.createElement("div"); // NEW
-        taskRecipeMethodsDiv.style.cssText = "display:flex;flex-wrap:wrap;gap:4px 8px;"; // NEW
-        const taskRecipeGrowthStagesDiv = document.createElement("div"); // NEW
-        taskRecipeGrowthStagesDiv.style.cssText = "display:flex;flex-wrap:wrap;gap:4px 8px;"; // NEW
-        const taskRecipeSaveFields = document.createElement("div"); // NEW
-        taskRecipeSaveFields.style.cssText = "display:none;flex-direction:column;gap:6px;flex-basis:100%;padding:8px;border:1px solid var(--trellis-surface-border,#e5e7eb);border-radius:6px;background:var(--trellis-surface-inset,#f9fafb);"; // NEW
-        taskRecipeSaveFields.appendChild(row("Task Recipe Name", taskRecipeNameInput).row); // NEW
-        taskRecipeSaveFields.appendChild(taskRecipeModeHint); // NEW
-        taskRecipeSaveFields.appendChild(deleteSelectedTaskRecipeBtn); // NEW
-        taskRecipeSaveFields.appendChild(row("Compatible methods", taskRecipeMethodsDiv).row); // NEW
-        taskRecipeSaveFields.appendChild(row("Compatible grown for", taskRecipeGrowthStagesDiv).row); // NEW
-        saveTaskRecipeChk.addEventListener("change", function () { // NEW
-            const selectedRecipe = selectedTaskRecipeRecord(); // NEW
-            seedTaskRecipeSaveFields(selectedRecipe); // NEW
-            if (selectedRecipe && !taskRecipeNameInput.value) taskRecipeNameInput.value = selectedRecipe.name; // NEW
-            renderTaskRecipeSaveControls(); // NEW
-            if (!saveTaskRecipeChk.checked || !taskRecipeSaveFields.isConnected || !tabsBody.clientHeight) return; // CHANGE: only reveal fields after an explicit check in a visible dialog.
-            const fieldsBounds = taskRecipeSaveFields.getBoundingClientRect(); // CHANGE: measuring after rendering includes the expanded compatibility controls.
-            const viewportTop = tabsBody.getBoundingClientRect().top + tabsBody.clientTop; // CHANGE
-            const viewportBottom = viewportTop + tabsBody.clientHeight; // CHANGE
-            if (fieldsBounds.height > tabsBody.clientHeight || fieldsBounds.top < viewportTop) { // CHANGE
-                tabsBody.scrollTop += fieldsBounds.top - viewportTop; // CHANGE: prioritize the recipe name when the whole section cannot fit.
-            } else if (fieldsBounds.bottom > viewportBottom) { // CHANGE
-                tabsBody.scrollTop += fieldsBounds.bottom - viewportBottom; // CHANGE: reveal only the clipped portion without moving focus or outer containers.
-            } // CHANGE
-        });
-
-        const taskDefaultsActions = document.createElement('div');
-        taskDefaultsActions.style.marginTop = '10px';
-        taskDefaultsActions.style.paddingTop = '10px';
-        taskDefaultsActions.style.borderTop = '1px solid var(--trellis-surface-border,#d1d5db)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        taskDefaultsActions.style.display = 'flex';
-        taskDefaultsActions.style.flexWrap = 'wrap';
-        taskDefaultsActions.style.alignItems = 'center';
-        taskDefaultsActions.style.gap = '8px';
-        taskDefaultsActions.appendChild(resetTasksBtn);
-        taskDefaultsActions.appendChild(restoreBuiltinsBtn);
-        taskDefaultsActions.appendChild(row(allocationEditDefaults && draftVarietyId(allocationCurrentDraft) != null ? 'Save these tasks as variety default' : 'Save these tasks as plant default', saveDefaultChk).row); // CHANGE
-        taskDefaultsActions.appendChild(row("Save task recipe", saveTaskRecipeChk).row); // NEW
-        taskDefaultsActions.appendChild(taskRecipeSaveFields); // NEW
-        tasksTab.insertBefore(taskDefaultsActions, taskEditorDiv);
+        const taskRecipeModeHint = document.createElement('div'); taskRecipeModeHint.className = 'usl-recipe-context'; // CHANGE
+        const taskRecipeMethodsDiv = document.createElement('div'), taskRecipeGrowthStagesDiv = document.createElement('div'); // CHANGE
+        const taskRecipeSaveFields = document.createElement('div'); taskRecipeSaveFields.className = 'usl-recipe-metadata'; // CHANGE
+        function recipeMetadataField(label, control) { const group = document.createElement('div'), title = document.createElement('div'); title.textContent = label; title.style.fontWeight = '600'; group.append(title, control); return group; } // CHANGE
+        taskRecipeSaveFields.append(taskRecipeModeHint, recipeMetadataField('Compatible methods', taskRecipeMethodsDiv), recipeMetadataField('Compatible grown for', taskRecipeGrowthStagesDiv)); // CHANGE
+        const saveNewRecipeBtn = mxUtils.button('Save recipe now', () => { void runRecipeAction(() => saveSchedulerRecipe(false)); }); applySharedButtonStyle(saveNewRecipeBtn, 'add'); // CHANGE
+        const cancelNewRecipeBtn = mxUtils.button('Cancel recipe save', cancelNewRecipe); applySharedButtonStyle(cancelNewRecipeBtn, 'close'); taskRecipeSaveFields.append(saveNewRecipeBtn, cancelNewRecipeBtn); // CHANGE
+        recipePickerSection.insertBefore(taskRecipeSaveFields, recipeDefaultStatus); // CHANGE
+        const recipeSaveNotice = document.createElement('div'); recipeSaveNotice.textContent = 'Recipe and default changes save immediately. Existing plantings keep their tasks.'; recipeSaveNotice.className = 'usl-recipe-context'; recipePickerSection.appendChild(recipeSaveNotice); // CHANGE
+        addTaskBtn.insertAdjacentElement('afterend', restoreBuiltinsBtn); restoreBuiltinsBtn.style.marginLeft = '8px'; // CHANGE
+        seedTaskRecipeSaveFields(selectedTaskRecipeRecord()); taskRecipeNameInput.value = recipeSaveNameValue; recipeMetadataBaseline = selectedTaskRecipeRecord() ? recipeMetadata() : null; // CHANGE
 
         applySharedButtonStyle(restoreBuiltinsBtn, 'neutral');
         writeLayoutControlsFromSelection(); // CHANGE: keep derived creation defaults available after moving layout editing to the diagram overlay.
@@ -13870,6 +13299,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const schedulerDialogStyle = document.createElement("style");
         schedulerDialogStyle.textContent = `
             .usl-scheduler-dialog{--usl-primary:var(--trellis-blue,#2563eb);--usl-primary-bg:var(--trellis-blue-soft,#eff6ff);--usl-primary-soft:var(--trellis-blue-soft,#93c5fd);--usl-primary-dark:var(--trellis-blue,#1d4ed8);--usl-success:var(--trellis-green,#166534);--usl-success-bg:var(--trellis-green-soft,#f0fdf4);--usl-danger:var(--trellis-red,#b91c1c);--usl-danger-bg:var(--trellis-red-soft,#fef2f2);--usl-warning:var(--trellis-warning,#92400e);--usl-warning-bg:var(--trellis-warning-soft,#fffbeb);--usl-neutral-900:var(--trellis-surface-ink,#172018);--usl-neutral-700:var(--trellis-surface-muted,#4b5563);--usl-neutral-500:var(--trellis-surface-muted,#777);--usl-neutral-300:var(--trellis-surface-border,#d1d5db);--usl-neutral-100:var(--trellis-surface-inset,#f8f8f8);background:var(--trellis-surface-base,#fff);color:var(--usl-neutral-900);font:12px Arial,sans-serif;width:100%;min-width:0}
+            .usl-scheduler-body{container-type:inline-size;min-height:0}
+            .usl-tasks-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;height:100%;min-height:0;overflow:hidden}
+            .usl-tasks-workspace,.usl-recipe-sidebar{min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
+            .usl-recipe-sidebar{border-left:1px solid var(--usl-neutral-300);padding-left:12px}
+            .usl-recipe-combo{display:flex;align-items:center;border:1px solid var(--usl-neutral-300);border-radius:6px;min-width:0;overflow:hidden}
+            .usl-recipe-combo button{border:0;background:transparent;color:inherit;padding:8px;cursor:pointer;flex-shrink:0}
+            .usl-recipe-combo .usl-recipe-label{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            .usl-recipe-combo input{min-width:0;width:100%;flex:1;border:0;padding:8px;background:var(--trellis-surface-base,#fff);color:inherit}
+            .usl-recipe-combo [hidden]{display:none}.usl-recipe-context{font-size:12px;color:var(--usl-neutral-700);margin:8px 0;line-height:1.45}
+            .usl-recipe-metadata{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+            @container(max-width:939px){.usl-tasks-layout{display:flex;flex-direction:column;height:auto;overflow:visible}.usl-recipe-sidebar{order:-1;border-left:0;padding-left:0}.usl-tasks-workspace,.usl-recipe-sidebar{overflow:visible;flex-shrink:0;scrollbar-gutter:auto}}
             .usl-scheduler-header{padding:10px 12px 8px;border-bottom:1px solid var(--usl-neutral-300);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--trellis-surface-base,#fff)}
             .usl-scheduler-title{font-weight:700;font-size:15px;white-space:nowrap;color:var(--usl-neutral-900)}
             .usl-scheduler-subtitle{color:var(--usl-neutral-700);font-weight:700;overflow-wrap:anywhere}
@@ -13959,6 +13399,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const dialogHeader = document.createElement("div");
         dialogHeader.className = "usl-scheduler-header";
+        window.TrellisQuickstartCatalog?.bindSurface(tabsContainer, 'scheduler', { gardenId: findGardenModuleAncestor(ui.editor.graph.getModel(), cell)?.id, objectId: cell?.id }, dialogHeader); // CHANGE
         const dialogTitle = document.createElement("div");
         dialogTitle.className = "usl-scheduler-title";
         dialogTitle.textContent = allocationEditDefaults ? 'Plant defaults' : 'Planting Scheduler'; // CHANGE
@@ -13996,6 +13437,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             clearLifecycleTimelineInteraction(); // CHANGE: detached Schedule controls retain no transient highlight.
             const tabVersion = ++schedulerTabVersion; // CHANGE
             tabsBody.replaceChildren(element); // CHANGE: retain task editors and all controls, including incomplete input.
+            tabsContainer.dataset.quickstartTab = element === tasksTab ? 'tasks' : 'planting'; // NEW: semantic guide targets retain native behavior.
             setActiveTabButton(button); // CHANGE: show the chosen tab before any asynchronous preview work.
             if (element === tasksTab && !collaborationEditor?.frozen?.()) { // CHANGE: preview refresh must not reload templates or rebuild editable controls.
                 await updateTaskPreview(); // CHANGE
@@ -14030,6 +13472,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const dialogFooter = document.createElement("div");
         dialogFooter.className = "usl-scheduler-footer";
         dialogFooter.appendChild(btns);
+        window.TrellisQuickstartCatalog?.bindControls({ 'schedule-crop': [plantSelectRow.row, varietyRow.row], 'schedule-method': combinedMethodSel, 'schedule-dates': startInput, 'schedule-tasks': [tasksTabBtn, tasksTab], 'schedule-recipe': [manageRecipesBtn, editSelectedRecipeBtn], 'schedule-save': [previewBtn, okBtn] }); // NEW: semantic guide targets retain native behavior.
 
         tabsContainer.appendChild(dialogHeader);
         if (allocationRequiredMode) { allocationRequiredSummary.style.padding = '10px 14px'; allocationRequiredSummary.style.overflowWrap = 'anywhere'; tabsContainer.appendChild(allocationRequiredSummary); } // CHANGE
@@ -14060,9 +13503,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             growthStageSel.title = 'Grown for is fixed by the selected Year Plan row.'; // CHANGE
             if (allocationEditDefaults) { // CHANGE: fixed demand context and editable defaults share the existing scheduler mechanics.
                 identity.textContent = 'Editing defaults for ' + allocationDefaultTarget; // CHANGE
-                const inheritedNote = document.createElement('div'); inheritedNote.textContent = 'Only edited settings are saved. Editing tasks saves a complete recipe for this plant or variety.'; identity.appendChild(inheritedNote); // CHANGE
+                const inheritedNote = document.createElement('div'); inheritedNote.textContent = 'Only edited lifecycle settings are saved here. Recipe and default actions save immediately.'; identity.appendChild(inheritedNote); // CHANGE
                 allocationSaveLifecycle.checked = true; allocationSaveLifecycle.disabled = true; // CHANGE
-                saveDefaultChk.checked = true; saveDefaultChk.disabled = true; saveDefaultChk.setAttribute('data-allocation-save-tasks', '1'); // CHANGE
                 allocationLifecycleLock.closest('.usl-scheduler-row')?.style.setProperty('display', 'none', 'important'); // CHANGE
                 climateSection.wrap.style.setProperty('display', 'none', 'important'); // CHANGE
                 applyAllocationLifecycleLock(); // CHANGE
@@ -14080,14 +13522,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
             tabsContainer.dataset.trellisCollaborativeEditor = 'planting'; // NEW
             const recoveryScheduleFields = { // NEW
                 plant: plantSel, variety: varietySel, methodCategory: methodCategorySel, method: methodSel, start: startInput, end: seasonEndInput, year: seasonYearInput, sowingSeason: sowingSeasonSel, growthStage: growthStageSel, harvestWindow: harvestWindowInput, minimumYield: minYieldMultInput, transplantOverride: transplantDaysOverrideChk, transplantDays: transplantDaysInput, // NEW
-                layoutTemplate: layoutTemplateSel, spacingX: layoutSpacingXInput, spacingY: layoutSpacingYInput, offsetX: layoutOffsetXInput, offsetY: layoutOffsetYInput, saveDefault: saveDefaultChk, saveLayoutDefault: saveLayoutDefaultChk, saveClimateDefault: setAsGardenClimateDefaultChk, saveTaskRecipe: saveTaskRecipeChk, // NEW
+                layoutTemplate: layoutTemplateSel, spacingX: layoutSpacingXInput, spacingY: layoutSpacingYInput, offsetX: layoutOffsetXInput, offsetY: layoutOffsetYInput, saveLayoutDefault: saveLayoutDefaultChk, saveClimateDefault: setAsGardenClimateDefaultChk, // NEW
                 ...Object.fromEntries(Object.entries(climateControlByKey).flatMap(([key, control]) => [['climateDefault_' + key, control.defaultChk], ['climate_' + key, control.input]])) // NEW
             }; // NEW
             /** Capture actual editable inputs, excluding transient simulation results and DOM identities. */ // NEW
             function captureScheduleRecovery() { // NEW
                 syncStateFromControls(); // NEW
                 const rows = readCompanionGroupLayoutDraftFromEditor()?.rows || []; // NEW
-                return { schedule: { values: Object.fromEntries(Object.entries(recoveryScheduleFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.value])), rows: rows.map(({ cell, ...row }) => row) }, taskRules: JSON.parse(JSON.stringify(taskRules)), recipeName: taskRecipeNameInput.value, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice() }; // NEW
+                return { schedule: { values: Object.fromEntries(Object.entries(recoveryScheduleFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.value])), rows: rows.map(({ cell, ...row }) => row) }, taskRules: JSON.parse(JSON.stringify(taskRules)), recipeName: recipeSaveNameValue, recipeCreating: recipeSaveEnabled, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice() }; // NEW
             } // NEW
             /** Reuse awaitable crop/method loading before recalculating the recovered schedule. */ // NEW
             async function applyScheduleRecovery(draft) { // NEW
@@ -14098,7 +13540,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 for (const [key, field] of Object.entries(recoveryScheduleFields)) { if (field.type === 'checkbox') field.checked = values[key]; else field.value = values[key]; } // NEW
                 for (const row of companionLayoutEditorState?.rows || []) { const saved = draft.schedule.rows.find(item => item.cellId === row.cellId); if (saved) { writeLayoutRowControls(row, saved); row.changed = saved.changed; } } // NEW
                 handleClimateModelControlChanged(); syncCombinedMethodControl(); await recomputeAll('recovery'); // NEW
-                taskRules = JSON.parse(JSON.stringify(draft.taskRules)); taskDirty = true; recipeSaveMethodIds = draft.recipeMethods.slice(); recipeSaveGrowthStageKeys = draft.recipeStages.slice(); recipeSaveContext = null; taskRecipeNameInput.value = draft.recipeName; renderTasksList(); await refreshTasksTabUI(); // CHANGE: recovered compatibility belongs to the recovered context.
+                taskRules = JSON.parse(JSON.stringify(draft.taskRules)); taskDirty = true; recipeSaveMethodIds = draft.recipeMethods.slice(); recipeSaveGrowthStageKeys = draft.recipeStages.slice(); recipeSaveContext = null; recipeSaveNameValue = draft.recipeName; recipeSaveEnabled = !!draft.recipeCreating; taskRecipeNameInput.value = recipeSaveNameValue; renderTasksList(); await refreshTasksTabUI(); // CHANGE: recovered compatibility belongs to the recovered context.
             } // NEW
             collaborationEditor = window.Trellis?.sharing?.registerEditor?.({ // NEW
                  // NEW
@@ -14107,7 +13549,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 capture() { // NEW
                     syncStateFromControls(); // NEW
                     const controls = schedulerDraftControls().filter(field => !['password', 'file'].includes(field.type)).map((field, index) => ({ index, key: field.dataset.trellisScheduleControl || (field.dataset.trellisScheduleControl = String(++schedulerControlSequence)), id: field.id, name: field.name, type: field.type, value: field.value, checked: field.checked })); // CHANGE
-                    return { pageId, objectId: String(cell.id), plant: JSON.parse(JSON.stringify(selPlant)), formState: JSON.parse(JSON.stringify({ ...formState, climateModelModuleCell: undefined })), taskRules: JSON.parse(JSON.stringify(taskRules)), controls, recipeMethods: recipeSaveEnabled ? recipeSaveMethodIds.slice() : [], recipeStages: recipeSaveEnabled ? recipeSaveGrowthStageKeys.slice() : [] }; // CHANGE: compatibility survives checkbox recreation during context changes.
+                    return { pageId, objectId: String(cell.id), plant: JSON.parse(JSON.stringify(selPlant)), formState: JSON.parse(JSON.stringify({ ...formState, climateModelModuleCell: undefined })), taskRules: JSON.parse(JSON.stringify(taskRules)), controls, recipeName: recipeSaveNameValue, recipeCreating: recipeSaveEnabled, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice() }; // CHANGE: compatibility survives checkbox recreation during context changes.
                 }, // NEW
                 save: submitSchedule,
                 restore: async draft => { // CHANGE: restore the last committed section without changing the model.
@@ -14115,7 +13557,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     if (draft.plant) selPlant = new PlantModel(draft.plant);
                     const controls = new Map(schedulerDraftControls().map(field => [field.dataset.trellisScheduleControl, field])); // CHANGE
                     draft.controls.forEach(saved => { const field = controls.get(saved.key); if (field) { field.value = saved.value; field.checked = saved.checked; } }); // CHANGE
-                    syncTaskRecipeSaveState(); // CHANGE: restore checkbox state for older drafts that have no compatibility arrays.
+                    recipeSaveEnabled = !!draft.recipeCreating; recipeSaveNameValue = draft.recipeName ?? recipeSaveNameValue; taskRecipeNameInput.value = recipeSaveNameValue; // CHANGE
                     if (Array.isArray(draft.recipeMethods)) recipeSaveMethodIds = draft.recipeMethods.slice(); // CHANGE
                     if (Array.isArray(draft.recipeStages)) recipeSaveGrowthStageKeys = draft.recipeStages.slice(); // CHANGE
                     recipeSaveContext = null; // CHANGE: restored compatibility is seeded, not a new planting-context transition.
@@ -14232,6 +13674,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     });
     const TASK_RECIPE_LIBRARY_ATTR = "task_recipe_library_json"; // NEW: garden-module scoped recipe registry.
     const TASK_RECIPE_LIBRARY_VERSION = 1; // NEW
+    const TASK_RECIPE_DEFAULTS_ATTR = 'task_recipe_defaults_json'; // CHANGE: assignments reference recipes without duplicating task rules.
 
     function isCanonicalTaskId(id) {
         return CANONICAL_TASK_IDS.includes(String(id || "").trim());
@@ -14308,29 +13751,29 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 return ["SOW", "GERM", "TRANSPLANT", "HARVEST_START", "HARVEST_END"];
         }
     }
-    
+
     async function getAllowedAnchorStagesForMethod(methodId) {
         const id = normId(methodId);
-    
+
         if (!id) {
             return ["SOW", "GERM", "TRANSPLANT", "HARVEST_START", "HARVEST_END"];
         }
-    
+
         const policy = METHOD_TASK_STAGE_POLICY[id];
         if (policy && Array.isArray(policy.allowedStages) && policy.allowedStages.length) {
             return [...policy.allowedStages];
         }
-    
+
         const method = await getPlantingMethodById(id);
         if (!method) {
             return ["SOW", "GERM", "TRANSPLANT", "HARVEST_START", "HARVEST_END"];
         }
-    
+
         const resolved = resolveMethodBehavior({
             methodCategoryId: method.method_category_id,
             methodId: method.method_id
         });
-    
+
         return getAllowedAnchorStagesForPlanningMode(resolved.planningMode);
     }
 
@@ -14362,6 +13805,313 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (!cell || !cell.value || typeof cell.value.setAttribute !== "function") return; // NEW
         cell.value.setAttribute(key, JSON.stringify(value)); // NEW
     }
+
+        function getTaskTypeEditorOptions(moduleCell) { // CHANGE
+            const graph = ui && ui.editor && ui.editor.graph; // CHANGE
+            const equipment = graph && graph.__trellisEquipment; // CHANGE
+            if (!equipment || typeof equipment.readTaskTypeRegistry !== "function" || !moduleCell) { // CHANGE
+                return { available: false, options: [{ value: "general", label: "General Task" }] }; // CHANGE
+            } // CHANGE
+            const rows = equipment.readTaskTypeRegistry(moduleCell) || []; // CHANGE
+            const options = rows // CHANGE
+                .map(function (tt) { return { value: normalizeTaskTypeId(tt && tt.id), label: String(tt && (tt.name || tt.id) || "").trim() }; }) // CHANGE
+                .filter(function (tt) { return tt.value && tt.label; }) // CHANGE
+                .sort(function (a, b) { return a.label.localeCompare(b.label); }); // CHANGE
+            if (!options.length) return { available: false, options: [{ value: "general", label: "General Task" }] }; // CHANGE
+            return { available: true, options: [{ value: "", label: "Choose task type" }].concat(options) }; // CHANGE
+        } // CHANGE
+
+    /** Shared relative-rule editor; callers own drafts, schedule validation and persistence. */ // CHANGE
+    async function renderTaskRuleEditor(container, rule, options) { // CHANGE
+        container.replaceChildren(); // CHANGE
+            const editing = !!rule; // CHANGE
+
+            // --------------------------------------------------
+            // Editor header
+            // --------------------------------------------------
+            const editorHeader = document.createElement("div"); // CHANGE
+            editorHeader.style.marginTop = "14px"; // CHANGE
+            editorHeader.style.marginBottom = "8px"; // CHANGE
+            editorHeader.style.paddingTop = "8px"; // CHANGE
+            editorHeader.style.borderTop = "1px solid var(--trellis-surface-border,#ccc)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            editorHeader.style.fontWeight = "600"; // CHANGE
+            editorHeader.textContent = editing ? "Edit task" : "Add task"; // CHANGE
+
+            container.appendChild(editorHeader); // CHANGE
+
+            const editorBody = document.createElement("div"); // CHANGE
+            editorBody.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
+            editorBody.style.display = "flex"; // CHANGE
+            editorBody.style.flexDirection = "column"; // CHANGE
+            editorBody.style.gap = "8px"; // CHANGE
+
+            editorBody.style.background = "var(--trellis-surface-inset,#fafafa)"; // CHANGE
+            editorBody.style.padding = "8px"; // CHANGE
+            editorBody.style.border = "1px solid var(--trellis-surface-border,#ddd)"; // CHANGE
+            editorBody.style.borderRadius = "6px"; // CHANGE
+
+            container.appendChild(editorBody); // CHANGE
+
+            const r = normalizeTaskRule( // CHANGE
+                rule ? JSON.parse(JSON.stringify(rule)) : { // CHANGE
+                    id: "rule_" + Date.now(), // CHANGE
+                    title: "", // CHANGE
+                    startAnchorStage: "SOW", // CHANGE
+                    startOffsetDays: 0, // CHANGE
+                    startOffsetDirection: "after", // CHANGE
+                    endMode: "fixed_days", // CHANGE
+                    durationDays: 1, // CHANGE
+                    endAnchorStage: null, // CHANGE
+                    endAnchorOffsetDays: 0, // CHANGE
+                    endAnchorOffsetDirection: "after", // CHANGE
+                    repeatMode: "none", // CHANGE
+                    repeatEveryDays: 1, // CHANGE
+                    repeatUntilMode: "x_times", // CHANGE
+                    repeatTimes: 1, // CHANGE
+                    repeatUntilAnchorStage: "HARVEST_END", // CHANGE
+                    repeatCutoffOffsetDays: 0, // CHANGE
+                    repeatCutoffOffsetDirection: "after" // CHANGE
+                } // CHANGE
+            ); // CHANGE
+
+            const allowedStages = await options.allowedStages(); // CHANGE
+            if (!options.isCurrent()) return; // CHANGE
+            let stageOptions = allowedStages.map(k => ({ // CHANGE
+                value: k, // CHANGE
+                label: TASK_STAGE_LABELS[k] || k // CHANGE
+            })); // CHANGE
+
+            function appendLegacyOptionIfMissing(options, value) { // CHANGE
+                const v = String(value || "").trim(); // CHANGE
+                if (!v) return options; // CHANGE
+                if (options.some(o => o.value === v)) return options; // CHANGE
+                return options.concat([{ // CHANGE
+                    value: v, // CHANGE
+                    label: `${humanStageLabel(v)} (not available for current method)` // CHANGE
+                }]); // CHANGE
+            } // CHANGE
+
+            const startStageOptions = appendLegacyOptionIfMissing(stageOptions, r.startAnchorStage); // CHANGE
+            const endStageOptions = appendLegacyOptionIfMissing(stageOptions, r.endAnchorStage); // CHANGE
+            const repeatUntilStageOptions = appendLegacyOptionIfMissing(stageOptions, r.repeatUntilAnchorStage); // CHANGE
+
+            const titleInput = document.createElement("input"); // CHANGE
+            titleInput.type = "text"; // CHANGE
+            titleInput.value = r.title; // CHANGE
+            const titleRow = row("Title", titleInput).row; // CHANGE
+            const instructionsInput = document.createElement('textarea'); // CHANGE: recipe instructions remain independent of timing controls.
+            instructionsInput.rows = 5; instructionsInput.value = typeof r.instructions === 'string' ? r.instructions : ''; // CHANGE
+            instructionsInput.setAttribute('aria-label', 'Task instructions'); // CHANGE
+            const instructionsRow = row('Instructions', instructionsInput).row; // CHANGE
+            const customTaskRule = !isCanonicalTaskId(r.id); // CHANGE
+            const taskTypeState = getTaskTypeEditorOptions(options.garden); // CHANGE
+            const taskTypeSel = makeSelect(taskTypeState.options, r.taskTypeId || (customTaskRule ? (taskTypeState.available ? "" : "general") : resolveTaskRuleTaskTypeId(r))); // CHANGE
+            if (taskTypeSel && !taskTypeState.available) taskTypeSel.disabled = true; // CHANGE
+            const taskTypeRow = row("Task Type", taskTypeSel).row; // CHANGE
+            const equipmentRows = graph.__trellisEquipment?.readEquipmentInventory?.(options.garden) || []; // CHANGE
+            const equipmentMode = makeSelect([{ value: 'auto', label: 'Recommend equipment automatically' }, { value: 'selected', label: 'Use selected equipment' }], Array.isArray(r.equipmentIds) ? 'selected' : 'auto'); // CHANGE
+            const equipmentChoices = document.createElement('select'); equipmentChoices.multiple = true; equipmentChoices.size = 3; equipmentChoices.setAttribute('aria-label', 'Task equipment'); // CHANGE
+            const equipmentIds = new Set(r.equipmentIds || []); // CHANGE
+            [...equipmentRows, ...[...equipmentIds].filter(id => !equipmentRows.some(item => item.id === id)).map(id => ({ id, name: id + ' (unavailable)' }))].forEach(item => { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name || item.id; option.selected = equipmentIds.has(item.id); equipmentChoices.appendChild(option); }); // CHANGE
+            const equipmentWrap = document.createElement('div'); equipmentWrap.append(equipmentMode, equipmentChoices); // CHANGE
+            function syncEquipmentChoices() { equipmentChoices.style.display = equipmentMode.value === 'selected' ? '' : 'none'; } // CHANGE
+            equipmentMode.addEventListener('change', syncEquipmentChoices); syncEquipmentChoices(); // CHANGE
+            const equipmentRow = row('Equipment', equipmentWrap).row; // CHANGE
+
+            const startOffsetNum = makeNumber(r.startOffsetDays); // CHANGE
+            const startOffsetDir = makeSelect([ // CHANGE
+                { value: "before", label: "before" }, // CHANGE
+                { value: "after", label: "after" } // CHANGE
+            ], r.startOffsetDirection); // CHANGE
+            const startAnchorSel = makeSelect(startStageOptions, r.startAnchorStage); // CHANGE
+
+            const startWrap = document.createElement("div"); // CHANGE
+            startWrap.style.display = "flex"; // CHANGE
+            startWrap.style.gap = "8px"; // CHANGE
+            startWrap.appendChild(startOffsetNum); // CHANGE
+            startWrap.appendChild(startOffsetDir); // CHANGE
+            startWrap.appendChild(startAnchorSel); // CHANGE
+            const startRow = row("Start", startWrap).row; // CHANGE
+
+            const endModeSel = makeSelect([ // CHANGE
+                { value: "fixed_days", label: "Fixed duration" }, // CHANGE
+                { value: "anchor_range", label: "Until anchor" } // CHANGE
+            ], r.endMode); // CHANGE
+
+            const endModeRow = row("Duration mode", endModeSel).row; // CHANGE
+
+            const durationNum = makeNumber(r.durationDays ?? 1); // CHANGE
+            const durationRow = row("Duration days", durationNum).row; // CHANGE
+
+            const endAnchorOffsetNum = makeNumber(r.endAnchorOffsetDays ?? 0); // CHANGE
+            const endAnchorOffsetDir = makeSelect([ // CHANGE
+                { value: "before", label: "before" }, // CHANGE
+                { value: "after", label: "after" } // CHANGE
+            ], r.endAnchorOffsetDirection || "after"); // CHANGE
+            const endAnchorSel = makeSelect( // CHANGE
+                endStageOptions, // CHANGE
+                r.endAnchorStage || "HARVEST_END" // CHANGE
+            ); // CHANGE
+
+            const endAnchorWrap = document.createElement("div"); // CHANGE
+            endAnchorWrap.style.display = "flex"; // CHANGE
+            endAnchorWrap.style.gap = "8px"; // CHANGE
+            endAnchorWrap.appendChild(endAnchorOffsetNum); // CHANGE
+            endAnchorWrap.appendChild(endAnchorOffsetDir); // CHANGE
+            endAnchorWrap.appendChild(endAnchorSel); // CHANGE
+            const endAnchorRow = row("End anchor", endAnchorWrap).row; // CHANGE
+
+            const repeatCheck = makeCheckbox(r.repeatMode === "interval"); // CHANGE
+            const repeatModeRow = row("Repeat", repeatCheck).row; // CHANGE
+
+            const repeatConfigDiv = document.createElement("div"); // CHANGE
+            repeatConfigDiv.style.marginLeft = "20px"; // CHANGE
+
+            const repeatEveryNum = makeNumber(r.repeatEveryDays); // CHANGE
+            const repeatEveryRow = row("Every (days)", repeatEveryNum).row; // CHANGE
+
+            const repeatUntilModeSel = makeSelect([ // CHANGE
+                { value: "x_times", label: "Repeat X total times" }, // CHANGE
+                { value: "until_anchor", label: "Repeat until anchor" } // CHANGE
+            ], r.repeatUntilMode); // CHANGE
+            const repeatUntilModeRow = row("Stop mode", repeatUntilModeSel).row; // CHANGE
+
+            const repeatTimesNum = makeNumber(r.repeatTimes ?? 1); // CHANGE
+            const repeatTimesRow = row("Times", repeatTimesNum).row; // CHANGE
+
+            const repeatCutoffOffsetNum = makeNumber(r.repeatCutoffOffsetDays ?? 0); // CHANGE
+            const repeatCutoffOffsetDir = makeSelect([ // CHANGE
+                { value: "before", label: "before" }, // CHANGE
+                { value: "after", label: "after" } // CHANGE
+            ], r.repeatCutoffOffsetDirection || "after"); // CHANGE
+            const repeatUntilAnchorSel = makeSelect( // CHANGE
+                repeatUntilStageOptions, // CHANGE
+                r.repeatUntilAnchorStage || "HARVEST_END" // CHANGE
+            ); // CHANGE
+
+            const repeatCutoffAnchorWrap = document.createElement("div"); // CHANGE
+            repeatCutoffAnchorWrap.style.display = "flex"; // CHANGE
+            repeatCutoffAnchorWrap.style.gap = "8px"; // CHANGE
+            repeatCutoffAnchorWrap.appendChild(repeatCutoffOffsetNum); // CHANGE
+            repeatCutoffAnchorWrap.appendChild(repeatCutoffOffsetDir); // CHANGE
+            repeatCutoffAnchorWrap.appendChild(repeatUntilAnchorSel); // CHANGE
+            const repeatUntilAnchorRow = row("Cutoff anchor", repeatCutoffAnchorWrap).row; // CHANGE
+
+            repeatConfigDiv.appendChild(repeatEveryRow); // CHANGE
+            repeatConfigDiv.appendChild(repeatUntilModeRow); // CHANGE
+            repeatConfigDiv.appendChild(repeatTimesRow); // CHANGE
+            repeatConfigDiv.appendChild(repeatUntilAnchorRow); // CHANGE
+
+            function setTaskEditorRowVisible(rowEl, visible) { // CHANGE
+                rowEl.style.setProperty("display", visible ? "flex" : "none", "important"); // CHANGE
+            } // CHANGE
+
+            function syncTaskEditorVisibility() { // CHANGE
+                const endMode = endModeSel.value; // CHANGE
+                const anchorRange = endMode === "anchor_range"; // CHANGE
+
+                setTaskEditorRowVisible(durationRow, endMode === "fixed_days"); // CHANGE
+                setTaskEditorRowVisible(endAnchorRow, anchorRange); // CHANGE
+
+                if (anchorRange && repeatCheck.checked) { // CHANGE
+                    repeatCheck.checked = false; // CHANGE
+                } // CHANGE
+                repeatCheck.disabled = anchorRange; // CHANGE
+
+                const repeating = !anchorRange && repeatCheck.checked; // CHANGE
+                repeatConfigDiv.style.display = repeating ? "" : "none"; // CHANGE
+
+                const untilMode = repeatUntilModeSel.value; // CHANGE
+                setTaskEditorRowVisible(repeatTimesRow, repeating && untilMode === "x_times"); // CHANGE
+                setTaskEditorRowVisible(repeatUntilAnchorRow, repeating); // CHANGE
+            } // CHANGE
+
+            endModeSel.addEventListener("change", syncTaskEditorVisibility); // CHANGE
+            repeatCheck.addEventListener("change", syncTaskEditorVisibility); // CHANGE
+            repeatUntilModeSel.addEventListener("change", syncTaskEditorVisibility); // CHANGE
+
+            editorBody.appendChild(titleRow); // CHANGE
+            editorBody.appendChild(instructionsRow); // CHANGE
+            if (taskTypeRow) editorBody.appendChild(taskTypeRow); // CHANGE
+            editorBody.appendChild(equipmentRow); // CHANGE
+            editorBody.appendChild(startRow); // CHANGE
+            editorBody.appendChild(endModeRow); // CHANGE
+            editorBody.appendChild(durationRow); // CHANGE
+            editorBody.appendChild(endAnchorRow); // CHANGE
+            editorBody.appendChild(repeatModeRow); // CHANGE
+            editorBody.appendChild(repeatConfigDiv); // CHANGE
+
+            syncTaskEditorVisibility(); // CHANGE
+
+            const btnWrap = document.createElement("div"); // CHANGE
+            btnWrap.style.marginTop = "8px"; // CHANGE
+            btnWrap.style.display = "flex"; // CHANGE
+            btnWrap.style.gap = "8px"; // CHANGE
+
+            const saveRule = async () => { // CHANGE
+                try { // CHANGE
+                    r.title = titleInput.value.trim(); // CHANGE
+                    if (equipmentMode.value === 'selected') r.equipmentIds = Array.from(equipmentChoices.selectedOptions, option => option.value); else if (Object.prototype.hasOwnProperty.call(r, 'equipmentIds')) r.equipmentIds = null; // CHANGE
+                    if (instructionsInput.value !== (r.instructions || '')) { r.instructions = instructionsInput.value; r.instructionProvenance = { ...(r.instructionProvenance || {}), status: 'customized' }; } // CHANGE
+                    if (taskTypeState.available && !taskTypeSel.value) throw new Error('Task type is required.'); // NEW
+                    const selectedTaskType = taskTypeSel.value || resolveTaskRuleTaskTypeId(r); // NEW
+                    if (customTaskRule || r.taskTypeId || selectedTaskType !== resolveTaskRuleTaskTypeId(r)) r.taskTypeId = selectedTaskType; // CHANGE: preserve implicit canonical defaults unless changed.
+
+                    r.startOffsetDays = Number(startOffsetNum.value); // CHANGE
+                    r.startOffsetDirection = startOffsetDir.value; // CHANGE
+                    r.startAnchorStage = startAnchorSel.value; // CHANGE
+
+                    r.endMode = endModeSel.value; // CHANGE
+                    r.durationDays = (r.endMode === "fixed_days") ? Number(durationNum.value) : null; // CHANGE
+                    r.endAnchorStage = (r.endMode === "anchor_range") ? endAnchorSel.value : null; // CHANGE
+                    r.endAnchorOffsetDays = (r.endMode === "anchor_range") ? Number(endAnchorOffsetNum.value) : 0; // CHANGE
+                    r.endAnchorOffsetDirection = (r.endMode === "anchor_range") ? endAnchorOffsetDir.value : "after"; // CHANGE
+
+                    r.repeatMode = (repeatCheck.checked && r.endMode === "fixed_days") ? "interval" : "none"; // CHANGE
+                    r.repeatEveryDays = Number(repeatEveryNum.value); // CHANGE
+                    r.repeatUntilMode = repeatUntilModeSel.value; // CHANGE
+                    r.repeatTimes = (r.repeatMode === "interval" && r.repeatUntilMode === "x_times") // CHANGE
+                        ? Number(repeatTimesNum.value) // CHANGE
+                        : 1; // CHANGE
+                    r.repeatUntilAnchorStage = (r.repeatMode === "interval") // CHANGE
+                        ? repeatUntilAnchorSel.value // CHANGE
+                        : "HARVEST_END"; // CHANGE
+                    r.repeatCutoffOffsetDays = (r.repeatMode === "interval") ? Number(repeatCutoffOffsetNum.value) : 0; // CHANGE
+                    r.repeatCutoffOffsetDirection = (r.repeatMode === "interval") ? repeatCutoffOffsetDir.value : "after"; // CHANGE
+
+                    const allowedStages = await options.allowedStages(); // CHANGE
+                    if (!options.isCurrent()) throw new Error('The task editor changed. Reopen it.'); // CHANGE
+                    const normalized = validateTaskRule(r, { allowedStages, requireTaskType: customTaskRule }); // CHANGE
+                    if (options.validateOrder) await options.validateOrder(normalized); // CHANGE
+
+                    if (!editing && isCanonicalTaskId(r.id)) { // CHANGE
+                        throw new Error("Canonical task IDs are reserved."); // CHANGE
+                    } // CHANGE
+
+                    await options.onSave(normalized); // CHANGE
+                    return true; // CHANGE
+                } catch (e) { // CHANGE
+                    options.onError("Save task error: " + (e?.message || String(e))); // CHANGE
+                    return false; // CHANGE
+                } // CHANGE
+            }; // CHANGE
+            const saveBtn = mxUtils.button(options.saveLabel || 'Save', saveRule); // CHANGE
+            saveBtn.title = "Save this task rule to the current template."; // CHANGE: explicit action tooltip.
+
+            const cancelBtn = mxUtils.button("Cancel", () => { // CHANGE
+                options.onCancel(); // CHANGE
+            }); // CHANGE
+            applySharedButtonStyle(saveBtn, 'add'); // CHANGE
+            applySharedButtonStyle(cancelBtn, 'close'); // CHANGE: cancellation uses the shared red outline.
+
+            btnWrap.appendChild(saveBtn); // CHANGE
+            btnWrap.appendChild(cancelBtn); // CHANGE
+            container.appendChild(btnWrap); // CHANGE
+        const snapshot = () => JSON.stringify(Array.from(container.querySelectorAll('input,select,textarea')).map(node => node.type === 'checkbox' ? node.checked : node.multiple ? Array.from(node.selectedOptions, option => option.value) : node.value)); // CHANGE
+        const initial = snapshot(); // CHANGE
+        return { save: saveRule, dirty: () => initial !== snapshot() }; // CHANGE
+    } // CHANGE
+
 
     function recipeNameKey(value) {
         return String(value || "").trim().toLowerCase(); // NEW
@@ -14469,8 +14219,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
         };
     }
 
+    /** Garden operations never substitute the machine-wide defaults database for document definitions. */ // CHANGE
+    function requireNativeGarden(garden) { // CHANGE
+        if (!window.TrellisReferenceCore || !graph.__trellisReferences) throw new Error('Garden references are still loading. Reopen this garden dialog.'); // CHANGE
+        window.TrellisReferenceCore.requireGarden(garden); return garden; // CHANGE
+    } // CHANGE
+
     function readTaskRecipeLibrary(moduleCell) {
-        const raw = referenceScope ? window.TrellisReferenceCore.catalog(referenceScope.store, TASK_RECIPE_LIBRARY_ATTR, referenceScope.manifestId) : graph.__trellisReferences?.catalog(moduleCell, TASK_RECIPE_LIBRARY_ATTR) || readCellJsonAttr(moduleCell, TASK_RECIPE_LIBRARY_ATTR, null); // CHANGE // NEW
+        requireNativeGarden(moduleCell); // CHANGE
+        const raw = referenceScope ? window.TrellisReferenceCore.catalog(referenceScope.store, TASK_RECIPE_LIBRARY_ATTR, referenceScope.manifestId) : graph.__trellisReferences.catalog(moduleCell, TASK_RECIPE_LIBRARY_ATTR); // CHANGE
         const items = Array.isArray(raw && raw.items) ? raw.items : Array.isArray(raw) ? raw : []; // NEW
         const seen = new Set(); // NEW
         return items.map(normalizeTaskRecipe).filter(function (recipe) { // NEW
@@ -14483,14 +14240,65 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }).sort(function (a, b) { return a.name.localeCompare(b.name); }); // NEW
     }
 
-    function writeTaskRecipeLibrary(moduleCell, recipes) {
-        if (graph.__trellisReferences?.saveCatalog(moduleCell, TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, items: recipes })) return; // NEW
-        const items = (Array.isArray(recipes) ? recipes : []).map(normalizeTaskRecipe).filter(Boolean).sort(function (a, b) { // NEW
-            return a.plantName.localeCompare(b.plantName) || a.name.localeCompare(b.name); // NEW
-        });
-        writeCellJsonAttr(moduleCell, TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, updatedAt: Date.now(), items }); // NEW
-        return items; // NEW
+    function writeTaskRecipeLibrary(moduleCell, recipes) { // CHANGE
+        requireNativeGarden(moduleCell); // CHANGE
+        if (referenceScope?.saveCatalog) return referenceScope.saveCatalog(TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, items: recipes }); // CHANGE
+        return graph.__trellisReferences.saveCatalog(moduleCell, TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, items: recipes }); // CHANGE
     }
+
+    /** Normalize the exact context of a reusable recipe assignment. */ // CHANGE
+    function recipeDefaultContext(value) { // CHANGE
+        const varietyId = finiteNumberOrNull(value.varietyId); // CHANGE
+        if (value.varietyId != null && value.varietyId !== '' && varietyId == null) throw new Error('Select an available variety before assigning a default recipe.'); // CHANGE
+        return { plantId: Number(value.plantId), varietyId, methodId: normId(value.methodId), growthStageKey: normalizeGrowthStageKey(value.growthStageKey) || DEFAULT_GROWTH_STAGE_KEY }; // CHANGE
+    } // CHANGE
+
+    function sameRecipeDefaultContext(a, b) { // CHANGE
+        return JSON.stringify(recipeDefaultContext(a)) === JSON.stringify(recipeDefaultContext(b)); // CHANGE
+    } // CHANGE
+
+    /** Missing catalogs are empty; malformed or unavailable reference data remains an error. */ // CHANGE
+    function listDefaultAssignments(garden, filter = {}) { // CHANGE
+        requireNativeGarden(garden); // CHANGE
+        const catalog = referenceScope ? window.TrellisReferenceCore.catalog(referenceScope.store, TASK_RECIPE_DEFAULTS_ATTR, referenceScope.manifestId) : window.TrellisReferenceCore.catalog(graph.__trellisReferences.read(garden), TASK_RECIPE_DEFAULTS_ATTR); // CHANGE: this optional catalog can be absent in an otherwise complete garden.
+        if (catalog && (catalog.version !== 1 || !Array.isArray(catalog.items))) throw new Error('Task recipe defaults are invalid. Reopen the garden and retry.'); // CHANGE
+        return (catalog?.items || []).filter(item => (!filter.recipeId || item.recipeId === filter.recipeId) && (filter.plantId == null || Number(item.plantId) === Number(filter.plantId))); // CHANGE
+    } // CHANGE
+
+    /** Resolve variety inheritance explicitly; recipe selection never depends on library size. */ // CHANGE
+    function resolveDefaultRecipe(garden, value) { // CHANGE
+        const context = recipeDefaultContext(value), assignments = listDefaultAssignments(garden, context); // CHANGE
+        const direct = assignments.find(item => sameRecipeDefaultContext(item, context)); // CHANGE
+        const assignment = direct || assignments.find(item => sameRecipeDefaultContext(item, { ...context, varietyId: null })); // CHANGE
+        if (!assignment) return { assignment: null, recipe: null, inherited: false }; // CHANGE
+        const recipe = readTaskRecipeLibrary(garden).find(item => item.id === assignment.recipeId); // CHANGE
+        if (!recipe || recipe.plantId !== context.plantId || !recipe.methodIds.includes(context.methodId) || !recipe.growthStageKeys.includes(context.growthStageKey)) throw new Error('The assigned default recipe is unavailable or incompatible. Reassign it in Task recipes and retry.'); // CHANGE
+        return { assignment, recipe, inherited: context.varietyId != null && assignment.varietyId == null }; // CHANGE
+    } // CHANGE
+
+    /** Publish one explicit assignment immediately, using the existing defaults transaction and permissions. */ // CHANGE
+    async function setDefaultRecipe(garden, value, recipeId, baseline) { // CHANGE
+        assertLibraryGarden(garden); const context = recipeDefaultContext(value); // CHANGE
+        const current = listDefaultAssignments(garden).find(item => sameRecipeDefaultContext(item, context)) || null; // CHANGE
+        const expected = baseline === undefined ? JSON.stringify(current) : baseline; // CHANGE
+        if (!referenceScope?.defaultsSave) { // CHANGE
+            await graph.__trellisReferences.saveDefaults(garden, scope => createScheduler(ui, scope).recipeLibrary.setDefault(garden, context, recipeId, expected)); // CHANGE
+            window.dispatchEvent(new CustomEvent('trellisTaskRecipesChanged', { detail: { gardenId: cellStableId(garden) } })); // CHANGE
+            return listDefaultAssignments(garden).find(item => sameRecipeDefaultContext(item, context)) || null; // CHANGE
+        } // CHANGE
+        if (JSON.stringify(current) !== expected && current?.recipeId !== recipeId) throw new Error('This default changed while you were editing. Refresh and try again.'); // CHANGE
+        if (current?.recipeId === recipeId || !current && !recipeId) return current; // CHANGE
+        const inherited = context.varietyId == null ? null : resolveDefaultRecipe(garden, { ...context, varietyId: null }).assignment; // CHANGE
+        requireGardenDefaultChange(gardenDefaultAccess(garden), current || inherited, recipeId ? { ...context, recipeId } : null); // CHANGE
+        const items = listDefaultAssignments(garden).filter(item => !sameRecipeDefaultContext(item, context)); // CHANGE
+        const saved = recipeId ? { id: current?.id || 'task_recipe_default_' + window.TrellisReferenceCore.uuid(), ...context, recipeId } : null; // CHANGE
+        if (saved) items.push(saved); // CHANGE
+        referenceScope.saveCatalog(TASK_RECIPE_DEFAULTS_ATTR, { version: 1, items }); return saved; // CHANGE
+    } // CHANGE
+
+    function clearDefaultRecipe(garden, context, baseline) { // CHANGE
+        return setDefaultRecipe(garden, context, null, baseline); // CHANGE
+    } // CHANGE
 
     function upsertTaskRecipe(moduleCell, recipe, options) {
         if (!moduleCell) throw new Error("Current garden module is required to save a task recipe."); // NEW
@@ -14530,12 +14338,131 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return true; // NEW
     }
 
+    /** Capture an immutable origin and baseline separately from the editable planting snapshot. */ // CHANGE
+    function captureRecipeSource(garden, recipe) { // CHANGE
+        if (!recipe) return null; // CHANGE
+        const references = graph.__trellisReferences, source = references?.recipeGardens?.().find(entry => entry.garden === garden); // CHANGE
+        return { version: 1, diagramId: source?.diagramId || '', pageId: source?.pageId || '', gardenId: cellStableId(garden), recipeId: recipe.id, revision: referenceScope?.garden === garden ? referenceScope.manifestId : references.read(requireNativeGarden(garden)).current, template: clonePlain(normalizeTaskTemplate(recipe.template)) }; // CHANGE
+    } // CHANGE
+
+    /** Use short-lived accepted SQL views for library reads, so reopening never reuses an obsolete pin. */ // CHANGE
+    async function withRecipeLibraryView(garden, method, args) { // CHANGE
+        requireNativeGarden(garden); if (referenceScope) return null; // CHANGE
+        const references = graph.__trellisReferences; if (!references) throw new Error('The garden reference plugin is unavailable.'); // CHANGE
+        const scope = references.sqlContext(garden); // CHANGE
+        try { return { value: await createScheduler(ui, scope).recipeLibrary[method](garden, ...args) }; } finally { await scope.release(); } // CHANGE
+    } // CHANGE
+
+    /** Build editor choices using the same crop, method and stage models as scheduling. */ // CHANGE
+    async function libraryOptions(garden, plantId) { // CHANGE
+        const delegated = await withRecipeLibraryView(garden, 'options', [plantId]); if (delegated) return delegated.value; // CHANGE
+        const plants = await PlantModel.listBasic(), methods = []; // CHANGE
+        if (plantId) for (const category of await PlantModel.listAllowedMethodCategoriesForPlant(plantId)) for (const method of await PlantModel.listMethodsForMethodCategory(category.method_category_id)) methods.push({ value: method.method_id, label: method.method_name || method.method_id }); // CHANGE
+        const stages = plantId ? await PlantGrowthStageModel.listByPlantId(plantId) : []; // CHANGE
+        const growthStages = [{ value: DEFAULT_GROWTH_STAGE_KEY, label: DEFAULT_GROWTH_STAGE_LABEL }, ...stages.filter(stage => stage.stageKey !== DEFAULT_GROWTH_STAGE_KEY).map(stage => ({ value: stage.stageKey, label: stage.stageLabel }))]; // CHANGE
+        const varieties = plantId ? await PlantVarietyModel.listByPlantId(plantId) : []; // CHANGE
+        return { plants: plants.map(plant => ({ value: String(plant.plant_id), label: plant.plant_name })), methods, growthStages, varieties: varieties.map(variety => ({ value: String(variety.variety_id), label: variety.variety_name })) }; // CHANGE
+    } // CHANGE
+
+    async function libraryDefaults(garden, plantId, methodId) { // CHANGE
+        const delegated = await withRecipeLibraryView(garden, 'defaults', [plantId, methodId]); if (delegated) return delegated.value; // CHANGE
+        const resolved = await resolveTaskTemplate({ cell: null, plantId, methodId }); return clonePlain(normalizeTaskTemplate(resolved?.template)); // CHANGE
+    } // CHANGE
+
+    /** Validate the whole schedule across every selected compatibility choice before publication. */ // CHANGE
+    async function validateLibraryRecipe(garden, recipe) { // CHANGE
+        const delegated = await withRecipeLibraryView(garden, 'validate', [recipe]); if (delegated) return delegated.value; // CHANGE
+        const choices = await libraryOptions(garden, recipe.plantId); // CHANGE
+        if (!choices.plants.some(plant => Number(plant.value) === Number(recipe.plantId))) throw new Error('Choose an available crop.'); // CHANGE
+        if (!recipe.name?.trim()) throw new Error('Task recipe name is required.'); // CHANGE
+        if (!recipe.template?.rules?.length) throw new Error('A complete recipe needs at least one task.'); // CHANGE
+        if (!recipe.methodIds?.length || recipe.methodIds.some(id => !choices.methods.some(method => method.value === id))) throw new Error('Choose available planting methods for this crop.'); // CHANGE
+        if (!recipe.growthStageKeys?.length || recipe.growthStageKeys.some(key => !choices.growthStages.some(stage => stage.value === key))) throw new Error('Choose available grown-for stages for this crop.'); // CHANGE
+        const ruleIds = new Set(); // CHANGE
+        for (const rule of recipe.template.rules) { if (!rule.id || ruleIds.has(rule.id)) throw new Error('Each task rule needs a unique identity.'); ruleIds.add(rule.id); } // CHANGE
+        await validateCapturedTaskRecipe({ ...recipe, moduleCell: garden, enabled: true }); // CHANGE
+        return normalizeTaskRecipe(recipe); // CHANGE
+    } // CHANGE
+
+    function assertLibraryGarden(garden) { // CHANGE
+        requireNativeGarden(garden); const model = graph.getModel(), users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
+        if (!garden || model.getCell(cellStableId(garden)) !== garden || graph.isEnabled?.() === false || users?.canReadCell && !users.canReadCell(garden)) throw new Error('The current garden is unavailable or read only.'); // CHANGE
+    } // CHANGE
+
+    /** Compare the selected recipe again inside the save transaction; never recreate a concurrently deleted recipe. */ // CHANGE
+    function checkLibraryBaseline(garden, recipeId, baseline) { // CHANGE
+        const current = readTaskRecipeLibrary(garden).find(recipe => recipe.id === recipeId); // CHANGE
+        if (baseline !== undefined && JSON.stringify(current || null) !== baseline) throw new Error('This recipe changed while you were editing. Your draft is retained; refresh before saving.'); // CHANGE
+        return current; // CHANGE
+    } // CHANGE
+
+    async function saveLibraryRecipe(garden, recipe, baseline) { // CHANGE
+        assertLibraryGarden(garden); // CHANGE
+        if (!referenceScope?.defaultsSave) { // CHANGE
+            const result = await graph.__trellisReferences.saveDefaults(garden, scope => createScheduler(ui, scope).recipeLibrary.save(garden, recipe, baseline)); return readTaskRecipeLibrary(garden).find(item => item.id === result.value.id) || result.value; // CHANGE
+        } // CHANGE
+        const current = checkLibraryBaseline(garden, recipe.id, baseline); // CHANGE
+        if (current && current.plantId !== Number(recipe.plantId)) throw new Error('Duplicate the recipe to adapt it to another crop.'); // CHANGE
+        await validateLibraryRecipe(garden, recipe); checkLibraryBaseline(garden, recipe.id, baseline); // CHANGE
+        const saved = await saveTaskGuideRecipe(garden, recipe, current ? { allowUpdateId: current.id } : {}); // CHANGE
+        window.dispatchEvent(new CustomEvent('trellisTaskRecipesChanged', { detail: { gardenId: cellStableId(garden) } })); return saved; // CHANGE
+    } // CHANGE
+
+    async function removeLibraryRecipe(garden, recipeId, baseline) { // CHANGE
+        assertLibraryGarden(garden); // CHANGE
+        if (!referenceScope?.defaultsSave) { const result = await graph.__trellisReferences.saveDefaults(garden, scope => createScheduler(ui, scope).recipeLibrary.remove(garden, recipeId, baseline)); return result.value; } // CHANGE
+        checkLibraryBaseline(garden, recipeId, baseline); // CHANGE
+        if (!gardenDefaultAccess(garden).replace) throw new Error('You do not have permission to delete this recipe.'); // CHANGE
+        return deleteTaskRecipe(garden, recipeId); // CHANGE
+    } // CHANGE
+
+    /** Library rendering is loaded only when opened; normal scheduling keeps its existing startup path. */ // CHANGE
+    async function openTaskRecipeLibrary(dialogUi, garden, options = {}) { // CHANGE
+        requireNativeGarden(garden); // CHANGE
+        if (!window.TrellisTaskRecipes) { // CHANGE
+            window.__trellisTaskRecipesLoading ||= new Promise((resolve, reject) => { // CHANGE
+                if (typeof window.mxscript !== 'function') { reject(new Error('The recipe library loader is unavailable.')); return; } // CHANGE
+                window.mxscript('plugins/garden_planner_plugins/Garden_Task_Recipes.js', resolve, null, null, null, (message, error) => reject(error || new Error(message))); // CHANGE
+            }).catch(error => { window.__trellisTaskRecipesLoading = null; throw error; }); // CHANGE
+            await window.__trellisTaskRecipesLoading; // CHANGE
+        } // CHANGE
+        return window.TrellisTaskRecipes.open({ ui: dialogUi, garden, api: window.USL.scheduler.recipeLibrary, options }); // CHANGE
+    } // CHANGE
+
+    const recipeLibrary = { // CHANGE
+        listDefaultAssignments, resolveDefault: resolveDefaultRecipe, setDefault: setDefaultRecipe, clearDefault: clearDefaultRecipe, // CHANGE
+        open: openTaskRecipeLibrary, canImport: garden => !!graph.__trellisReferences?.owner(requireNativeGarden(garden)), read: readTaskRecipeLibrary, options: libraryOptions, defaults: libraryDefaults, validate: validateLibraryRecipe, save: saveLibraryRecipe, remove: removeLibraryRecipe, access: gardenDefaultAccess, describe: describeTaskRule, captureSource: captureRecipeSource, // CHANGE
+        sources(garden) { requireNativeGarden(garden); return graph.__trellisReferences.recipeGardens(); }, // CHANGE
+        async editRule(garden, container, rule, settings) { // CHANGE
+            const delegated = await withRecipeLibraryView(garden, 'editRule', [container, rule, settings]); if (delegated) return delegated.value; // CHANGE
+            const allowed = await Promise.all(settings.methodIds.map(getAllowedAnchorStagesForMethod)); // CHANGE
+            const intersection = allowed.length ? allowed[0].filter(stage => allowed.every(stages => stages.includes(stage))) : []; // CHANGE
+            if (!intersection.length) throw new Error('Choose compatible planting methods before editing tasks.'); // CHANGE
+            return renderTaskRuleEditor(container, rule, { ...settings, garden, allowedStages: async () => intersection, saveLabel: 'Update task' }); // CHANGE
+        }, // CHANGE
+        copyPlan(sourceGarden, targetGarden, recipeId) { // CHANGE
+            const references = graph.__trellisReferences, C = window.TrellisReferenceCore; // CHANGE
+            requireNativeGarden(sourceGarden); requireNativeGarden(targetGarden); // CHANGE
+            return C.recipeCopyPlan(references.read(sourceGarden), references.read(targetGarden), recipeId); // CHANGE
+        }, // CHANGE
+        async copy(sourceGarden, targetGarden, plan, mappings, name) { // CHANGE
+            assertLibraryGarden(targetGarden); requireNativeGarden(sourceGarden); const references = graph.__trellisReferences; // CHANGE
+            const source = references.recipeGardens().find(entry => entry.garden === sourceGarden); if (!source) throw new Error('The source garden is no longer readable.'); // CHANGE
+            const sourceStore = references.read(sourceGarden), root = graph.getModel().getRoot(); // CHANGE
+            const result = await references.saveDefaults(targetGarden, async scope => { // CHANGE
+                const recipe = scope.copyRecipe(sourceStore, plan, mappings, name), preview = references.sqlContext(targetGarden, { store: scope.store }); // CHANGE
+                try { await createScheduler(ui, preview).recipeLibrary.validate(targetGarden, recipe); } finally { await preview.release(); } return recipe; // CHANGE
+            }, () => { if (graph.getModel().getRoot() !== root || !references.recipeGardens().some(entry => entry.garden === sourceGarden) || references.read(sourceGarden).current !== plan.sourceManifest) throw new Error('The source garden changed. Review the copy again.'); }); // CHANGE
+            return readTaskRecipeLibrary(targetGarden).find(item => item.id === result.value.id) || result.value; // CHANGE
+        } // CHANGE
+    }; // CHANGE
+
     function collectGardenModules(model, currentModuleCell) {
         const modules = []; // NEW
         const seen = new Set(); // NEW
         function visit(cell) { // NEW
             if (!cell) return; // NEW
-            if (isGardenModule(cell)) { // NEW
+            if (isGardenModule(cell) && cell.getAttribute?.('trellis_references_json')) { // CHANGE: unfinished new gardens have no reusable recipes yet.
                 const id = cellStableId(cell); // NEW
                 if (id && !seen.has(id)) { seen.add(id); modules.push(cell); } // NEW
             }
@@ -14639,21 +14566,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const mid = normId(methodId); // NEW
         const stageKey = normalizeGrowthStageKey(growthStageKey) || DEFAULT_GROWTH_STAGE_KEY; // NEW
         if (!Number.isFinite(pid) || pid <= 0 || !mid || !stageKey) return []; // NEW
-        const groups = collectGardenModules(model, currentModuleCell).map(function (moduleCell) { // NEW
-            const recipes = readTaskRecipeLibrary(moduleCell).filter(function (recipe) { // NEW
-                return recipe.plantId === pid && recipe.methodIds.includes(mid) && recipe.growthStageKeys.includes(stageKey); // NEW
-            });
-            return { moduleCell, moduleId: cellStableId(moduleCell), moduleName: formatGardenName(moduleCell), current: moduleCell === currentModuleCell, recipes }; // NEW
-        }).filter(function (group) { return group.recipes.length > 0; }); // NEW
+        const sources = graph.__trellisReferences?.recipeGardens?.() || collectGardenModules(model, currentModuleCell).map(garden => ({ garden })); // CHANGE: include readable gardens on other pages of this project.
+        const groups = sources.map(function (source) { // CHANGE
+            const moduleCell = source.garden, local = moduleCell === currentModuleCell; // CHANGE
+            const recipes = window.USL.scheduler.recipeLibrary.read(moduleCell).flatMap(function (recipe) { // CHANGE
+                if (local) return recipe.plantId === pid && recipe.methodIds.includes(mid) && recipe.growthStageKeys.includes(stageKey) ? [recipe] : []; // CHANGE
+                try { const refs = graph.__trellisReferences, mapped = window.TrellisReferenceCore.compatibleRecipe(refs.read(moduleCell), refs.read(currentModuleCell), recipe.id, { plantId: pid, methodId: mid, growthStageKey: stageKey }); return mapped ? [normalizeTaskRecipe(mapped)] : []; } catch (_) { return []; } // CHANGE: ambiguous or foreign definitions require explicit import review.
+            }); // CHANGE
+            return { moduleCell, moduleId: cellStableId(moduleCell), moduleName: source.name || formatGardenName(moduleCell), current: local, recipes }; // CHANGE
+        }).filter(group => group.recipes.length); // CHANGE
         return sortTaskRecipeGroupsByClimate(groups, currentModuleCell, options); // NEW
-    }
-
-    function autoSelectableTaskRecipeFromGroups(groups, options = {}) {
-        if (options.taskDirty || options.userSelectionMade || options.hasCellTemplate) return null; // NEW
-        if (String(options.selectionKind || "resolved") !== "resolved") return null; // NEW
-        const currentGroup = (Array.isArray(groups) ? groups : []).find(function (group) { return group && group.current; }); // NEW
-        if (!currentGroup || !Array.isArray(currentGroup.recipes) || currentGroup.recipes.length !== 1) return null; // NEW
-        return { group: currentGroup, recipe: currentGroup.recipes[0] }; // NEW
     }
 
     function normalizeTaskRule(rule) {
@@ -15535,21 +15457,21 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const label = opt ? String(opt.textContent || "").trim() : "";
             return label || String(formState?.methodCategoryId || "").trim() || "(none)";
         })();
-    
+
         const methodName = (() => {
             const opt = methodSel?.selectedOptions?.[0];
             const label = opt ? String(opt.textContent || "").trim() : "";
             return label || String(formState?.methodId || "").trim() || "(none)";
         })();
-    
+
         currentMethodSpan.textContent = `Method: ${methodCategoryName} / ${methodName}`;
-    
+
         const dirtyLabel = taskDirty ? " • Dirty" : "";
         currentTemplateSourceSpan.textContent =
             `Source: ${prettySourceLabel(taskTemplateSource)}${dirtyLabel}`;
     }
 
-    async function resolveTaskTemplate({ cell, plantId, varietyId = null, methodId }) {
+    async function resolveTaskTemplate({ cell, plantId, varietyId = null, methodId, growthStageKey = DEFAULT_GROWTH_STAGE_KEY }) { // CHANGE
         const raw = String(cell?.getAttribute?.("task_template_json") ?? "").trim();
         if (raw.length > 0) {
             try {
@@ -15562,15 +15484,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
             }
         }
 
-        const vTpl = await TaskTemplateModel.loadVarietyTemplate(varietyId, methodId);
-        if (vTpl) {
-            return { template: vTpl, source: "variety" };
-        }
-
-        const pTpl = await TaskTemplateModel.loadPlantTemplate(plantId, methodId);
-        if (pTpl) {
-            return { template: pTpl, source: "plant" };
-        }
+        const garden = referenceScope?.garden || graph.__trellisReferences?.gardenFor(cell) || graph.__trellisReferences?.activeGarden(); // CHANGE
+        if (garden) { // CHANGE: legacy plant/variety templates no longer supply new task defaults.
+            const selected = resolveDefaultRecipe(garden, { plantId, varietyId, methodId, growthStageKey }); // CHANGE
+            if (selected.recipe) return { template: clonePlain(selected.recipe.template), source: 'recipe', recipe: selected.recipe, assignment: selected.assignment, recipeSource: captureRecipeSource(garden, selected.recipe) }; // CHANGE
+        } // CHANGE
 
         const methodTpl = await TaskTemplateModel.loadMethodBuiltinTemplate(methodId);
         if (methodTpl) {
@@ -15583,7 +15501,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     /** Prepare a source-rule change without mutating shared recipes or regenerating task dates. */ // NEW
     async function prepareTaskPlanningSeries(group, card, patch) { // CHANGE
         const model = graph.getModel(), before = group.value; // CHANGE
-        const template = normalizeTaskTemplate((await resolveTaskTemplate({ cell: group, plantId: Number(group.getAttribute('plant_id')), varietyId: group.getAttribute('variety_id') || null, methodId: group.getAttribute('method_id') || '' })).template); // CHANGE
+        const template = normalizeTaskTemplate((await resolveTaskTemplate({ cell: group, plantId: Number(group.getAttribute('plant_id')), varietyId: group.getAttribute('variety_id') || null, methodId: group.getAttribute('method_id') || '', growthStageKey: group.getAttribute('growth_stage_key') || DEFAULT_GROWTH_STAGE_KEY })).template); // CHANGE
         const matches = template.rules.filter(rule => rule.id === card.getAttribute('scheduler_rule_id')); // CHANGE
         if (matches.length !== 1) throw new Error('This task does not identify exactly one source rule.'); // CHANGE
         if (model.getCell(group.id) !== group || group.value !== before) throw new Error('The source planting changed. Open the tool selection again.'); // CHANGE
@@ -15603,13 +15521,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const growthStageKey = group.getAttribute('growth_stage_key') || DEFAULT_GROWTH_STAGE_KEY; // CHANGE
         const warnings = []; // CHANGE
         let template = null, plant = null; // CHANGE
-        try { template = normalizeTaskTemplate((await resolveTaskTemplate({ cell: group, plantId, varietyId, methodId })).template); } catch (error) { warnings.push('Recipe unavailable: ' + error.message); } // CHANGE
+        try { template = normalizeTaskTemplate((await resolveTaskTemplate({ cell: group, plantId, varietyId, methodId, growthStageKey: group.getAttribute('growth_stage_key') || DEFAULT_GROWTH_STAGE_KEY })).template); } catch (error) { warnings.push('Recipe unavailable: ' + error.message); } // CHANGE
         const ruleId = card.getAttribute('scheduler_rule_id'); // CHANGE
         const matches = (template && template.rules || []).filter(rule => String(rule.id) === String(ruleId) && ruleId); // CHANGE
         let rule = matches.length === 1 ? matches[0] : null; // CHANGE
         if (rule && typeof rule.instructions !== 'string') { // CHANGE: legacy saved templates can inherit newly seeded instructions without changing dates.
             try { // CHANGE
-                const defaults = await resolveTaskTemplate({ cell: null, plantId, varietyId, methodId }); // CHANGE
+                const defaults = await resolveTaskTemplate({ cell: null, plantId, varietyId, methodId, growthStageKey: group.getAttribute('growth_stage_key') || DEFAULT_GROWTH_STAGE_KEY }); // CHANGE
                 const fallback = (defaults.template && defaults.template.rules || []).filter(item => String(item.id) === String(ruleId)); // CHANGE
                 if (fallback.length === 1 && typeof fallback[0].instructions === 'string') rule = { ...rule, instructions: fallback[0].instructions, instructionProvenance: fallback[0].instructionProvenance }; // CHANGE
             } catch (error) { warnings.push('Default instructions unavailable: ' + error.message); } // CHANGE
@@ -15620,23 +15538,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     /** Reuse recipe validation on a detached value, then commit its library as one undoable edit. */ // CHANGE
     function saveTaskGuideRecipe(moduleCell, recipe, options = {}) { // CHANGE
-        const model = graph.getModel(); // CHANGE
-        if (!moduleCell || model.getCell(cellStableId(moduleCell)) !== moduleCell) throw new Error('The garden is no longer available.'); // CHANGE
-        const access = gardenDefaultAccess(moduleCell); // CHANGE
-        if (!access.create || options.allowUpdateId && !access.replace) throw new Error('You do not have permission to save this recipe.'); // CHANGE
-        if (moduleCell.getAttribute?.('trellis_references_json')) { // CHANGE
-            const selection = { ...recipe, moduleCell, enabled: true, allowUpdateId: options.allowUpdateId, recipeId: options.allowUpdateId || generateTaskRecipeId(moduleCell) };
-            return persistCapturedTaskRecipe(selection, () => {
-                if (model.getCell(cellStableId(moduleCell)) !== moduleCell) throw new Error('The garden is no longer available.');
-            });
-        } // CHANGE
-        const value = moduleCell.value.cloneNode(true); // CHANGE
-        const detached = Object.create(moduleCell); detached.value = value; detached.getAttribute = key => value.getAttribute(key); // CHANGE
-        const saved = upsertTaskRecipe(detached, recipe, options); // CHANGE
-        model.beginUpdate(); // CHANGE
-        try { model.setValue(moduleCell, value); } finally { model.endUpdate(); } // CHANGE
-        if (!(readTaskRecipeLibrary(moduleCell).some(item => item.id === saved.id && JSON.stringify(item.template) === JSON.stringify(saved.template)))) throw new Error('Recipe changes could not be saved.'); // CHANGE
-        return saved; // CHANGE
+        requireNativeGarden(moduleCell); const model = graph.getModel(); // CHANGE
+        if (model.getCell(cellStableId(moduleCell)) !== moduleCell) throw new Error('The garden is no longer available.'); // CHANGE
+        const selection = { ...recipe, moduleCell, enabled: true, allowUpdateId: options.allowUpdateId, recipeId: options.allowUpdateId || generateTaskRecipeId(moduleCell) }; // CHANGE
+        return persistCapturedTaskRecipe(selection, () => { if (model.getCell(cellStableId(moduleCell)) !== moduleCell) throw new Error('The garden is no longer available.'); }); // CHANGE
     } // CHANGE
 
     function prepAnchorForPlanningMode(planningMode) {
@@ -15801,15 +15706,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     async function getDefaultTaskTemplateForPlantingMethods(methodId) {
         if (!methodId) return null;
-    
+
         const method = await getPlantingMethodById(methodId);
         if (!method) return null;
-    
+
         const resolved = resolveMethodBehavior({
             methodCategoryId: method.method_category_id,
             methodId: method.method_id
         });
-    
+
         const lib = taskRuleLibraryForPlanningMode(resolved.planningMode);
 
         const required = normalizeMethodRequiredTasks(resolved.methodId, safeJsonParse(method.tasks_required_json, {}) || {});
@@ -15984,6 +15889,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             yield_unit: 'kg'
         };
 
+        if (options.taskRecipeSource !== undefined) patch.task_recipe_source_json = options.taskRecipeSource ? JSON.stringify(options.taskRecipeSource) : null; // CHANGE
         if (options.taskTemplateJson !== undefined) {
             patch.task_template_json = String(options.taskTemplateJson ?? '');
         }
@@ -16029,7 +15935,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (!hasTargetCreator) requireCanSchedulePlantingGroup(cell);
         const { plant, city } = inputs;
         const method = normId(inputs.methodId);
-    
+
         const result = options.result || computeScheduleResult(inputs);
         const schedule = result.schedule;
         const timelines = result.timelines;
@@ -17213,7 +17119,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             });
             const result = computeScheduleResult(inputs);
             const resolvedTasks = options.taskTemplate === undefined // CHANGE: omitted templates use the same defaults as the full scheduler.
-                ? await resolveTaskTemplate({ cell: null, plantId: plant.plant_id, varietyId: options.varietyId ?? null, methodId })
+                ? await resolveTaskTemplate({ cell: null, plantId: plant.plant_id, varietyId: options.varietyId ?? null, methodId, growthStageKey: options.growthStageKey || plant.growth_stage_key }) // CHANGE
                 : { template: options.taskTemplate, source: 'explicit' }; // CHANGE: null or explicitly empty templates remain empty.
             const taskTemplate = normalizeTaskTemplate(resolvedTasks.template); // CHANGE
             const tasks = await buildTasksForPlan({
@@ -17229,7 +17135,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const attributePatch = buildScheduleAttributePatch(inputs, result, {
                 effectiveTransplantDays,
                 transplantDaysOverrideEnabled: options.effectiveTransplantDays != null,
-                taskTemplateJson: JSON.stringify(taskTemplate) // CHANGE: preserve the rules that produced the reviewed tasks.
+                taskTemplateJson: JSON.stringify(taskTemplate), taskRecipeSource: resolvedTasks.recipeSource // CHANGE: capture the same named recipe origin as the scheduler.
             });
             const scheduleWarnings = Array.isArray(result && result.warnings) ? Array.from(result.warnings) : [];
             return {
@@ -17481,14 +17387,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
             renderTaskRows();
         });
         div.appendChild(addTask);
-        const prefLabel = document.createElement("label");
-        prefLabel.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--trellis-green-border,#188038);border-radius:6px;background:var(--trellis-surface-inset,#f0fff4);font-weight:700;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const pref = document.createElement("input");
-        pref.type = "checkbox";
-        pref.checked = true;
-        prefLabel.appendChild(pref);
-        prefLabel.appendChild(document.createTextNode("Save these tasks as plant default"));
-        div.appendChild(prefLabel);
         const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
         const cancel = document.createElement("button");
@@ -17508,8 +17406,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             });
             save.addEventListener("click", function () {
                 const next = Object.assign({}, current, {
-                    taskPreview: tasks,
-                    saveTasksAsPlantDefault: pref.checked
+                    taskPreview: tasks // CHANGE: preview edits never write reusable defaults.
                 });
                 if (callbacks && typeof callbacks.onSave === "function") callbacks.onSave(next);
                 if (ui && typeof ui.hideDialog === "function") ui.hideDialog();
@@ -17565,14 +17462,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
     } // CHANGE
 
     /** Use the live garden for default writes even when the editor opened a pinned planting. */ // CHANGE
-    async function saveGardenDefaults(garden, action, legacy, guard = () => {}) { // CHANGE
-        guard();
-        const access = gardenDefaultAccess(garden);
-        if (!access.create) throw new Error('You do not have permission to save garden defaults.');
-        if (garden?.getAttribute?.('trellis_references_json') && !referenceScope?.defaultsSave) {
-            return (await graph.__trellisReferences.saveDefaults(garden, scope => action(createScheduler(ui, scope).defaultModels), guard)).value;
-        }
-        return legacy(access);
+    async function saveGardenDefaults(garden, action, guard = () => {}) { // CHANGE
+        guard(); requireNativeGarden(garden); // CHANGE
+        if (!gardenDefaultAccess(garden).create) throw new Error('You do not have permission to save garden defaults.'); // CHANGE
+        if (referenceScope?.defaultsSave) return action(schedulerApi.defaultModels); // CHANGE
+        return (await graph.__trellisReferences.saveDefaults(garden, scope => action(createScheduler(ui, scope).defaultModels), guard)).value; // CHANGE
     } // CHANGE
 
     function requireGardenDefaultChange(access, before, after) { // CHANGE
@@ -17590,33 +17484,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
     } // CHANGE
 
     function savePlantDefaultFields(garden, plantId, patch, guard = () => {}) { // CHANGE
-        return saveGardenDefaults(garden, writers => writers.updatePlant(plantId, patch), async access => {
-            const before = await PlantModel.loadById(plantId);
-            for (const [key, value] of Object.entries(patch)) requireGardenDefaultChange(access, before?.[key], value);
-            guard(); await PlantModel.update(plantId, patch);
-        }, guard);
+        return saveGardenDefaults(garden, writers => writers.updatePlant(plantId, patch), guard);
     } // CHANGE
 
     function saveSetDefaults(garden, rows, guard = () => {}) { // CHANGE
-        return saveGardenDefaults(garden, writers => writers.saveSet(rows), async access => {
-            if (!access.replace) {
-                const key = CompanionSetLayoutDefaultModel.cropSetKey(rows);
-                const saved = await CompanionSetLayoutDefaultModel.loadByKey(key); // CHANGE
-                if (saved) {
-                    const next = CompanionSetLayoutDefaultModel.normalizeLayout(rows);
-                    requireGardenDefaultChange(access, saved.rows, next.rows);
-                    return saved;
-                }
-            }
-            guard(); // CHANGE
-            return CompanionSetLayoutDefaultModel.save(rows);
-        }, guard); // CHANGE
+        return saveGardenDefaults(garden, writers => writers.saveSet(rows), guard); // CHANGE
     } // CHANGE
 
     /** Validate captured recipe input before any setup records are written. */ // CHANGE
     async function validateCapturedTaskRecipe(selection) { // CHANGE
         if (!selection?.enabled) return; // CHANGE
-        if (!selection.moduleCell) throw new Error('Select a garden module before saving a task recipe.'); // CHANGE
+        requireNativeGarden(selection.moduleCell); // CHANGE // CHANGE
         if (!selection.name) throw new Error('Task recipe name is required.'); // CHANGE
         if (!selection.methodIds.length) throw new Error('Select at least one compatible method for the task recipe.'); // CHANGE
         if (!selection.growthStageKeys.length) throw new Error('Select at least one compatible grown-for stage for the task recipe.'); // CHANGE
@@ -17631,7 +17509,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (!selection?.enabled) return null; await validateCapturedTaskRecipe(selection); guard(); // CHANGE
         const access = gardenDefaultAccess(selection.moduleCell); // CHANGE
         if (!access.create || selection.allowUpdateId && !access.replace) throw new Error('You do not have permission to save this recipe.'); // CHANGE
-        if (selection.moduleCell.getAttribute?.('trellis_references_json') && !referenceScope?.defaultsSave) { // CHANGE
+        if (!referenceScope?.defaultsSave) { // CHANGE
             const result = await graph.__trellisReferences.saveDefaults(selection.moduleCell, scope =>
                 createScheduler(ui, scope).defaultModels.saveRecipe(selection, guard), guard);
             const store = graph.__trellisReferences.read(selection.moduleCell); // CHANGE
@@ -17645,8 +17523,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             allowUpdateId: selection.allowUpdateId || selection.recipeId, // CHANGE
             ...(referenceScope?.saveCatalog ? { writeLibrary: items => { checkpoint = referenceScope.saveCatalog(TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, items }); } } : {}) // CHANGE
         }); // CHANGE
-        const context = graph.__trellisEditContext || window.TrellisEditContext.install(ui); // CHANGE
-        const saved = selection.savedRecipe || (referenceScope ? write() : context.apply({ cells: [moduleCell], manualSources: [], includeAncestors: false }, write)); // CHANGE
+        const saved = selection.savedRecipe || write(); // CHANGE
         if (checkpoint) await checkpoint; // CHANGE
         guard(); if (!referenceScope?.defaultsSave) selection.savedRecipe = saved; return saved; // CHANGE
     } // CHANGE
@@ -17655,7 +17532,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     async function readAllocationDefaults(draft) { // CHANGE
         const plant = await resolveEffectivePlant(draftPlantId(draft), draftVarietyId(draft)); // CHANGE
         if (!plant) throw new Error('The selected plant is no longer available.'); // CHANGE
-        const tasks = await resolveTaskTemplate({ cell: null, plantId: draftPlantId(draft), varietyId: draftVarietyId(draft), methodId: draftMethodId(draft) }); // CHANGE
+        const tasks = await resolveTaskTemplate({ cell: null, plantId: draftPlantId(draft), varietyId: draftVarietyId(draft), methodId: draftMethodId(draft), growthStageKey: draftGrowthStage(draft).stageKey }); // CHANGE
         return { values: { days_transplant: plant.days_transplant ?? null, harvest_window_days: plant.harvest_window_days ?? null }, template: normalizeTaskTemplate(tasks.template), taskTemplateSource: tasks.source }; // CHANGE
     } // CHANGE
 
@@ -17671,17 +17548,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         for (const [key, value] of Object.entries(current.values)) { // CHANGE
             if (value !== edits.baseline.values[key] && (!Object.hasOwn(patch, key) || value !== patch[key])) throw new Error('Plant defaults changed while you were editing. Reopen the defaults editor.'); // CHANGE
         } // CHANGE
-        const templateJson = JSON.stringify(current.template); // CHANGE
-        if (templateJson !== JSON.stringify(edits.baseline.template) && (!edits.template || templateJson !== JSON.stringify(edits.template))) throw new Error('Task defaults changed while you were editing. Reopen the defaults editor.'); // CHANGE
         const plantId = draftPlantId(draft), varietyId = draftVarietyId(draft); // CHANGE
         const pending = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current.values[key] !== value)); // CHANGE
-        for (const [key, value] of Object.entries(pending)) requireGardenDefaultChange(access, current.values[key], value); // CHANGE: inherited defaults have the same replacement permissions in legacy and reference-backed saves.
-        const taskChanged = edits.template && templateJson !== JSON.stringify(edits.template); // CHANGE
-        if (taskChanged) { // CHANGE: validate all edited rules and permissions before the first lifecycle write.
-            const allowedStages = await getAllowedAnchorStagesForMethod(draftMethodId(draft)); // CHANGE
-            for (const rule of edits.template.rules || []) validateTaskRule(rule, { allowedStages, requireTaskType: !isCanonicalTaskId(rule?.id) }); // CHANGE
-            requireGardenDefaultChange(access, ['plant', 'variety'].includes(current.taskTemplateSource) ? current.template : null, edits.template); // CHANGE
-        } // CHANGE
+        for (const [key, value] of Object.entries(pending)) requireGardenDefaultChange(access, current.values[key], value); // CHANGE: inherited defaults retain their replacement permissions.
         if (Object.keys(pending).length) { // CHANGE
             if (varietyId != null) { // CHANGE
                 const variety = await PlantVarietyModel.loadById(varietyId); // CHANGE
@@ -17692,15 +17561,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 guard(); await PlantModel.update(plantId, pending); // CHANGE
             } // CHANGE
         } // CHANGE
-        if (taskChanged) { // CHANGE
-            guard(); await TaskTemplateModel.saveForSelection({ plantId, varietyId, methodId: draftMethodId(draft), template: edits.template }); // CHANGE
-        } // CHANGE
         guard(); await persistCapturedTaskRecipe(recipeSelection, guard); // CHANGE
         if (edits.spacingRows) { guard(); await saveSetDefaults(draft.moduleCell, edits.spacingRows, guard); } // CHANGE
         guard(); return { saved: true }; // CHANGE
     } // CHANGE
 
-    /** Stage the requested legacy setup defaults against the latest saved references. */ // CHANGE
+    /** Stage required setup defaults against the latest saved references. */ // CHANGE
     async function saveAllocationSetup(draft, recipeSelection, guard, expectedMissing) { // CHANGE
         await validateCapturedTaskRecipe(recipeSelection); guard(); // CHANGE
         const status = await resolveAllocationDefaultStatus(draft); // CHANGE
@@ -17720,7 +17586,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const growth = await resolveGrowthStageForPlanCrop(draftPlantId(draft), draftGrowthStage(draft).stageKey); // CHANGE
         if (!growth.ok) throw new Error('The grown-for stage is unavailable: ' + growth.reason); // CHANGE
         const { inputs } = await buildScheduleContextFromForm({ ...settings, growthStage: growth.stage, climateModelDraftPatch: null, dailyClimate: null, dailyClimateKey: null }); // CHANGE: use the saved climate policy for the preview's reference version.
-        const stored = await resolveTaskTemplate({ cell: null, plantId: draftPlantId(draft), varietyId: draftVarietyId(draft), methodId: inputs.methodId }); // CHANGE
+        const stored = await resolveTaskTemplate({ cell: null, plantId: draftPlantId(draft), varietyId: draftVarietyId(draft), methodId: inputs.methodId, growthStageKey: draftGrowthStage(draft).stageKey }); // CHANGE
         const template = draft.requiredTaskDefaultSaved && stored.source !== 'method_builtin' && stored.template ? normalizeTaskTemplate(stored.template) : draft.lifecycle.taskTemplate; // CHANGE
         const proposal = await proposeLifecycleForDemandWindow({ plant: inputs.plant, city: inputs.city, methodId: inputs.methodId, methodCategoryId: inputs.methodCategoryId, // CHANGE
             effectiveTransplantDays: inputs.plant.days_transplant, harvestWindowDays: inputs.harvestWindowDays, minYieldMultiplier: inputs.minYieldMultiplier, policy: inputs.policy, dailyClimate: inputs.dailyClimate, // CHANGE
@@ -17736,9 +17602,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const methodId = draftMethodId(draft);
         const missing = [];
         const plant = plantId != null ? await resolveEffectivePlant(plantId, varietyId) : null; // CHANGE: variety method defaults satisfy the same lifecycle default lookup.
-        const taskTemplate = await resolveTaskTemplate({ cell: null, plantId, varietyId, methodId });
+        const taskTemplate = await resolveTaskTemplate({ cell: null, plantId, varietyId, methodId, growthStageKey: draftGrowthStage(draft).stageKey }); // CHANGE
         if (!plant || !normId(plant.default_planting_method)) missing.push('method');
-        if (!taskTemplate || taskTemplate.source === 'method_builtin' || taskTemplate.source === 'none' || taskTemplate.source === 'unknown') missing.push('tasks');
+        // A named default is optional; built-in method tasks are a complete fallback. // CHANGE
         const stages = plantId != null ? await PlantGrowthStageModel.listByPlantId(plantId, { includeInactive: true }) : [];
         if (!stages.length) missing.push('grownFor');
         return {
@@ -17777,8 +17643,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     if (!isCurrent()) throw new Error('Allocation selection changed before defaults could be saved.'); // CHANGE
                     await PlantVarietyModel.update({ varietyId, overrides: { ...variety.overridesObject(), ...patch } }); // CHANGE
                 } else await PlantModel.update(plantId, patch); // CHANGE
-            } else if (key === 'tasks') { // CHANGE
-                await TaskTemplateModel.saveForSelection({ plantId, varietyId, methodId, template: draft.lifecycle?.taskTemplate || draft.taskTemplate || { version: 2, rules: [] } }); // CHANGE
             } else if (key === 'grownFor') { // CHANGE
                 const stages = await PlantGrowthStageModel.listByPlantId(plantId, { includeInactive: true }); // CHANGE
                 if (!isCurrent()) throw new Error('Allocation selection changed before defaults could be saved.'); // CHANGE
@@ -17811,15 +17675,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             saved.push('lifecycle'); // CHANGE
         } // CHANGE
         const status = options.defaultStatus || await resolveAllocationDefaultStatus(draft);
-        if ((status.missing || []).includes('tasks')) {
-            await TaskTemplateModel.saveForSelection({
-                plantId,
-                varietyId,
-                methodId,
-                template: draft.lifecycle?.taskTemplate || draft.taskTemplate || { version: 2, rules: [] } // CHANGE: persist actual relative rules, never reconstruct them from dated occurrences.
-            });
-            saved.push('tasks');
-        }
+        // Task defaults are assigned only by explicit named-recipe actions. // CHANGE
         if ((status.missing || []).includes('grownFor')) {
             await PlantGrowthStageModel.saveForPlant(plantId, [draftGrowthStage(draft)]);
             saved.push('grownFor');
@@ -17834,7 +17690,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const tasks = await buildTasksForPlan({ plant: inputs.plant, schedule: result.schedule, timelines: result.timelines, taskTemplate,
             methodCategoryId: inputs.methodCategoryId, methodId: inputs.methodId, varietyName: inputs.varietyName, includePreviewMetadata: true });
         const warnings = Array.from(result.warnings || []);
-        const attributePatch = buildScheduleAttributePatch(inputs, result, Object.assign({}, options, { taskTemplateJson: JSON.stringify(taskTemplate) }));
+        const attributePatch = buildScheduleAttributePatch(inputs, result, Object.assign({}, options, { taskTemplateJson: JSON.stringify(taskTemplate), taskRecipeSource: options.taskRecipeSource !== undefined ? options.taskRecipeSource : safeJsonParse(draft.lifecycle?.attributePatch?.task_recipe_source_json || "null", null) })); // CHANGE: refitting retains the applied recipe origin.
         const lifecycle = { ok: true, status: warnings.length ? 'warning' : 'compatible', warnings, result, attributePatch,
             methodId: inputs.methodId, methodCategoryId: inputs.methodCategoryId, planningMode: inputs.planningMode,
             startISO: inputs.startISO, primaryDateISO: primaryDateFromSowDate(inputs.startISO, inputs.methodId, inputs.plant.days_transplant),
@@ -18523,7 +18379,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         requireNoBlockingScheduleQualityDiagnostics(context.inputs); // NEW
         const result = computeScheduleResult(context.inputs); // NEW
         if (result.kind !== 'perennial' && !result.schedule?.length) throw new Error('The references cannot produce a feasible schedule for this planting.'); // NEW
-        const template = (await resolveTaskTemplate({ cell, plantId, varietyId: before.variety_id || null, methodId: context.inputs.methodId })).template; // NEW
+        const template = (await resolveTaskTemplate({ cell, plantId, varietyId: before.variety_id || null, methodId: context.inputs.methodId, growthStageKey: before.growth_stage_key || DEFAULT_GROWTH_STAGE_KEY })).template; // NEW
         const tasks = await buildTasksForPlan({ method: context.inputs.methodId, plant: context.plant, schedule: result.schedule, timelines: result.timelines, taskTemplate: template, plantId, varietyId: before.variety_id || null, varietyName: before.variety_name || '', methodCategoryId: context.inputs.methodCategoryId, methodId: context.inputs.methodId }); // NEW
         const patch = buildScheduleAttributePatch(context.inputs, result, { taskTemplateJson: template ? JSON.stringify(template) : '', transplantDaysOverrideEnabled: before.days_transplant != null && before.days_transplant !== '', effectiveTransplantDays: before.days_transplant }); // NEW
         return { tasks, patch, plantName: context.plant.plant_name, varietyName: context.inputs.varietyName || '' }; // CHANGE: capture names while the compiled reference context is in scope.
@@ -18607,11 +18463,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
         context.dailyRates = sharedCore.buildDailyGddMap({ dailyClimate, cropTemp: env, bedProfile: resolveScheduleBedContext(cell).profile, city, year: firstYear, gddCalibrationEnabled: policy.gddCalibrationEnabled }); // NEW
         return context; // NEW
     } // NEW
-    if (window.addEventListener) ['usl:varietyEditorSaved', 'usl:growthStagesSaved', 'trellis:database-restored'].forEach(name => window.addEventListener(name, invalidateGrowthContexts)); // NEW
+    if (!referenceScope && window.addEventListener) ['usl:varietyEditorSaved', 'usl:growthStagesSaved', 'trellis:database-restored'].forEach(name => window.addEventListener(name, invalidateGrowthContexts)); // CHANGE: short-lived library reference views must not retain window listeners.
 
     window.USL = window.USL || {};
     const schedulerApi = { // NEW
-        defaultModels: { saveAllocationEdits: persistAllocationDefaultEdits, saveRecipe: persistCapturedTaskRecipe, deleteRecipe: deleteTaskRecipe, saveTask: args => TaskTemplateModel.saveForSelection(args), deleteTask: args => TaskTemplateModel.deleteForSelection(args), updatePlant: (id, patch) => PlantModel.update(id, patch), saveSet: rows => CompanionSetLayoutDefaultModel.save(rows), savePair: (id, layout, relationship) => CompanionRelationshipModel.saveLayoutDefaults(id, layout, relationship), saveLifecycle: persistAllocationReusableDefaults }, // CHANGE: reuse the same domain writers in the isolated save projection.
+        recipeLibrary, // CHANGE: garden-owned management shares scheduler domain writers and the rule editor.
+        defaultModels: { saveAllocationEdits: persistAllocationDefaultEdits, saveRecipe: persistCapturedTaskRecipe, deleteRecipe: deleteTaskRecipe, updatePlant: (id, patch) => PlantModel.update(id, patch), saveSet: rows => CompanionSetLayoutDefaultModel.save(rows), savePair: (id, layout, relationship) => CompanionRelationshipModel.saveLayoutDefaults(id, layout, relationship), saveLifecycle: persistAllocationReusableDefaults }, // CHANGE: reuse the same domain writers in the isolated save projection.
         openPlantEditorDialog, prepareReferenceRecalculation, retryGeneratedTasks, // CHANGE
         referenceDefaults: { climatePolicy: { ...DEFAULT_CLIMATE_MODEL_POLICY } }, // NEW
         resolvePlantGrowthContext, invalidateGrowthContexts, // NEW: read-only context service for the planting renderer.
@@ -18634,6 +18491,211 @@ function createScheduler(ui, referenceScope = null) { // NEW
         taskGuide: { resolveContext: resolveTaskGuideContext, readRecipes: readTaskRecipeLibrary, canUpdateRecipe: canUpdateTaskRecipe, defaultAccess: gardenDefaultAccess, saveRecipe: saveTaskGuideRecipe }, // CHANGE
         layoutTools
     }; // CHANGE
+    if (typeof window !== 'undefined' && window.__TRELLIS_PLANTING_SCHEDULER_TEST__) { // FIX: opt-in test surface only
+        bindRequiredSchedulerCores();
+        window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__ = {
+            schedulerApi, // CHANGE: fixtures bind public entry points to their explicit native projection.
+            refitAllocationSetup, saveAllocationSetup, // CHANGE: native allocation tests use the same accepted refit path.
+            forReferenceScope(scope) { createScheduler(ui, scope); return window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__; }, // CHANGE: model tests supply an explicit native projection.
+            PlantGrowthStageModel, listGrowthStagesForPlanCrop, resolveGrowthStageForPlanCrop, // CHANGE
+            PlantModel,
+            CityClimate,
+            PolicyFlags,
+            ScheduleInputs: sharedCore.ScheduleInputs,
+            Planner: annualCore.Planner,
+            applyPlantOverrides,
+            normalizeGrowthStage,
+            readGrowthStageFromCell,
+            deriveGrowthStageLayoutRatio,
+            applyGrowthStageToPlant,
+            computeScheduleResult,
+            computeStageDatesForPlanting: annualCore.computeStageDatesForPlanting,
+            computePerennialLifespanEndISO,
+            firstCoolingCrossingDate: annualCore.firstCoolingCrossingDate,
+            requiresOverwinterSchedule,
+            isLifecycleMultiYearPlant,
+            getPlantScanYears,
+            getCropLifecycle,
+            buildLifecycleFilterControl,
+            buildGroupedCropOptions,
+            renderGroupedCropOptions,
+            buildGroupedVarietyOptions,
+            buildVarietyPickerGroups, // CHANGE
+            renderGroupedVarietyOptions,
+            inferVarietyMaturityClasses,
+            manualVarietyMaturityMismatch,
+            normalizeVarietyMaturityClass,
+            makeCropPickerOptions,
+            createSchedulerCropCombobox,
+            scoreSowingWindowsForDate,
+            scoreCropSuitability,
+            scoreCropPickerOptions,
+            compareCropPickerOptions,
+            makeCropSuitabilityCache,
+            clearCropSuitabilityCache,
+            makeCropSuitabilityContextKey,
+            makeCropWindowCacheKey,
+            getOrQueueCropWindowComputation,
+            scoreCropFromCachedWindows,
+            applyDateToExistingSowingWindows,
+            normalizeCropLifecycleFilter,
+            persistCropLifecycleFilter,
+            readPersistedCropLifecycleFilter,
+            resolveHarvestWindowDays,
+            resolveSpringFrostByRisk: sharedCore.resolveSpringFrostByRisk, // ADDED: expose shared frost inference for regression tests.
+            inferSpringFrostFromMonthlyLows: sharedCore.inferSpringFrostFromMonthlyLows, // ADDED: expose monthly-normal frost inference for focused tests.
+            resolveFallFrostByRisk: sharedCore.resolveFallFrostByRisk, // ADDED: expose shared fall frost inference for regression tests.
+            inferFallFrostFromMonthlyLows: sharedCore.inferFallFrostFromMonthlyLows, // ADDED: expose monthly-normal fall frost inference for focused tests.
+            resolveFrostRiskTip, // ADDED: expose frost-source UI text for regression tests.
+            resolveHarvestRequestMethodBehavior,
+            resolveInitialMethodSelection,
+            resolveMethodBehavior,
+            resolveValidMethodRecord,
+            TaskTemplateModel,
+            TASK_RECIPE_LIBRARY_ATTR, // NEW
+            recipeLibrary, renderTaskRuleEditor, captureRecipeSource, // CHANGE
+            readTaskRecipeLibrary, // NEW
+            writeTaskRecipeLibrary, // NEW
+            upsertTaskRecipe, // NEW
+            deleteTaskRecipe, // NEW
+            uniqueGrowthStageKeys, // NEW
+            taskRecipeSearchMatches, // NEW
+            taskRecipeClimateRank, // NEW
+            sortTaskRecipeGroupsByClimate, // NEW
+            listCompatibleTaskRecipesByModule, // NEW
+            canUpdateTaskRecipe, // NEW
+            resolveTaskTemplate,
+            runUiAsyncOperation,
+            computeNextYearSowingSeasons, // CHANGE: verify preview climate and method parity through the existing test seam.
+            computeAutoStartEndWindowForward: annualCore.computeAutoStartEndWindowForward,
+            computeAnnualSowingSeasons: annualCore.computeAnnualSowingSeasons,
+            evaluateSowDateDiagnostics: annualCore.evaluateSowDateDiagnostics,
+            computeScheduleQualityDiagnosticRanges: annualCore.computeScheduleQualityDiagnosticRanges,
+            computeScheduleQualityDiagnosticRangesForInputs: annualCore.computeScheduleQualityDiagnosticRangesForInputs,
+            compressScheduleQualityDiagnosticRanges: annualCore.compressScheduleQualityDiagnosticRanges,
+            diagnosticLabel: annualCore.diagnosticLabel,
+            normId,
+            monthlyMeanOnDate,
+            normalizeBedProfile,
+            estimateSoilTempC,
+            firstSoilReadyDate,
+            annualGddFromMonthlyMeans,
+            solveGddTemperatureOffset,
+            explainFeasibilityOverSeason,
+            compressFeasibilityScanRanges,
+            formatFeasibilityScanRanges,
+            buildFeasibilityBlockingSummary,
+            buildFeasibilityDiagnostics,
+            normalizeSowingSeasons,
+            ORPHAN_SOWING_SEASON_ID,
+            methodUsesTransplantDateInput,
+            readCellTransplantDaysOverride,
+            resolveTransplantDaysConfig,
+            sowDateFromPrimaryDate,
+            primaryDateFromSowDate,
+            projectSowingSeasonForPrimaryDate,
+            projectSowingSeasonsForPrimaryDate,
+            formatSowingSeasonsSummary,
+            formatSowingSeasonRelativeTiming, // CHANGE: regression tests cover selected-season relative timing copy.
+            formatSowingSeasonDisplayLabel, // NEW
+            formatScheduleQualityDiagnosticRanges,
+            buildSowingSeasonSelectorState,
+            pickDefaultSowingSeasonId,
+            pickDefaultCropSowingWindow, // CHANGE: exercise initialization ranking independently of asynchronous climate loading.
+            defaultPrimaryStartForSowingSeasons,
+            defaultStartForActiveSowingSeason,
+            resolveInitialPreviewStartForScheduleDialog,
+            findSowingSeasonForDate,
+            resolveStartForSowingSeasonSwitch,
+            encodeMethodSelection,
+            decodeMethodSelection,
+            humanFeasibilityReason,
+            classifySelectedSowDate,
+            requireFeasibleSowingSeasonSelection,
+            requireNoBlockingScheduleQualityDiagnostics,
+            describeBlockingScheduleQualityDiagnostics,
+            normalizeLatitudeDeg,
+            saveSchedulerCityLatitude,
+            resolvePlantForPlanCrop,
+            resolveCityForModule,
+            proposeLifecycle,
+            proposeLifecycleForDemandWindow,
+            openDraftScheduleDialog,
+            openAllocationScheduleDialog,
+            resolveAllocationDefaultStatus,
+            persistAllocationReusableDefaults,
+            readAllocationDefaults, persistAllocationDefaultEdits, // CHANGE: exercise concurrency and inheritance through the real domain writers.
+            buildAllocationSchedulerResult, allocationSchedulerTarget, // CHANGE: test the shared calculation/draft boundaries.
+            buildAllocationTimingComparisons, allocationSpacingRows, persistAllocationSpacingDefaults, // CHANGE: exercise read-only timing and post-creation spacing persistence.
+            buildScheduleViewState,
+            renderScheduleSummary,
+            updateScheduleSummary,
+            buildLifecycleTimelineViewModel,
+            isSelectedScheduleOverwintered,
+            buildLifecycleTimelineAxisMarkers,
+            lifecycleTimelineAbbreviation,
+            lifecycleTimelineTooltipText,
+            layoutLifecycleTimelineMarkerOffsets,
+            attachLifecycleTimelineMarkerTooltip,
+            findFirstLifecycleTimelineTaskRule,
+            taskRuleLibraryForPlanningMode,
+            resolveTaskRuleTaskTypeId,
+            normalizeTaskRule,
+            validateTaskRule,
+            validateTaskRuleAnchorOrder,
+            describeTaskRule,
+            buildTasksForPlan,
+            CompanionLayoutGroupDefaultModel,
+            CompanionSetLayoutDefaultModel,
+            findRepeatCutoffOmittedRuleKeys,
+            filterPreviewTasks,
+            getTaskPreviewRuleKey,
+            buildTaskRuleDisplayOrder,
+            groupPreviewTasksByRule,
+            resolveTaskPreviewScheduleRange,
+            resolveTaskPreviewDisplayRange,
+            buildTaskTimelineAxisMarkers,
+            renderTaskTimelinePreview,
+            resolveStartAfterWindow,
+            requireCanSchedulePlantingGroup,
+            buildScheduleAttributePatch,
+            applyCellAttributePatch,
+            applyScheduleToGraph, prepareBedScheduleCreation, // CHANGE: exercise real new-planting transactions and cancellation through the test-only surface.
+            readGraphCellAttribute,
+            normalizeLinkedCellIds,
+            lifecycleRankForPlant,
+            lifecycleEligibleForDerivedCompanion,
+            sourceOccupancyWindowForDerived,
+            shiftISODate,
+            daysDeltaISO,
+            isoRangesOverlap,
+            computeSchedulerAdjacentGapHints,
+            schedulerConflictKindFromRelationship, // CHANGE
+            classifySchedulerOccupancyConflict, // CHANGE
+            computeAnnualTurnoverWindowForCandidate,
+            turnoverComputedWindowFitsSourceCluster,
+            turnoverCandidateFitsSourceCluster,
+            buildDerivedRelationshipPatch,
+            buildGraphCreatedCompanionRelationship,
+            normalizeCompanionLayoutTemplate,
+            resolveCompanionLayout,
+            companionLayoutAttributePatch,
+            plantingLayoutAttributePatch,
+            buildLayoutPreviewModel,
+            buildCompanionLayoutPreviewModel,
+            layoutTools, // CHANGE: expose the spacing preview layout service to the Node regression harness.
+            computeActiveCompanionPlacement,
+            selectCompanionLayoutAnchorFromSet,
+            computePreviewPlantCircles,
+            companionRatingLabel,
+            formatSignedDays,
+            sharedCore,
+            annualCore,
+            perennialCore
+        };
+        if (!referenceScope) window.USL.scheduler = Object.assign({}, window.USL.scheduler, schedulerApi); // CHANGE
+        return schedulerApi; // CHANGE: tests do not install editor menus
+    }
     if (referenceScope) { bindRequiredSchedulerCores(); return schedulerApi; } // NEW
     window.USL.scheduler = Object.assign({}, window.USL.scheduler, schedulerApi); // CHANGE
     window.openUSLScheduleDialog = window.USL.scheduler.openScheduleDialog;
@@ -19029,7 +19091,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const cityName = String(city.city_name || cityRef?.cityName || "");
 
                 const resolvedBehavior = resolveHarvestRequestMethodBehavior(req);
-                
+
                 const planningMode = resolvedBehavior.planningMode;
                 const climateResolution = resolveClimateModelPolicy(moduleCell, cityName, plantId, null);
                 const policy = PolicyFlags.fromResolvedBehavior(plant, resolvedBehavior, climateResolution.effective);
@@ -19198,221 +19260,20 @@ function createScheduler(ui, referenceScope = null) { // NEW
         });
     }
 
-    if (typeof window !== 'undefined' && window.__TRELLIS_PLANTING_SCHEDULER_TEST__) { // FIX: opt-in test surface only
-        bindRequiredSchedulerCores();
-        window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__ = {
-            PlantGrowthStageModel, listGrowthStagesForPlanCrop, resolveGrowthStageForPlanCrop, // CHANGE
-            PlantModel,
-            CityClimate,
-            PolicyFlags,
-            ScheduleInputs: sharedCore.ScheduleInputs,
-            Planner: annualCore.Planner,
-            applyPlantOverrides,
-            normalizeGrowthStage,
-            readGrowthStageFromCell,
-            deriveGrowthStageLayoutRatio,
-            applyGrowthStageToPlant,
-            computeScheduleResult,
-            computeStageDatesForPlanting: annualCore.computeStageDatesForPlanting,
-            computePerennialLifespanEndISO,
-            firstCoolingCrossingDate: annualCore.firstCoolingCrossingDate,
-            requiresOverwinterSchedule,
-            isLifecycleMultiYearPlant,
-            getPlantScanYears,
-            getCropLifecycle,
-            buildLifecycleFilterControl,
-            buildGroupedCropOptions,
-            renderGroupedCropOptions,
-            buildGroupedVarietyOptions,
-            buildVarietyPickerGroups, // CHANGE
-            renderGroupedVarietyOptions,
-            inferVarietyMaturityClasses,
-            manualVarietyMaturityMismatch,
-            normalizeVarietyMaturityClass,
-            makeCropPickerOptions,
-            createSchedulerCropCombobox,
-            scoreSowingWindowsForDate,
-            scoreCropSuitability,
-            scoreCropPickerOptions,
-            compareCropPickerOptions,
-            makeCropSuitabilityCache,
-            clearCropSuitabilityCache,
-            makeCropSuitabilityContextKey,
-            makeCropWindowCacheKey,
-            getOrQueueCropWindowComputation,
-            scoreCropFromCachedWindows,
-            applyDateToExistingSowingWindows,
-            normalizeCropLifecycleFilter,
-            persistCropLifecycleFilter,
-            readPersistedCropLifecycleFilter,
-            resolveHarvestWindowDays,
-            resolveSpringFrostByRisk: sharedCore.resolveSpringFrostByRisk, // ADDED: expose shared frost inference for regression tests.
-            inferSpringFrostFromMonthlyLows: sharedCore.inferSpringFrostFromMonthlyLows, // ADDED: expose monthly-normal frost inference for focused tests.
-            resolveFallFrostByRisk: sharedCore.resolveFallFrostByRisk, // ADDED: expose shared fall frost inference for regression tests.
-            inferFallFrostFromMonthlyLows: sharedCore.inferFallFrostFromMonthlyLows, // ADDED: expose monthly-normal fall frost inference for focused tests.
-            resolveFrostRiskTip, // ADDED: expose frost-source UI text for regression tests.
-            resolveHarvestRequestMethodBehavior,
-            resolveInitialMethodSelection,
-            resolveMethodBehavior,
-            resolveValidMethodRecord,
-            TaskTemplateModel,
-            TASK_RECIPE_LIBRARY_ATTR, // NEW
-            readTaskRecipeLibrary, // NEW
-            writeTaskRecipeLibrary, // NEW
-            upsertTaskRecipe, // NEW
-            deleteTaskRecipe, // NEW
-            uniqueGrowthStageKeys, // NEW
-            taskRecipeSearchMatches, // NEW
-            taskRecipeClimateRank, // NEW
-            sortTaskRecipeGroupsByClimate, // NEW
-            listCompatibleTaskRecipesByModule, // NEW
-            autoSelectableTaskRecipeFromGroups, // NEW
-            canUpdateTaskRecipe, // NEW
-            resolveTaskTemplate,
-            runUiAsyncOperation,
-            computeNextYearSowingSeasons, // CHANGE: verify preview climate and method parity through the existing test seam.
-            computeAutoStartEndWindowForward: annualCore.computeAutoStartEndWindowForward,
-            computeAnnualSowingSeasons: annualCore.computeAnnualSowingSeasons,
-            evaluateSowDateDiagnostics: annualCore.evaluateSowDateDiagnostics,
-            computeScheduleQualityDiagnosticRanges: annualCore.computeScheduleQualityDiagnosticRanges,
-            computeScheduleQualityDiagnosticRangesForInputs: annualCore.computeScheduleQualityDiagnosticRangesForInputs,
-            compressScheduleQualityDiagnosticRanges: annualCore.compressScheduleQualityDiagnosticRanges,
-            diagnosticLabel: annualCore.diagnosticLabel,
-            normId,
-            monthlyMeanOnDate,
-            normalizeBedProfile,
-            estimateSoilTempC,
-            firstSoilReadyDate,
-            annualGddFromMonthlyMeans,
-            solveGddTemperatureOffset,
-            explainFeasibilityOverSeason,
-            compressFeasibilityScanRanges,
-            formatFeasibilityScanRanges,
-            buildFeasibilityBlockingSummary,
-            buildFeasibilityDiagnostics,
-            normalizeSowingSeasons,
-            ORPHAN_SOWING_SEASON_ID,
-            methodUsesTransplantDateInput,
-            readCellTransplantDaysOverride,
-            resolveTransplantDaysConfig,
-            sowDateFromPrimaryDate,
-            primaryDateFromSowDate,
-            projectSowingSeasonForPrimaryDate,
-            projectSowingSeasonsForPrimaryDate,
-            formatSowingSeasonsSummary,
-            formatSowingSeasonRelativeTiming, // CHANGE: regression tests cover selected-season relative timing copy.
-            formatSowingSeasonDisplayLabel, // NEW
-            formatScheduleQualityDiagnosticRanges,
-            buildSowingSeasonSelectorState,
-            pickDefaultSowingSeasonId,
-            pickDefaultCropSowingWindow, // CHANGE: exercise initialization ranking independently of asynchronous climate loading.
-            defaultPrimaryStartForSowingSeasons,
-            defaultStartForActiveSowingSeason,
-            resolveInitialPreviewStartForScheduleDialog,
-            findSowingSeasonForDate,
-            resolveStartForSowingSeasonSwitch,
-            encodeMethodSelection,
-            decodeMethodSelection,
-            humanFeasibilityReason,
-            classifySelectedSowDate,
-            requireFeasibleSowingSeasonSelection,
-            requireNoBlockingScheduleQualityDiagnostics,
-            describeBlockingScheduleQualityDiagnostics,
-            normalizeLatitudeDeg,
-            saveSchedulerCityLatitude,
-            resolvePlantForPlanCrop,
-            resolveCityForModule,
-            proposeLifecycle,
-            proposeLifecycleForDemandWindow,
-            openDraftScheduleDialog,
-            openAllocationScheduleDialog,
-            resolveAllocationDefaultStatus,
-            persistAllocationReusableDefaults,
-            readAllocationDefaults, persistAllocationDefaultEdits, // CHANGE: exercise concurrency and inheritance through the real domain writers.
-            buildAllocationSchedulerResult, allocationSchedulerTarget, // CHANGE: test the shared calculation/draft boundaries.
-            buildAllocationTimingComparisons, allocationSpacingRows, persistAllocationSpacingDefaults, // CHANGE: exercise read-only timing and post-creation spacing persistence.
-            buildScheduleViewState,
-            renderScheduleSummary,
-            updateScheduleSummary,
-            buildLifecycleTimelineViewModel,
-            isSelectedScheduleOverwintered,
-            buildLifecycleTimelineAxisMarkers,
-            lifecycleTimelineAbbreviation,
-            lifecycleTimelineTooltipText,
-            layoutLifecycleTimelineMarkerOffsets,
-            attachLifecycleTimelineMarkerTooltip,
-            findFirstLifecycleTimelineTaskRule,
-            taskRuleLibraryForPlanningMode,
-            resolveTaskRuleTaskTypeId,
-            normalizeTaskRule,
-            validateTaskRule,
-            validateTaskRuleAnchorOrder,
-            describeTaskRule,
-            buildTasksForPlan,
-            CompanionLayoutGroupDefaultModel,
-            CompanionSetLayoutDefaultModel,
-            findRepeatCutoffOmittedRuleKeys,
-            filterPreviewTasks,
-            getTaskPreviewRuleKey,
-            buildTaskRuleDisplayOrder,
-            groupPreviewTasksByRule,
-            resolveTaskPreviewScheduleRange,
-            resolveTaskPreviewDisplayRange,
-            buildTaskTimelineAxisMarkers,
-            renderTaskTimelinePreview,
-            resolveStartAfterWindow,
-            requireCanSchedulePlantingGroup,
-            buildScheduleAttributePatch,
-            applyCellAttributePatch,
-            applyScheduleToGraph, prepareBedScheduleCreation, // CHANGE: exercise real new-planting transactions and cancellation through the test-only surface.
-            readGraphCellAttribute,
-            normalizeLinkedCellIds,
-            lifecycleRankForPlant,
-            lifecycleEligibleForDerivedCompanion,
-            sourceOccupancyWindowForDerived,
-            shiftISODate,
-            daysDeltaISO,
-            isoRangesOverlap,
-            computeSchedulerAdjacentGapHints,
-            schedulerConflictKindFromRelationship, // CHANGE
-            classifySchedulerOccupancyConflict, // CHANGE
-            computeAnnualTurnoverWindowForCandidate,
-            turnoverComputedWindowFitsSourceCluster,
-            turnoverCandidateFitsSourceCluster,
-            buildDerivedRelationshipPatch,
-            buildGraphCreatedCompanionRelationship,
-            normalizeCompanionLayoutTemplate,
-            resolveCompanionLayout,
-            companionLayoutAttributePatch,
-            plantingLayoutAttributePatch,
-            buildLayoutPreviewModel,
-            buildCompanionLayoutPreviewModel,
-            layoutTools, // CHANGE: expose the spacing preview layout service to the Node regression harness.
-            computeActiveCompanionPlacement,
-            selectCompanionLayoutAnchorFromSet,
-            computePreviewPlantCircles,
-            companionRatingLabel,
-            formatSignedDays,
-            sharedCore,
-            annualCore,
-            perennialCore
-        };
-        return; // CHANGE: tests do not install editor menus
-    }
-
     installSchedulerPluginAfterCoreLoad(ui);
 
     return schedulerApi; // NEW
 } // NEW
 Draw.loadPlugin(function (ui) { // NEW
     const rootApi = createScheduler(ui), graph = ui.editor?.graph; // NEW
-    if (!rootApi || !graph || window.__TRELLIS_PLANTING_SCHEDULER_TEST__) return; // NEW
+    if (!rootApi || !graph || window.__TRELLIS_PLANTING_SCHEDULER_TEST__) return;
+     // NEW
     const cache = new WeakMap(); // NEW
     function forGarden(cell, options = {}) { // NEW
         const references = graph.__trellisReferences, garden = references?.gardenFor(cell) || cell; // NEW
-        if (!references) for (let current = cell; current; current = current.getParent?.() || current.parent) if (current.getAttribute?.('trellis_references_json') || current.getAttribute?.('trellis_reference_pin') || current.getAttribute?.('trellis_reference_pending') === '1') throw new Error('The garden reference plugin must be loaded for this garden.'); // CHANGE
-        if (!references || !garden) return rootApi; // NEW
-        const context = references.sqlContext(cell, { editable: false, ...options }); if (!context) return rootApi; // NEW
+
+        if (!references) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(garden); // CHANGE
+        const context = references.sqlContext(cell, { editable: false, ...options }); // NEW
         let entries = cache.get(garden); if (!entries) { entries = new Map(); cache.set(garden, entries); } // NEW
         const key = [context.manifestId, options.store ? 'preview' : 'accepted', graph.__trellisUsers?.getCurrentUser()?.id || 'local-owner', options.editable ? 'edit' : 'read', options.draft ? 'draft' : 'accepted'].join(':'); // CHANGE
         if (entries.has(key)) { context.release().catch(() => {}); return entries.get(key); } // NEW

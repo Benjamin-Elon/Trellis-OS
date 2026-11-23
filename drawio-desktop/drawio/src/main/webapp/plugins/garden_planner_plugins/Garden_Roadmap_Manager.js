@@ -1060,6 +1060,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     function dialog(title, build, height) {
         const body = element('div', null, 'trellis-roadmap-dialog');
+        window.TrellisQuickstartCatalog?.bindSurface(body, 'roadmap'); // NEW
         body.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         body.style.cssText = 'padding:16px;font:12px Arial;overflow:auto;box-sizing:border-box;height:100%;'; // CHANGE
         body.appendChild(element('h3', title)); dialogError = element('div', '', 'trellis-roadmap-validation'); dialogError.setAttribute('role', 'alert'); dialogError.style.color = 'var(--trellis-red,#b91c1c)'; body.appendChild(dialogError); build(body); // NEW
@@ -1078,6 +1079,7 @@ Draw.loadPlugin(function (ui) {
             const name = inputField(body, 'Name', label(cell));
             const start = inputField(body, 'Start date', attr(cell, 'roadmap_start'), 'date'), end = inputField(body, 'End date', attr(cell, 'roadmap_end'), 'date');
             let status, progress, notes;
+            window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-objects': [name, start, end] }); // NEW: semantic guide targets retain native behavior.
             if (kind(cell) === 'object') {
                 status = element('select'); status.setAttribute('aria-label', 'Status'); status.style.cssText = 'width:100%;padding:5px;';
                 ['Planned', 'Doing', 'Blocked', 'Done'].forEach(value => { const option = element('option', value); option.value = value; option.disabled = attr(cell, 'roadmap_status') === 'Done' && value === 'Blocked'; status.appendChild(option); });
@@ -1085,6 +1087,7 @@ Draw.loadPlugin(function (ui) {
                 progress = inputField(body, 'Doing percentage', attr(cell, 'roadmap_progress') || '0', 'number'); progress.min = '0'; progress.max = '100'; progress.step = '1'; progress.disabled = status.value !== 'Doing';
                 status.addEventListener('change', () => { progress.disabled = status.value !== 'Doing'; if (attr(cell, 'roadmap_status') === 'Done') progress.value = '100'; });
                 notes = inputField(body, 'Notes', attr(cell, 'roadmap_notes'), 'textarea'); notes.rows = 4;
+                window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-status': [status, progress, notes] }); // NEW: semantic guide targets retain native behavior.
             }
             dialogActions(body, () => {
                 const change = { name: name.value, startISO: start.value, endISO: end.value };
@@ -1109,6 +1112,7 @@ Draw.loadPlugin(function (ui) {
         if (!objects.length) return null; // NEW
         const row = element('div', null, 'trellis-roadmap-status-buttons'); // NEW
         row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;'; // NEW
+        window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-status': row }); // NEW: semantic guide targets retain native behavior.
         const statuses = new Set(objects.map(cell => attr(cell, 'roadmap_status') || 'Planned')); // NEW
         const active = objects.length === 1 || statuses.size === 1 ? Array.from(statuses)[0] : ''; // CHANGE
         ['Planned', 'Doing', 'Blocked', 'Done'].filter(value => objects.some(cell => (attr(cell, 'roadmap_status') || 'Planned') !== value) && !statusTransitionIssue(objects, value)).forEach(value => { // CHANGE: show only applicable status actions.
@@ -1334,9 +1338,10 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     function nameControl(host, cell) { // CHANGE
         const shared = graph.__trellisTaskUi; // NEW
-        if (shared) { const input = shared.makeNameInput({ value: label(cell), title: 'Name', disabled: !allowed(cell), commit: value => writeOverlayName(cell, value) }); host.appendChild(input); return input; } // CHANGE
+        if (shared) { const input = shared.makeNameInput({ value: label(cell), title: 'Name', disabled: !allowed(cell), commit: value => writeOverlayName(cell, value) }); host.appendChild(input); window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-objects': input }); return input; } // CHANGE
         let committedLabel = label(cell); // NEW
         const input = inputField(host, 'Name', committedLabel); input.disabled = !allowed(cell); // CHANGE
+        window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-objects': input }); // NEW: semantic guide targets retain native behavior.
         ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup'].forEach(type => input.addEventListener(type, stopDomPropagation)); // NEW: mirror task board overlay input gesture isolation.
         input.addEventListener('keydown', event => { // NEW
             stopDomPropagation(event); // NEW
@@ -1554,6 +1559,7 @@ Draw.loadPlugin(function (ui) {
             const state = graph.view.getState(anchor); if (!state) return null;
             const host = element('div', null, 'trellis-roadmap-control'); host.style.cssText = 'position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;pointer-events:auto;font:12px Arial;white-space:nowrap;'; // CHANGE
             host.__roadmapAnchor = anchor; host.__roadmapAbove = topOffset < 0; // CHANGE
+            window.TrellisQuickstartCatalog?.bindSurface(host, 'roadmap', { objectId: anchor.id }); // NEW: semantic guide targets retain native behavior.
             host.style.left = Math.max(0, state.x + (topOffset < 0 ? 0 : 20)) + 'px'; host.style.top = Math.max(0, state.y + topOffset) + 'px'; // NEW
             host.addEventListener('mousedown', event => event.stopPropagation()); overlay.appendChild(host); return host;
         }
@@ -1610,6 +1616,7 @@ Draw.loadPlugin(function (ui) {
                 button('Assign', () => showAssignmentDialog(cell), host, !allowed(cell), { title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Choose roles assigned to this roadmap object." }); // CHANGE: explicit action tooltip.
                 button(hasCost(cell) ? 'Edit Cost' : 'Add Cost', () => showCostEditor(cell), host, !allowed(cell), { title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Edit the cost attached to this roadmap object." }); // CHANGE
                 button('Create Task', () => showTaskCreationDialog(cell), host, !allowed(cell) || !['Planned', 'Doing'].includes(attr(cell, 'roadmap_status')), { title: !allowed(cell) ? 'You do not have permission to create a linked task.' : !['Planned', 'Doing'].includes(attr(cell, 'roadmap_status')) ? 'Set the object to Planned or Doing before creating a task.' : 'Create a task linked to this roadmap object.' }); // CHANGE: explicit action tooltip.
+                window.TrellisQuickstartCatalog?.bindControls({ 'roadmap-task': host.lastElementChild }); // NEW: semantic guide targets retain native behavior.
             }
             button(deleteLabel, () => graph.removeCells([cell]), host, !allowed(cell, 'canDeleteCell'), { title: !allowed(cell, 'canDeleteCell') ? 'You do not have permission to delete this item.' : 'Delete the selected ' + (type === 'process' ? 'process and its contents.' : type === 'goal_marker' ? 'goal marker.' : 'roadmap object.') }); // CHANGE: keep the destructive process/object action at the bottom of the overlay.
         }

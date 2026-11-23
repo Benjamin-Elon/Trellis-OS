@@ -388,42 +388,11 @@ Draw.loadPlugin(function (ui) {
         ].join(";");
     }
 
-    let __dbPathCached = null;
-
-    async function getDbPath() {
-        if (__dbPathCached) return __dbPathCached;
-
-        if (!window.dbBridge || typeof window.dbBridge.resolvePath !== "function") {
-            throw new Error("dbBridge.resolvePath not available; add dbResolvePath wiring");
-        }
-
-        const r = await window.dbBridge.resolvePath({
-            dbName: "Trellis_database.sqlite"
-            // seedRelPath omitted -> main uses its default ../../trellis_database/Trellis_database.sqlite
-            // reset: true // only for testing if you want to re-copy seed
-        });
-
-        __dbPathCached = r.dbPath;
-        return __dbPathCached;
-    }
-
-
     // -------------------- DB (open → query → close) --------------------
-    async function queryAll(sql, params, referenceContext = null) { // CHANGE
-        if (referenceContext) { const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: true }); try { return (await bridge.query(opened.dbId, sql, params || [])).rows; } finally { await bridge.close(opened.dbId); } } // NEW
-        if (!window.dbBridge || typeof window.dbBridge.open !== "function") {
-            throw new Error("dbBridge not available; check preload/main wiring");
-        }
-        const dbPath = await getDbPath();
-        const opened = await window.dbBridge.open(dbPath, { readOnly: true });
-        try {
-            const res = await window.dbBridge.query(opened.dbId, sql, params);
-            return Array.isArray(res?.rows) ? res.rows : [];
-        } finally {
-            try {
-                await window.dbBridge.close(opened.dbId);
-            } catch (_) { }
-        }
+    async function queryAll(sql, params, referenceContext) { // CHANGE
+        if (!referenceContext) throw new Error('A native garden reference view is required.'); // CHANGE
+        const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: true }); // CHANGE
+        try { return (await bridge.query(opened.dbId, sql, params || [])).rows; } finally { await bridge.close(opened.dbId); } // CHANGE
     }
 
     function elevateTrellisDialog() {
@@ -432,93 +401,10 @@ Draw.loadPlugin(function (ui) {
         if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
     }
 
-    async function execAll(sql, params, referenceContext = null) { // CHANGE
-        if (referenceContext) { const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: false }); try { return await bridge.exec(opened.dbId, sql, params || []); } finally { await bridge.close(opened.dbId); } } // NEW
-        if (!window.dbBridge || typeof window.dbBridge.open !== "function") {
-            throw new Error("dbBridge not available; check preload/main wiring");
-        }
-        const dbPath = await getDbPath();
-        const opened = await window.dbBridge.open(dbPath, { readOnly: false });
-        try {
-            if (typeof window.dbBridge.exec === "function") return await window.dbBridge.exec(opened.dbId, sql, params || []);
-            if (typeof window.dbBridge.run === "function") return await window.dbBridge.run(opened.dbId, sql, params || []);
-            throw new Error("dbBridge.exec/run not available");
-        } finally {
-            try { await window.dbBridge.close(opened.dbId); } catch (_) { }
-        }
-    }
-
-    async function execSchemaStatements(statements) {
-        if (!window.dbBridge || typeof window.dbBridge.open !== "function") throw new Error("dbBridge not available; check preload/main wiring");
-        const dbPath = await getDbPath();
-        const opened = await window.dbBridge.open(dbPath, { readOnly: false });
-        try {
-            for (const statement of statements) {
-                if (typeof window.dbBridge.exec === "function") await window.dbBridge.exec(opened.dbId, statement, []);
-                else if (typeof window.dbBridge.run === "function") await window.dbBridge.run(opened.dbId, statement, []);
-                else throw new Error("dbBridge.exec/run not available");
-            }
-        } finally {
-            try { await window.dbBridge.close(opened.dbId); } catch (_) { }
-        }
-    }
-
-    function quoteSqlIdentifier(value) {
-        return `"${String(value).replace(/"/g, '""')}"`;
-    }
-
-    function cityColumnDefinition(column) {
-        const parts = [quoteSqlIdentifier(column.name), String(column.type || "TEXT")];
-        if (Number(column.pk || 0)) parts.push("PRIMARY KEY");
-        if (Number(column.notnull || 0) && !Number(column.pk || 0)) parts.push("NOT NULL");
-        if (column.dflt_value != null) parts.push(`DEFAULT ${column.dflt_value}`);
-        return parts.join(" ");
-    }
-
-    async function cityHasUniqueNameConstraint() {
-        const indexes = await queryAll("PRAGMA index_list(Cities);", []);
-        for (const index of indexes) {
-            if (!Number(index.unique || 0)) continue;
-            const indexName = String(index.name || "");
-            const columns = (await queryAll(`PRAGMA index_info(${quoteSqlIdentifier(indexName)});`, [])).map(row => String(row.name || ""));
-            if (columns.length === 1 && columns[0] === "city_name") return true;
-        }
-        return false;
-    }
-
-    async function rebuildCitiesWithoutUniqueName() {
-        const columns = await queryAll("PRAGMA table_info(Cities);", []);
-        const names = columns.map(column => String(column.name || "")).filter(Boolean);
-        const quotedNames = names.map(quoteSqlIdentifier).join(", ");
-        await execSchemaStatements([
-            "PRAGMA foreign_keys = OFF;",
-            `CREATE TABLE Cities_new (${columns.map(cityColumnDefinition).join(", ")});`,
-            `INSERT INTO Cities_new (${quotedNames}) SELECT ${quotedNames} FROM Cities;`,
-            "DROP TABLE Cities;",
-            "ALTER TABLE Cities_new RENAME TO Cities;",
-            "PRAGMA foreign_keys = ON;",
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_Cities_city_geo_identity ON Cities(lower(trim(city_name)), lower(trim(coalesce(country_name, ''))), lower(trim(coalesce(country_code, ''))), lower(trim(coalesce(region_name, ''))), lower(trim(coalesce(region_code, ''))));",
-            "CREATE INDEX IF NOT EXISTS idx_Cities_city_name ON Cities(city_name);"
-        ]);
-    }
-
-    const CITY_GEO_COLUMNS = Object.freeze({
-        country_name: "TEXT",
-        country_code: "TEXT",
-        region_name: "TEXT",
-        region_code: "TEXT"
-    });
-    let cityGeoSchemaEnsured = false;
-
-    async function ensureCityGeographySchema(referenceContext = null) {
-        if (referenceContext) return; // NEW: portable schemas are prepared at creation.
-        if (cityGeoSchemaEnsured) return;
-        const existing = new Set((await queryAll("PRAGMA table_info(Cities);", [])).map(row => String(row.name || "").toLowerCase()));
-        for (const [column, type] of Object.entries(CITY_GEO_COLUMNS)) {
-            if (!existing.has(column.toLowerCase())) await execAll(`ALTER TABLE Cities ADD COLUMN ${column} ${type};`, []);
-        }
-        if (await cityHasUniqueNameConstraint()) await rebuildCitiesWithoutUniqueName();
-        cityGeoSchemaEnsured = true;
+    async function execAll(sql, params, referenceContext) { // CHANGE
+        if (!referenceContext) throw new Error('A native garden reference view is required.'); // CHANGE
+        const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: false }); // CHANGE
+        try { return await bridge.exec(opened.dbId, sql, params || []); } finally { await bridge.close(opened.dbId); } // CHANGE
     }
 
     function normalizeCityGeoText(value) {
@@ -681,20 +567,13 @@ Draw.loadPlugin(function (ui) {
         return root;
     }
 
-    async function loadCities(referenceContext = null) { // CHANGE
-        if (referenceContext) return referenceContext.filterRows('Cities', await queryAll('SELECT * FROM Cities ORDER BY city_name;', [], referenceContext)); // CHANGE
-        await ensureCityGeographySchema();
-        const sql = `
-        SELECT *
-        FROM Cities
-        ORDER BY city_name;
-      `;
-        const rows = await queryAll(sql);
-        return rows;
+    async function loadCities(referenceContext) { // CHANGE
+        const rows = await queryAll('SELECT * FROM Cities ORDER BY city_name;', [], referenceContext); // CHANGE
+        return referenceContext.filterRows('Cities', rows); // CHANGE
     }
 
     async function loadCityById(cityId, referenceContext = null) { // CHANGE
-        await ensureCityGeographySchema(referenceContext);
+
         const id = Number(cityId);
         if (!Number.isFinite(id)) return null;
         const rows = await queryAll("SELECT * FROM Cities WHERE city_id = ? LIMIT 1;", [id], referenceContext);
@@ -702,7 +581,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     async function cityIdentityExists(row, excludeCityId, referenceContext = null) { // CHANGE
-        await ensureCityGeographySchema(referenceContext);
+
         const cityName = normalizeCityGeoText(row.city_name);
         const rows = await queryAll(
             "SELECT city_id, city_name, country_name, country_code, region_name, region_code FROM Cities WHERE LOWER(TRIM(city_name)) = LOWER(TRIM(?)) AND (? IS NULL OR city_id <> ?);",
@@ -790,15 +669,15 @@ Draw.loadPlugin(function (ui) {
         const n = Number(value);
         return Number.isFinite(n) && n > 1900 && n < 3000;
     }
-    
+
     function getCurrentCalendarYear() {
         return new Date().getFullYear();
     }
-    
+
     function getCurrentGardenYear(moduleCell) {
         const moduleYear = getXmlAttr(moduleCell, MODULE_CURRENT_YEAR_ATTR, "");
         if (isValidGardenYear(moduleYear)) return Math.trunc(Number(moduleYear));
-    
+
         return getCurrentCalendarYear();
     }
 
@@ -1871,7 +1750,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     async function saveCityRecord(row, existingCityId = null, referenceContext = null) {
-        await ensureCityGeographySchema(referenceContext);
+
         const cityId = Number(row.city_id);
         const cityName = String(row.city_name || "").trim();
         const countryName = normalizeCityGeoText(row.country_name);
@@ -2152,7 +2031,8 @@ Draw.loadPlugin(function (ui) {
         if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter)); // CHANGE
         const model = graph.getModel();
         const references = graph.__trellisReferences, creating = getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
-        if ((creating || getXmlAttr(moduleCell, 'trellis_references_json', '')) && !references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
+        if (!references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
+        if (!creating) window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
         let preparedReferences = creating ? await references.initialize(moduleCell) : null; // NEW
         starter?.assertCurrent(); // NEW: a late defaults result cannot prepare a stale starter form.
         let settingsReferenceContext = references?.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}), templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
@@ -2265,16 +2145,10 @@ Draw.loadPlugin(function (ui) {
         cityControl.style.flex = "1";
         cityControl.appendChild(citySel);
         const manageCityBtn = tilerButton("Manage...", async () => {
-            if (settingsReferenceContext) { // CHANGE: reuse the existing city form against a captured scratch view.
-                if (creating) { showError('Save the new garden before proposing city definition changes.'); return; } // NEW
-                await references.restoreDraft(moduleCell); // NEW
-                const context = references.sqlContext(moduleCell, { editable: true, draft: true }); // CHANGE
-                await showCityManagerDialog(ui, graph, citySel.value, unitsSel.value || curUnits || 'metric', () => { references.show(moduleCell); }, context); return; // NEW
-            } // NEW
-            await showCityManagerDialog(ui, graph, citySel.value, unitsSel.value || curUnits || "metric", async saved => {
-                cities = await loadCities();
-                refreshCityOptions(saved.city_id, saved.city_name);
-            });
+            if (creating) { showError('Save the new garden before proposing city definition changes.'); return; } // CHANGE
+            await references.restoreDraft(moduleCell); // CHANGE
+            const context = references.sqlContext(moduleCell, { editable: true, draft: true }); // CHANGE
+            await showCityManagerDialog(ui, graph, citySel.value, unitsSel.value || curUnits || 'metric', () => { references.show(moduleCell); }, context); // CHANGE
         }, "open", { title: "Open the city editor to add or update location and climate data." }); // CHANGE: explicit action tooltip.
         setTooltip(citySel, "Select the garden city. City climate data is managed with the adjacent button.");
         setTooltip(manageCityBtn, "Add or edit city latitude, longitude, timezone, frost dates, and monthly normals.");
@@ -5797,7 +5671,7 @@ Draw.loadPlugin(function (ui) {
             label: `${titleName}`,
             tiler_group: "1",
             season_start_year: String(seasonStartYear),
-            
+
             plant_abbr: abbr,
             plant_id: plantId,
             plant_name: plantName,

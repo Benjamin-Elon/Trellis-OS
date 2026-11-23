@@ -9,7 +9,9 @@ const webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
 export const defaultDirectory = path.join(webapp, 'audio/narration'); // NEW
 /** Catalog and manifest scripts are also directly loadable by the browser without a fetch dependency. */ // NEW
 export async function loadData(filename, name) { // NEW
-    const window = {}; vm.runInNewContext(await fs.readFile(filename, 'utf8'), { window }, { filename }); return window[name]; // NEW
+    const window = {}; // CHANGE: generation includes contextual transcripts without duplicating them.
+    if (name === 'TrellisNarrationCatalog') { const catalog = path.join(path.dirname(filename), 'trellis-quickstart-catalog.js'); vm.runInNewContext(await fs.readFile(catalog, 'utf8'), { window }, { filename: catalog }); } // NEW
+    vm.runInNewContext(await fs.readFile(filename, 'utf8'), { window }, { filename }); return window[name]; // CHANGE
 } // NEW
 /** Ordinary runs need only readable, nontruncated MP3s; full decoding belongs to --check. */ // NEW
 export async function readExistingAudio(filename, clip) { // NEW

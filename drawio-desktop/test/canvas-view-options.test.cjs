@@ -16,13 +16,28 @@ function toolbarFixture(t) { // NEW
     return { ...f, doc, toolbar, zoom, trigger, popover, controls: api, changes }; // NEW
 } // NEW
 
+test('Show help delegates to the shared controller and preserves an open popover and the diagram', t => { // NEW
+    const f = toolbarFixture(t), before = f.serialized(); let visible = true;
+    f.graph.__trellisQuickstart = { getShowHelp: () => visible, setShowHelp(value) { visible = value; f.w.dispatchEvent(new f.w.CustomEvent('trellisQuickstartHelpChanged')); } };
+    f.controls.refresh(); f.trigger.click(); const input = f.popover.querySelector('[data-trellis-show-help]');
+    assert.equal(input.checked, true); assert.equal(input.disabled, false); input.click();
+    assert.equal(visible, false); assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before);
+    visible = true; f.w.dispatchEvent(new f.w.CustomEvent('trellisQuickstartHelpChanged')); assert.equal(input.checked, true);
+});
+
+test('using an owned companion does not dismiss View options', t => { // NEW
+    const f = toolbarFixture(t), companion = f.doc.createElement('section'), control = f.doc.createElement('button'); companion.append(control); f.doc.body.append(companion);
+    f.graph.__trellisQuickstart = { getShowHelp: () => true, getCompanion: owner => owner === f.popover ? companion : null }; f.controls.refresh(); f.trigger.click();
+    control.dispatchEvent(new f.w.Event('pointerdown', { bubbles: true })); control.focus(); assert.equal(f.popover.hidden, false);
+});
+
 test('view dropdown replaces inline checkboxes, delegates unchanged scopes and remains open for multiple toggles', t => { // NEW
     const f = toolbarFixture(t), before = f.serialized(); f.undo.clear(); f.graph.setEnabled(false); // NEW
     assert.equal(f.zoom.nextSibling.dataset.trellisCanvasViewControls, '1'); assert.equal(f.toolbar.querySelectorAll('input').length, 0); // NEW
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
     assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisHarvestSize, '1'); // NEW
-    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: include the independent Night mode option.
+    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false, true]); assert.equal(inputs[3].disabled, true); // CHANGE: Show help defaults on, independently of controller readiness.
     inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     assert.match(f.popover.textContent, /Side lengths are always shown while editing a footprint/); // NEW

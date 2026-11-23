@@ -419,6 +419,7 @@
     function buildDialog(ui) {
         const state = { appInfo: DEFAULT_APP_INFO };
         const root = createEl("div", "trellis-updates-dialog");
+        window.TrellisQuickstartCatalog?.bindSurface(root, 'updates'); // NEW
         root.classList.add('trellis-surfaces'); root.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         addStyles(root);
         root.appendChild(createEl("div", "trellis-updates-title", ACTION_LABEL));
@@ -458,6 +459,7 @@
 
         renderChangelog(changelogContainer, { entries: [] });
         renderLinks(linksPane, state.appInfo, ui);
+        window.TrellisQuickstartCatalog?.bindControls({ 'updates-version': [installed, updateButton], 'updates-links': linksPane }); // NEW: semantic guide targets retain native behavior.
         loadAppInfo().then(function (appInfo) {
             state.appInfo = appInfo;
             updateInstalled(appInfo);

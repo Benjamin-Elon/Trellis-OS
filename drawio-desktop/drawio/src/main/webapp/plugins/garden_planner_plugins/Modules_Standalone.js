@@ -3216,6 +3216,7 @@ Draw.loadPlugin(function (ui) {
             if (overlay) return overlay;
             overlay = document.createElement("div");
             overlay.className = "trellis-root-module-overlay";
+            window.TrellisQuickstartCatalog?.bindSurface(overlay, 'module'); // NEW
             overlay.style.position = "absolute";
             overlay.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
             overlay.style.display = "none";
@@ -3235,6 +3236,7 @@ Draw.loadPlugin(function (ui) {
             overlay.appendChild(makeOverlayButton("Add team workspace", "team", "Create a workspace for teams, role cards, and permissions.")); // CHANGE
             overlay.appendChild(makeOverlayButton("Add task workspace", "task", "Create a workspace for task boards and schedules.")); // CHANGE
             overlay.appendChild(makeOverlayButton("Add roadmap", "roadmap", "Create a roadmap for project timelines.")); // CHANGE
+            window.TrellisQuickstartCatalog?.bindControls({ 'module-add': Array.from(overlay.querySelectorAll('button')) }); // NEW: semantic guide targets retain native behavior.
             const host = ensureOverlayHost();
             if (host) host.appendChild(overlay);
             graph.__trellisOverlayVisibility?.mark(overlay); // NEW: informational overlays must not obstruct manipulation.
@@ -3614,6 +3616,7 @@ Draw.loadPlugin(function (ui) {
             if (overlay) return overlay;
             overlay = document.createElement("div");
             overlay.className = "trellis-team-role-overlay";
+            window.TrellisQuickstartCatalog?.bindSurface(overlay, 'team'); // NEW
             overlay.style.position = "absolute";
             overlay.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL);
             overlay.style.display = "none";
@@ -3644,6 +3647,7 @@ Draw.loadPlugin(function (ui) {
             overlay.appendChild(addRoleButton); // NEW
             overlay.appendChild(permissionsButton); // NEW
             overlay.appendChild(marginsButton); // NEW
+            window.TrellisQuickstartCatalog?.bindControls({ 'team-add': addTeamButton, 'team-roles': addRoleButton, 'team-members': labelControls, 'team-access': permissionsButton }); // NEW: semantic guide targets retain native behavior.
             const host = ensureOverlayHost();
             if (host) host.appendChild(overlay);
             graph.__trellisOverlayVisibility?.mark(overlay); // NEW: informational overlays must not obstruct manipulation.
@@ -3672,6 +3676,7 @@ Draw.loadPlugin(function (ui) {
             ensureTeamModuleSections(ctx.moduleCell); // CHANGE
             ensureOverlay();
             renderTeamContextControls(ctx); // NEW
+            window.TrellisQuickstartCatalog?.bindSurface(overlay, 'team', { objectId: ctx.cell.id }); // NEW: semantic guide targets retain native behavior.
             positionOverlay(anchor || moduleOverlayAnchor(ctx.cell)); // CHANGE
         }
 

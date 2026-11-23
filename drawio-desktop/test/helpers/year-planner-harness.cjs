@@ -236,6 +236,7 @@ function createYearPlannerHarness(options = {}) {
         vm.runInContext(fs.readFileSync(allocatePath, 'utf8'), context, { filename: allocatePath }); // CHANGE
     } // CHANGE
     const api = window.__uslYearPlannerTestApi;
+    const closeWindow = window.close.bind(window); window.close = () => { api.SessionController.close(); closeWindow(); }; // CHANGE: pending native reads must see a closed session before jsdom disposes its document.
     const plants = options.plants || [{
         plant_id: 1,
         plant_name: "Tomato",
@@ -247,20 +248,24 @@ function createYearPlannerHarness(options = {}) {
         perennial: 0
     }];
 
-    api.DbClient.getPlantsBasicCached = options.getPlantsBasicCached || (async () => plants);
-    api.DbClient.invalidatePlantsBasicCache = options.invalidatePlantsBasicCache || (() => {});
-    api.DbClient.queryVarietiesByPlantId = async plantId => {
-        if (typeof options.varietiesByPlantId === "function") return options.varietiesByPlantId(String(plantId));
-        if (options.varietiesByPlantId) return options.varietiesByPlantId[String(plantId)] || [];
-        return options.varieties || [];
-    };
-    api.DbClient.queryPlantingMethodsForPlantId = async () => options.methods || [{
-        method_id: "direct_sow.field",
-        method_name: "Direct sow",
-        method_category_id: "direct_sow"
-    }];
-    api.DbClient.queryNutritionByPlantIds = async plantIds => options.nutritionByPlantIds || { available: true, mappings: [], values: [] };
-    api.DbClient.queryNutritionRequirements = async () => options.nutritionRequirements || { available: true, requirements: [] };
+    graph.__trellisReferences = { // CHANGE: modal fixtures supply a garden-scoped read projection.
+        consumerCell(garden, manifestId) { return { parent: garden, getAttribute: key => key === 'trellis_reference_pin' ? manifestId : null }; }, // CHANGE
+        sqlContext(cell) { // CHANGE
+            return { garden: moduleCell, manifestId: cell?.getAttribute?.('trellis_reference_pin') || 'fixture-reference', filterRows: (_table, rows) => rows, release: async () => {}, bridge: { // CHANGE
+                open: async () => ({ dbId: 'native-view' }), close: async () => ({}), // CHANGE
+                async query(_id, sql, params = []) { // CHANGE
+                    let rows = []; // CHANGE
+                    if (/FROM Plants/i.test(sql)) rows = options.getPlantsBasicCached ? await options.getPlantsBasicCached() : plants; // CHANGE
+                    else if (/FROM PlantVarieties/i.test(sql)) rows = typeof options.varietiesByPlantId === 'function' ? await options.varietiesByPlantId(String(params[0])) : options.varietiesByPlantId ? options.varietiesByPlantId[String(params[0])] || [] : options.varieties || []; // CHANGE
+                    else if (/FROM PlantingMethods/i.test(sql)) rows = options.methods || [{ method_id: 'direct_sow.field', method_name: 'Direct sow', method_category_id: 'direct_sow' }]; // CHANGE
+                    else if (/FROM PlantNutritionMappings/i.test(sql)) rows = options.nutritionByPlantIds?.mappings || []; // CHANGE
+                    else if (/FROM PlantNutritionValues/i.test(sql)) rows = options.nutritionByPlantIds?.values || []; // CHANGE
+                    else if (/FROM NutritionRequirements/i.test(sql)) rows = options.nutritionRequirements?.requirements || []; // CHANGE
+                    return { rows }; // CHANGE
+                } // CHANGE
+            } }; // CHANGE
+        } // CHANGE
+    }; // CHANGE
 
     function addCell(parent, cell) {
         cell.parent = parent; // CHANGE

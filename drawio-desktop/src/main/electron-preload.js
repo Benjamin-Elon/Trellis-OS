@@ -265,6 +265,7 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
     detachOpenProgress: requestId => ipcRenderer.send('trellisGardenOpenProgressCancel', requestId), // NEW
 	prepareOpen: payload => identityRequest('trellisGardenLibrary', 'prepareOpen', payload), // NEW: selected-garden verification retains account ownership. // NEW
     referenceTemplates: () => identityRequest('trellisGardenLibrary', 'referenceTemplates'), sendReferenceProposal: payload => identityRequest('trellisGardenLibrary', 'sendReferenceProposal', payload), // NEW
+	dismissAccessNotice: payload => identityRequest('trellisGardenLibrary', 'dismissAccessNotice', payload), // NEW
 	list: payload => identityRequest('trellisGardenLibrary', 'list', payload), // CHANGE: optional targeted read after an edit.
 	create: payload => identityRequest('trellisGardenLibrary', 'create', payload),
 	completeStarter: payload => identityRequest('trellisGardenLibrary', 'completeStarter', payload), // NEW

@@ -17,6 +17,7 @@ import { initializeCopiedSeedInventories } from './trellis-seed-effects.js'; // 
 import { LOCAL_WORKSPACE_ATTR } from './trellis-owner-workspace-import.js'; // NEW: reuse the existing explicit owner-binding and copy/reset formats.
 import { projectLifecycle } from './trellis-project-trash.js'; // NEW
 import { linkedIdentityRevocations } from './trellis-linked-device-revocations.js'; // NEW
+import { createAccessNoticeStore } from './trellis-access-notices.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
 const uuid = () => crypto.randomUUID();
@@ -87,6 +88,14 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     async function sourceService(identityId, local) { return local?.legacy ? legacyService() : identities.transport(identityId); }
     const lifecycle = createGardenLifecycle({ identities, own, catalog, verifiedRecords, localSource, setLocalSource, sourceService, getLocalFolder, getTrashRoot, validateLocalPath, validateStandalonePath, beforeRetire }); // NEW
     const projectNaming = createLibraryNaming({ identities, own, getEntry, catalog, localSource, setLocalSource, sourceService, verifiedRecords, writeJson, publish }); // NEW
+    const accessNotices = createAccessNoticeStore({ identities, verifiedRecords }); // NEW
+    const dismissAccessNotice = input => accessNotices.dismiss(own(), input); // NEW
+    /** Community observations may retain only active, previously joined catalog gardens. */ // NEW
+    async function accessNoticeCatalog(identityId) { // NEW
+        const records = await lifecycle.lifecycleRecords(identityId), entries = await catalog(identityId), active = []; // NEW
+        for (const entry of entries) { const status = projectLifecycle(records, entry.diagramId); if (status.state === 'active' && !status.pending && !(await localSource(identityId, entry.diagramId))?.departing) active.push(entry); } // NEW
+        return active; // NEW
+    } // NEW
     /** Use the same city catalog for module resolution and the identity reference city. */ // NEW
     async function cities() { return { ok: true, cities: (await listCities()).map(cityRecord).filter(city => city && city.cityId) }; } // NEW
     async function getReferenceCity() { // NEW
@@ -135,13 +144,15 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const cityList = await cities().then(result => result.cities).catch(() => null); // CHANGE
         const referenceRecords = await verifiedRecords(session.identityId, path.join(identities.metadataRoot(session.identityId), 'reference-city'), [], current); // NEW
         const reference = cityRecord(referenceRecords.filter(record => record.payload.kind === 'reference-city').at(-1)?.payload.city); // CHANGE
-        const result = [], accessRemovedDiagramIds = []; // CHANGE: confirmed denials are distinct from missing or unreadable projects.
+        const result = [], accessRemovedDiagramIds = [], observations = [], awaitingRestoration = [], excludedNotices = new Set(); let noticeDeviceId; // CHANGE
+        for (const entry of entries) { const retirement = projectLifecycle(retirements, entry.diagramId); if (retirement.state !== 'active' || retirement.pending) excludedNotices.add('garden:' + entry.diagramId); } // NEW
         if (input.diagramId !== undefined) safe(input.diagramId); // NEW
         for (const entry of entries.filter(entry => input.diagramId === undefined || entry.diagramId === input.diagramId)) {
             const retirement = projectLifecycle(retirements, entry.diagramId); // CHANGE
-            if (retirement.state !== 'active' || retirement.pending) continue; // NEW
+            if (retirement.state !== 'active' || retirement.pending) { excludedNotices.add('garden:' + entry.diagramId); continue; } // CHANGE
             const summaryKey = session.identityId + ':' + entry.diagramId; // NEW
             let source, local, diagram, summary = summaries.get(summaryKey) || entry.summary || null, stale = true, metadataError = ''; // CHANGE
+            const lastKnownSummary = summary?.accessible !== false ? summary : entry.summary?.accessible !== false ? entry.summary : null; // NEW
             try { // NEW
                 source = await localSource(session.identityId, entry.diagramId); // CHANGE
                 if (retirement.record?.operation === 'restore' && source?.lifecycleStatus) continue; // NEW: failed restoration stays reviewable in Trash.
@@ -166,7 +177,15 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                     summaries.set(summaryKey, summary); // NEW: durable publication belongs to background maintenance.
                 } // NEW
             } catch (error) { metadataError = error.message; } // CHANGE
-            if (!source?.departing && (summary?.accessible === false || local?.revoked || local?.state === 'revoked')) { if (local?.revoked || local?.state === 'revoked' || diagram && !metadataError) accessRemovedDiagramIds.push(entry.diagramId); continue; } // CHANGE: stale summaries and failed reads alone cannot confirm revocation.
+            if (local?.retired || local?.fenced) { excludedNotices.add('garden:' + entry.diagramId); continue; } // NEW: explicit project retirement is not an access-revocation observation.
+            if (source?.departing) excludedNotices.add('garden:' + entry.diagramId); // NEW
+            const verified = !source?.departing && local && !local.localRemoved && (source?.legacy ? legacy : daemon).libraryAccessEvidence?.({ shareId: entry.shareId, userId: entry.workerId }); // CHANGE
+            if (verified && typeof verified.accessible === 'boolean' && !local.retired && !local.fenced && !local.localRemoved) { // NEW
+                const displaySummary = verified.accessible ? summary : lastKnownSummary || summary; // NEW
+                noticeDeviceId = verified.deviceId; observations.push({ entityType: 'garden', entityId: entry.diagramId, deviceId: verified.deviceOnly ? verified.deviceId : '', accessible: verified.accessible, evidence: verified.evidence, display: { ...displaySummary, name: entry.name, classification: (verified.accessible ? summary : lastKnownSummary)?.classification || (entry.shared ? 'shared' : 'private'), distanceKm: nearestDistance(reference, displaySummary?.moduleCities) } }); // CHANGE
+                if (verified.accessible && verified.deviceId) observations.push({ ...observations.at(-1), deviceId: verified.deviceId }); // NEW: only verified device restoration clears a device-scoped notice.
+            } // NEW
+            if (!source?.departing && (summary?.accessible === false || local?.revoked || local?.state === 'revoked' || verified?.accessible === false)) { if (local?.revoked || local?.state === 'revoked' || verified?.accessible === false || !verified && diagram && !metadataError) accessRemovedDiagramIds.push(entry.diagramId); awaitingRestoration.push(entry); continue; } // CHANGE
             const classification = summary?.classification || (entry.shared ? 'shared' : 'private'); // NEW
             const transport = source?.legacy ? legacy : daemon; // CHANGE
             const descriptor = await transport?.libraryDescriptor(entry.shareId).catch(() => entry); // NEW: current approved devices supersede an older catalog descriptor.
@@ -178,15 +197,22 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             Object.assign(result.at(-1), projectNaming.inspect(session.identityId, entry, local, diagram, suffixes.get(entry.diagramId))); // CHANGE
         }
         if (identities.session()?.identityId !== session.identityId || identities.session()?.generation !== session.generation) throw new Error('The active identity changed while listing projects.'); // NEW
-        result.sort((a, b) => a.name.localeCompare(b.name) || a.diagramId.localeCompare(b.diagramId));
-        return { ok: true, gardens: result, errors, accessRemovedDiagramIds }; // CHANGE
+        const notices = await accessNotices.observe(session, observations, current); // NEW
+        const noticeResults = accessNotices.publicNotices(notices, { deviceId: noticeDeviceId, exclude: excludedNotices, referenceCity: reference }).filter(n => n.entityType === 'garden'), blocked = new Set(noticeResults.filter(n => !n.restored && !n.inactive).map(n => n.entityId)); // NEW
+        for (const entry of awaitingRestoration.filter(entry => !blocked.has(entry.diagramId))) { // NEW
+            const restored = noticeResults.find(n => n.entityId === entry.diagramId && n.restored && !n.inactive); if (!restored) continue; // NEW
+            const classification = restored.display.classification || (entry.shared ? 'shared' : 'private'); // NEW
+            result.push({ ...entry, ...restored.display, classification, shared: classification === 'shared', source: 'library', summary: null, people: projectPeople(undefined, session.identityId, null, null), userCount: null, path: null, available: false, state: 'not-downloaded', metadataStale: true, reason: 'Access restored. Download the current garden before opening.' }); // NEW: restored entitlement remains usable while the revoked local projection catches up.
+        } // NEW
+        const removed = accessRemovedDiagramIds.filter(id => blocked.has(id) || !noticeResults.some(n => n.entityId === id && n.restored && !n.inactive)); // NEW
+        return { ok: true, gardens: result.filter(row => !blocked.has(row.diagramId)).sort((a, b) => a.name.localeCompare(b.name) || a.diagramId.localeCompare(b.diagramId)), errors, accessRemovedDiagramIds: [...new Set([...removed, ...blocked])], accessNotices: noticeResults }; // CHANGE: older replicas neither reinstate a revoked garden nor revoke a verified restoration.
     }
     /** Prepare a registered selected garden before the renderer reads its mutable local projection. */ // NEW
     async function prepareOpen(input = {}, _callerId, observation = {}) { // NEW
         const session = identities.session(); if (!session) { if (input.diagramId) throw new Error('Log in before opening a library project.'); return { ok: true, path: input.path }; } // CHANGE: cached managed selections cannot fall through to standalone Browse.
         if (input.diagramId !== undefined) safe(input.diagramId); // NEW
         const entries = await catalog(session.identityId, [], undefined, true); // NEW
-        const removed = diagramId => ({ ok: false, code: 'PROJECT_ACCESS_REMOVED', diagramId, reason: 'Your access to this garden project was removed.' }); // NEW
+        const removed = async diagramId => ({ ok: false, code: 'PROJECT_ACCESS_REMOVED', diagramId, reason: 'Your access to this garden project was removed.', accessNotices: await list({ diagramId }).then(value => value.accessNotices).catch(() => []) }); // CHANGE
         for (const legacy of [false, true]) { // NEW
             const daemon = legacy ? await legacyService() : await identities.transport(session.identityId); // NEW
             const registered = await daemon.listCanvases(), selected = input.diagramId ? entries.find(item => item.diagramId === input.diagramId) : null; // NEW
@@ -212,6 +238,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             const summary = projectSummary(inspectDiagram(await readBounded(result.path, LIMITS.diagram)), [], true, Date.now(), entry.workerId); // NEW: selected-project verification must classify the identity's current canvas access.
             if (identities.session()?.generation !== session.generation || identities.session()?.identityId !== session.identityId) throw new Error('The active identity changed while checking this garden.'); // NEW
             if (summary.accessible === false) return removed(local.diagramId); // NEW
+            const verified = await list({ diagramId: entry.diagramId }); if (verified.accessNotices.some(n => n.entityId === entry.diagramId && !n.restored && !n.inactive)) return removed(entry.diagramId); // NEW
             return { ...result, diagramId: entry.diagramId, managed: true, starterPending: entry.starterPending === true }; // CHANGE
         } // NEW
         if (input.diagramId) throw new Error('This garden project is no longer available in this identity library.'); // NEW
@@ -464,5 +491,5 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { prepareOpen, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

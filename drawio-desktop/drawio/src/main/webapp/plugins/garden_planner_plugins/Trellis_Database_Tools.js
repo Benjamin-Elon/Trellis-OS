@@ -132,6 +132,7 @@
 
     function buildRestoreDialog(ui) {
         const root = createEl("div", "trellis-db-tools");
+        window.TrellisQuickstartCatalog?.bindSurface(root, 'database'); // NEW
         root.classList.add('trellis-surfaces'); // NEW: database tooling is an owned Trellis dialog.
         addStyles(root);
         root.appendChild(createEl("div", "trellis-db-tools-title", ACTION_LABEL));
@@ -164,6 +165,7 @@
         restore.title = "Replace the local Trellis database with the built-in database after backing up the current database."; // CHANGE
         actions.appendChild(restore);
         root.appendChild(actions);
+        window.TrellisQuickstartCatalog?.bindControls({ 'database-status': databaseInfo, 'database-backup': root.querySelector('.trellis-db-tools-danger'), 'database-restore': restore }); // NEW: semantic guide targets retain native behavior.
         return root;
     }
 

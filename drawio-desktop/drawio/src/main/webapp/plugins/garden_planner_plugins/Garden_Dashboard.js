@@ -2168,9 +2168,9 @@ Draw.loadPlugin(function (ui) {
         popover.className = 'trellis-canvas-view-options'; popover.hidden = true; popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', 'Canvas view options'); // NEW
         popover.classList.add('trellis-surfaces'); // NEW: the personal settings popover follows the dialog palette.
         popover.style.cssText = 'position:fixed;box-sizing:border-box;z-index:10030;padding:10px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:6px;box-shadow:0 2px 10px #0003;font:12px Arial,sans-serif;overflow:auto;'; // NEW
-        const harvestLabel = document.createElement('label'), linksLabel = document.createElement('label'), lengthsLabel = document.createElement('label'), authorshipLabel = document.createElement('label'), nightLabel = document.createElement('label'); // CHANGE
-        const harvestSizeInput = document.createElement('input'), linksInput = document.createElement('input'), lengthsInput = document.createElement('input'), authorshipInput = document.createElement('input'), nightInput = document.createElement('input'); // CHANGE
-        for (const [label, input, text] of [[harvestLabel, harvestSizeInput, 'Show harvest size'], [linksLabel, linksInput, 'Show links'], [lengthsLabel, lengthsInput, 'Show structure side lengths'], [authorshipLabel, authorshipInput, 'Show authorship'], [nightLabel, nightInput, 'Night mode']]) { // CHANGE
+        const harvestLabel = document.createElement('label'), linksLabel = document.createElement('label'), lengthsLabel = document.createElement('label'), authorshipLabel = document.createElement('label'), nightLabel = document.createElement('label'), helpLabel = document.createElement('label'); // CHANGE
+        const harvestSizeInput = document.createElement('input'), linksInput = document.createElement('input'), lengthsInput = document.createElement('input'), authorshipInput = document.createElement('input'), nightInput = document.createElement('input'), helpInput = document.createElement('input'); // CHANGE
+        for (const [label, input, text] of [[harvestLabel, harvestSizeInput, 'Show harvest size'], [linksLabel, linksInput, 'Show links'], [lengthsLabel, lengthsInput, 'Show structure side lengths'], [authorshipLabel, authorshipInput, 'Show authorship'], [nightLabel, nightInput, 'Night mode'], [helpLabel, helpInput, 'Show help']]) { // CHANGE
             label.style.cssText = 'display:flex;align-items:center;gap:6px;padding:5px 0;'; input.type = 'checkbox'; label.append(input, document.createTextNode(text)); popover.appendChild(label); // NEW
         } // NEW
         harvestSizeInput.dataset.trellisHarvestSize = '1'; linksInput.dataset.trellisShowLinks = '1'; lengthsInput.dataset.trellisShowStructureLengths = '1'; // NEW
@@ -2180,6 +2180,10 @@ Draw.loadPlugin(function (ui) {
         authorshipLabel.title = 'Show who created and last edited selected or hovered objects. This is your personal view preference.'; // NEW
         nightInput.dataset.trellisNightMode = '1'; nightLabel.title = 'Use Midnight colors for Trellis dialogs and panels. Remembered for your Trellis user on this device.'; // NEW
         nightInput.addEventListener('change', () => { window.Trellis?.ui?.dialogTheme?.setNightMode(nightInput.checked); refreshCanvasViewControls(); }); // NEW
+        helpInput.dataset.trellisShowHelp = '1'; helpLabel.title = 'Show contextual help buttons throughout Trellis. Remembered for your identity on this device.'; // NEW
+        helpInput.addEventListener('change', () => { graph.__trellisQuickstart?.setShowHelp(helpInput.checked); refreshCanvasViewControls(); }); // NEW
+        graph.__trellisQuickstart?.addHelp(popover, 'view', { ownerElement: popover }); // NEW
+        window.TrellisQuickstartCatalog?.bindControls({ 'view-options': nightInput, 'view-help': helpInput, 'view-overlays': [harvestSizeInput, linksInput, lengthsInput, authorshipInput] }); // NEW: semantic guide targets retain native behavior.
         const note = document.createElement('div'); note.textContent = 'Side lengths are always shown while editing a footprint.'; note.style.cssText = 'margin-top:6px;color:var(--trellis-surface-muted,#4b5563);line-height:1.4;'; popover.appendChild(note); // NEW
         harvestSizeInput.addEventListener('change', () => { if (activeToolbarModule) graph.__trellisPlantingGroup?.growth?.setShowHarvestSize(activeToolbarModule, harvestSizeInput.checked); }); // NEW
         linksInput.addEventListener('change', () => graph.__trellisPlantingLinking?.setShowLinks(linksInput.checked)); // NEW
@@ -2191,19 +2195,21 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
         trigger.addEventListener('click', () => { // NEW
             const opening = popover.hidden; refreshCanvasViewControls(); popover.hidden = !opening; trigger.setAttribute('aria-expanded', String(opening)); // NEW
-            if (opening) { positionCanvasViewOptions(); [harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput].find(input => !input.disabled)?.focus(); } // CHANGE
+            if (opening) { positionCanvasViewOptions(); [harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput, helpInput].find(input => !input.disabled)?.focus(); } // CHANGE
         }); // NEW
         const isolate = event => event.stopPropagation(); // NEW
         for (const node of [wrap, popover]) for (const type of ['pointerdown', 'mousedown', 'click', 'keydown', 'keyup']) node.addEventListener(type, isolate); // NEW
         popover.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeCanvasViewOptions(true); } }); // NEW
         trigger.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeCanvasViewOptions(true); } }); // NEW
-        const outside = event => { if (!wrap.contains(event.target) && !popover.contains(event.target)) closeCanvasViewOptions(); }; // NEW
+        const outside = event => { if (!wrap.contains(event.target) && !popover.contains(event.target) && !graph.__trellisQuickstart?.getCompanion?.(popover)?.contains(event.target)) closeCanvasViewOptions(); }; // CHANGE: using the owned guide does not dismiss the settings it explains.
         document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside); window.addEventListener('resize', positionCanvasViewOptions); // CHANGE
         window.addEventListener('trellisDialogThemeChanged', refreshCanvasViewControls); // NEW
+        window.addEventListener('trellisQuickstartHelpChanged', refreshCanvasViewControls); // NEW
         wrap.appendChild(trigger); document.body.appendChild(popover); // NEW
         if (typeof MutationObserver !== 'undefined') { canvasToolbarObserver = new MutationObserver(refreshCanvasViewControls); canvasToolbarObserver.observe(container, { childList: true }); } // NEW
-        return { wrap, trigger, popover, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput, dispose() { // CHANGE
+        return { wrap, trigger, popover, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput, helpInput, dispose() { // CHANGE
             window.removeEventListener('trellisDialogThemeChanged', refreshCanvasViewControls); // NEW
+            window.removeEventListener('trellisQuickstartHelpChanged', refreshCanvasViewControls); // NEW
             closeCanvasViewOptions(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('focusin', outside); window.removeEventListener('resize', positionCanvasViewOptions); wrap.remove(); popover.remove(); // CHANGE
         } }; // NEW
     } // NEW
@@ -2213,7 +2219,8 @@ Draw.loadPlugin(function (ui) {
         if (dashboardDisposed) return; // NEW
         const container = ui.toolbar && ui.toolbar.container; if (!container?.querySelector) return; // CHANGE
         if (!canvasViewControls) canvasViewControls = createCanvasViewControls(container); // CHANGE
-        const { wrap, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput } = canvasViewControls; // CHANGE
+        const { wrap, harvestLabel, harvestSizeInput, linksInput, lengthsInput, authorshipInput, nightInput, helpInput } = canvasViewControls; // CHANGE
+        helpInput.checked = graph.__trellisQuickstart?.getShowHelp() !== false; helpInput.disabled = !graph.__trellisQuickstart; // NEW
         nightInput.checked = window.Trellis?.ui?.dialogTheme?.getNightMode() === true; nightInput.disabled = !window.Trellis?.ui?.dialogTheme; // NEW: independent of garden selection and edit permission.
         const growth = graph.__trellisPlantingGroup?.growth, linking = graph.__trellisPlantingLinking, structures = graph.__trellisStructures; // CHANGE
         harvestSizeInput.checked = !!activeToolbarModule && growth?.getShowHarvestSize(activeToolbarModule) === true; // NEW
@@ -2333,6 +2340,7 @@ Draw.loadPlugin(function (ui) {
         const equipmentBtn = createToolbarButton("Inventories ▾", "Open garden inventories", "open");
         equipmentBtn.setAttribute('aria-haspopup', 'menu'); equipmentBtn.setAttribute('aria-expanded', 'false'); // NEW
         const irrigationBtn = createToolbarButton("Irrigation", "Open irrigation planner", "open");
+        const recipesBtn = createToolbarButton("Task recipes", "Manage task recipes for this garden", "open"); // CHANGE
         const allocateBtn = createToolbarButton("Allocate", "Allocate the current plan", "add");
         const taskBoardSelect = createTaskBoardSelect();
         const messagesBtn = createToolbarButton("Messages", "Review access requests", "open");
@@ -2351,6 +2359,12 @@ Draw.loadPlugin(function (ui) {
         leftControls.appendChild(allocateBtn);
         leftControls.appendChild(irrigationBtn);
         leftControls.appendChild(equipmentBtn);
+        leftControls.appendChild(recipesBtn); // CHANGE
+        graph.__trellisQuickstart?.addHelp(leftControls, () => { // NEW: module context is resolved at click time.
+            let cell = graph.getSelectionCell?.();
+            while (cell) { for (const [flag, section] of [['garden_module', 'garden'], ['team_module', 'team'], ['task_module', 'tasks'], ['roadmap_module', 'roadmap']]) if (getCellAttr(cell, flag, '') === '1') return section; cell = graph.getModel().getParent(cell); }
+            return activeToolbarModule ? 'garden' : 'module';
+        }, () => ({ projectId: window.Trellis?.history?.getDiagramId?.(), gardenId: activeToolbarModule?.id || '', objectId: graph.getSelectionCell?.()?.id || '', year: activeToolbarModule ? getModuleCurrentYear(activeToolbarModule) : '' })); // CHANGE
         const exchangeBtn = createToolbarButton("The Grand Exchange", "Open community seed trading and CSA", "neutral"); exchangeBtn.disabled = true; leftControls.appendChild(exchangeBtn); // CHANGE: the shared availability controller owns activation.
         rightActions.appendChild(messagesBtn);
         rightActions.appendChild(shareBtn);
@@ -2362,10 +2376,11 @@ Draw.loadPlugin(function (ui) {
         host.appendChild(wrap);
 
         for (const [key, node] of Object.entries({ 'create-garden': createGardenBtn, plan: planBtn, irrigation: irrigationBtn, allocation: allocateBtn, share: shareBtn, sync: syncBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
-        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
+        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
+        window.TrellisQuickstartCatalog?.bindControls({ 'tasks-board': taskBoardSelect, 'roadmap-objects': workspaceRoadmapBtn }); // NEW: semantic guide targets retain native behavior.
         viewportToolbar.exchangeControl = window.TrellisInventories?.bindExchangeButton(exchangeBtn, () => ({ ui, garden: activeToolbarModule })); // CHANGE: read the active garden when opening, rather than capturing the initial selection.
         refreshSharingCount(); // NEW
-        [prev, next, planBtn, equipmentBtn, irrigationBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, messagesBtn, shareBtn, gardenPickerBtn, createGardenBtn].forEach(function (button) { // CHANGE
+        [prev, next, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, messagesBtn, shareBtn, gardenPickerBtn, createGardenBtn].forEach(function (button) { // CHANGE
             button.__trellisDashboardDefaultTitle = button.title || "";
         });
 
@@ -2393,6 +2408,12 @@ Draw.loadPlugin(function (ui) {
             closeGardenPicker(viewportToolbar); // NEW: toolbar dropdowns are mutually exclusive even for programmatic activation.
             window.TrellisInventories?.showMenu(equipmentBtn, { ui, garden: activeToolbarModule }); // CHANGE
         });
+        recipesBtn.addEventListener('click', function () { // CHANGE
+            if (!activeToolbarModule) return; // CHANGE
+            const library = window.USL?.scheduler?.recipeLibrary; // CHANGE
+            if (!library) { ui.alert?.('The task recipe library is unavailable.'); return; } // CHANGE
+            library.open(ui, activeToolbarModule).catch(error => ui.handleError ? ui.handleError(error) : ui.alert?.(error.message)); // CHANGE
+        }); // CHANGE
         irrigationBtn.addEventListener("click", function () { toggleIrrigationPlannerForModule(activeToolbarModule); });
         allocateBtn.addEventListener("click", function () {
             if (!activeToolbarModule) return;
@@ -2430,11 +2451,11 @@ Draw.loadPlugin(function (ui) {
 
     function setGardenActionControlsDisabled(entry, disabled, title) {
         if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // NEW: a disabled launcher cannot own stale inventory options.
-        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
+        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
             setButtonDisabled(button, disabled, disabled ? "Select a garden module first." : (button.__trellisDashboardDefaultTitle || ""));
         });
         if (disabled && title) {
-            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
+            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
         }
         entry.taskBoardSelect.disabled = true;
         entry.taskBoardSelect.style.opacity = disabled ? "0.45" : "1";

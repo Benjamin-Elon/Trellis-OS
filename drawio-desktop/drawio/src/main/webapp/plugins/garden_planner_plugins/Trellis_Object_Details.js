@@ -188,6 +188,7 @@
             entry.panel.insertBefore(row, entry.editor); entry.panel.insertBefore(entry.comments.element, entry.status); updateTabs(entry); // CHANGE
         } // CHANGE
         function updateTabs(entry) { // CHANGE
+            entry.panel.dataset.quickstartTab = entry.activeTab === 'info' ? 'information' : entry.activeTab === 'comments' ? 'comments' : 'status'; // NEW
             let count = '?', activeAlerts = '?'; try { const records = core.parseComments(readComments(entry.cell)); count = records.length; activeAlerts = records.filter(item => item.isAlert && item.resolvedAt === null).length; } catch (_) { /* Keep damaged discussion discoverable. */ } // CHANGE
             for (const button of entry.tabButtons) { // CHANGE
                 const active = button.dataset.detailsTab === entry.activeTab; button.setAttribute('aria-pressed', String(active)); // CHANGE
@@ -208,6 +209,7 @@
             panel.style.cssText = 'position:absolute;z-index:' + GRAPH_OVERLAY_Z.CONTROL + ';pointer-events:auto;display:flex;flex-direction:column;box-sizing:border-box;min-width:180px;min-height:100px;resize:both;overflow:hidden;border:1px solid var(--trellis-control-border,#94a3b8);border-radius:5px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);box-shadow:0 2px 7px #0002;font:13px/1.4 Arial,sans-serif;'; // NEW
             const header = document.createElement('div'); header.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px 5px;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);flex-shrink:0;'; // NEW
             header.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
+            root.TrellisQuickstartCatalog?.bindSurface(panel, 'details', { objectId: cell.id }, header); // NEW
             const label = document.createElement('span'); label.textContent = title(cell); label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;'; header.appendChild(label); // NEW
             entry.arrows = document.createElement('span'); entry.arrows.style.cssText = 'display:flex;gap:2px;'; header.appendChild(entry.arrows); // NEW
             for (const [side, arrow] of [['above', '↑'], ['below', '↓'], ['left', '←'], ['right', '→']]) { // NEW
@@ -227,6 +229,7 @@
             entry.draft = core.createDraft({ defer: () => !!entry.editHold, read: () => read(cell), write: (html, baseline) => write(entry, html, baseline), state: (name, error) => state(entry, name, error) }); // NEW
             entry.target = toolbar.createTarget({ cell, element: entry.editor, canEdit: () => canEdit(entry), changed: () => { entry.draft.edit(entry.editor.innerHTML); entry.editHold?.touch(); } }); // NEW
             installTabs(entry); // CHANGE
+            root.TrellisQuickstartCatalog?.bindControls({ 'details-editor': entry.editor, 'details-comments': [entry.comments.element, entry.tabButtons?.find(button => button.dataset.detailsTab === 'comments')], 'details-status': [entry.status, entry.recovery] }); // NEW: semantic guide targets retain native behavior.
             for (const name of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup', 'keypress']) panel.addEventListener(name, event => event.stopPropagation()); // NEW
             panel.addEventListener('pointerdown', () => bringToFront(entry)); // CHANGE: reparenting here interrupts Chromium focus and native click delivery.
             entry.editor.addEventListener('focus', () => { if (canEdit(entry)) toolbar.activate(entry.target); else toolbar.deactivate(); }); // NEW

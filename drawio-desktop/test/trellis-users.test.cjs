@@ -450,6 +450,22 @@ test("enable users creates the first admin and persists usersEnabled", () => {
     assert.match(harness.layer.getAttribute("trellis_users_json"), /Alice/);
 });
 
+test('management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct', () => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    h.module.style = 'module=1'; h.module.value.setAttribute('garden_module', '1');
+    assert.equal(users.enableUsers('Alice', '1234').ok, true); users.stampCreatedOwner(h.module);
+    const alice = users.getCurrentUser(), bob = users.createUser('Bob', '5678', true).user;
+    const owner = users.getManagementSummary(); assert.equal(owner.complete, true); assert.equal(owner.admin, true); assert.equal(owner.ownedGardens.length, 1); assert.equal(owner.ownedGardens[0].selfCreated, true);
+    assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }).ok, true);
+    assert.equal(users.setUserAdmin(bob.id, false).ok, true); users.logout(); assert.equal(users.login('Bob', '5678').ok, true);
+    const before = h.layer.value.outerHTML + h.module.value.outerHTML;
+    const manager = users.getManagementSummary(); assert.equal(manager.complete, true); assert.equal(manager.admin, false); assert.equal(manager.scopes.length, 1); assert.equal(manager.scopes[0].id, h.module.id); assert.equal(manager.ownedGardens.length, 0);
+    assert.equal(h.layer.value.outerHTML + h.module.value.outerHTML, before);
+    users.logout(); assert.equal(users.login('Alice', '1234').ok, true); assert.equal(users.getCurrentUser().id, alice.id);
+    assert.equal(users.removeScopeGrant(h.module, bob.id).ok, true); users.logout(); assert.equal(users.login('Bob', '5678').ok, true);
+    assert.equal(users.getManagementSummary().scopes.length, 0);
+});
+
 test("accepted visible edits merge actor metadata into the same undoable edit", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;

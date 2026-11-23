@@ -119,6 +119,7 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-project-refresh { display:inline-flex;align-items:center;gap:4px;margin-inline-start:6px;vertical-align:middle;white-space:nowrap;font-size:12px;font-weight:400;color:var(--trellis-surface-muted,#6b6054); } /* NEW: freshness is a compact status beside the name, without changing row backgrounds. */
 .trellis-project-refresh-dot { display:inline-block;flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--trellis-warning-border,#a16207); } /* NEW */
 .trellis-project-refresh[data-project-refresh-state="updated"] .trellis-project-refresh-dot { background:var(--trellis-green-border,#188038); } /* NEW */
+.trellis-project-refresh[data-project-refresh-state="access-removed"] .trellis-project-refresh-dot { background:var(--trellis-red-border,#b91c1c); } /* NEW */
 .trellis-project-refresh-label { min-width:5.5em; } /* NEW: pending, failed and successful labels keep the same layout footprint. */
 .trellis-project-controls { display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:flex-end; } /* NEW */
 .trellis-project-menu { position:relative; } /* NEW */

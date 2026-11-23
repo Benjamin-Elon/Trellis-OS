@@ -67,7 +67,7 @@ function loadSchedulerHooks(graph = {}) { // CHANGE: Guide integration uses an a
     vm.runInContext(fs.readFileSync(schedulerPath, 'utf8'), context, {
         filename: schedulerPath
     });
-    const hooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__;
+    const hooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__.forReferenceScope({ bridge: new Proxy({}, { get: (_target, key) => context.window.dbBridge?.[key] }), filterRows: (_table, rows) => rows }); // CHANGE: model fixtures bind their projected SQL source explicitly.
     hooks.__testWindow = context.window;
     return hooks;
 }
@@ -469,6 +469,16 @@ test('schedule patch persists transplant-days only for explicit cell override', 
     const overridePatch = hooks.buildScheduleAttributePatch(inputs, result, { transplantDaysOverrideEnabled: true, effectiveTransplantDays: 21 });
     assert.equal(overridePatch.days_transplant, '21');
 });
+
+test('schedule patches preserve recipe provenance unless explicitly replaced or cleared', () => { // CHANGE
+    const inputs = makeInputs({ plant: makePlant(), startISO: '2026-04-01' }), result = hooks.computeScheduleResult(inputs); // CHANGE
+    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] }, origin = { version: 1, recipeId: 'recipe-one', gardenId: 'source-garden', revision: 'revision-one', template: JSON.parse(JSON.stringify(template)) }; // CHANGE
+    const patch = hooks.buildScheduleAttributePatch(inputs, result, { taskTemplateJson: JSON.stringify(template), taskRecipeSource: origin }); // CHANGE
+    assert.equal(JSON.parse(patch.task_recipe_source_json).recipeId, 'recipe-one'); assert.equal(JSON.parse(patch.task_recipe_source_json).gardenId, 'source-garden'); // CHANGE
+    template.rules[0].title = 'Locally changed'; assert.notEqual(origin.template.rules[0].title, template.rules[0].title); // CHANGE
+    assert.equal(Object.hasOwn(hooks.buildScheduleAttributePatch(inputs, result), 'task_recipe_source_json'), false); // CHANGE
+    assert.equal(hooks.buildScheduleAttributePatch(inputs, result, { taskRecipeSource: null }).task_recipe_source_json, null); // CHANGE
+}); // CHANGE
 
 test('schedule patch persists growth stage metadata and stage-adjusted layout', () => {
     const basePlant = makePlant({
@@ -2526,7 +2536,7 @@ test('task rule normalization defaults repeat cutoff fields', () => {
     assert.equal(rule.repeatCutoffOffsetDirection, 'after');
 });
 
-test('task template resolution uses cell, variety, plant, method, none precedence', async () => {
+test('task template resolution preserves cell snapshots and ignores legacy plant and variety defaults', async () => {
     const model = hooks.TaskTemplateModel;
     const originalVariety = model.loadVarietyTemplate;
     const originalPlant = model.loadPlantTemplate;
@@ -2553,15 +2563,15 @@ test('task template resolution uses cell, variety, plant, method, none precedenc
         model.loadPlantTemplate = async () => plantTemplate;
         model.loadMethodBuiltinTemplate = async () => methodTemplate;
         resolved = await hooks.resolveTaskTemplate({ cell: emptyCell, plantId: 1, varietyId: 10, methodId: 'direct_sow.field' });
-        assert.equal(resolved.source, 'variety');
-        assert.equal(JSON.stringify(resolved.template), JSON.stringify(varietyTemplate));
+        assert.equal(resolved.source, 'method_builtin'); // CHANGE
+        assert.equal(JSON.stringify(resolved.template), JSON.stringify(methodTemplate)); // CHANGE
 
         model.loadVarietyTemplate = async () => null;
         model.loadPlantTemplate = async () => plantTemplate;
         model.loadMethodBuiltinTemplate = async () => methodTemplate;
         resolved = await hooks.resolveTaskTemplate({ cell: emptyCell, plantId: 1, varietyId: 10, methodId: 'direct_sow.field' });
-        assert.equal(resolved.source, 'plant');
-        assert.equal(JSON.stringify(resolved.template), JSON.stringify(plantTemplate));
+        assert.equal(resolved.source, 'method_builtin'); // CHANGE
+        assert.equal(JSON.stringify(resolved.template), JSON.stringify(methodTemplate)); // CHANGE
 
         model.loadVarietyTemplate = async () => null;
         model.loadPlantTemplate = async () => null;
@@ -3086,150 +3096,13 @@ test('generated tasks include stable scheduler anchor and method metadata', asyn
     assert.equal(tasks[0].scheduler_occurrence_index, 0);
 });
 
-test('task recipe registry normalizes module storage and filters by plant, method, and growth stage', async () => {
-    const current = makeGardenModuleCell('garden-a', { garden_name: 'Current' });
-    const other = makeGardenModuleCell('garden-b', { garden_name: 'Other' });
-    const root = { id: 'root', children: [other, current] };
-    const model = makeModel(root);
-    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] };
-    const resolver = async moduleCell => ({ ok: true, city: makeRecipeCity(moduleCell.id === 'garden-a' ? 1 : 2, moduleCell.id, moduleCell.id === 'garden-a' ? 15 : 16) });
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE
 
-    const savedCurrent = hooks.upsertTaskRecipe(current, {
-        name: 'Standard',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-    hooks.upsertTaskRecipe(other, {
-        name: 'Other direct',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field', 'transplant.indoor'],
-        growthStageKeys: ['mature'],
-        growthStageLabels: ['Mature'],
-        template
-    });
-    hooks.upsertTaskRecipe(other, {
-        name: 'Micro direct',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        growthStageKeys: ['microgreens'],
-        growthStageLabels: ['Microgreens'],
-        template
-    });
-    hooks.upsertTaskRecipe(other, {
-        name: 'Wrong plant',
-        plantId: 11,
-        plantName: 'Beet',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-    hooks.upsertTaskRecipe(other, {
-        name: 'Wrong method',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['transplant.indoor'],
-        template
-    });
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE
 
-    const stored = JSON.parse(current.getAttribute(hooks.TASK_RECIPE_LIBRARY_ATTR));
-    assert.equal(stored.version, 1);
-    assert.equal(stored.items[0].id, savedCurrent.id);
-    assert.equal(JSON.stringify(stored.items[0].growthStageKeys), JSON.stringify(['mature']));
-    assert.equal(JSON.stringify(stored.items[0].growthStageLabels), JSON.stringify(['Mature']));
+// Sole-recipe auto-selection was removed; native scheduler tests verify explicit selection. // CHANGE
 
-    const groups = await hooks.listCompatibleTaskRecipesByModule(model, current, 10, 'direct_sow.field', 'mature', { resolveCityForModule: resolver });
-    assert.equal(JSON.stringify(groups.map(group => group.moduleId)), JSON.stringify(['garden-a', 'garden-b']));
-    assert.equal(JSON.stringify(groups.map(group => group.recipes.map(recipe => recipe.name))), JSON.stringify([['Standard'], ['Other direct']]));
-
-    const microGroups = await hooks.listCompatibleTaskRecipesByModule(model, current, 10, 'direct_sow.field', 'microgreens', { resolveCityForModule: resolver });
-    assert.equal(JSON.stringify(microGroups.map(group => group.moduleId)), JSON.stringify(['garden-b']));
-    assert.equal(microGroups[0].recipes[0].name, 'Micro direct');
-});
-
-test('task recipe upsert blocks duplicate plant names unless updating selected recipe', () => {
-    const current = makeGardenModuleCell('garden-a');
-    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] };
-    const first = hooks.upsertTaskRecipe(current, {
-        name: 'Standard',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-
-    assert.throws(() => hooks.upsertTaskRecipe(current, {
-        name: ' standard ',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    }), /already exists/);
-
-    assert.throws(() => hooks.upsertTaskRecipe(current, {
-        name: 'Stage-less',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        growthStageKeys: [],
-        template
-    }), /required/);
-
-    const updated = hooks.upsertTaskRecipe(current, {
-        id: first.id,
-        name: 'Standard',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field', 'direct_sow.pre_germinated'],
-        growthStageKeys: ['baby_leaf'],
-        growthStageLabels: ['Baby leaf'],
-        template
-    }, { allowUpdateId: first.id });
-    assert.equal(JSON.stringify(updated.methodIds), JSON.stringify(['direct_sow.field', 'direct_sow.pre_germinated']));
-    assert.equal(JSON.stringify(updated.growthStageKeys), JSON.stringify(['baby_leaf']));
-    assert.equal(hooks.readTaskRecipeLibrary(current).length, 1);
-});
-
-test('task recipe auto-select helper only chooses one clean current-garden recipe', () => {
-    const currentOnly = { current: true, moduleId: 'current', recipes: [{ id: 'one', name: 'One' }] };
-    const externalOnly = { current: false, moduleId: 'external', recipes: [{ id: 'external', name: 'External' }] };
-    const multipleCurrent = { current: true, moduleId: 'current', recipes: [{ id: 'one' }, { id: 'two' }] };
-
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([currentOnly])?.recipe.id, 'one');
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([externalOnly]), null);
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([multipleCurrent]), null);
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([currentOnly], { taskDirty: true }), null);
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([currentOnly], { userSelectionMade: true }), null);
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([currentOnly], { hasCellTemplate: true }), null);
-    assert.equal(hooks.autoSelectableTaskRecipeFromGroups([currentOnly], { selectionKind: 'built_in' }), null);
-});
-
-test('task recipe delete removes editable recipes without touching other module recipes', () => {
-    const current = makeGardenModuleCell('garden-a');
-    const other = makeGardenModuleCell('garden-b');
-    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] };
-    const first = hooks.upsertTaskRecipe(current, {
-        name: 'Delete me',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-    hooks.upsertTaskRecipe(other, {
-        name: 'Keep external',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-
-    assert.equal(hooks.deleteTaskRecipe(current, first.id), true);
-    assert.equal(hooks.readTaskRecipeLibrary(current).length, 0);
-    assert.equal(hooks.readTaskRecipeLibrary(other).length, 1);
-    assert.equal(hooks.deleteTaskRecipe(current, first.id), false);
-});
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE
 
 test('task recipe search matches recipe, owner, module, method, and growth stage metadata', () => {
     const group = { moduleName: 'North Ridge Garden' };
@@ -3252,83 +3125,11 @@ test('task recipe search matches recipe, owner, module, method, and growth stage
     assert.equal(hooks.taskRecipeSearchMatches(group, recipe, 'desert garden', methodLabels, stageLabels), false);
 });
 
-test('task recipe groups sort current garden first and other modules by climate similarity', async () => {
-    const current = makeGardenModuleCell('current', { garden_name: 'Current' });
-    const unknown = makeGardenModuleCell('unknown', { garden_name: 'Unknown climate' });
-    const hot = makeGardenModuleCell('hot', { garden_name: 'Hot inland' });
-    const near = makeGardenModuleCell('near', { garden_name: 'Near coastal' });
-    const same = makeGardenModuleCell('same', { garden_name: 'Same city' });
-    const root = { id: 'root', children: [unknown, hot, near, same, current] };
-    const model = makeModel(root);
-    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] };
-    [current, unknown, hot, near, same].forEach(cell => hooks.upsertTaskRecipe(cell, {
-        name: `Recipe ${cell.id}`,
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        growthStageKeys: ['mature'],
-        growthStageLabels: ['Mature'],
-        template
-    }));
-    const cities = {
-        current: makeRecipeCity(1, 'Cool Bay', 14, { latitude: 45, last_spring_frost_p50_doy: 105, first_fall_frost_p50_doy: 295 }),
-        same: makeRecipeCity(1, 'Cool Bay', 14, { latitude: 45, last_spring_frost_p50_doy: 105, first_fall_frost_p50_doy: 295 }),
-        near: makeRecipeCity(2, 'Near Bay', 15, { latitude: 46, last_spring_frost_p50_doy: 108, first_fall_frost_p50_doy: 292 }),
-        hot: makeRecipeCity(3, 'Hot Plains', 25, { latitude: 32, last_spring_frost_p50_doy: 60, first_fall_frost_p50_doy: 340 })
-    };
-    const resolver = async moduleCell => cities[moduleCell.id] ? { ok: true, city: cities[moduleCell.id] } : { ok: false, reason: 'missing_city' };
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE
 
-    const groups = await hooks.listCompatibleTaskRecipesByModule(model, current, 10, 'direct_sow.field', 'mature', { resolveCityForModule: resolver });
-    assert.equal(JSON.stringify(groups.map(group => group.moduleId)), JSON.stringify(['current', 'same', 'near', 'hot', 'unknown']));
-});
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE
 
-test('task recipe ownership blocks updates when users are enabled', () => {
-    const current = makeGardenModuleCell('garden-a');
-    const template = { version: 2, rules: [hooks.taskRuleLibraryForPlanningMode('direct_sow').sow] };
-    hooks.__testWindow.Trellis = { users: { isEnabled: () => true, getCurrentUser: () => ({ id: 'owner-1', name: 'Owner One' }) } };
-    const first = hooks.upsertTaskRecipe(current, {
-        name: 'Owned',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.field'],
-        template
-    });
-
-    hooks.__testWindow.Trellis.users.getCurrentUser = () => ({ id: 'owner-2', name: 'Owner Two' });
-    assert.throws(() => hooks.upsertTaskRecipe(current, {
-        id: first.id,
-        name: 'Owned',
-        plantId: 10,
-        plantName: 'Carrot',
-        methodIds: ['direct_sow.pre_germinated'],
-        template
-    }, { allowUpdateId: first.id }), /garden owner or a designated manager/); // CHANGE
-
-    assert.throws(() => hooks.deleteTaskRecipe(current, first.id), /garden owner or a designated manager/); // CHANGE
-
-    delete hooks.__testWindow.Trellis;
-});
-
-test('Guide scheduler facade reads saved instructions offline and saves recipe libraries as undoable value replacements', async () => { // CHANGE
-    const { JSDOM } = require('jsdom'); const dom = new JSDOM(); // CHANGE
-    const document = dom.window.document.implementation.createDocument('', '', null); // CHANGE
-    const cell = (id, attrs) => { const value = document.createElement('object'); Object.entries(attrs).forEach(([key, val]) => value.setAttribute(key, val)); return { id, value, getAttribute(key) { return this.value.getAttribute(key); } }; }; // CHANGE
-    const template = { version: 2, rules: [{ id: 'sow', title: 'Sow', startAnchorStage: 'SOW', endMode: 'fixed_days', durationDays: 2, instructions: 'Plant seeds', instructionProvenance: { status: 'draft' } }] }; // CHANGE
-    const garden = cell('guide-garden', { garden_module: '1' }), group = cell('guide-group', { tiler_group: '1', plant_id: '10', method_id: 'direct_sow.field', task_template_json: JSON.stringify(template) }), card = cell('guide-card', { scheduler_rule_id: 'sow' }); group.parent = garden; // CHANGE
-    const cells = new Map([garden, group, card].map(item => [item.id, item])), previous = []; let transactions = 0; // CHANGE
-    const model = { getCell: id => cells.get(id), getParent: item => item.parent, beginUpdate() { transactions++; }, endUpdate() {}, setValue(item, value) { previous.push(item.value); item.value = value; } }; // CHANGE
-    const local = loadSchedulerHooks({ getModel: () => model }), api = local.__testWindow.USL.scheduler.taskGuide; // CHANGE
-    const context = await api.resolveContext(group, card); assert.equal(context.rule.instructions, 'Plant seeds'); assert.ok(context.warnings.length); // CHANGE
-    const sourceValue = garden.value; // CHANGE
-    const recipe = api.saveRecipe(garden, { name: 'My sowing', plantId: 10, methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], template }); // CHANGE
-    assert.equal(transactions, 1); assert.equal(sourceValue.getAttribute('task_recipe_library_json'), null); assert.notEqual(garden.value, sourceValue); // CHANGE
-    assert.equal(api.readRecipes(garden)[0].template.rules[0].instructions, 'Plant seeds'); // CHANGE
-    const prior = garden.value; assert.throws(() => api.saveRecipe(garden, { ...recipe, id: '', name: 'My sowing' }), /already exists/); assert.equal(garden.value, prior); // CHANGE
-    local.__testWindow.Trellis = { users: { isEnabled: () => true, getCurrentUser: () => ({ id: 'viewer' }), directCapabilitiesForCell: () => [] } }; // CHANGE
-    assert.throws(() => api.saveRecipe(garden, recipe, { allowUpdateId: recipe.id }), /permission/); assert.equal(garden.value, prior); // CHANGE
-    delete local.__testWindow.Trellis; garden.value = previous[0]; assert.equal(api.readRecipes(garden).length, 0); // CHANGE: restoring the model value undoes the entire library save.
-    dom.window.close(); // CHANGE
-}); // CHANGE
+// Raw garden-attribute recipe compatibility was retired; native ownership and persistence are tested in trellis-references-ui.test.mjs. // CHANGE // CHANGE
 
 // CHANGE: complete native rollback and independent default failures are covered in trellis-editor-commits.test.cjs.
 

@@ -58,8 +58,9 @@ function states(state) {
 }
 function data(cell) { return { references: cell?.node.getAttribute(C.ATTR) || '', proposals: cell?.node.getAttribute(C.PROPOSALS) || '', catalogs: Object.fromEntries(C.CATALOGS.map(name => [name, cell?.node.getAttribute(name) || ''])) }; }
 export function validateReferenceChanges(beforeXml, afterXml, actor, at = Date.now(), authority = null) { // CHANGE
-    if (![C.ATTR, C.PROPOSALS, ...C.GARDEN_DEFAULT_ATTRIBUTES].some(name => beforeXml.includes(name) || afterXml.includes(name))) return; // CHANGE
+    if (![C.ATTR, C.PROPOSALS, ...C.GARDEN_DEFAULT_ATTRIBUTES, 'garden_module', 'trellis_garden_module', 'module_type', '<mxfile'].some(name => beforeXml.includes(name) || afterXml.includes(name))) return; // CHANGE: compressed pages must be decoded before checking their garden format.
     const before = inspectDiagram(beforeXml), after = inspectDiagram(afterXml), old = states(before);
+    for (const cell of after.cells) if (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1' || cell.node.getAttribute('module_type') === 'garden') C.requireGarden(cell.node, true); // CHANGE: old garden formats cannot be published through collaboration or direct transactions.
     for (const [key, cell] of states(after)) {
         const previous = old.get(key), original = data(previous), next = data(cell);
         const owner = previous?.node.getAttribute('trellis_owner_user_id') || cell.node.getAttribute('trellis_owner_user_id'); // CHANGE

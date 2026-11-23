@@ -8,7 +8,7 @@
     } // NEW
     function introduction(kind) { return data.intros[kind] ? text(data.intros[kind]) : ''; } // CHANGE
     /** The offline generator records complete sentences that are reused across guidance states. */ // CHANGE
-    function entries() { return [...new Set(Object.values(data.messages).map(value => value.trim()))]; } // CHANGE
+    function entries() { return [...new Set([...Object.values(data.messages).map(value => value.trim()), ...(root.TrellisQuickstartCatalog?.entries() || [])])]; } // CHANGE: contextual sections use the same exact-text recording catalog.
     const api = Object.freeze({ text, entries, introduction }); // CHANGE
     if (typeof module !== 'undefined' && module.exports) module.exports = api; // NEW
     else root.TrellisNarrationCatalog = api; // NEW

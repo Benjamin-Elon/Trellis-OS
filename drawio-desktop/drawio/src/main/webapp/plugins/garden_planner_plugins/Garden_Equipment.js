@@ -581,8 +581,10 @@ Draw.loadPlugin(function (ui) {
 
     function readJsonAttr(cell, attrName, fallback) {
         const workspace = ownerWorkspaceFor(cell); if (workspace && ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json'].includes(attrName)) return JSON.parse(workspace.readAttribute(cell, attrName)); // CHANGE: owner operational settings precede the garden catalog adapter.
-        if (getCellAttr(cell, 'trellis_references_json') && !graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); // NEW
-        if (window.TrellisReferenceCore?.CATALOGS.includes(attrName) && getCellAttr(cell, 'trellis_references_json')) return graph.__trellisReferences.catalog(cell, attrName); // NEW
+        if ([ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].includes(attrName)) { // CHANGE
+            if (!window.TrellisReferenceCore) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); // CHANGE
+            return graph.__trellisReferences.catalog(cell, attrName); // CHANGE
+        } // CHANGE
         const raw = getCellAttr(cell, attrName);
         if (!raw) return clone(fallback);
 
@@ -596,7 +598,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function writeJsonAttr(cell, attrName, value) {
-        if (window.TrellisReferenceCore?.CATALOGS.includes(attrName) && graph.__trellisReferences?.saveCatalog(cell, attrName, value)) return; // NEW
+        if ([ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].includes(attrName)) { if (!window.TrellisReferenceCore) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); graph.__trellisReferences.saveCatalog(cell, attrName, value); return; } // CHANGE
         setCellAttrs(cell, {
             [attrName]: JSON.stringify(value)
         });
@@ -997,7 +999,7 @@ Draw.loadPlugin(function (ui) {
         const raw = readJsonAttr(moduleCell, ATTRS.EQUIPMENT_INVENTORY_JSON, null);
         const items = Array.isArray(raw && raw.items) ? raw.items : Array.isArray(raw) ? raw : null;
         const taskTypes = readTaskTypeRegistry(moduleCell); // NEW: derive only from this accepted or pinned registry.
-        return uniqueById((items || clone(DEFAULT_EQUIPMENT)).map(item => normalizePlanningEquipment(item, taskTypes))).sort(byName); // CHANGE
+        return uniqueById((items || []).map(item => normalizePlanningEquipment(item, taskTypes))).sort(byName); // CHANGE: initialized native catalogs never acquire implicit starter equipment.
     }
 
     function writeEquipmentInventory(moduleCell, inventory) {
@@ -1015,7 +1017,7 @@ Draw.loadPlugin(function (ui) {
     function readTaskTypeRegistry(moduleCell) {
         const raw = readJsonAttr(moduleCell, ATTRS.TASK_TYPE_REGISTRY_JSON, null);
         const items = Array.isArray(raw && raw.items) ? raw.items : Array.isArray(raw) ? raw : [];
-        return getCellAttr(moduleCell, 'trellis_references_json') ? uniqueById(items.map(normalizeTaskType)).sort(byName) : mergeDefaults(items, DEFAULT_TASK_TYPES, normalizeTaskType); // CHANGE: upgrades do not inject defaults into accepted catalogs.
+        return uniqueById(items.map(normalizeTaskType)).sort(byName); // CHANGE
     }
 
     function writeTaskTypeRegistry(moduleCell, taskTypes) {
@@ -1032,7 +1034,7 @@ Draw.loadPlugin(function (ui) {
     function readCapabilityRegistry(moduleCell) {
         const raw = readJsonAttr(moduleCell, ATTRS.CAPABILITY_REGISTRY_JSON, null);
         const items = Array.isArray(raw && raw.items) ? raw.items : Array.isArray(raw) ? raw : [];
-        return getCellAttr(moduleCell, 'trellis_references_json') ? uniqueById(items.map(normalizeCapability)).sort(byName) : mergeDefaults(items, DEFAULT_CAPABILITIES, normalizeCapability); // CHANGE
+        return uniqueById(items.map(normalizeCapability)).sort(byName); // CHANGE
     }
 
     function writeCapabilityRegistry(moduleCell, capabilities) {
@@ -1687,6 +1689,7 @@ Draw.loadPlugin(function (ui) {
 
         const overlay = document.createElement("div");
         overlay.className = "trellis-eq-overlay";
+        window.TrellisQuickstartCatalog?.bindSurface(overlay, 'equipment', { gardenId: moduleCell?.id }); // NEW
         overlay.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         if (options.surfaceTheme === 'parchment') overlay.dataset.trellisSurfaceTheme = 'parchment'; // NEW: library openings carry their own fixed appearance.
         document.body.appendChild(overlay);
@@ -1746,17 +1749,16 @@ Draw.loadPlugin(function (ui) {
                 alert("Fix equipment validation errors before saving.");
                 return false;
             }
-            const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-            const write = () => { // CHANGE: legacy inventory catalogs are one native action.
-            const proposed = graph.__trellisReferences?.saveCatalogBatch(state.moduleCell, { // NEW
-                [ATTRS.EQUIPMENT_INVENTORY_JSON]: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, // NEW
-                [ATTRS.TASK_TYPE_REGISTRY_JSON]: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, // NEW
-                [ATTRS.CAPABILITY_REGISTRY_JSON]: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } // NEW
-            }); // NEW
-            if (!proposed) { writeEquipmentInventory(state.moduleCell, state.inventory); writeTaskTypeRegistry(state.moduleCell, state.taskTypes); writeCapabilityRegistry(state.moduleCell, state.capabilities); } // CHANGE
-            else fireTrellisEvent(EVENTS.WORKLOAD_ASSUMPTIONS_CHANGED, { moduleCell: state.moduleCell }); // NEW
-            }; // CHANGE
-            try { if (context?.apply && !state.moduleCell.getAttribute?.('trellis_references_json')) context.apply({ cells: [state.moduleCell], manualSources: [state.moduleCell], includeAncestors: false, editor: equipmentHold }, write); else write(); } catch (error) { alert(error.message); return false; } // CHANGE
+            try { // CHANGE: all garden catalog edits use the native draft writer.
+                window.TrellisReferenceCore.requireGarden(state.moduleCell); // CHANGE
+                if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); // CHANGE
+                graph.__trellisReferences.saveCatalogBatch(state.moduleCell, { // CHANGE
+                    [ATTRS.EQUIPMENT_INVENTORY_JSON]: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, // CHANGE
+                    [ATTRS.TASK_TYPE_REGISTRY_JSON]: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, // CHANGE
+                    [ATTRS.CAPABILITY_REGISTRY_JSON]: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } // CHANGE
+                }); // CHANGE
+                fireTrellisEvent(EVENTS.WORKLOAD_ASSUMPTIONS_CHANGED, { moduleCell: state.moduleCell }); // CHANGE
+            } catch (error) { alert(error.message); return false; } // CHANGE
             state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); // CHANGE: successful correction clears stale error feedback.
             state.savedSnapshot = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); equipmentHold?.complete?.(); // CHANGE
             return true;
@@ -1790,6 +1792,7 @@ Draw.loadPlugin(function (ui) {
             else if (state.activeTab === "warnings") body.appendChild(renderWarningsPane(state));
 
             dialog.appendChild(renderFooter(state, render, saveAll, saveAndClose, close));
+            overlay.dataset.quickstartTab = state.activeTab; window.TrellisQuickstartCatalog?.bindControls({ 'equipment-choose': Array.from(dialog.querySelectorAll('.trellis-eq-tabs button,.trellis-eq-list-panel select,.trellis-eq-list-panel input,.trellis-eq-table-wrap tr,.trellis-eq-task-choice')), 'equipment-rules': Array.from(body.querySelectorAll('.trellis-eq-editor-panel input,.trellis-eq-editor-panel select,.trellis-eq-editor-panel textarea,[data-duration-key]')), 'equipment-save': Array.from(dialog.querySelectorAll('.trellis-eq-footer .trellis-eq-footer-right button')) }); // NEW: semantic guide targets retain native behavior.
             if (!canEditInventory()) { // NEW
                 body.querySelectorAll('input, select, textarea, button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: allow read-only search and report navigation.
                 dialog.querySelectorAll('.trellis-eq-footer button').forEach(control => { if (!control.dataset.viewControl) control.disabled = true; }); // CHANGE: imports and defaults cannot modify read-only snapshots.
@@ -3121,6 +3124,15 @@ Draw.loadPlugin(function (ui) {
         attrs: ATTRS,
         taskAttrs: TASK_ATTRS,
         events: EVENTS,
+        /** Creation defaults are explicit; reading an existing garden never adds definitions. */ // CHANGE
+        starterDefinitions() { // CHANGE
+            const types = clone(DEFAULT_TASK_TYPES).map(normalizeTaskType).sort(byName); // CHANGE
+            return { // CHANGE
+                equipment_inventory_json: { version: 1, items: clone(DEFAULT_EQUIPMENT).map(item => normalizePlanningEquipment(item, types)).sort(byName) }, // CHANGE
+                task_type_registry_json: { version: 1, items: types }, // CHANGE
+                equipment_capability_registry_json: { version: 1, items: clone(DEFAULT_CAPABILITIES).map(normalizeCapability).sort(byName) } // CHANGE
+            }; // CHANGE
+        }, // CHANGE
         openDialog: openEquipmentDialog,
         getActiveGardenModule: getActiveGardenModule,
         readEquipmentInventory: readEquipmentInventory,

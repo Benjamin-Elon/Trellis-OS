@@ -103,9 +103,10 @@ The dialog uses two tabs.
 2. Add Task action
 3. Task-rule list with edit and delete actions
 4. Inline task editor
-5. Clear override and plant default action
-6. Restore built-in tasks action
-7. Save tasks as plant default checkbox
+5. Recipe dropdown, effective-default status, and direct Edit recipe / Manage recipes links <!-- CHANGE -->
+6. Contextual Save as recipe, or Update recipe with Save as new recipe, only when normalized rules differ from the applied recipe <!-- CHANGE -->
+7. Set as default recipe with crop/variety scope choices for the current method and grown-for stage <!-- CHANGE -->
+8. Use built-in tasks and restore missing built-in task actions affect this planting only <!-- CHANGE -->
 
 ### Mode-dependent rendering
 
@@ -179,8 +180,8 @@ does not fully synchronize every editable control.
 | `taskRules` | Editable task rules |
 | `taskTemplateSource` | Cell, plant, method, none, or unknown |
 | `taskDirty` | Indicates an edited task-rule override |
-| `taskTemplateResetRequested` | Requests removal of the cell override on save |
-| `plantDefaultTaskDeleteRequested` | Requests deletion of the plant default |
+| `taskRecipeBaseline` | Applied recipe rules used to identify content changes | <!-- CHANGE -->
+| `taskNavigationBaseline` | Rules restored when local edits are explicitly discarded | <!-- CHANGE -->
 
 ## Initialization Sequence
 
@@ -756,8 +757,7 @@ mutation:
 
 - Plant ID
 - Method ID
-- Save-default intent
-- Delete-default intent
+- Selected recipe identity and captured source revision <!-- CHANGE -->
 - Normalized task template
 - Cell-level task-template override value
 
@@ -766,13 +766,11 @@ state.
 
 ### Default persistence
 
-`persistScheduleTaskDefault()` owns the plant-default decision:
+Recipe and default-assignment actions save immediately through the scoped reference transaction. The planting footer saves its independent task snapshot and source provenance; it never saves or deletes reusable task defaults. <!-- CHANGE -->
 
-- Save the normalized template when Save as default is selected.
-- Delete the plant default when reset requested deletion.
-- Perform neither operation for an unchanged override.
+Default assignments resolve by variety, crop, then built-in method tasks for the exact method and grown-for stage. Old plant/variety task-template rows are retained only as history. Selecting a sole compatible recipe is no longer automatic. <!-- CHANGE -->
 
-The method requirement for saving a plant default remains unchanged.
+The recipe library manages assignment replacement and clearing. Deletion or compatibility changes must first resolve affected assignments. Opening the selected editor or switching recipes with local task edits offers Discard changes and Cancel. See the task-recipes documentation for the action and inheritance contract. <!-- CHANGE -->
 
 ### Schedule application
 

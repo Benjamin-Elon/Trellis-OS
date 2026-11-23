@@ -247,31 +247,7 @@ Draw.loadPlugin(function (ui) {
     const GENERATED_CONNECTOR_CATALOG_ITEMS = generateLabelOnlyConnectorParts(); // CHANGE: explicit realistic lock-collar starter classes only
     const GENERATED_THREAD_CONNECTOR_CATALOG_ITEMS = generateThreadConnectorParts(); // CHANGE: explicit common thread adapters only
 
-    const CATALOG_UPGRADE_PART_IDS = new Set([
-        "poly_mainline_1",
-        "barb_tee_3_4_to_1_2",
-        "barb_tee_1",
-        "barb_elbow_1",
-        "barb_coupler_1",
-        "end_cap_1_barb",
-        "reducer_1_to_3_4_barb",
-        "adapter_3_4_to_1_barb",
-        "micro_tubing_1_4",
-        "micro_tee_1_4",
-        "micro_elbow_1_4",
-        "micro_coupler_1_4",
-        "micro_goof_plug_1_4",
-        "barb_takeoff_1_4_on_1_2", // NEW
-        "barb_takeoff_1_4_on_3_4", // NEW
-        "transfer_barb_1_2_to_1_4",
-        "adapter_1_4_to_1_2_barb",
-        "micro_emitter_0_5_gph",
-        "micro_emitter_1_0_gph",
-        "micro_emitter_2_0_gph",
-        "micro_dripline_1_4_non_pc",
-        "micro_bubbler_adjustable_1_4",
-        "micro_spray_stake_1_4"
-    ].concat(GENERATED_CONNECTOR_CATALOG_ITEMS.map(function (part) { return part.id; }), GENERATED_THREAD_CONNECTOR_CATALOG_ITEMS.map(function (part) { return part.id; }))); // CHANGE: additive upgrades include the cleaned realistic starter parts
+     // CHANGE: additive upgrades include the cleaned realistic starter parts
 
     const STARTER_CATALOG_ITEMS = [
         starterPart("hose_vacuum_breaker", "3/4\" FGHT: MGHT hose vacuum breaker", "backflow", 12, 1, 1, input("fght", "3/4"), output("mght", "3/4"), { pressureLossPsi: 1.0 }), // CHANGE
@@ -750,9 +726,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readCatalog(moduleCell, consumer = null, options = {}) { // CHANGE
-        if (getCellAttr(moduleCell, 'trellis_references_json', '') && !graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); // NEW
+        if (!graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
         const scope = consumer && graph.__trellisReferences ? graph.__trellisReferences.scopeForConsumer(moduleCell, consumer) : moduleCell; // NEW
-        const parsed = graph.__trellisReferences?.catalog(scope, ATTRS.CATALOG_JSON, options) || GraphStore.readJsonAttr(moduleCell, ATTRS.CATALOG_JSON, null); // CHANGE
+        const parsed = graph.__trellisReferences.catalog(scope, ATTRS.CATALOG_JSON, options); // CHANGE
         const items = parsed && Array.isArray(parsed.items) ? parsed.items : [];
         const version = parsed && Number.isFinite(Number(parsed.version)) ? Number(parsed.version) : (items.length ? 1 : 0);
         return {
@@ -761,15 +737,14 @@ Draw.loadPlugin(function (ui) {
         };
     }
 
-    function writeCatalog(moduleCell, catalog) {
-        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("writeCatalog", function () { return writeCatalog(moduleCell, catalog); });
-        const items = (catalog && Array.isArray(catalog.items) ? catalog.items : catalog || [])
-            .map(normalizeCatalogPart)
-            .filter(Boolean);
-        if (graph.__trellisReferences?.saveCatalog(moduleCell, ATTRS.CATALOG_JSON, { version: PLUGIN_VERSION, items })) return readCatalog(moduleCell, null, { draft: true }); // CHANGE
-        GraphStore.writeJsonAttr(moduleCell, ATTRS.CATALOG_JSON, { version: PLUGIN_VERSION, items });
-        return { version: PLUGIN_VERSION, items };
-    }
+    function writeCatalog(moduleCell, catalog) { // CHANGE
+        if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); // CHANGE
+        window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
+        if (activeIrrigationEditDepth === 0) return runIrrigationEdit('writeCatalog', () => writeCatalog(moduleCell, catalog)); // CHANGE
+        const items = (catalog && Array.isArray(catalog.items) ? catalog.items : catalog || []).map(normalizeCatalogPart).filter(Boolean); // CHANGE
+        graph.__trellisReferences.saveCatalog(moduleCell, ATTRS.CATALOG_JSON, { version: PLUGIN_VERSION, items }); // CHANGE
+        return readCatalog(moduleCell, null, { draft: true }); // CHANGE
+    } // CHANGE
 
     function input(type, nominalSize, method, pipeConnection) {
         return { type: normalizeConnectorType(type), nominalSize: nominalSize || "", pipeConnection: !!pipeConnection };
@@ -817,56 +792,13 @@ Draw.loadPlugin(function (ui) {
         return { version: PLUGIN_VERSION, items: STARTER_CATALOG_ITEMS.map(normalizeCatalogPart).filter(Boolean) };
     }
 
-    function starterCatalogUpgradeItems() {
-        return STARTER_CATALOG_ITEMS
-            .map(normalizeCatalogPart)
-            .filter(function (part) { return part && CATALOG_UPGRADE_PART_IDS.has(part.id); });
-    }
 
-    function mergeCatalogUpgradeParts(moduleCell, currentCatalog) {
-        const current = currentCatalog || readCatalog(moduleCell);
-        const starterById = {};
-        starterCatalogUpgradeItems().forEach(function (part) { starterById[part.id] = part; }); // NEW
-        const items = (current.items || []).map(function (item) { // CHANGE: starter upgrades are additive and preserve existing catalog entries
-            const replacement = starterById[item && item.id];
-            return starterOwnedEmitterUpgradeCandidate(item, replacement) ? replacement : item; // NEW
-        });
-        const usedIds = new Set(items.map(function (item) { return item.id; }));
-        Object.keys(starterById).forEach(function (id) {
-            const part = starterById[id];
-            if (!usedIds.has(part.id)) {
-                usedIds.add(part.id);
-                items.push(part);
-            }
-        });
-        return writeCatalog(moduleCell, { items });
-    }
 
-    function starterOwnedEmitterUpgradeCandidate(current, replacement) { // NEW
-        const p = normalizeCatalogPart(current); // NEW
-        const next = normalizeCatalogPart(replacement); // NEW
-        if (!p || !next || ["micro_emitter_0_5_gph", "micro_emitter_1_0_gph", "micro_emitter_2_0_gph"].indexOf(p.id) < 0) return false; // NEW
-        const expectedFlow = { micro_emitter_0_5_gph: 0.0083, micro_emitter_1_0_gph: 0.0167, micro_emitter_2_0_gph: 0.0333 }[p.id]; // NEW
-        const expectedName = { micro_emitter_0_5_gph: "1/4\" drip emitter, 0.5 gph", micro_emitter_1_0_gph: "1/4\" drip emitter, 1.0 gph", micro_emitter_2_0_gph: "1/4\" drip emitter, 2.0 gph" }[p.id]; // NEW
-        return p.category === "emitter" && // NEW
-            p.name === expectedName && // NEW
-            Math.abs(finiteNumber(p.cost, 0) - 0.45) < 0.0001 && // NEW
-            p.connectors.inputs === 1 && p.connectors.outputs === 0 && // NEW
-            p.connectors.input.type === "barb" && p.connectors.input.nominalSize === "1/4" && // NEW
-            (!p.connectors.input.alternates || p.connectors.input.alternates.length === 0) && // NEW
-            Math.abs(finiteNumber(p.specs && p.specs.flowGpm, 0) - expectedFlow) < 0.0001 && // NEW
-            finiteNumber(p.specs && p.specs.minOperatingPressurePsi, null) === 15 && // NEW
-            finiteNumber(p.specs && p.specs.throwRadiusFt, null) === 0.5; // NEW
-    } // NEW
 
-    function seedStarterCatalogIfEmpty(moduleCell) {
-        if (getCellAttr(moduleCell, 'trellis_references_json', '')) return readCatalog(moduleCell); // NEW: creation initializes defaults once; opening a catalog never upgrades accepted definitions.
-        const current = readCatalog(moduleCell);
-        if (!moduleCell) return current;
-        if (current.items.length > 0 && current.version < PLUGIN_VERSION) return mergeCatalogUpgradeParts(moduleCell, current);
-        if (current.items.length > 0) return current; // CHANGE: do not prune existing user/module catalogues during startup
-        return writeCatalog(moduleCell, starterCatalog());
-    }
+
+     // NEW
+
+
 
     function upsertCatalogPart(moduleCell, part) {
         const normalized = normalizeCatalogPart(part);
@@ -5624,7 +5556,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function openBomDialog(moduleCell, options) {
-        seedStarterCatalogIfEmpty(moduleCell);
+        readCatalog(moduleCell);
         const catalog = readCatalog(moduleCell);
         const selectedPartIds = validSelectedScopePartIds(catalog, { selectedPartIds: options && options.selectedPartIds || [] });
         const state = {
@@ -6208,7 +6140,7 @@ Draw.loadPlugin(function (ui) {
     function openCatalogManager(moduleCell) {
         const references = graph.__trellisReferences; // NEW
         if (getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { references.restoreDraft(moduleCell).then(() => openCatalogManager(moduleCell)).catch(error => ui.handleError ? ui.handleError(error) : alert(error.message)); return; } // NEW
-        seedStarterCatalogIfEmpty(moduleCell);
+        readCatalog(moduleCell);
         const catalog = readCatalog(moduleCell, null, { draft: true }); // CHANGE
         const selectedPartIds = selectedCatalogPartIdsFromGraphSelection(moduleCell, catalog);
         const state = { selectedId: selectedPartIds[0] || "", selectedScopeActive: selectedPartIds.length > 0, selectedPartIds, compactView: catalogManagerCompactView(moduleCell) }; // CHANGE
@@ -7571,7 +7503,7 @@ Draw.loadPlugin(function (ui) {
                 return openIrrigationMode(targetModule, options); // CHANGE
             }); // CHANGE
         } // CHANGE
-        seedStarterCatalogIfEmpty(targetModule);
+        readCatalog(targetModule);
         closeWizardSessionForModeSwitch();
         if (activeIrrigationMode && sameCell(activeIrrigationMode.moduleCell, targetModule)) { // NEW
             applyOpenCreationModelPoint(activeIrrigationMode, options && options.creationModelPoint); // NEW
@@ -9926,6 +9858,7 @@ Draw.loadPlugin(function (ui) {
             else disconnectSelectedConnections(session, action.boundaries);
         });
         btn.className = "trellis-irrigation-inline-connection-action trellis-irrigation-inline-connection-action-" + action.type;
+        btn.dataset.quickstartGarden = getCellId(session.moduleCell); window.TrellisQuickstartCatalog?.bindControls({ 'irrigation-connect': btn }); // NEW: semantic guide targets retain native behavior.
         btn.title = action.title;
         btn.style.cssText = inlineConnectionActionStyle(action.type);
         shieldHudEvents(btn);
@@ -11020,6 +10953,7 @@ Draw.loadPlugin(function (ui) {
         badge.type = "button";
         badge.className = "trellis-irrigation-port-badge trellis-irrigation-port-badge-" + visual.state;
         badge.className += " trellis-irrigation-port-badge-side-" + port.visualSide; // CHANGE
+        badge.dataset.quickstartGarden = getCellId(session.moduleCell); window.TrellisQuickstartCatalog?.bindControls({ 'irrigation-connect': badge }); // NEW: semantic guide targets retain native behavior.
         badge.setAttribute("data-port-role", role); // NEW
         badge.setAttribute("data-port-index", String(index)); // NEW
         badge.setAttribute("data-visual-side", port.visualSide); // CHANGE
@@ -13509,12 +13443,10 @@ Draw.loadPlugin(function (ui) {
         read: readCatalog,
         write: writeCatalog,
         starter: starterCatalog,
-        seedIfEmpty: seedStarterCatalogIfEmpty,
         upsert: upsertCatalogPart,
         deletePart: deleteCatalogPart,
         normalizePart: normalizeCatalogPart,
         validatePart: validateCatalogPart,
-        mergeUpgradeParts: mergeCatalogUpgradeParts
     };
 
     const ConnectorRules = {
@@ -13654,7 +13586,6 @@ Draw.loadPlugin(function (ui) {
         readCatalog: IrrigationCatalog.read,
         writeCatalog: IrrigationCatalog.write,
         starterCatalog: IrrigationCatalog.starter,
-        seedStarterCatalogIfEmpty: IrrigationCatalog.seedIfEmpty,
         upsertCatalogPart: IrrigationCatalog.upsert,
         deleteCatalogPart: IrrigationCatalog.deletePart,
         validateCatalogPart: IrrigationCatalog.validatePart,

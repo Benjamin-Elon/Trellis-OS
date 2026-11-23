@@ -95,7 +95,9 @@ function loadPlugin(options = {}) {
         prompt(message, value) { context.lastPrompt = message; return options.promptValue || value; },
         Draw: { loadPlugin(callback) { callback(ui); } }
     };
+    require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
+    for (const [kind, payload] of Object.entries(graph.__trellisEquipment.starterDefinitions())) moduleCell.value.setAttribute(kind, JSON.stringify(payload)); // CHANGE: new native garden fixtures start with explicit creation defaults.
     return { api: graph.__trellisEquipment, graph, model, root, moduleCell, taskCell, document, context, actions };
 }
 
@@ -565,7 +567,7 @@ test('public task-hour estimates never automatically use merely available equipm
 test('legacy link conversion preserves direct, effect and capability matches without writing accepted values', () => { // NEW
     const h = loadPlugin(); // NEW
     const types = ['required', 'optional', 'recommended'].map(kind => ({ id: 'custom_' + kind, name: kind, [kind + 'Capabilities']: ['legacy_cutting'] })); // NEW
-    h.api.writeTaskTypeRegistry(h.moduleCell, types); // NEW
+    h.api.writeTaskTypeRegistry(h.moduleCell, [...types, ...h.api.defaults.taskTypes.filter(type => ['pruning', 'harvesting'].includes(type.id))]); // CHANGE: links need explicit definitions in the native registry.
     const legacy = { version: 1, items: [{ id: 'legacy', name: 'Legacy', capabilities: ['legacy_cutting'], relevantTaskTypes: ['pruning'], efficiencyEffects: [{ taskTypeId: 'harvesting', multiplier: 0.5 }] }] }; // NEW
     h.moduleCell.value.setAttribute(h.api.attrs.EQUIPMENT_INVENTORY_JSON, JSON.stringify(legacy)); // NEW
     const before = h.moduleCell.value.outerHTML, writes = h.model.valuesWritten; // NEW
@@ -674,6 +676,7 @@ test('equipment section changes resolve drafts and Commit releases a clean open 
 
 /** Seed one predictable task type, including intentionally incomplete rates. */ // CHANGE
 function seedPlanningType(h, overrides = {}) { // CHANGE
+    h.api.writeEquipmentInventory(h.moduleCell, []); // CHANGE: a focused task registry fixture has no tools referencing other task types.
     h.api.writeTaskTypeRegistry(h.moduleCell, [{ id: 'pruning', name: 'A pruning', category: 'crop_care', allowedQuantityBases: ['plants'], defaultQuantityBasis: 'plants', baseHoursPerUnit: { plants: 0.015 }, defaultSetupTimeHours: 0, defaultCleanupTimeHours: 0, complexityModifiers: {}, ...overrides }]); // CHANGE
 } // CHANGE
 

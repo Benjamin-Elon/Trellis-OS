@@ -37,6 +37,68 @@ function homeClock(f) { // NEW
 function reloadProjects(state) { state.projectLoadHeaders.shared.reload.click(); state.projectLoadHeaders.private.reload.click(); } // CHANGE
 
 const snapshotKey = identity => 'trellis.gardenProjects.snapshot.v1.' + identity; // NEW
+const removedNotice = (fields = {}) => ({ entityType: 'garden', entityId: 'g', lossId: 'loss-1', cycle: 1, display: { name: 'Cached garden', classification: 'shared', communityId: 'c', communityName: 'Cached community', distanceKm: 10 }, dismissed: false, restored: false, request: null, canRequest: true, requestCommunityId: 'c', ...fields }); // NEW
+
+test('confirmed removals retain red accessible labels and restricted controls in their original community', async () => { // NEW
+    const f = await persistedLibraryFixture(), state = f.ui.__trellisGardenHome; // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessRemovedDiagramIds: ['g'], accessNotices: [removedNotice()] }); // NEW
+    f.window.trellisGardenCommunities.list = async () => ({ communities: [{ id: 'c', name: 'Cached community', gardens: [{ diagramId: 'g', name: 'Cached garden', joined: false, people: { userCount: 900, onlineCount: 900 } }] }], accessNotices: [removedNotice()] }); // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); // NEW
+    const row = state.projectsRoot.querySelector('[data-access-loss="loss-1"]'), indicator = row.querySelector('[data-project-refresh-state="access-removed"]'); // NEW
+    assert.ok(row.closest('[data-project-details="community:c:joined"]')); assert.equal(indicator.textContent, 'Access removed'); assert.equal(indicator.querySelector('.trellis-project-refresh-dot').getAttribute('aria-hidden'), 'true'); // NEW
+    assert.deepEqual([...row.querySelectorAll('button')].map(control => control.textContent), ['Request access', 'Remove from library']); assert.equal(row.querySelector('.trellis-project-menu'), null); // NEW
+    assert.equal(state.projectsRoot.querySelectorAll('[data-access-loss]').length, 1); assert.doesNotMatch(state.communitiesRows.textContent, /900/); assert.match(state.projectSectionCounts.communities.textContent, /1 access removed/); // NEW
+    const before = row; state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), before); assert.equal(indicator.textContent, 'Access removed'); // NEW
+    state.searchControl.value = 'unmatched'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); // NEW
+    state.searchControl.value = 'Cached'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); // NEW
+}); // NEW
+
+test('single-use recovery uses the existing role and note form, persists request status, and stays red after approval', async () => { // NEW
+    const f = await persistedLibraryFixture(), state = f.ui.__trellisGardenHome; let submitted; // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessRemovedDiagramIds: ['g'], accessNotices: [removedNotice()] }); // NEW
+    f.window.trellisGardenCommunities.list = async () => ({ communities: [], accessNotices: [removedNotice()] }); // NEW
+    f.window.trellisGardenCommunities.requestAccess = async input => { submitted = input; return { ok: true, id: 'request-1', status: 'queued' }; }; // NEW
+    f.window.trellisGardenCommunities.listRequests = async () => ({ requests: [] }); // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); [...state.projectsRoot.querySelector('[data-access-loss]').querySelectorAll('button')].find(b => b.textContent === 'Request access').click(); // NEW
+    const form = state.actionPanel.querySelector('form') || state.actionPanel; const role = form.querySelector('select[aria-label="Access role"]'); assert.ok(role); role.value = 'visitor'; const note = form.querySelector('input,textarea'); note.value = 'Please restore read access'; // NEW
+    form.querySelector('button[type="submit"]').click(); await tick(); // NEW
+    assert.equal(submitted.lossId, 'loss-1'); assert.equal(submitted.communityId, 'c'); assert.equal(submitted.preset, 'visitor'); assert.equal(submitted.note, 'Please restore read access'); // NEW
+    assert.match(state.projectsRoot.querySelector('[data-access-loss]').textContent, /Access request queued/); assert.equal([...state.projectsRoot.querySelector('[data-access-loss]').querySelectorAll('button')].some(b => b.textContent === 'Request access'), false); // NEW
+    const raw = JSON.parse(f.window.localStorage.getItem(snapshotKey('alice'))); assert.equal(raw.accessNotices[0].request.id, 'request-1'); // NEW
+    f.window.trellisGardenCommunities.listRequests = async () => ({ requests: [{ id: 'request-1', diagramId: 'g', requesterIdentityId: 'alice', status: 'approved' }] }); state.projectLoadHeaders.requests.reload.click(); await tick(); // NEW
+    assert.equal(state.projectsRoot.querySelector('[data-project-refresh-state="access-removed"]').textContent, 'Access removed'); assert.match(state.projectsRoot.querySelector('[data-access-loss]').textContent, /Access request approved/); // NEW
+}); // NEW
+
+test('synchronized dismissal suppresses discovery and late responses, while a subsequent cycle remains visible', async () => { // NEW
+    const f = await persistedLibraryFixture(), state = f.ui.__trellisGardenHome; let dismissed; // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessNotices: [removedNotice()] }); // NEW
+    f.window.trellisGardenCommunities.list = async () => ({ communities: [{ id: 'c', name: 'Cached community', gardens: [{ diagramId: 'g', name: 'Cached garden', joined: false }] }], accessNotices: [removedNotice()] }); // NEW
+    f.window.trellisGardenLibrary.dismissAccessNotice = async input => { dismissed = input; return { ok: true, dismissedLossIds: ['loss-1'] }; }; // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); [...state.projectsRoot.querySelector('[data-access-loss]').querySelectorAll('button')].find(b => b.textContent === 'Remove from library').click(); await tick(); // NEW
+    assert.equal(dismissed.lossId, 'loss-1'); assert.equal(dismissed.entityType, 'garden'); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); assert.equal(state.communitiesRows.textContent.includes('Cached garden'), false); // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.communitiesRows.textContent.includes('Cached garden'), false); // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessNotices: [removedNotice({ lossId: 'loss-2', cycle: 2, canRequest: false })] }); f.window.trellisGardenCommunities.list = async () => ({ communities: [], accessNotices: [removedNotice({ lossId: 'loss-2', cycle: 2, canRequest: false })] }); // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); assert.ok(state.projectsRoot.querySelector('[data-access-loss="loss-2"]')); assert.match(state.projectsRoot.querySelector('[data-access-loss]').textContent, /New invitation required/); // NEW
+}); // NEW
+
+test('red communities retain revoked gardens and remove all management controls, with restoration fenced against stale loss responses', async () => { // NEW
+    const f = await persistedLibraryFixture(), state = f.ui.__trellisGardenHome, group = removedNotice({ entityType: 'community', entityId: 'c', lossId: 'community-loss', display: { name: 'Cached community', gardenIds: ['g'] } }); // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessNotices: [removedNotice({ canRequest: false })] }); f.window.trellisGardenCommunities.list = async () => ({ communities: [], accessNotices: [group, removedNotice({ canRequest: false })] }); // NEW
+    state.projectLoadHeaders.communities.reload.click(); await tick(); const community = state.communitiesRows.querySelector('[data-project-details="community:c"]'); // NEW
+    assert.ok(community.querySelector('[data-access-loss]')); assert.equal(community.querySelectorAll('[data-project-refresh-state="access-removed"]').length, 2); assert.equal([...community.querySelectorAll('button')].some(b => /Add garden|Manage|Request access|backup/i.test(b.textContent)), false); // NEW
+    f.window.trellisGardenLibrary.dismissAccessNotice = async () => ({ ok: true, dismissedLossIds: ['community-loss', 'loss-1'] }); [...community.querySelectorAll(':scope > button')].find(b => b.textContent === 'Remove from library').click(); await tick(); assert.equal(state.communitiesRows.querySelector('[data-project-details="community:c"]'), null); // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessNotices: [removedNotice({ restored: true })] }); f.window.trellisGardenCommunities.list = async () => ({ communities: [{ id: 'c', name: 'Cached community', gardens: [{ diagramId: 'g', name: 'Cached garden', joined: true }] }], accessNotices: [{ ...group, restored: true }, removedNotice({ restored: true })] }); // CHANGE
+    state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); assert.equal(state.projectsRoot.querySelector('[data-project-focus="g:open"]').textContent, 'Download & open'); assert.equal(state.libraryProjects.length, 0); // CHANGE: public verified restoration remains usable while the managed replica is still loading.
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessRemovedDiagramIds: ['g'], accessNotices: [removedNotice()] }); f.window.trellisGardenCommunities.list = async () => ({ communities: [], accessNotices: [group, removedNotice()] }); state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); assert.ok(state.projectsRoot.querySelector('[data-project-focus="g:open"]')); // CHANGE: an older loss response cannot erase a verified restoration.
+}); // NEW
+
+test('red cached entries remain red while offline, and selected distance filters apply normally', async () => { // NEW
+    const seed = await persistedLibraryFixture(), saved = JSON.parse(seed.raw); saved.accessNotices = [removedNotice({ canRequest: false })]; const f = fixture(); f.setSession(seed.session); f.window.localStorage.setItem(snapshotKey('alice'), JSON.stringify(saved)); // NEW
+    f.window.trellisGardenLibrary.list = () => new Promise(() => {}); f.window.trellisGardenCommunities = { list: () => new Promise(() => {}), listRequests: () => new Promise(() => {}) }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); assert.equal(state.projectsRoot.querySelector('[data-project-refresh-state="access-removed"]').textContent, 'Access removed'); // CHANGE
+    await tick(); state.referenceCity = { cityId: 'home' }; state.maxDistanceKm = 5; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); // NEW
+    state.maxDistanceKm = 20; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); assert.equal(state.projectsRoot.querySelector('[data-access-loss] [data-project-focus="g:open"]'), null); // NEW
+}); // NEW
 /** Seed storage through a successful production publication, then reuse it in a separate renderer. */ // NEW
 async function persistedLibraryFixture() { // NEW
     const f = fixture(), session = { identityId: 'alice', generation: 1, username: 'Alice' }; f.setSession(session); // NEW

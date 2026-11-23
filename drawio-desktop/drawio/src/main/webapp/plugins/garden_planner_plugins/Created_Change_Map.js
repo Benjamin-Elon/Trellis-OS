@@ -1829,6 +1829,7 @@ Draw.loadPlugin(function (ui) {
 
     const title = makeEl('div', { fontWeight: '600', marginBottom: '8px' });
     title.textContent = 'ChangeMap History';
+    window.TrellisQuickstartCatalog?.bindSurface(panel, 'history', {}, title); // NEW
     panel.appendChild(title);
 
     panel.appendChild(makeRow('Mode', (modeSelect = makeSelect([
@@ -1925,6 +1926,7 @@ Draw.loadPlugin(function (ui) {
       background: '#fafafa'
     });
     panel.appendChild(historyRailWrap);
+    window.TrellisQuickstartCatalog?.bindControls({ 'history-changes': [modeSelect, scopeSelect, windowValueInput, windowUnitSelect, historyFilterSelect], 'history-detail': [historyRailWrap, prevBtn, nextBtn], 'history-refresh': [historyStatus, historyNewerBtn, historyOlderBtn] }); // NEW: semantic guide targets retain native behavior.
 
     historyPreview = makeEl('div', { borderTop: '1px solid #ddd', paddingTop: '8px', minHeight: '90px', color: '#333' });
     panel.appendChild(historyPreview);

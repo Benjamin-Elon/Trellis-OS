@@ -4980,7 +4980,7 @@ test("public plan request event opens one modal and replaces the active session"
 });
 
 // CHANGE: exercise stage identity and yield refresh through the actual Year Plan controls.
-test("Year Plan adds multiple stages, rejects duplicate edits and retains manual yield after defaults change", async t => {
+test("Year Plan adds pinned stages, rejects duplicate edits and retains their accepted defaults", async t => { // CHANGE
     const harness = createYearPlannerHarness({ varietiesByPlantId: { "1": [{ variety_id: 10, plant_id: 1, variety_name: "Roma", overrides_json: JSON.stringify({ yield_per_plant_kg: 2.5 }) }] } });
     t.after(() => harness.dom.window.close());
     let baby = { stageKey: "baby", stageLabel: "Baby leaf", gddRatio: 0.25, spacingRatio: 0.5, plantDiameterRatio: 0.5, plantHeightRatio: 0.5, yieldRatio: 0.2 };
@@ -5009,14 +5009,14 @@ test("Year Plan adds multiple stages, rejects duplicate edits and retains manual
     baby = { ...baby, gddRatio: 0.3, yieldRatio: 0.4 };
     harness.window.dispatchEvent(new harness.window.CustomEvent('usl:growthStagesSaved', { detail: { plantId: '1' } })); await harness.settle(30);
     assert.equal(crop.kgPerPlant, 0.7);
-    assert.equal(crop.growthStage.gddRatio, 0.3);
+    assert.equal(crop.referenceManifestId, 'fixture-reference'); assert.equal(crop.growthStage.gddRatio, 0.25); // CHANGE: saved native consumers retain their accepted definition version.
     findEditorField(harness, "kg/plant").querySelector("button").click(); await harness.settle(30); // CHANGE
-    assert.equal(crop.kgPerPlant, 1);
+    assert.equal(crop.kgPerPlant, 0.5); // CHANGE: resetting yield uses the accepted stage ratio.
     available = false;
     harness.window.dispatchEvent(new harness.window.CustomEvent('usl:growthStagesSaved', { detail: { plantId: '1' } })); await harness.settle(30);
     assert.equal(crop.growthStageKey, "baby");
-    assert.match(crop.__growthStageUnavailable, /deleted or inactive/);
-    assert.match(grownFor().selectedOptions[0].textContent, /unavailable/);
+    assert.equal(crop.__growthStageUnavailable || '', ''); // CHANGE: retiring a current stage does not retire its pinned version.
+    assert.equal(grownFor().selectedOptions[0].textContent, 'Baby leaf'); // CHANGE
 }); // CHANGE
 
 test("Year Plan reload refreshes stage-scaled plant defaults while preserving manual yield", async t => { // CHANGE

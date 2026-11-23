@@ -1,9 +1,10 @@
 # Canvas view controls
 
-The checkboxes immediately after draw.io's zoom control are personal view settings stored on this device. They do not edit the diagram, add undo/history entries, or synchronize to collaborators.
+The **View options** dropdown beside draw.io's zoom control contains personal view settings stored on this device. They do not edit the diagram, add undo/history entries, or synchronize to collaborators. <!-- CHANGE -->
 
 - **Show harvest size** shows dashed blue harvest-size outlines for the active garden. Each user remembers a separate choice for each diagram, page, and garden. The tooltip names the active garden. This works from Garden, Tasks, Team, and Roadmap whenever a garden is resolved. Solid black current-growth circles retain their existing behavior.
 - **Show links** shows selection-link connector lines and labels throughout the editor, including across pages and diagrams. Unchecking it also removes the connectors' navigation hit targets. Linked-object highlights and roadmap dependency arrows remain visible.
+- **Show help**, checked by default, shows or hides contextual Quickstart buttons throughout Trellis, including mounted dialogs, Projects and Exchange. The shared Quickstart controller remembers the choice per portable identity, isolated legacy diagram account, or signed-out user on this device. Open guidance, **Help → Quickstart** and management-access notices remain available. <!-- NEW -->
 
 New users start with harvest size unchecked and links checked. Signing out uses a separate anonymous preference bucket. Corrupt or unavailable local storage uses the defaults and retains changes in session memory. Harvest preferences for a diagram without a stable identity remain session-only.
 

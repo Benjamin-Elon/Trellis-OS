@@ -357,39 +357,14 @@ Draw.loadPlugin(function (ui) {
 
     // -------------------- DbClient --------------------
     function createReferenceDbClient(referenceCell = null) { // CHANGE: one captured garden view per modal or pinned consumer.
-        const referenceContext = referenceCell && graph.__trellisReferences?.sqlContext(referenceCell), pinnedClients = new Map(); // CHANGE
-        let __dbPathCached = null;
-        let __plantsBasicCache = null;
-
-        async function getDbPath() {
-            if (__dbPathCached) return __dbPathCached;
-
-            if (!window.dbBridge || typeof window.dbBridge.resolvePath !== "function") {
-                throw new Error("dbBridge.resolvePath not available; add dbResolvePath wiring");
-            }
-
-            const r = await window.dbBridge.resolvePath({
-                dbName: "Trellis_database.sqlite"
-            });
-
-            __dbPathCached = r.dbPath;
-            return __dbPathCached;
-        }
-
-        async function queryAll(sql, params) {
-            if (referenceContext) { const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: true }); try { return (await bridge.query(opened.dbId, sql, params || [])).rows; } finally { await bridge.close(opened.dbId); } } // NEW
-            if (!window.dbBridge || typeof window.dbBridge.open !== 'function') {
-                throw new Error('dbBridge not available; check preload/main wiring');
-            }
-            const dbPath = await getDbPath();
-            const opened = await window.dbBridge.open(dbPath, { readOnly: true });
-            try {
-                const res = await window.dbBridge.query(opened.dbId, sql, params || []);
-                return Array.isArray(res?.rows) ? res.rows : [];
-            } finally {
-                try { await window.dbBridge.close(opened.dbId); } catch (_) { }
-            }
-        }
+        const references = graph.__trellisReferences; // CHANGE
+        if (!references) throw new Error('Garden references are still loading. Reopen the year planner.'); // CHANGE
+        const referenceContext = references.sqlContext(referenceCell), pinnedClients = new Map(); // CHANGE
+        let __plantsBasicCache = null; // CHANGE
+        async function queryAll(sql, params) { // CHANGE
+            const bridge = referenceContext.bridge, opened = await bridge.open('', { readOnly: true }); // CHANGE
+            try { return (await bridge.query(opened.dbId, sql, params || [])).rows; } finally { await bridge.close(opened.dbId); } // CHANGE
+        } // CHANGE
 
         async function listPlantsBasicRows() {
             const sql = `
@@ -399,7 +374,7 @@ Draw.loadPlugin(function (ui) {
           FROM Plants
           WHERE abbr IS NOT NULL
           ORDER BY plant_name;`;
-            const rows = await queryAll(sql, []); return referenceContext ? referenceContext.filterRows('Plants', rows) : rows; // CHANGE
+            const rows = await queryAll(sql, []); return referenceContext.filterRows('Plants', rows); // CHANGE
         }
 
         async function getPlantsBasicCached() {
@@ -420,7 +395,7 @@ Draw.loadPlugin(function (ui) {
         FROM PlantVarieties
         WHERE plant_id = ?
         ORDER BY variety_name COLLATE NOCASE;`;
-            const rows = await queryAll(sql, [pid]); return referenceContext ? referenceContext.filterRows('PlantVarieties', rows) : rows; // CHANGE
+            const rows = await queryAll(sql, [pid]); return referenceContext.filterRows('PlantVarieties', rows); // CHANGE
         }
 
         async function queryPlantingMethodsForPlantId(plantId) {
@@ -433,7 +408,7 @@ Draw.loadPlugin(function (ui) {
           ON LOWER(TRIM(allowed.method_category_id)) = LOWER(TRIM(pm.method_category_id))
         WHERE allowed.plant_id = ?
         ORDER BY LOWER(TRIM(pm.method_category_id)), LOWER(TRIM(pm.method_name)), LOWER(TRIM(pm.method_id));`;
-            const rows = await queryAll(sql, [pid]); return referenceContext ? referenceContext.filterRows('PlantingMethods', referenceContext.filterRows('PlantingMethodCategories', referenceContext.filterRows('PlantAllowedMethodCategories', rows))) : rows; // CHANGE
+            const rows = await queryAll(sql, [pid]); return referenceContext.filterRows('PlantingMethods', referenceContext.filterRows('PlantingMethodCategories', referenceContext.filterRows('PlantAllowedMethodCategories', rows))); // CHANGE
         }
 
         async function queryNutritionByPlantIds(plantIds) {
@@ -470,7 +445,6 @@ Draw.loadPlugin(function (ui) {
         } // NEW
 
         const api = { // CHANGE
-            getDbPath,
             queryAll,
             listPlantsBasicRows,
             getPlantsBasicCached,
@@ -480,13 +454,10 @@ Draw.loadPlugin(function (ui) {
             queryNutritionByPlantIds,
             queryNutritionRequirements,
             referenceContext,
-            forPin(manifestId) { if (!referenceContext || !manifestId || manifestId === referenceContext.manifestId) return api; if (!pinnedClients.has(manifestId)) pinnedClients.set(manifestId, createReferenceDbClient(graph.__trellisReferences.consumerCell(referenceContext.garden, manifestId))); return pinnedClients.get(manifestId); }, // NEW
+            forPin(manifestId) { if (!manifestId || manifestId === referenceContext.manifestId) return api; if (!pinnedClients.has(manifestId)) pinnedClients.set(manifestId, createReferenceDbClient(graph.__trellisReferences.consumerCell(referenceContext.garden, manifestId))); return pinnedClients.get(manifestId); }, // NEW
             release: async () => { await referenceContext?.release(); for (const client of pinnedClients.values()) await client.release(); pinnedClients.clear(); } // CHANGE
         }; return api; // CHANGE
     } // CHANGE
-    const DbClient = createReferenceDbClient(); // CHANGE: legacy callers keep their existing local source.
-    const legacyDbClient = DbClient; // NEW: preserve the existing injected/local client for diagrams without portable references.
-    window.addEventListener("trellis:database-restored", () => DbClient.invalidatePlantsBasicCache()); // CHANGE: restored DB should not leave stale crop options in memory.
 
 
 
@@ -2187,8 +2158,8 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         function open(moduleCell, year, options = {}) { // CHANGE: callers may request a return to their original Allocate year.
-            if ((moduleCell.getAttribute?.('trellis_references_json') || moduleCell.getAttribute?.('trellis_reference_pending') === '1') && !graph.__trellisReferences) throw new Error('Load Garden references before opening this garden planner.'); // NEW
-            const DbClient = graph.__trellisReferences && moduleCell.getAttribute?.('trellis_references_json') ? createReferenceDbClient(moduleCell) : legacyDbClient; // CHANGE
+            if (!graph.__trellisReferences) throw new Error('Load Garden references before opening this garden planner.'); // NEW
+            const DbClient = createReferenceDbClient(moduleCell); // CHANGE
             const referenceScheduler = window.USL?.scheduler?.forGarden ? window.USL.scheduler.forGarden(moduleCell) : null; // CHANGE
             function loadWorkingYear(targetYear) {
                 const committed = PlanRepository.loadPlanForYear(moduleCell, targetYear);
@@ -4480,6 +4451,7 @@ Draw.loadPlugin(function (ui) {
                 const cancel = mkBtn("Cancel", "close"); // CHANGE: picker cancellation uses the dismissal variant.
                 const apply = mkBtn("Apply changes", "add");
                 dialog.dataset.quickstartSurface = 'package-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); dialog.dataset.quickstartYear = String(currentYear); // CHANGE
+                dialog.dataset.quickstartParentSession = card.dataset.quickstartSession; // NEW: semantic guide targets retain native behavior.
                 apply.setAttribute('data-trellis-quickstart', 'plan-package-apply'); // NEW
                 actions.appendChild(cancel);
                 actions.appendChild(apply);
@@ -5043,7 +5015,7 @@ Draw.loadPlugin(function (ui) {
                 const version = ++nutritionLoadVersion;
                 nutritionLoadKey = key;
                 Promise.all([
-                    DbClient.referenceContext ? Promise.all((plan.crops || []).filter(crop => plantIds.includes(Number(crop.plantId))).map(async crop => { const rows = await DbClient.forPin(crop.referenceManifestId).queryNutritionByPlantIds([Number(crop.plantId)]); return { ...rows, values: rows.values.map(row => ({ ...row, reference_manifest_id: crop.referenceManifestId || '' })) }; })).then(results => ({ available: results.every(row => row.available), mappings: results.flatMap(row => row.mappings), values: results.flatMap(row => row.values) })) : DbClient.queryNutritionByPlantIds(plantIds), // CHANGE: preserve the existing legacy query and render timing.
+                    Promise.all((plan.crops || []).filter(crop => plantIds.includes(Number(crop.plantId))).map(async crop => { const rows = await DbClient.forPin(crop.referenceManifestId).queryNutritionByPlantIds([Number(crop.plantId)]); return { ...rows, values: rows.values.map(row => ({ ...row, reference_manifest_id: crop.referenceManifestId || '' })) }; })).then(results => ({ available: results.every(row => row.available), mappings: results.flatMap(row => row.mappings), values: results.flatMap(row => row.values) })), // CHANGE: preserve the existing legacy query and render timing.
                     DbClient.forPin(plan.referenceManifestId).queryNutritionRequirements() // CHANGE
                 ]).then(([nutritionRows, requirementRows]) => {
                     if (!SessionController.isActive(session) || version !== nutritionLoadVersion) return;
@@ -7616,6 +7588,7 @@ Draw.loadPlugin(function (ui) {
                 const title = document.createElement("div"); // CHANGE
                 title.className = "yp-picker-title"; // CHANGE
                 dialog.dataset.quickstartSurface = 'crop-picker'; dialog.dataset.quickstartGarden = String(moduleCell.id); dialog.dataset.quickstartYear = String(currentYear); // NEW
+                dialog.dataset.quickstartParentSession = card.dataset.quickstartSession; // NEW: semantic guide targets retain native behavior.
                 title.textContent = "Add/Remove crops"; // CHANGE
                 const close = mkBtn("Close", "close"); // CHANGE: picker dismissal uses the shared red outline.
                 head.appendChild(title); head.appendChild(close); // CHANGE
@@ -7623,6 +7596,7 @@ Draw.loadPlugin(function (ui) {
                 bodyEl.className = "yp-picker-body"; // CHANGE
                 const search = mkInput("search", "", 0); // CHANGE
                 search.className = "yp-picker-search"; // CHANGE
+                window.TrellisQuickstartCatalog?.bindControls({ 'plan-crop-search': search }); // NEW: semantic guide targets retain native behavior.
                 search.placeholder = "Search"; // CHANGE
                 const summary = document.createElement("div"); // CHANGE
                 summary.className = "yp-package-transfer-summary"; // CHANGE
@@ -8204,7 +8178,7 @@ Draw.loadPlugin(function (ui) {
         window.__uslYearPlannerTestApi = {
             Env,
             DiagramStore,
-            DbClient,
+            createReferenceDbClient, // CHANGE: test consumers supply their own captured native view.
             PlanMath,
             NutritionPlanner,
             PlanSchema,

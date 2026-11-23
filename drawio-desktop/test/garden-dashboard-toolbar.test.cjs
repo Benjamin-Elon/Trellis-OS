@@ -10,6 +10,15 @@ const { exchangeDashboardSource } = require('./helpers/exchange-dashboard-harnes
 const PROJECT_ROOT = path.join(__dirname, "..");
 const DASHBOARD_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Dashboard.js");
 
+test('Task recipes toolbar action opens the library for the current garden', async t => { // CHANGE
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    const { window } = dom, opened = []; window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // CHANGE
+    window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
+    window.USL = { scheduler: { recipeLibrary: { open: async (ui, garden) => { opened.push({ ui, garden }); } } } }; window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), first = { id: 'first' }, second = { id: 'second' }; // CHANGE
+    window.exchangeDashboard.setGarden(first); toolbar.recipesBtn.click(); await new Promise(resolve => setTimeout(resolve, 0)); window.exchangeDashboard.setGarden(second); toolbar.recipesBtn.click(); await new Promise(resolve => setTimeout(resolve, 0)); // CHANGE
+    assert.deepEqual(opened.map(entry => entry.garden.id), ['first', 'second']); assert.ok(opened.every(entry => entry.ui === window.ui)); // CHANGE
+}); // CHANGE
+
 test('garden and inventory dropdowns coordinate toggles, focus, and owner lifecycles', async t => { // NEW
     const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div><input id="outside"></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW
     const { window } = dom, document = window.document; // NEW
@@ -807,7 +816,7 @@ test("garden dashboard disables garden tools outside Garden workspace", () => {
     assert.match(text, /const yearControlsDisabled = activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
     assert.match(text, /setGardenActionControlsDisabled\(entry, gardenToolsDisabled, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
     assert.match(text, /setYearActionControlsDisabled\(entry, yearControlsDisabled, yearControlsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
-    assert.match(text, /\[entry\.planBtn, entry\.equipmentBtn, entry\.irrigationBtn, entry\.allocateBtn, entry\.messagesBtn, entry\.shareBtn\]/); // CHANGE
+    assert.match(text, /\[entry\.planBtn, entry\.equipmentBtn, entry\.irrigationBtn, entry\.recipesBtn, entry\.allocateBtn, entry\.messagesBtn, entry\.shareBtn\]/); // CHANGE
     assert.match(text, /\[entry\.prev, entry\.next\]\.forEach/);
     assert.match(text, /setYearActionControlsDisabled\(entry, true\);/);
     assert.doesNotMatch(text, /entry\.workspaceGardenBtn[\s\S]{0,120}setButtonDisabled/);

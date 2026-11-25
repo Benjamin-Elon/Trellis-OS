@@ -10,6 +10,14 @@ test('native contextual help preserves focused drafts, visibility choices, compa
     assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); assert.match(result.stdout, /Native contextual Quickstart checks passed/);
 });
 
+test('native Modules overlay dismissal closes contextual Quickstart without measuring its hidden owner', { timeout: 65000 }, () => { // CHANGE: allow native renderer teardown after the assertions finish on busy Windows hosts.
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/quickstart-drag-electron.cjs'), '--owner-lifecycle'], { env, windowsHide: true, encoding: 'utf8', timeout: 60000 }); // CHANGE
+    const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); // NEW
+    assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
+    assert.match(result.stdout, /Native contextual owner lifecycle checks passed/); // NEW
+}); // NEW
+
 /** Exercise actual Chromium input independently of unrelated main-process startup code. */ // NEW
 test('native Quickstart companions drag, follow dialogs, cancel before picker Escape, and preserve graph state', { timeout: 95000 }, () => { // CHANGE
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW

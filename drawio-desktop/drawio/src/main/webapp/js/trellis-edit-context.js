@@ -45,7 +45,7 @@
                 const notice = root.document.createElement('section'); notice.dataset.trellisDefaultRetry = key; notice.setAttribute('role', 'status'); // CHANGE
                 notice.style.cssText = 'max-width:420px;padding:12px;background:#fff4d6;color:#452700;border:1px solid #a65b00;font:13px Arial;white-space:normal'; // CHANGE
                 const text = root.document.createElement('span'); text.textContent = (options.title || 'Changes applied') + '. Reusable defaults failed: ' + result.failures.map(item => item.name + ': ' + item.reason).join('; ') + '. '; notice.append(text); // CHANGE
-                const retry = root.document.createElement('button'); retry.textContent = 'Retry defaults'; retry.onclick = async () => { retry.disabled = true; await attempt(); }; notice.append(retry); // CHANGE
+                const retry = root.document.createElement('button'); retry.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(retry, 'neutral', { compact: true }); retry.textContent = 'Retry defaults'; retry.onclick = async () => { retry.disabled = true; await attempt(); }; notice.append(retry); // CHANGE
                 if (!defaultNoticeHost?.isConnected) { defaultNoticeHost = root.document.createElement('div'); defaultNoticeHost.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483100;display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto'; root.document.body.append(defaultNoticeHost); } // CHANGE
                 for (const type of ['pointerdown', 'mousedown', 'click', 'keydown']) notice.addEventListener(type, event => event.stopPropagation()); // CHANGE
                 defaultNoticeHost.append(notice); record.notice = notice; // CHANGE
@@ -280,7 +280,7 @@
             for (const [id, item] of deferred) {
                 const row = root.document.createElement('div'); row.style.margin = '4px';
                 const text = root.document.createElement('span'); text.textContent = item.title + ' deferred: ' + item.labels.join(', ') + '. '; row.appendChild(text);
-                const retry = root.document.createElement('button'); retry.textContent = 'Retry';
+                const retry = root.document.createElement('button'); retry.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(retry, 'neutral', { compact: true }); retry.textContent = 'Retry'; // CHANGE: shared retry utility.
                 retry.onclick = async event => {
                     event.stopPropagation(); retry.disabled = true;
                     try {
@@ -312,7 +312,7 @@
         const describeHolds = holds => holds.map(hold => (hold.local ? 'unfinished local editor' : (hold.name || hold.userId || 'another session')) + ' on ' + holdObjectName(hold)).join(', '); // CHANGE
         /** A failed document replacement must not clear the original capture quarantine. */ // CHANGE
         async function replaceDocument(operation) { const failure = captureFailure; try { await operation(); captureFailure = null; } catch (error) { captureFailure = failure; throw error; } } // CHANGE
-        const api = { scope, run, apply, commit, saveDefaults, whenSettled, assertCapturable, replaceDocument, blocked, describeHolds, logicalCell, changeCells, kindOf, isContentChange, deferred, recreated, current: () => active, committing: () => !!committing }; // CHANGE
+        const api = { scope, run, apply, commit, saveDefaults, whenSettled, assertCapturable, replaceDocument, quarantine: error => { captureFailure = error; }, blocked, describeHolds, logicalCell, changeCells, kindOf, isContentChange, deferred, recreated, current: () => active, committing: () => !!committing }; // CHANGE: failed history compensation shares the existing save quarantine.
         graph.__trellisEditContext = api;
         ui.editor.addListener?.('fileLoaded', () => { captureFailure = null; defaultNoticeHost?.remove(); defaultNoticeHost = null; defaultWrites.clear(); deferred.clear(); manualSources.clear(); renderDeferred(); }); // CHANGE
         ui.editor.addListener?.('pageSelected', () => { pruneDeferred(); pruneDefaultNotices(); }); root.addEventListener?.('trellisUsersSessionChanged', () => { pruneDeferred(); pruneDefaultNotices(); }); // CHANGE

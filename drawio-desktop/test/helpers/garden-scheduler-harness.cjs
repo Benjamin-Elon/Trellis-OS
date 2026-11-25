@@ -52,6 +52,7 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
     });
 
     vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
+    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js'), 'utf8'), context); // CHANGE: match production so optional guide bindings cannot hide undefined controls.
     for (const corePath of SCHEDULER_CORE_PATHS) {
         vm.runInContext(fs.readFileSync(corePath, 'utf8'), context, {
             filename: corePath
@@ -94,7 +95,7 @@ function makePlant(hooks, overrides = {}) {
         lifespan_years: 1,
         overwinter_ok: 0,
         days_maturity: 30,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: explicit thermal budget, equivalent to 31 constant 15.35-GDD fixture days.
         days_transplant: 0,
         days_germ: 5,
         harvest_window_days: 7,

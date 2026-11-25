@@ -1,3 +1,4 @@
+import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 /** Opt-in loopback peers use the bundled daemon and isolated profiles; no folders are copied by the test. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
@@ -38,9 +39,9 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             } // NEW
             return transports.get(identityId); // NEW
         } // NEW
-        const identities = createIdentityService({ root: path.join(base, 'identities'), transportFactory, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+        const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(base, 'identities'), transportFactory, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
         const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) }), communities = createGardenCommunityService({ identities, library }); // NEW
-        await identities.create({ username: name, password: 'runtime-community-password' }); const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
+        await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: name, password: 'runtime-community-password' }); const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
         async function edit(garden, mutate) { // NEW
             const xml = await fs.readFile(garden.path, 'utf8'), state = inspectDiagram(xml); mutate(state); // NEW
             for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // NEW

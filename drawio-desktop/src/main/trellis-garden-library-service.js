@@ -106,9 +106,9 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     /** Signed profile records live outside authentication events and synchronize with metadata. */ // NEW
     async function setReferenceCity(input = {}) { // NEW
         const session = own(); // NEW
-        const matches = input.cityId == null ? [] : (await cities()).cities.filter(city => city.cityId === String(input.cityId)); // NEW
-        if (input.cityId != null && matches.length !== 1) throw new Error('Choose a city with usable coordinates.'); // NEW
-        const city = matches[0] || null, record = await identities.signAction('reference-city', { city }); // NEW
+        const matches = (await cities()).cities.filter(city => city.cityId === String(input.cityId || '')); // CHANGE: home city is mandatory and cannot be cleared.
+        if (matches.length !== 1) throw new Error('Choose a home city with usable coordinates.'); // CHANGE
+        const city = matches[0], record = await identities.signAction('reference-city', { city }); // CHANGE
         if (record.payload.identityId !== session.identityId) throw new Error('The active identity changed before the reference city could be saved.'); // NEW
         await writeJson(path.join(identities.metadataRoot(session.identityId), 'reference-city', record.payload.id + '.json'), record); // NEW
         return { ok: true, city }; // NEW
@@ -432,9 +432,9 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         } // NEW
         return { pendingDeviceRevocations }; // NEW
     }
-    /** Internal community integration resolves only signed library entries. */ // NEW
-    async function communitySource(identityId, diagramId) { // NEW
-        const entry = (await catalog(identityId)).find(e => e.diagramId === diagramId); // NEW
+    /** Main-only callers may reuse their verified catalog for one maintenance pass; authority is checked by the command owner. */ // CHANGE
+    async function communitySource(identityId, diagramId, verifiedCatalog) { // CHANGE
+        const entry = (verifiedCatalog ?? await catalog(identityId)).find(e => e.diagramId === diagramId); // CHANGE
         if (!entry) return null; // NEW
         return { entry, daemon: await sourceService(identityId, await localSource(identityId, diagramId)) }; // NEW
     } // NEW

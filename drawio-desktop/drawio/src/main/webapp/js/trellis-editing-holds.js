@@ -53,7 +53,7 @@
                             finally { busy = false; if (!disposed) for (const item of controls.values()) item.disabled = item.__action.enabled === false; } // CHANGE
                         }); actions.appendChild(control); controls.set(action.id, control); // CHANGE
                     } // CHANGE
-                    control.__action = action; control.textContent = action.label; control.disabled = busy || action.enabled === false; control.style.color = action.destructive ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
+                    control.__action = action; control.textContent = action.label; control.disabled = busy || action.enabled === false; root.Trellis?.ui?.applyButtonStyle?.(control, action.destructive ? 'danger' : 'neutral', { compact: true }); // CHANGE: recovery actions share destructive/utility semantics. // CHANGE
                 } // CHANGE
                 if (!merge) for (const [id, control] of controls) if (!seen.has(id)) { const focused = control === element.ownerDocument.activeElement; control.remove(); controls.delete(id); if (focused) actions.querySelector('button')?.focus(); } // CHANGE
             }, // CHANGE
@@ -72,7 +72,11 @@
         let popup = null, drag = null, position = null, holds = [], sessionId = null, generation = 0; // NEW
         const note = (parent, text) => { const node = document.createElement('div'); node.textContent = text; parent.appendChild(node); return node; }; // NEW
         const targetsOf = entry => [...new Set([...(typeof entry.targets === 'function' ? entry.targets() : entry.targets).map(key => options.logicalTarget ? options.logicalTarget(key) : key), ...(entry.heldTargets || [])])]; // CHANGE: normalize bound child editors while preserving already-observed claim identities.
-        function matching(targets) { return [...entries].filter(entry => intersects(targetsOf(entry), targets)); } // NEW
+        /** A nested form keeps its owning draft; unrelated editors still resolve normally. */ // CHANGE
+        const entryFor = handle => [...entries].find(entry => entry.handle === handle); // CHANGE
+        const ancestors = entry => { const result = []; for (let parent = entry?.parent; parent; parent = parent.parent) result.push(parent); return result; }; // CHANGE
+        const childFirst = list => list.sort((a, b) => ancestors(b).length - ancestors(a).length); // CHANGE
+        function matching(targets) { return childFirst([...entries].filter(entry => [entry, ...ancestors(entry)].some(owner => intersects(targetsOf(owner), targets)))); } // CHANGE: invalidating a parent also invalidates its children.
         let transitionTask = null, resolving = null, nextEditorId = 0, closeDecision = null, inputRevision = 0; // CHANGE: one dirty section owns the window, independently of registration and persistence.
         const elementOf = entry => typeof entry.element === 'function' ? entry.element() : entry.element; // CHANGE
         const snapshot = entry => JSON.parse(JSON.stringify(entry.capture?.() || {})); // CHANGE
@@ -98,7 +102,7 @@
                 backdrop.addEventListener('pointerdown', event => { event.preventDefault(); event.stopPropagation(); }); // CHANGE
                 note(panel, 'Commit or discard changes to ' + (entry.title || entry.kind || 'this editor') + ' before continuing.'); // CHANGE
                 let settled = false; const finish = choice => { if (settled) return; settled = true; closeDecision = null; panel.remove(); backdrop.remove(); if (previous?.isConnected) { previous.focus?.(); if (selection) try { previous.setSelectionRange(...selection); } catch (_) { /* Non-text controls do not expose a text selection. */ } } resolve(choice); }; closeDecision = () => finish('stay'); // CHANGE // CHANGE
-                for (const [choice, label] of [['commit', 'Commit changes'], ['discard', 'Discard changes'], ['stay', 'Stay here']]) { const button = document.createElement('button'); button.type = 'button'; button.className = 'geBtn'; button.textContent = label; button.onclick = () => finish(choice); panel.appendChild(button); } // CHANGE
+                for (const [choice, label] of [['commit', 'Commit changes'], ['discard', 'Discard changes'], ['stay', 'Stay here']]) { const button = document.createElement('button'); button.type = 'button'; button.className = 'geBtn'; button.textContent = label; root.Trellis?.ui?.applyButtonStyle?.(button, choice === 'commit' ? 'add' : choice === 'discard' ? 'danger' : 'close'); button.onclick = () => finish(choice); panel.appendChild(button); } // CHANGE
                 panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); finish('stay'); } if (event.key === 'Tab') { const buttons = [...panel.querySelectorAll('button')], index = buttons.indexOf(document.activeElement); event.preventDefault(); buttons[(index + (event.shiftKey ? 2 : 1)) % 3].focus(); } event.stopPropagation(); }); // CHANGE
                 for (const type of ['pointerdown', 'mousedown', 'click', 'input', 'change']) panel.addEventListener(type, event => event.stopPropagation()); // CHANGE
                 document.body.append(backdrop, panel); panel.querySelector('button:last-child').focus(); // CHANGE
@@ -124,8 +128,8 @@
             if (transitionTask) return transitionTask; // CHANGE
             const epoch = generation; // CHANGE
             const run = async () => { // CHANGE
-                for (const entry of [...entries]) { // CHANGE
-                    if (entry.frozen || entry === next && !sectionChange || !dirty(entry)) continue;
+                for (const entry of childFirst([...entries])) { // CHANGE
+                    if (entry.frozen || !sectionChange && (entry === next || ancestors(next).includes(entry)) || !dirty(entry)) continue; // CHANGE: entering a child never commits or discards its parent.
                     if (entry.composing) { options.status('Finish composing text before changing editors.'); return false; } // CHANGE // CHANGE
                     const choice = await decide(entry); if (epoch !== generation || !entries.has(entry) || entry.frozen || choice === 'stay') return false; // CHANGE
                     resolving = entry; // CHANGE
@@ -144,12 +148,14 @@
         /** Registration describes an editor; actual edit activity, rather than an open panel, pins targets. */ // CHANGE
         function register(config) { // CHANGE
             if (!['planting', 'year-planner', 'inventory', 'details', 'label', 'object-form'].includes(config.kind)) throw new Error('Unsupported collaborative editor.'); // CHANGE
-            const entry = { ...config, id: ++nextEditorId, generation, epoch: 0, changed: false, editing: false, pending: null, held: false, heldTargets: [], heldClaims: new Map(), handingOff: false, frozen: false }; entries.add(entry); checkpoint(entry); // CHANGE
-            const registered = () => entries.has(entry) && entry.generation === generation, active = () => registered() && !entry.frozen; // CHANGE
+            const parent = config.parentEditor ? entryFor(config.parentEditor) : null; // CHANGE
+            if (config.parentEditor && !parent?.handle.active()) throw new Error('The parent editor is closed or frozen.'); // CHANGE
+            const entry = { ...config, parent, id: ++nextEditorId, generation, epoch: 0, changed: false, editing: false, pending: null, held: false, heldTargets: [], heldClaims: new Map(), handingOff: false, frozen: false }; entries.add(entry); checkpoint(entry); // CHANGE
+            const registered = () => entries.has(entry) && entry.generation === generation, active = () => registered() && !entry.frozen && (!parent || parent.handle.active()); // CHANGE
             if (entry.element && typeof entry.element !== 'function') entry.element.dataset.trellisCollaborativeEditor = config.kind; // CHANGE
             async function acquire() { // CHANGE
                 if (!active()) throw new Error(entry.frozen ? 'This editor is blocked. Open the latest saved version to continue.' : 'This editor is closed.'); // CHANGE
-                if (!resolving && [...entries].some(other => other !== entry && dirty(other))) { const permitted = await transition(entry); if (permitted === false) throw new Error('Finish the current edit before continuing.'); } // CHANGE
+                if (!resolving && [...entries].some(other => other !== entry && !ancestors(entry).includes(other) && dirty(other))) { const permitted = await transition(entry); if (permitted === false) throw new Error('Finish the current edit before continuing.'); } // CHANGE
                 if (!active()) throw new Error('The editor changed before editing could begin.'); // CHANGE
                 if (!entry.editing && options.targetState && [...(entry.targetState || [])].some(([key, state]) => targetsOf(entry).includes(key) && state !== options.targetState(key))) throw new Error('This object changed while the editor was clean. Reopen it before editing.'); // CHANGE
                 if (!entry.editing) { entry.editing = true; entry.epoch++; } // CHANGE
@@ -200,7 +206,11 @@
                 acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry), complete: () => finish(entry), // CHANGE
                 transition: operation => transition(entry, operation, true), // CHANGE
                 touch() { if (!active()) return; inputRevision++; entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE
-                dispose(release = false) { if (!registered()) return; entries.delete(entry); entry.frozenView?.dispose(); if (release && !entry.frozen && !entry.handingOff) void finish(entry, false); }, // CHANGE
+                dispose(release = false) { // CHANGE: close child surfaces before releasing their owner.
+                    if (!registered()) return; // CHANGE
+                    for (const child of childFirst([...entries].filter(candidate => ancestors(candidate).includes(entry)))) { if (!entries.has(child)) continue; child.handle.dispose(release); child.discard?.(); } // CHANGE
+                    entries.delete(entry); entry.frozenView?.dispose(); if (release && !entry.frozen && !entry.handingOff) void finish(entry, false); // CHANGE
+                }, // CHANGE
             }; return entry.handle; // CHANGE
         } // CHANGE
         /** Adapt known object-bound forms to baseline restoration without serializing unrelated dialogs. */ // CHANGE
@@ -216,7 +226,7 @@
         function guardEditorFocus(event) { // CHANGE
             if (resolving || event.target.closest?.('[data-trellis-edit-decision]')) return; // CHANGE
             const next = [...entries].find(entry => elementOf(entry)?.contains(event.target)); // CHANGE
-            if (!next || ![...entries].some(entry => entry !== next && dirty(entry))) return; // CHANGE
+            if (!next || ![...entries].some(entry => entry !== next && !ancestors(next).includes(entry) && dirty(entry))) return; // CHANGE
             event.preventDefault(); event.stopImmediatePropagation(); // CHANGE
             void transition(next, () => { event.target.focus?.(); if (event.target.matches?.('button,[role="button"]')) event.target.click(); }).catch(error => options.status(error.message)); // CHANGE
         } // CHANGE
@@ -227,7 +237,7 @@
         function guardKeyboardFocus(event) { // CHANGE: keyboard navigation must resolve a draft before its blur handler can write.
             if (resolving) return; // CHANGE
             const current = [...entries].find(entry => elementOf(entry)?.contains(event.target)), next = [...entries].find(entry => elementOf(entry)?.contains(event.relatedTarget)); // CHANGE
-            if (!current || !next || current === next || !dirty(current)) return; // CHANGE
+            if (!current || !next || current === next || ancestors(next).includes(current) || !dirty(current)) return; // CHANGE
             event.stopImmediatePropagation(); void transition(next, () => event.relatedTarget?.focus?.()); // CHANGE
         } // CHANGE
         document.addEventListener('focusin', rememberFocus, true); document.addEventListener('blur', guardKeyboardFocus, true); // CHANGE
@@ -245,7 +255,8 @@
         /** Save only dirty editors when the user explicitly chooses Save on exit. */ // CHANGE
         async function commitOpenEditors() { // CHANGE
             const epoch = generation; // CHANGE
-            for (const entry of [...entries].filter(dirty)) { // CHANGE
+            for (const entry of childFirst([...entries])) { // CHANGE: children may make a previously clean parent dirty during this save.
+                if (!dirty(entry)) continue; // CHANGE
                 if (generation !== epoch || !entries.has(entry) || entry.composing) throw new Error('Finish editing before closing the garden.'); // CHANGE
                 resolving = entry; // CHANGE
                 try { if (await entry.handle.commit({ closeAfter: false }) === false) throw new Error('An open editor could not save its changes.'); } // CHANGE
@@ -287,7 +298,9 @@
         } // NEW
         /** Same small move-image button and document gesture ownership as module/Quickstart handles. */ // NEW
         function installHandle(header) { // NEW
-            const handle = document.createElement('button'); handle.type = 'button'; handle.dataset.trellisHoldDragHandle = '1'; // NEW
+            const handle = document.createElement('button');
+            handle.dataset.trellisButtonException = 'drag-handle'; // CHANGE: preserve the documented drag-handle control geometry.
+            handle.type = 'button'; handle.dataset.trellisHoldDragHandle = '1'; // CHANGE
             handle.title = 'Drag to move; arrow keys move the countdown'; handle.setAttribute('aria-label', 'Move editing countdown'); // NEW
             handle.style.cssText = 'flex:0 0 auto;width:18px;height:18px;padding:0;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 1px 4px #0003;cursor:move;display:flex;align-items:center;justify-content:center;touch-action:none'; // NEW
             if (root.Editor?.moveImage) { const icon = document.createElement('img'); icon.src = root.Editor.moveImage; icon.alt = ''; icon.style.cssText = 'width:16px;height:16px;pointer-events:none'; handle.appendChild(icon); } else handle.textContent = '+'; // NEW
@@ -353,12 +366,16 @@
         } // NEW
         const timer = root.setInterval(render, 1000), resize = () => { if (popup) { const box = popup.getBoundingClientRect(); clamp(box.left, box.top); } }; // NEW
         root.addEventListener('resize', resize); // NEW
-        function reset() { generation++; closeDecision?.(); transitionTask = null; resolving = null; for (const entry of entries) if (entry.frozen) { entry.frozenView?.dispose(); entry.discard(); entry.frozenView?.element.remove(); } entries.clear(); holds = []; sessionId = null; expiring.clear(); removePopup(); } // CHANGE
+        function reset() { generation++; closeDecision?.(); transitionTask = null; resolving = null; for (const entry of childFirst([...entries])) if (entry.frozen || entry.parent) { entry.frozenView?.dispose(); entry.discard(); entry.frozenView?.element.remove(); } entries.clear(); holds = []; sessionId = null; expiring.clear(); removePopup(); } // CHANGE
         root.addEventListener('beforeunload', () => { reset(); root.clearInterval(timer); root.removeEventListener('resize', resize); }); // NEW
         return { register, registerForm, freeze, discard, handoff, commitOpenEditors, hasUncommittedEditors: () => [...entries].some(dirty), editorRevision: () => inputRevision, // CHANGE
             setBlockedActions(targets, actions, description) { for (const entry of matching(targets)) entry.frozenView?.setActions(actions, description); }, // CHANGE
             frozenTargets: () => [...new Set([...entries].filter(entry => entry.frozen).flatMap(targetsOf))], pinnedTargets: activeTargets, // CHANGE
-            transition: operation => transition(null, operation), activeTargets, // CHANGE
+            transition: (operation, navigation = {}) => { // CHANGE: only an explicitly registered owner may retain its draft during nested navigation.
+                const parent = navigation.parentEditor ? entryFor(navigation.parentEditor) : null; // CHANGE
+                if (navigation.parentEditor && !parent?.handle.active()) return Promise.resolve(false); // CHANGE
+                return transition(parent, operation); // CHANGE
+            }, activeTargets, // CHANGE
             update(next, session) { holds = next || []; sessionId = session; render(); }, reset }; // CHANGE
     } // NEW
     root.TrellisEditingHolds = { create, freezeElement }; // CHANGE: no persisted recovery adapters.

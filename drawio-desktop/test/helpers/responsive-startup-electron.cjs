@@ -49,7 +49,7 @@ void (async () => { // NEW
     } // NEW
     await until("(()=>{const image=document.querySelector('.trellis-splash-bg-image'),actions=document.querySelector('.trellis-splash-actions');return !!image?.complete&&image.naturalWidth>0&&!!actions&&actions.getBoundingClientRect().height>0&&[...actions.querySelectorAll('button')].every(button=>!button.disabled);})()"); // NEW
     if (seed) { // NEW
-        await evaluate("trellisIdentity.create({username:'Startup Fixture',password:'disposable-startup-test-password',keepLoggedIn:true}).then(()=>true)"); // NEW
+        await evaluate("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Startup Fixture',password:'disposable-startup-test-password',keepLoggedIn:true})).then(()=>true)"); // NEW
         const garden = await evaluate("trellisGardenLibrary.create({name:'Startup regression garden'})"); // NEW
         fs.writeFileSync(path.join(profile, 'garden.json'), JSON.stringify(garden)); await finish(0, { seeded: true }); return; // NEW
     } // NEW

@@ -11,6 +11,10 @@ function verifyChromiumOverlays(args, expectedOutput) { // CHANGE
     assert.match(result.stdout, expectedOutput); // CHANGE
 } // CHANGE
 
+test('Chromium shared button states and planting view keyboard activation follow the contract', { timeout: 90000 }, () => { // CHANGE
+    verifyChromiumOverlays(['--button-contract'], /Chromium button contract and overlay keyboard checks passed/); // CHANGE
+}); // CHANGE
+
 test('Chromium overlays stop intercepting drops and restore without losing drafts', { timeout: 90000 }, () => { // NEW
     verifyChromiumOverlays([], /Chromium overlay visibility.*restoration checks passed/); // CHANGE
 }); // NEW

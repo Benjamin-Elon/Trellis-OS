@@ -1,0 +1,225 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: a
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: b
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# (node:23352) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: production estimate bridge calculates multiple crops through captured garden and climate SQL views
+ok 1 - production estimate bridge calculates multiple crops through captured garden and climate SQL views
+  ---
+  duration_ms: 3906.0752
+  type: 'test'
+  ...
+# Subtest: project city changes only affect later crop captures across modules and saved graph reload
+ok 2 - project city changes only affect later crop captures across modules and saved graph reload
+  ---
+  duration_ms: 1717.8322
+  type: 'test'
+  ...
+# Subtest: community home locations require a city or region without restricting project cities
+ok 3 - community home locations require a city or region without restricting project cities
+  ---
+  duration_ms: 1.0437
+  type: 'test'
+  ...
+# Subtest: new template crops use the destination project city and lifecycle patches retain their captured city
+ok 4 - new template crops use the destination project city and lifecycle patches retain their captured city
+  ---
+  duration_ms: 1129.3986
+  type: 'test'
+  ...
+# Subtest: Garden Settings inherits the project city and keeps it read-only for nonadministrators
+not ok 5 - Garden Settings inherits the project city and keeps it read-only for nonadministrators
+  ---
+  duration_ms: 448.1789
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\project-location-planner.test.mjs:93:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/project-location-planner.test.mjs:94:34)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: display text, validation and portable filenames have deterministic Unicode-safe rules
+ok 6 - display text, validation and portable filenames have deterministic Unicode-safe rules
+  ---
+  duration_ms: 93.8827
+  type: 'test'
+  ...
+# Subtest: active admins alone may add, change, or remove shared names, including deleting metadata
+ok 7 - active admins alone may add, change, or remove shared names, including deleting metadata
+  ---
+  duration_ms: 91.9184
+  type: 'test'
+  ...
+# Subtest: remote replay rejects a non-admin naming edit even on an editable metadata object
+ok 8 - remote replay rejects a non-admin naming edit even on an editable metadata object
+  ---
+  duration_ms: 161.589
+  type: 'test'
+  ...
+# Subtest: concurrent administrator names converge through ordinary collaboration arbitration
+ok 9 - concurrent administrator names converge through ordinary collaboration arbitration
+  ---
+  duration_ms: 264.6565
+  type: 'test'
+  ...
+# Subtest: projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+ok 10 - projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+  ---
+  duration_ms: 1354.8305
+  type: 'test'
+  ...
+# Subtest: collisions and busy editors preserve files and permit retry or choosing another suffix
+ok 11 - collisions and busy editors preserve files and permit retry or choosing another suffix
+  ---
+  duration_ms: 1622.9081
+  type: 'test'
+  ...
+# Subtest: distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+ok 12 - distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+  ---
+  duration_ms: 604.4453
+  type: 'test'
+  ...
+# Subtest: a locked original rolls back our new link before a subsequent save changes the source
+ok 13 - a locked original rolls back our new link before a subsequent save changes the source
+  ---
+  duration_ms: 1498.9352
+  type: 'test'
+  ...
+# Subtest: an unremovable partial link blocks projection writes until its recovery journal can finish
+ok 14 - an unremovable partial link blocks projection writes until its recovery journal can finish
+  ---
+  duration_ms: 1778.4642
+  type: 'test'
+  ...
+# Subtest: restart completes a journaled case rename after its old directory entry disappeared
+ok 15 - restart completes a journaled case rename after its old directory entry disappeared
+  ---
+  duration_ms: 1336.2803
+  type: 'test'
+  ...
+# Subtest: external filenames are recovered by identity without becoming naming metadata
+ok 16 - external filenames are recovered by identity without becoming naming metadata
+  ---
+  duration_ms: 963.9553
+  type: 'test'
+  ...
+# Subtest: a failed post-move handle or draft update retries with its persisted previous filenames
+ok 17 - a failed post-move handle or draft update retries with its persisted previous filenames
+  ---
+  duration_ms: 1382.7355
+  type: 'test'
+  ...
+# Subtest: project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+ok 18 - project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+  ---
+  duration_ms: 79.4447
+  type: 'test'
+  ...
+# Subtest: failed sowing estimates explain Manual fallback and retry restores the preferred source
+ok 19 - failed sowing estimates explain Manual fallback and retry restores the preferred source
+  ---
+  duration_ms: 4552.9315
+  type: 'test'
+  ...
+# Subtest: explicit Manual dates survive a later successful estimate
+ok 20 - explicit Manual dates survive a later successful estimate
+  ---
+  duration_ms: 1711.1511
+  type: 'test'
+  ...
+# Subtest: planting dates remain available without yield and refresh on add, date edit, and removal
+ok 21 - planting dates remain available without yield and refresh on add, date edit, and removal
+  ---
+  duration_ms: 2675.2399
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 20
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14134.5249

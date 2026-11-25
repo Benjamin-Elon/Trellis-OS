@@ -7,9 +7,10 @@ const { JSDOM } = require('jsdom');
 const openHomes = new Set(); test.afterEach(() => { for (const dom of openHomes) dom.window.close(); openHomes.clear(); }); // NEW: window-local snapshots and DOM must not outlive test fixtures.
 
 test('library roots and reusable launch options stay Parchment while Night mode is enabled', async () => { // NEW
-    const f = fixture(); let menuOptions, exchangeOptions; // NEW
+    const f = fixture(); let menuOptions, exchangeOptions; // CHANGE
     f.window.Trellis.ui.dialogTheme.setNightMode(true); // NEW
     f.window.TrellisInventories = { showMenu(_anchor, options) { menuOptions = options; }, bindExchangeButton(_anchor, getOptions) { exchangeOptions = getOptions(); return { dispose() {} }; } }; // NEW
+    f.window.TrellisGardenHome.attachSplash({ container: f.window.document.getElementById('splash'), isTrellisLicenseWizardComplete: () => true }, f.ui); // NEW: Exchange now acquires its fixed palette from the splash.
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
     const state = f.ui.__trellisGardenHome; // NEW
     assert.equal(state.projectsRoot.dataset.trellisSurfaceTheme, 'parchment'); assert.equal(f.ui.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
@@ -49,7 +50,7 @@ test('confirmed removals retain red accessible labels and restricted controls in
     assert.deepEqual([...row.querySelectorAll('button')].map(control => control.textContent), ['Request access', 'Remove from library']); assert.equal(row.querySelector('.trellis-project-menu'), null); // NEW
     assert.equal(state.projectsRoot.querySelectorAll('[data-access-loss]').length, 1); assert.doesNotMatch(state.communitiesRows.textContent, /900/); assert.match(state.projectSectionCounts.communities.textContent, /1 access removed/); // NEW
     const before = row; state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), before); assert.equal(indicator.textContent, 'Access removed'); // NEW
-    state.searchControl.value = 'unmatched'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); // NEW
+    state.searchControl.value = 'unmatched'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); assert.equal(state.searchControl.value, ''); // CHANGE // NEW
     state.searchControl.value = 'Cached'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); // NEW
 }); // NEW
 
@@ -92,11 +93,11 @@ test('red communities retain revoked gardens and remove all management controls,
     f.window.trellisGardenLibrary.list = async () => ({ gardens: [], accessRemovedDiagramIds: ['g'], accessNotices: [removedNotice()] }); f.window.trellisGardenCommunities.list = async () => ({ communities: [], accessNotices: [group, removedNotice()] }); state.projectLoadHeaders.communities.reload.click(); await tick(); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); assert.ok(state.projectsRoot.querySelector('[data-project-focus="g:open"]')); // CHANGE: an older loss response cannot erase a verified restoration.
 }); // NEW
 
-test('red cached entries remain red while offline, and selected distance filters apply normally', async () => { // NEW
+test('red cached entries remain visible offline without a distance filter', async () => { // NEW
     const seed = await persistedLibraryFixture(), saved = JSON.parse(seed.raw); saved.accessNotices = [removedNotice({ canRequest: false })]; const f = fixture(); f.setSession(seed.session); f.window.localStorage.setItem(snapshotKey('alice'), JSON.stringify(saved)); // NEW
     f.window.trellisGardenLibrary.list = () => new Promise(() => {}); f.window.trellisGardenCommunities = { list: () => new Promise(() => {}), listRequests: () => new Promise(() => {}) }; // NEW
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); assert.equal(state.projectsRoot.querySelector('[data-project-refresh-state="access-removed"]').textContent, 'Access removed'); // CHANGE
-    await tick(); state.referenceCity = { cityId: 'home' }; state.maxDistanceKm = 5; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.equal(state.projectsRoot.querySelector('[data-access-loss]'), null); // NEW
+    await tick(); state.referenceCity = { cityId: 'home' }; state.maxDistanceKm = 5; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); // CHANGE: geographic grouping never hides a retained entry. // NEW
     state.maxDistanceKm = 20; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.ok(state.projectsRoot.querySelector('[data-access-loss]')); assert.equal(state.projectsRoot.querySelector('[data-access-loss] [data-project-focus="g:open"]'), null); // NEW
 }); // NEW
 /** Seed storage through a successful production publication, then reuse it in a separate renderer. */ // NEW
@@ -264,7 +265,7 @@ for (const count of [0, 1, 10, 11, 50, 51]) test('snapshot of ' + count + ' gard
     f.window.trellisGardenLibrary.listLocal = async () => { local++; return { gardens: [], folder: '/local' }; }; f.window.trellisGardenLibrary.cities = async () => { cities++; return { cities: [] }; }; // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.equal(calls, 1); // CHANGE
     await clock.advance(300000); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); state.setProjectView('trash'); state.setProjectView('active'); assert.equal(calls, 1); f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // CHANGE
-    assert.equal(calls, 2); assert.equal(local, 2); assert.equal(cities, 1); assert.equal(clock.timers.size, 0); // CHANGE
+    assert.equal(calls, 2); assert.equal(local, 2); assert.equal(cities, 0); // CHANGE: sorting reads the signed origin, not a full catalog. assert.equal(clock.timers.size, 0); // CHANGE
 }); // CHANGE
 
 test('sections load independently, suppress repeat clicks, retain failed rows and timestamp, and retry explicitly', async () => { // CHANGE
@@ -272,7 +273,7 @@ test('sections load independently, suppress repeat clicks, retain failed rows an
     f.window.trellisGardenLibrary.list = async () => { calls++; if (fail) throw new Error('Offline'); if (releaseLibrary === null) return new Promise(resolve => { releaseLibrary = resolve; }); return { gardens: [{ diagramId: 'g', name: 'Ready', classification: 'private' }] }; }; // CHANGE
     f.window.trellisGardenCommunities = { onStatus() {}, list: () => new Promise(resolve => { releaseCommunity = resolve; }), listRequests: () => new Promise(resolve => { releaseRequests = resolve; }) }; // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, header = state.projectLoadHeaders.private, row = state.privateRows.querySelector('strong'), timestamp = header.updated.textContent; // CHANGE
-    assert.equal(row.textContent, 'Ready'); assert.equal(header.status.textContent, ''); assert.match(header.updated.getAttribute('aria-label'), /Updated at/); assert.equal(state.projectLoadHeaders.communities.status.textContent, 'Loading…'); state.projectSectionToggles.communities.click(); // CHANGE
+    assert.equal(row.textContent, 'Ready'); assert.equal(header.status.textContent, ''); assert.match(header.updated.getAttribute('aria-label'), /Updated at/); assert.equal(state.projectLoadHeaders.communities.status.textContent, 'Loading…'); state.setProjectView('communities'); // CHANGE
     releaseCommunity({ communities: [] }); await tick(); assert.equal(state.privateRows.querySelector('strong'), row); assert.equal(state.projectLoadHeaders.requests.status.textContent, 'Loading…'); releaseRequests({ requests: [] }); await tick(); // CHANGE
     fail = true; header.reload.click(); await tick(); assert.equal(header.updated.textContent, timestamp); assert.match(header.status.textContent, /Offline/); assert.equal(state.privateRows.querySelector('strong'), row); assert.equal(header.reload.disabled, false); // CHANGE
     fail = false; releaseLibrary = null; header.reload.click(); header.reload.click(); await clock.advance(300000); assert.equal(calls, 3); assert.equal(header.reload.disabled, true); assert.equal(state.projectLoadHeaders.shared.reload.disabled, false); // CHANGE
@@ -350,25 +351,20 @@ test('Trash reload moves a known community garden out of accessible cached rows'
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.match(state.communitiesRows.textContent, /Move to Trash/); trashed = true; state.projectLoadHeaders.trash.reload.click(); await tick(); assert.equal(state.libraryProjects.length, 0); assert.equal(state.trashedProjects.length, 1); assert.doesNotMatch(state.communitiesRows.textContent, /Move to Trash/); // CHANGE
 }); // CHANGE
 
-test('shared counters deduplicate people and radius filters preserve private projects', async () => { // NEW
-    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
-    const people = (keys, online, complete = true) => ({ userCount: keys.length, memberKeys: keys, onlineMemberKeys: online, onlineCount: online.length || (complete ? 0 : null), membershipComplete: true, presenceComplete: complete }); // NEW
-    const gardens = [{ diagramId: 'far', name: 'Far', classification: 'shared', distanceKm: 80, people: people(['alice', 'bob'], ['alice'], false) }, { diagramId: 'near', name: 'Near', classification: 'shared', distanceKm: 25, people: people(['alice', 'carol'], ['alice', 'carol']) }, { diagramId: 'unknown', name: 'Unknown', classification: 'shared', distanceKm: null, people: people(['dave'], []) }, { diagramId: 'private', name: 'Private', classification: 'private' }]; // NEW
-    f.window.trellisGardenLibrary.list = async () => ({ gardens }); f.window.trellisGardenLibrary.getReferenceCity = async () => ({ city: { cityId: 'origin', name: 'Origin', latitude: 0, longitude: 0 } }); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, counts = state.projectSectionCounts.shared; // NEW
-    assert.match(counts.textContent, /3 projects.*at least 2 online \/ 4 users/); assert.deepEqual([...state.sharedRows.querySelectorAll('strong')].map(node => node.textContent), ['Near', 'Far', 'Unknown']); // NEW
-    const radius = state.referenceHost.querySelector('input[type=number]'); radius.value = '25'; radius.dispatchEvent(new f.window.Event('input')); // NEW
-    assert.match(counts.textContent, /1 of 3 projects.*2 online \/ 2 users/); assert.match(state.privateRows.textContent, /Private/); assert.match(state.distanceNotice.textContent, /1 shared garden hidden/); // CHANGE
-    radius.value = '-1'; radius.dispatchEvent(new f.window.Event('input')); assert.equal(state.maxDistanceKm, 25); assert.equal(radius.getAttribute('aria-invalid'), 'true'); // NEW
-    radius.value = '0'; radius.dispatchEvent(new f.window.Event('input')); assert.match(counts.textContent, /0 of 3 projects/); assert.equal(f.window.localStorage.getItem('trellis.gardenProjects.radius.v1.alice'), '0'); // NEW
-    state.projectSectionToggles.shared.click(); assert.match(counts.textContent, /0 of 3 projects/); radius.value = ''; radius.dispatchEvent(new f.window.Event('input')); assert.match(counts.textContent, /3 projects/); assert.equal(state.sharedRows.hidden, true); // CHANGE
-    gardens[0].people = people(['alice', 'bob'], ['alice', 'bob']); reloadProjects(state); await tick(); assert.match(counts.textContent, /3 online \/ 4 users/); assert.equal(state.sharedRows.hidden, true); // NEW
-    f.window.trellisGardenLibrary.list = async () => { throw new Error('Transport unavailable'); }; reloadProjects(state); await tick(); assert.match(counts.textContent, /3 online \/ 4 users/); f.dom.window.close(); // NEW
-}); // NEW
+test('city groups order by distance, retain unknown locations, and deduplicate people across gardens', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // CHANGE
+    const city = (cityId, name, longitude) => ({ cityId, name, latitude: 0, longitude, country: 'Country', region: cityId }); // CHANGE
+    const people = keys => ({ userCount: keys.length, memberKeys: keys, onlineMemberKeys: keys, onlineCount: keys.length, membershipComplete: true, presenceComplete: true }); // CHANGE
+    const gardens = [{ diagramId: 'far', name: 'Far', classification: 'shared', moduleCities: [city('far', 'A far city', 2)], people: people(['alice', 'bob']) }, { diagramId: 'near', name: 'Near', classification: 'shared', moduleCities: [city('near', 'Z near city', 0)], people: people(['alice', 'carol']) }, { diagramId: 'unknown', name: 'Unknown', classification: 'shared' }]; // CHANGE
+    f.window.trellisGardenLibrary.list = async () => ({ gardens }); f.window.trellisGardenLibrary.getReferenceCity = async () => ({ city: city('origin', 'Home', 0) }); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // CHANGE
+    assert.deepEqual([...state.sharedRows.querySelectorAll('.trellis-city-group')].map(node => node.dataset.cityId), ['near', 'far', '']); assert.match(state.sharedRows.textContent, /~0 km/); assert.match(state.sharedRows.textContent, /Location unavailable/); // CHANGE
+    assert.match(state.projectSectionCounts.shared.textContent, /3 projects.*3 online \/.*users/); assert.equal(state.projectsRoot.querySelector('input[type=number]'), null); // CHANGE
+}); // CHANGE // NEW
 
 test('community membership folds remember choices and search overrides them temporarily', async () => { // NEW
     const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
     f.window.trellisGardenCommunities = { onStatus() {}, list: async () => ({ communities: [{ id: 'one', name: 'Community', description: '', gardens: [{ diagramId: 'a', name: 'Joined', joined: true }, { diagramId: 'b', name: 'Orchids', joined: false }] }] }), listRequests: async () => ({ requests: [] }) }; // NEW
+    const list = f.window.trellisGardenCommunities.list; f.window.trellisGardenCommunities.list = async () => { const result = await list(); result.communities[0].gardens.push(...Array.from({ length: 5 }, (_, i) => ({ diagramId: 'extra' + i, name: 'Other ' + i, joined: false }))); return result; }; // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); let state = f.ui.__trellisGardenHome; // NEW
     assert.deepEqual([...state.projectsRoot.querySelectorAll('.trellis-projects-title')].map(node => node.textContent), ['Garden communities', 'Shared garden projects', 'Private garden projects']); // NEW
     const find = key => state.communitiesRows.querySelector('[data-project-details="community:one' + key + '"]'); // NEW
@@ -383,21 +379,18 @@ test('popover outside clicks preserve their target action and Escape restores tr
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, menu = state.sharedRows.querySelector('.trellis-project-menu'), summary = menu.querySelector('summary'); // NEW
     summary.focus(); menu.open = true; state.searchControl.dispatchEvent(new f.window.MouseEvent('click', { bubbles: true })); assert.equal(menu.open, false); // NEW
     menu.open = true; summary.focus(); const event = new f.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); summary.dispatchEvent(event); assert.equal(menu.open, false); assert.equal(event.defaultPrevented, true); assert.equal(f.window.document.activeElement, summary); assert.equal(state.projectsRoot.isConnected, true); // NEW
-    menu.open = true; state.projectSectionToggles.private.click(); assert.equal(menu.open, false); assert.equal(state.privateRows.hidden, true); // NEW
+    menu.open = true; state.setProjectView(state.projectTab === 'private' ? 'shared' : 'private'); assert.equal(menu.open, false); assert.equal(state.projectSections.shared.hidden, true); // CHANGE
     assert.equal(state.accountHost.parentNode.className, 'trellis-projects-top'); assert.match(state.accountHost.textContent, /Alice/); f.dom.window.close(); // NEW
 }); // NEW
 
-test('city picker searches country and territory, selects cities, and preserves focused drafts', async () => { // NEW
-    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); const city = { cityId: 'langley', name: 'Langley', region: 'British Columbia', country: 'Canada', latitude: 49, longitude: -122 }; let selected = null; // NEW
-    f.window.trellisGardenLibrary.cities = async () => ({ cities: [city, { ...city, cityId: 'seattle', name: 'Seattle', region: 'Washington', country: 'United States' }] }); // NEW
-    f.window.trellisGardenLibrary.getReferenceCity = async () => ({ city: selected }); f.window.trellisGardenLibrary.setReferenceCity = async ({ cityId }) => { selected = cityId ? city : null; return { city: selected }; }; // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, picker = state.referenceHost.querySelector('.trellis-city-picker'), search = picker.querySelector('input'); // NEW
-    assert.equal(state.referenceHost.querySelector('input[type=number]').disabled, true); picker.open = true; search.focus(); search.value = 'British Columbia'; search.dispatchEvent(new f.window.Event('input')); // NEW
-    assert.match(picker.textContent, /Canada.*British Columbia.*Langley/); assert.doesNotMatch(picker.querySelector('.trellis-city-tree').textContent, /Seattle/); // NEW
-    reloadProjects(state); await tick(); assert.equal(picker.querySelector('input'), search); assert.equal(search.value, 'British Columbia'); // NEW
-    [...picker.querySelectorAll('button')].find(button => button.textContent === 'Langley').click(); await tick(); assert.equal(selected.cityId, city.cityId); assert.equal(picker.open, false); assert.equal(state.referenceHost.querySelector('input[type=number]').disabled, false); // NEW
-    assert.match(picker.querySelector('summary').textContent, /Langley, British Columbia, Canada/); f.dom.window.close(); // NEW
-}); // NEW
+test('User settings city picker searches geography, preserves drafts on refresh and saves the new origin', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); const city = { cityId: 'langley', name: 'Langley', region: 'British Columbia', country: 'Canada', latitude: 49, longitude: -122 }; let selected = null; // CHANGE
+    f.window.trellisGardenLibrary.cities = async () => ({ cities: [city, { ...city, cityId: 'seattle', name: 'Seattle', region: 'Washington', country: 'United States' }] }); f.window.trellisGardenLibrary.setReferenceCity = async () => ({ city: selected = city }); // CHANGE
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; state.accountHost.querySelector('summary').click(); [...state.accountHost.querySelectorAll('button')].find(node => node.textContent === 'User settings').click(); // CHANGE
+    const picker = state.accountHost.querySelector('.trellis-city-picker'); picker.open = true; await tick(); const search = picker.querySelector('input'); search.value = 'British Columbia'; search.dispatchEvent(new f.window.Event('input')); // CHANGE
+    assert.match(picker.textContent, /Canada.*British Columbia.*Langley/); assert.doesNotMatch(picker.querySelector('.trellis-city-tree').textContent, /Seattle/); await f.emitStatus({ session: state.session }); await tick(); assert.equal(picker.querySelector('input'), search); assert.equal(search.value, 'British Columbia'); // CHANGE
+    [...picker.querySelectorAll('button')].find(node => node.textContent === 'Langley').click(); assert.equal(selected, null); [...state.accountHost.querySelectorAll('button')].find(node => node.textContent === 'Save settings').click(); await tick(); assert.equal(selected.cityId, city.cityId); assert.equal(state.referenceCity.cityId, city.cityId); // CHANGE
+}); // CHANGE // NEW
 
 test('community headings, restricted discovery, and ungrouped migration preserve private gardens and search', async () => { // NEW
     const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
@@ -407,7 +400,7 @@ test('community headings, restricted discovery, and ungrouped migration preserve
     assert.match(root.textContent, /Garden communities/); assert.match(state.sharedRows.textContent, /Old shared garden/); assert.match(state.privateRows.textContent, /My private garden/); assert.doesNotMatch(state.privateRows.textContent, /Joined garden/); // NEW
     const group = state.communitiesRows.querySelector('details[data-project-details="community:community"]'); group.open = true; assert.match(group.textContent, /Rare orchids/); // NEW
     assert.equal([...group.querySelectorAll('button')].filter(b => b.textContent === 'Request access').length, 1); // NEW
-    const search = root.querySelector('input[aria-label="Search garden projects"]'); search.value = 'orchids'; search.dispatchEvent(new f.window.Event('input')); assert.match(state.communitiesRows.textContent, /Neighborhood/); assert.match(state.communitiesRows.textContent, /Hidden garden/); assert.doesNotMatch(state.communitiesRows.textContent, /Joined garden/); // NEW
+    const search = root.querySelector('input[aria-label="Search garden projects"]'); search.value = 'orchids'; search.dispatchEvent(new f.window.Event('input')); assert.match(state.communitiesRows.textContent, /Neighborhood/); assert.match(state.communitiesRows.textContent, /Hidden garden/); assert.match(state.communitiesRows.textContent, /Joined garden/); assert.equal(state.searchField.hidden, true); // CHANGE // NEW
     assert.equal(state.communitiesRows.querySelector('details[data-project-details="community:community"]').open, true); // NEW
 }); // NEW
 
@@ -463,28 +456,84 @@ test('identity switching clears invitation drafts and ignores late preview and r
     const bob = { identityId: 'bob', generation: 2, username: 'Bob' }; f.setSession(bob); await f.emitStatus({ session: bob }); resolvePreview({ label: 'Late private project' }); await tick(); assert.equal(text.value, ''); assert.doesNotMatch(guide.textContent, /Late private project/); // NEW
 }); // NEW
 
-test('Home Grand Exchange mounts the shared availability controller and releases it when closing or reopening', async () => { // NEW
+test('splash Exchange owns one shared controller and releases it when replaced or removed; the library has no Exchange', async () => { // CHANGE
     const f = fixture(), subscriptions = new Set(); f.setSession({ identityId: 'alice', generation: 1, username: 'Alice' }); f.window.TrellisGardenHome.install(f.ui); // NEW
     f.window.trellisIdentity.onStatus = callback => { subscriptions.add(callback); return () => subscriptions.delete(callback); }; // NEW
     f.window.trellisExchange = { status: async () => ({ qualified: false, reason: 'Exchange is not ready.' }) }; // NEW
     f.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
     const permanent = new Set(subscriptions); assert.equal(permanent.size, 1); // NEW: distinguish the window's draft-privacy guardian from disposable entry controls.
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const first = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'); // NEW
+    const splash = { container: f.window.document.getElementById('splash'), isTrellisLicenseWizardComplete: () => true }; f.window.TrellisGardenHome.attachSplash(splash, f.ui); await tick(); const first = splash.container.querySelector('.trellis-exchange-button'); // CHANGE
     first.getClientRects = () => first.isConnected ? [{}] : []; assert.equal(first.disabled, false); assert.equal(first.getAttribute('aria-disabled'), 'true'); first.focus(); assert.match(f.window.document.querySelector('[role="tooltip"]').textContent, /not ready/); // NEW
-    f.ui.hideDialog(); assert.deepEqual(subscriptions, permanent); assert.equal(f.window.document.querySelector('[role="tooltip"]'), null); // CHANGE
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const second = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'); second.getClientRects = () => second.isConnected ? [{}] : []; assert.notEqual(first, second); assert.equal(subscriptions.size, permanent.size + 1); // CHANGE
+    f.window.TrellisGardenHome.attachSplash(splash, f.ui); assert.equal(subscriptions.size, permanent.size + 1); assert.equal(splash.container.querySelectorAll('.trellis-splash-exchange').length, 1); // CHANGE
+    splash.container.remove(); await tick(); assert.deepEqual(subscriptions, permanent); assert.equal(f.window.document.querySelector('[role="tooltip"]'), null); // CHANGE
+    f.window.document.body.append(splash.container); f.window.TrellisGardenHome.attachSplash(splash, f.ui); await tick(); const second = splash.container.querySelector('.trellis-exchange-button'); second.getClientRects = () => second.isConnected ? [{}] : []; assert.equal(subscriptions.size, permanent.size + 1); assert.equal(splash.container.querySelectorAll('.trellis-splash-account-row').length, 1); assert.equal(second.querySelectorAll('svg').length, 1); // CHANGE
     f.window.trellisExchange.status = async () => ({ qualified: true }); f.window.dispatchEvent(new f.window.Event('focus')); await tick(); assert.equal(second.getAttribute('aria-disabled'), 'false'); // NEW
     second.click(); await tick(); assert.equal(f.window.document.querySelectorAll('[role="dialog"]').length, 1); assert.equal(f.window.document.querySelectorAll('#trellis-exchange-button-styles').length, 1); // NEW
-    [...f.window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Close').click(); f.ui.hideDialog(); assert.deepEqual(subscriptions, permanent); // CHANGE
+    [...f.window.document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent === 'Back to splash').click(); assert.equal(f.window.document.activeElement, second); // CHANGE
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); assert.equal(f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-exchange-button'), null); assert.deepEqual(subscriptions, permanent); // CHANGE
 }); // NEW
-function fixture({ sharedButtons = true } = {}) { // CHANGE
+/** Exercise the real splash binding and workspace without requiring service transport. */ // NEW
+async function exchangeSplashFixture() { // NEW
+    const f = fixture(); f.window.trellisExchange = { status: async () => ({ qualified: true }) }; // NEW
+    f.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
+    const splash = { container: f.window.document.getElementById('splash'), isTrellisLicenseWizardComplete: () => true }; // NEW
+    f.window.TrellisGardenHome.attachSplash(splash, f.ui); const anchor = splash.container.querySelector('.trellis-splash-exchange'); anchor.getClientRects = () => anchor.isConnected ? [{}] : []; await tick(); // NEW
+    return { ...f, splash, anchor }; // NEW
+} // NEW
+test('signed-out splash Exchange opens an interactive login prompt with keyboard and outside dismissal', async () => { // NEW
+    const f = await exchangeSplashFixture(), document = f.window.document; // NEW
+    assert.equal(f.anchor.textContent, 'Exchange'); assert.ok(f.anchor.querySelector('svg[aria-hidden=true]')); // NEW
+    f.anchor.click(); f.anchor.click(); await tick(); let prompt = document.querySelector('[role=dialog]'); // NEW
+    assert.equal(document.querySelectorAll('[role=dialog]').length, 1); assert.equal(prompt.getAttribute('aria-label'), 'Log in to use Exchange'); assert.equal(prompt.dataset.trellisSurfaceTheme, 'parchment'); assert.equal(document.activeElement.textContent, 'Log in'); // NEW
+    document.activeElement.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); assert.equal(prompt.isConnected, false); assert.equal(document.activeElement, f.anchor); // NEW
+    f.anchor.click(); await tick(); prompt = document.querySelector('[role=dialog]'); document.body.dispatchEvent(new f.window.Event('pointerdown', { bubbles: true })); assert.equal(prompt.isConnected, false); // NEW
+    f.anchor.click(); await tick(); prompt = document.querySelector('[role=dialog]'); document.activeElement.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); assert.equal(prompt.isConnected, false); assert.equal(document.activeElement, f.anchor); // NEW
+}); // NEW
+test('Exchange login reuses the identity screen, retries failure, waits for licensing, and opens once above the splash', async () => { // NEW
+    const f = await exchangeSplashFixture(), w = f.window; let accepted = false, attempts = 0, wizard; // NEW
+    w.trellisIdentity.list = async () => ({ session: await w.trellisIdentity.getSession(), identities: [{ id: 'alice', username: 'Alice' }] }); // NEW
+    w.trellisIdentity.getStartupState = async () => ({ session: await w.trellisIdentity.getSession(), licenseStatus: accepted ? 'accepted' : 'required' }); // NEW
+    w.trellisIdentity.unlock = async () => { if (++attempts === 1) throw new Error('Incorrect password'); const session = { identityId: 'alice', username: 'Alice', generation: 1 }; f.setSession(session); await f.emitStatus({ session }); return { session }; }; // NEW
+    w.trellisIdentity.acceptLicense = async () => { accepted = true; }; // NEW
+    w.SplashDialog = function(_ui, options) { wizard = options; this.container = w.document.createElement('div'); }; // NEW
+    w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-identity-gate.js'), 'utf8')); // NEW
+    f.anchor.click(); await tick(); w.document.querySelector('[role=dialog] button').click(); await tick(); const form = w.document.querySelector('.trellis-identity-gate form'); // NEW
+    form.querySelector('[type=password]').value = 'wrong'; form.requestSubmit(); await tick(); assert.match(w.document.body.textContent, /Incorrect password/); assert.equal(w.document.querySelector('.trellis-exchange-workspace'), null); // NEW
+    form.querySelector('[type=password]').value = 'correct'; form.requestSubmit(); await tick(); assert.ok(wizard); assert.equal(w.document.querySelector('.trellis-exchange-workspace'), null); // NEW
+    await wizard.onComplete({ accepted: true }); await tick(); await new Promise(resolve => setTimeout(resolve, 10)); await tick(); // NEW
+    assert.equal(w.document.querySelectorAll('.trellis-exchange-workspace').length, 1); assert.ok(f.splash.container.isConnected); assert.equal(w.document.querySelector('.trellis-splash-login-status').textContent, 'Logged in as Alice'); assert.equal(f.splash.container.querySelector('.trellis-splash-exchange'), f.anchor); // NEW
+    [...w.document.querySelectorAll('.exchange-header button')].find(node => node.textContent === 'Back to splash').click(); assert.equal(w.document.activeElement, f.anchor); assert.equal(w.document.querySelector('.trellis-projects-root'), null); // NEW
+}); // NEW
+test('abandoning the splash during login or an availability read cannot open Exchange later', async () => { // NEW
+    for (const stage of ['login', 'availability']) { // NEW
+        const f = await exchangeSplashFixture(); let finish; // NEW
+        if (stage === 'login') { f.window.TrellisIdentityGate = { enabled: () => true, ensure: () => new Promise(resolve => { finish = resolve; }) }; f.anchor.click(); await tick(); f.window.document.querySelector('[role=dialog] button').click(); await tick(); } // NEW
+        else { f.setSession({ identityId: 'alice', generation: 1 }); f.window.trellisExchange.status = () => new Promise(resolve => { finish = resolve; }); f.anchor.click(); await tick(); } // NEW
+        f.splash.container.remove(); await tick(); f.setSession({ identityId: 'alice', generation: 1 }); finish({ qualified: true }); await tick(); await new Promise(resolve => setTimeout(resolve, 10)); // NEW
+        assert.equal(f.window.document.querySelector('.trellis-exchange-workspace'), null); assert.equal(f.window.document.querySelector('[role=dialog]'), null); // NEW
+    } // NEW
+}); // NEW
+test('splash unread badge and identity updates preserve the compact label and icon', async () => { // NEW
+    const f = await exchangeSplashFixture(), session = { identityId: 'alice', generation: 1, username: 'Alice' }, icon = f.anchor.querySelector('svg'); f.setSession(session); // NEW
+    f.window.trellisExchange.status = async () => ({ qualified: true, identityId: 'alice', online: false, workflows: { activity: true } }); f.window.trellisExchange.inbox = async () => ({ unread: 3, complete: false }); // NEW
+    await f.emitStatus({ session }); await tick(); assert.equal(f.anchor.textContent, 'Exchange (3+)'); assert.match(f.anchor.getAttribute('aria-label'), /3.*incomplete/); assert.equal(f.anchor.querySelector('svg'), icon); assert.equal(f.anchor.getAttribute('aria-disabled'), 'false'); // NEW
+    f.setSession(null); await f.emitStatus({ session: null }); await tick(); assert.equal(f.anchor.textContent, 'Exchange'); assert.equal(f.anchor.querySelector('svg'), icon); assert.equal(f.window.document.querySelector('.trellis-splash-login-status').textContent, 'Not logged in'); // NEW
+}); // NEW
+test('a splash constructed before the inventories plugin binds once when that plugin becomes ready', async () => { // NEW
+    const f = fixture(), splash = { container: f.window.document.getElementById('splash'), isTrellisLicenseWizardComplete: () => true }; splash.container.remove(); // NEW
+    f.window.TrellisGardenHome.attachSplash(splash, f.ui); const anchor = splash.container.querySelector('.trellis-splash-exchange'); assert.equal(anchor.disabled, true); // NEW
+    f.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); f.window.document.body.append(splash.container); await tick(); // NEW
+    assert.equal(anchor.disabled, false); f.window.TrellisGardenHome.attachSplash(splash, f.ui); assert.equal(splash.container.querySelectorAll('.trellis-splash-exchange').length, 1); // NEW
+}); // NEW
+function fixture({ sharedButtons = true, rowControls = false } = {}) { // CHANGE
     const dom = new JSDOM('<body><div id="splash" class="trellis-splash-root"><div class="trellis-splash-center"><div class="trellis-license-contact-panel">License</div></div><div class="trellis-splash-actions"><button>Create New Garden</button><button>Open Existing Garden</button><button>Explore and Support Trellis</button></div></div></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); // CHANGE: match the base splash labels before desktop integration attaches.
     openHomes.add(dom); const window = dom.window, calls = [], actions = new Map(); // CHANGE
-    let current = null, session = null, statusListener; // CHANGE: exercise actual background session invalidation.
-    window.trellisIdentity = { list: async () => ({ identities: [], session }), getSession: async () => session, onStatus(listener) { statusListener = listener; }, onLocked() {} }; // CHANGE
-    window.trellisGardenLibrary = { list: async () => ({ gardens: [] }), listLocal: async () => ({ gardens: [], folder: '/local' }), cities: async () => ({ cities: [] }), getReferenceCity: async () => ({ city: null }) }; // CHANGE
+    let current = null, session = null; const statusListeners = new Set(); // CHANGE: exercise multiple real consumers of identity status.
+    window.trellisIdentity = { list: async () => ({ identities: [], session }), getSession: async () => session, onStatus(listener) { statusListeners.add(listener); return () => statusListeners.delete(listener); }, onLocked() {} }; // CHANGE
+    window.trellisGardenLibrary = { list: async () => ({ gardens: [] }), listLocal: async () => ({ gardens: [], folder: '/local' }), cities: async () => ({ cities: [{ cityId: 'test-home', name: 'Test home', country: 'Test country', region: 'Test region', latitude: 0, longitude: 0 }] }), getReferenceCity: async () => ({ city: null }) }; // CHANGE
     window.mxResources = { get: key => key };
     window.mxUtils = { parseXml: text => new window.DOMParser().parseFromString(text, 'text/xml') };
+    window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-project-location.js'), 'utf8')); // NEW: community creation uses the current shared home-location validator.
     window.LocalFile = class { constructor(ui, data, name) { this.data = data; this.name = name; } setModified(value) { this.modified = value; } };
     const ui = { pickFile() { calls.push('local-picker'); }, actions: { get: id => actions.get(id), addAction(id, funct) { const action = { funct }; actions.set(id, action); return action; } }, menus: { get: () => null }, getCurrentFile: () => current, showSplash() {}, hideDialog() { calls.push('hide'); }, fileLoaded(file) { calls.push(['loaded', file]); current = file; }, confirm(_text, cancel, ok) { ok(); }, readGraphFile(success, error, filename) { error(new Error('Missing ' + filename)); }, handleError() {} };
     const splash = dom.window.document.getElementById('splash'); // NEW
@@ -504,8 +553,9 @@ function fixture({ sharedButtons = true } = {}) { // CHANGE
     }; // CHANGE
     if (sharedButtons) { window.Draw = { loadPlugin() {} }; window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); } // CHANGE: use production style tokens rather than a test imitation.
     actions.set('new', { funct: () => calls.push('new') }); // NEW
-    window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8'));
-    return { dom, window, ui, calls, setCurrent: value => { current = value; }, setSession: value => { session = value; }, emitStatus: value => statusListener(value) }; // CHANGE
+    const homeSource = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8'); // CHANGE
+    window.eval(rowControls ? homeSource.replace('root.TrellisGardenHome = {', 'root.TrellisGardenHome = { projectRow,') : homeSource); // CHANGE: isolate production row controls from unrelated library navigation.
+    return { dom, window, ui, calls, setCurrent: value => { current = value; }, setSession: value => { session = value; }, emitStatus: value => Promise.all([...statusListeners].map(listener => listener(value))) }; // CHANGE
 }
 /** Observe navigation ordering while retaining the real Home installation and file save contract. */ // NEW
 function homeFixture(modified = false) { // NEW
@@ -702,7 +752,7 @@ test('busy saves, renames, retirement, loading, and dialogs reject desktop opens
 
 test('New reuses Garden Projects from Trash and focuses visible garden creation without discarding', async () => { // NEW
     const f = fixture(), file = { isModified: () => true }; f.setCurrent(file); f.setSession({ identityId: 'alice', username: 'Alice' }); let prompts = 0; f.ui.confirm = () => prompts++; // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, root = state.projectsRoot; state.projectSectionToggles.private.click(); state.setProjectView('trash'); // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, root = state.projectsRoot; state.setProjectView(state.projectTab === 'private' ? 'shared' : 'private'); state.setProjectView('trash'); // NEW
     await f.ui.actions.get('new').funct(); await tick(); const create = state.creationButtons.find(control => control.dataset.quickstartProjectKind === 'private'); // NEW
     assert.equal(state.projectsRoot, root); assert.equal(state.view, 'active'); assert.equal(f.window.document.activeElement, create); assert.equal(create.hidden, false); assert.equal(prompts, 0); assert.equal(f.ui.getCurrentFile(), file); // NEW
 }); // NEW
@@ -751,7 +801,7 @@ test('Browse opening failures show an error dialog and restore focus without rep
         assert.equal(notification.error.message, failure?.message || (typeof failure === 'string' ? failure : 'The file could not be opened. Try again or choose another file.')); // NEW
         assert.equal(f.ui.getCurrentFile(), previous); assert.equal(state.projectsRoot, library); assert.equal(library.isConnected, true); // NEW
         notification.onClose(); await new Promise(resolve => f.window.setTimeout(resolve, 10)); // NEW
-        assert.equal(f.window.document.activeElement, browse); assert.equal(state.searchControl.value, 'keep this search'); assert.equal(state.projectsBody.scrollTop, 150); // NEW
+        assert.equal(f.window.document.activeElement, browse); assert.equal(state.searchControl.value, ''); // CHANGE: lists of five or fewer never retain hidden filters. assert.equal(state.projectsBody.scrollTop, 150); // NEW
         f.ui.hideDialog(); notification.onClose(); await tick(); assert.equal(library.isConnected, false); // NEW: stale dismissal never reopens a closed library.
     } // NEW
 }); // NEW
@@ -779,7 +829,7 @@ test('creation retains the explicit reminder copy action after identity controls
     find('Create identity').click();
     f.window.document.querySelector('input[aria-label="Username"]').value = 'Alice';
     f.window.document.querySelector('input[aria-label="Password"]').value = 'secret';
-    find('Create identity').click();
+    await chooseHomeCity(f); find('Create identity').click(); // CHANGE
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(find('Copy login reminder'));
     assert.equal(copied.length, 0);
@@ -821,7 +871,7 @@ test('account actions replace their views without duplicating controls, devices,
     assert.equal([...menu.querySelectorAll('button')].filter(node => node.textContent === 'Change password').length, 1); // NEW
     f.find('Manage devices').click(); assert.equal(reads, 2); release([{ id: 'one', name: 'My laptop', kind: 'desktop' }]); await tick(); // NEW
     assert.equal(menu.querySelectorAll('.trellis-account-device').length, 1); assert.equal(f.state.privateRows, rows); // NEW
-    assert.equal(f.state.searchControl.value, 'draft filter'); assert.equal(f.state.projectsBody.scrollTop, 73); assert.equal(f.ui.dialogs.length, 1); // NEW
+    assert.equal(f.state.searchControl.value, ''); // CHANGE assert.equal(f.state.projectsBody.scrollTop, 73); assert.equal(f.ui.dialogs.length, 1); // NEW
 }); // NEW
 
 for (const dismissal of ['escape', 'outside', 'username', 'cancel', 'focus']) test('account password drafts clear on ' + dismissal + ' while dismissal preserves its target', async () => { // NEW
@@ -945,11 +995,12 @@ for (const flow of ['Log in', 'Create identity', 'Connect existing identity']) {
             const keep = f.window.document.querySelector('input[type=checkbox]'), password = f.window.document.querySelector('input[type=password]'); // NEW
             assert.equal(keep.checked, true); assert.equal(keep.getAttribute('aria-label'), 'Keep me logged in on this device'); // NEW
             assert.equal(keep.parentNode.tagName, 'LABEL'); assert.equal(keep.parentNode.textContent, 'Keep me logged in on this device'); // NEW
-            assert.equal(password.closest('form'), keep.closest('form')); assert.equal(password.parentNode.nextElementSibling, keep.parentNode); // NEW
+            assert.equal(password.closest('form'), keep.closest('form')); assert.equal(keep.parentNode.previousElementSibling, flow === 'Create identity' ? password.parentNode.nextElementSibling : password.parentNode); // NEW
             keep.parentNode.click(); assert.equal(keep.checked, false); // NEW: native label activation toggles the control.
             keep.focus(); assert.equal(f.window.document.activeElement, keep); // NEW: the native checkbox remains keyboard focusable.
             keep.checked = checked; password.value = 'sample-password'; // NEW
             const name = f.window.document.querySelector('input[aria-label=Username]'); if (name) name.value = 'Alice'; // NEW
+            if (flow === 'Create identity') await chooseHomeCity(f); // CHANGE
             const form = keep.closest('form'); // NEW
             form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true })); await f.tick(); // NEW: Enter uses the form's submit event.
             assert.equal(calls.length, 1); assert.equal(calls[0].keepLoggedIn, checked); assert.equal(calls[0].password, 'sample-password'); // NEW
@@ -1000,103 +1051,48 @@ test('a delayed identity-list response cannot erase an opened login form', async
     assert.equal(password.isConnected, true); assert.equal(password.value, 'typed-password'); assert.equal(keep.isConnected, true); assert.equal(keep.checked, false); // NEW
 }); // NEW
 
+/** Select a catalog city through the production country/region picker. */ // CHANGE
+async function chooseHomeCity(f, host = f.window.document) { // CHANGE
+    const picker = host.querySelector('.trellis-city-picker'); picker.open = true; await tick(); // CHANGE
+    const search = picker.querySelector('input'); search.value = 'Test home'; search.dispatchEvent(new f.window.Event('input')); // CHANGE
+    [...picker.querySelectorAll('button')].find(node => node.textContent === 'Test home').click(); // CHANGE
+} // CHANGE
 const tick = () => new Promise(resolve => setImmediate(resolve)); // NEW
 const foldStorageKey = identity => 'trellis.gardenProjects.folds.v1.' + (identity ? 'identity:' + identity : 'signed-out'); // NEW
-test('section symbols fold contents and creation while headings remain visible', async () => { // NEW
-    for (const communities of [false, true]) { // NEW
-        const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
-        if (communities) f.window.trellisGardenCommunities = { onStatus() {}, list: async () => ({ communities: [] }), listRequests: async () => ({ requests: [] }) }; // NEW
-        f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
-        const state = f.ui.__trellisGardenHome, { shared, private: privateToggle } = state.projectSectionToggles; // NEW
-        assert.equal(shared.textContent, '−'); assert.equal(privateToggle.getAttribute('aria-expanded'), 'true'); // NEW
-        assert.equal(shared.getAttribute('aria-label'), 'Collapse Shared garden projects'); // NEW
-        assert.equal(f.window.document.getElementById(shared.getAttribute('aria-controls')), state.sharedRows); // NEW
-        const detail = f.window.document.createElement('details'); detail.open = true; state.privateRows.append(detail); // NEW
-        privateToggle.click(); assert.equal(state.privateRows.hidden, true); assert.equal(state.sharedRows.hidden, false); // NEW
-        assert.equal(privateToggle.textContent, '+'); assert.equal(privateToggle.title, 'Expand Private garden projects'); // NEW
-        assert.equal(privateToggle.getAttribute('aria-expanded'), 'false'); assert.equal(detail.isConnected, true); // NEW
-        state.privateRows.parentNode.querySelector('.trellis-projects-title').click(); assert.equal(state.privateRows.hidden, true); // NEW
-        const privateCreate = state.creationButtons.at(-1); assert.equal(privateCreate.hidden, true); assert.equal(privateCreate.disabled, false); privateToggle.click(); // CHANGE
-        privateCreate.click(); const form = state.creationForm; // NEW
-        assert.equal(form.closest('[hidden]'), null); assert.equal(f.window.document.activeElement.getAttribute('aria-label'), 'Project name'); // NEW
-        privateToggle.click(); assert.equal(form.hidden, true); privateToggle.click(); assert.equal(detail.open, true); assert.equal(state.privateRows.hidden, false); // NEW
-        assert.equal(form.isConnected, true); shared.click(); assert.equal(state.sharedRows.hidden, true); // NEW
-        privateToggle.click(); assert.equal(state.privateRows.hidden, true); assert.equal(form.hidden, true); // CHANGE // NEW
-        f.dom.window.close(); // NEW
-    } // NEW
-}); // NEW
-test('saved section folds survive UI recreation and remain isolated by identity and signed-out use', async () => { // NEW
-    const f = fixture(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
-    let state = f.ui.__trellisGardenHome; state.projectSectionToggles.private.click(); // NEW
-    const changeIdentity = async identity => { const session = identity ? { identityId: identity, username: identity } : null; f.setSession(session); await f.emitStatus({ session }); await tick(); }; // NEW
-    await changeIdentity('alice'); assert.equal(state.privateRows.hidden, false); state.projectSectionToggles.shared.click(); // NEW
-    await changeIdentity('bob'); assert.equal(state.sharedRows.hidden, false); assert.equal(state.privateRows.hidden, false); // NEW
-    state.projectSectionToggles.private.click(); await changeIdentity('alice'); // NEW
-    assert.equal(state.sharedRows.hidden, true); assert.equal(state.privateRows.hidden, false); // NEW
-    await changeIdentity(null); assert.equal(state.sharedRows.hidden, false); assert.equal(state.privateRows.hidden, true); // NEW
-    const restarted = fixture(); restarted.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
-    for (const identity of [null, 'alice', 'bob']) restarted.window.localStorage.setItem(foldStorageKey(identity), f.window.localStorage.getItem(foldStorageKey(identity))); // NEW
-    restarted.window.TrellisGardenHome.showProjects(restarted.ui); await tick(); state = restarted.ui.__trellisGardenHome; // NEW
-    assert.equal(state.sharedRows.hidden, true); assert.equal(state.privateRows.hidden, false); // NEW
-    f.dom.window.close(); restarted.dom.window.close(); // NEW
-}); // NEW
-test('search folds are temporary and survive typing, refreshes and identity changes correctly', async () => { // NEW
-    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // NEW
-    state.projectSectionToggles.shared.click(); state.projectSectionToggles.private.click(); // NEW
-    const saved = f.window.localStorage.getItem(foldStorageKey('alice')); // NEW
-    const search = value => { state.searchControl.value = value; state.searchControl.dispatchEvent(new f.window.Event('input')); }; // NEW
-    search('a'); assert.equal(state.sharedRows.hidden, false); assert.equal(state.privateRows.hidden, false); // NEW
-    state.projectSectionToggles.shared.click(); search('ap'); // NEW
-    assert.equal(state.sharedRows.hidden, true); assert.equal(state.privateRows.hidden, false); // NEW
-    reloadProjects(state); await tick(); // NEW
-    assert.equal(state.sharedRows.hidden, true); assert.equal(f.window.localStorage.getItem(foldStorageKey('alice')), saved); // NEW
-    search(''); assert.equal(state.sharedRows.hidden, true); assert.equal(state.privateRows.hidden, true); // NEW
-    search('a'); state.projectSectionToggles.shared.click(); // NEW
-    const bob = { identityId: 'bob', username: 'Bob' }; f.setSession(bob); await f.emitStatus({ session: bob }); await tick(); // NEW
-    assert.equal(state.sharedRows.hidden, false); assert.equal(state.privateRows.hidden, false); // NEW
-    state.projectSectionToggles.private.click(); search(''); // NEW
-    assert.equal(state.sharedRows.hidden, false); assert.equal(state.privateRows.hidden, false); // NEW
-    assert.equal(f.window.localStorage.getItem(foldStorageKey('bob')), null); f.dom.window.close(); // NEW
-}); // NEW
-test('section folds survive browsing and an explicit creation request reveals its control', async () => { // CHANGE
-    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); let state = f.ui.__trellisGardenHome; // NEW
-    state.projectSectionToggles.private.click(); // NEW
-    for (const label of ['Reload', 'Trash', 'Projects']) { // NEW
-        [...state.projectsRoot.querySelectorAll('button')].find(b => b.textContent === label).click(); await tick(); // NEW
-        assert.equal(state.privateRows.hidden, true); assert.equal(state.sharedRows.hidden, false); // NEW
-        assert.equal(state.privateRows.parentNode.hidden, label === 'Trash'); // NEW
-    } // NEW
-    f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui, { focus: 'create' }); await tick(); state = f.ui.__trellisGardenHome; // NEW
-    assert.equal(state.privateRows.hidden, false); assert.equal(f.window.document.activeElement, state.creationButtons[1]); // CHANGE
-    assert.equal(state.creationButtons[1].hidden, false); f.dom.window.close(); // CHANGE
-}); // NEW
-test('invalid or unavailable fold storage defaults safely and storage failures keep in-memory choices', async () => { // NEW
-    for (const value of ['broken', 'null', 'true', '{"shared":"true","private":1}', '{"shared":true,"private":"bad"}']) { // NEW
-        const f = fixture(); f.window.localStorage.setItem(foldStorageKey(null), value); // NEW
-        f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // NEW
-        assert.equal(state.sharedRows.hidden, value.includes('"shared":true')); assert.equal(state.privateRows.hidden, false); // NEW
-        f.dom.window.close(); // NEW
-    } // NEW
-    const f = fixture(); Object.defineProperty(f.window, 'localStorage', { value: { getItem() { throw new Error('Storage blocked'); }, setItem() { throw new Error('Storage full'); } } }); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); let state = f.ui.__trellisGardenHome; // NEW
-    assert.equal(state.sharedRows.hidden, false); state.projectSectionToggles.shared.click(); // NEW
-    f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); state = f.ui.__trellisGardenHome; // NEW
-    assert.equal(state.sharedRows.hidden, true); state.projectSectionToggles.shared.click(); assert.equal(state.sharedRows.hidden, false); // NEW
-    f.dom.window.close(); // NEW
-}); // NEW
-test('opening and refresh never focus rows in folded sections', async () => { // NEW
-    const f = fixture(); f.window.localStorage.setItem(foldStorageKey(null), JSON.stringify({ shared: true, private: true })); // NEW
-    f.window.trellisGardenLibrary.listLocal = async () => ({ folder: '/local', gardens: [{ path: '/local/a', name: 'Apple', source: 'local', available: true }] }); // NEW
-    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // NEW
-    assert.equal(f.window.document.activeElement, state.projectSectionToggles.shared); // NEW
-    state.projectSectionToggles.private.click(); const open = state.privateRows.querySelector('button'); open.focus(); // NEW
-    state.projectSectionToggles.private.click(); assert.equal(f.window.document.activeElement, state.projectSectionToggles.private); // NEW
-    reloadProjects(state); await tick(); // NEW
-    assert.equal(f.window.document.activeElement, state.projectSectionToggles.private); assert.equal(f.window.document.activeElement.closest('[hidden]'), null); // NEW
-    f.dom.window.close(); // NEW
-}); // NEW
+test('tabs preserve mounted creation drafts, scroll, keyboard navigation and a single selected panel', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // CHANGE
+    state.setProjectView('private'); state.creationButtons.at(-1).click(); const form = state.creationForm, name = form.querySelector('input'); name.value = 'Unsaved garden'; state.projectsBody.scrollTop = 42; // CHANGE
+    state.projectTabs.shared.click(); assert.equal(form.isConnected, true); assert.ok(form.closest('[hidden]')); state.projectTabs.private.click(); // CHANGE
+    assert.equal(state.creationForm, form); assert.equal(name.value, 'Unsaved garden'); assert.equal(state.projectsBody.scrollTop, 42); // CHANGE
+    state.projectTabs.private.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })); // CHANGE
+    assert.equal(state.projectTab, 'trash'); assert.equal(f.window.document.activeElement, state.projectTabs.trash); // CHANGE
+    assert.deepEqual([...state.projectsRoot.querySelectorAll('[role=tab]')].filter(node => node.getAttribute('aria-selected') === 'true').map(node => node.dataset.libraryTab), ['trash']); // CHANGE
+    assert.deepEqual(Object.entries(state.projectSections).filter(([, node]) => !node.hidden).map(([key]) => key), ['trash']); // CHANGE
+}); // CHANGE
+
+test('last garden tab survives reopening, storage failure and identity changes without remembering Trash', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); let state = f.ui.__trellisGardenHome; // CHANGE
+    state.setProjectView('private'); state.setProjectView('trash'); f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); assert.equal(state.projectTab, 'private'); // CHANGE
+    const bob = { identityId: 'bob', username: 'Bob' }; f.setSession(bob); await f.emitStatus({ session: bob }); await tick(); assert.equal(state.projectTab, 'shared'); // CHANGE
+    const alice = { identityId: 'alice', username: 'Alice' }; f.setSession(alice); await f.emitStatus({ session: alice }); await tick(); assert.equal(state.projectTab, 'private'); // CHANGE
+    const restarted = fixture(); restarted.setSession(alice); restarted.window.localStorage.setItem('trellis.gardenProjects.tab.v1.alice', 'private'); restarted.window.TrellisGardenHome.showProjects(restarted.ui); await tick(); assert.equal(restarted.ui.__trellisGardenHome.projectTab, 'private'); // CHANGE
+    Object.defineProperty(f.window, 'localStorage', { value: { getItem() { throw Error('blocked'); }, setItem() { throw Error('full'); } } }); state.setProjectView('shared'); f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); assert.equal(state.projectTab, 'shared'); // CHANGE
+}); // CHANGE
+
+test('search appears above five entries, remembers each tab query and clears filters when the list shrinks', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); let gardens = Array.from({ length: 12 }, (_, i) => ({ diagramId: 'g' + i, name: (i % 2 ? 'Apple ' : 'Pear ') + i, classification: i < 6 ? 'private' : 'shared' })); // CHANGE
+    f.window.trellisGardenLibrary.list = async () => ({ gardens }); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; // CHANGE
+    state.setProjectView('private'); assert.equal(state.searchField.hidden, false); state.searchControl.value = 'Apple'; state.searchControl.dispatchEvent(new f.window.Event('input')); assert.equal(state.privateRows.querySelectorAll('.trellis-home-garden').length, 3); // CHANGE
+    state.setProjectView('shared'); assert.equal(state.searchControl.value, ''); state.searchControl.value = 'Pear'; state.searchControl.dispatchEvent(new f.window.Event('input')); state.setProjectView('private'); assert.equal(state.searchControl.value, 'Apple'); // CHANGE
+    gardens = gardens.filter(garden => garden.diagramId !== 'g5'); state.projectLoadHeaders.private.reload.click(); await tick(); assert.equal(state.searchField.hidden, true); assert.equal(state.searchControl.value, ''); assert.equal(state.privateRows.querySelectorAll('.trellis-home-garden').length, 5); // CHANGE
+    state.setProjectView('shared'); assert.equal(state.searchControl.value, 'Pear'); assert.equal(state.searchField.hidden, false); // CHANGE
+}); // CHANGE
+
+test('explicit New reveals Private gardens from Trash without discarding its mounted library', async () => { // CHANGE
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome, panel = state.projectsRoot; // CHANGE
+    state.setProjectView('trash'); f.window.TrellisGardenHome.showProjects(f.ui, { focus: 'create' }); await tick(); assert.equal(state.projectsRoot, panel); assert.equal(state.projectTab, 'private'); assert.equal(f.window.document.activeElement, state.creationButtons.at(-1)); // CHANGE
+}); // CHANGE
+
 test('combined splash action opens the library once and preserves local access, creation gates, focus and origin', async () => { // CHANGE
     for (const signedIn of [false, true]) { // CHANGE
         const f = fixture(); if (signedIn) f.setSession({ identityId: 'alice', username: 'Alice' }); // CHANGE
@@ -1107,7 +1103,7 @@ test('combined splash action opens the library once and preserves local access, 
         launcher.click(); await tick(); // CHANGE
         assert.equal(f.window.document.querySelectorAll('.trellis-projects-root').length, 1); // NEW
         const state = f.ui.__trellisGardenHome; assert.equal(state.focus, 'open'); assert.equal(baseNew, 0); assert.equal(f.calls.filter(call => call === 'hide').length, 1); // CHANGE
-        assert.match(state.privateRows.textContent, /Local garden/); assert.equal(f.window.document.activeElement.textContent, 'Open'); // CHANGE
+        assert.match(state.privateRows.textContent, /Local garden/); assert.equal(f.window.document.activeElement.closest('[hidden]'), null); // CHANGE // CHANGE
         assert.ok(state.creationButtons.every(node => node.disabled === !signedIn)); // CHANGE
         f.ui.__trellisGardenHome.projectsBody.lastElementChild.querySelector('button:last-child').click(); await new Promise(resolve => setTimeout(resolve, 10)); // NEW
         assert.equal(f.window.document.querySelector('.trellis-projects-root'), null); assert.ok(f.window.document.getElementById('splash')); // NEW
@@ -1124,7 +1120,7 @@ test('shared rows, private sources, deduplication, and Unknown seeds render with
     f.window.trellisGardenLibrary.listLocal = async () => ({ folder: '/local', gardens: [{ path: '/private', name: 'Duplicate file', source: 'local', available: true }, { path: '/local/file', name: 'Local file', source: 'local', available: true }, { diagramId: 'private', path: '/copied', name: 'Duplicate project identity', source: 'local', available: true }] }); // NEW
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
     const root = f.window.document.querySelector('.trellis-projects-root'), shared = f.ui.__trellisGardenHome.sharedRows; // NEW
-    assert.deepEqual([...shared.querySelectorAll('h4')], []); // CHANGE // NEW
+    assert.ok(shared.querySelector('.trellis-city-group > h4')); // CHANGE // CHANGE // NEW
     assert.match(shared.textContent, /2 users · 3 seeds/); assert.match(shared.textContent, /Seeds: Unknown/); // NEW
     assert.match(f.ui.__trellisGardenHome.privateRows.textContent, /Local file.*Local file.*Private library.*Downloaded/); // NEW
     assert.equal(root.textContent.includes('Duplicate project identity'), false); assert.equal(root.textContent.includes('Duplicate file'), false); // CHANGE assert.equal(root.querySelector('.trellis-home-list'), null); // NEW
@@ -1138,7 +1134,7 @@ test('availability refresh preserves search input, row focus, expanded details, 
     const details = state.privateRows.querySelector('details'); details.open = true; // NEW
     const open = state.privateRows.querySelector('button'); open.focus(); state.projectsBody.scrollTop = 123; // NEW
     f.ui.__trellisGardenHome.projectLoadHeaders.private.reload.click(); await tick(); assert.equal(f.window.document.activeElement.getAttribute('data-project-focus'), '/local/a:open'); // NEW
-    assert.equal(search.value, 'App'); assert.equal(state.privateRows.querySelector('details').open, true); assert.equal(state.projectsBody.scrollTop, 123); // NEW
+    assert.equal(search.value, ''); // CHANGE assert.equal(state.privateRows.querySelector('details').open, true); assert.equal(state.projectsBody.scrollTop, 123); // NEW
     f.find('Log in').click(); const password = f.window.document.querySelector('input[type=password]'); password.value = 'keep typing'; // NEW
     await f.emitStatus({ session: null }); await tick(); assert.equal(password.isConnected, true); assert.equal(password.value, 'keep typing'); // NEW
 }); // NEW
@@ -1317,14 +1313,14 @@ test('reopening a configured pending starter completes only the library flag', a
 test('community creation waits for its new starter garden to finish setup', async () => { // CHANGE
     const f = fixture(), mechanics = creationMechanics(f), communities = []; // CHANGE
     f.setSession({ identityId: 'alice', username: 'Alice' }); // CHANGE
-    f.window.trellisGardenLibrary.create = async () => ({ path: '/community-garden', entry: { diagramId: 'first-garden' } }); // CHANGE
+    f.window.trellisGardenLibrary.create = async () => ({ path: '/community-garden', entry: { diagramId: 'first-garden', name: 'First garden' } }); // CHANGE: remounting feedback renders the production library entry.
     f.window.trellisGardenCommunities = { onStatus() {}, listRequests: async () => ({ requests: [] }), list: async () => ({ communities: [] }), create: async input => { communities.push(input); return { ok: true }; } }; // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // CHANGE
     const state = f.ui.__trellisGardenHome; // CHANGE
     state.creationButtons.find(node => node.dataset.quickstartProjectKind === 'communities').click(); // CHANGE
     const form = state.actionPanel.querySelector('form'); // CHANGE
     form.querySelector('input[aria-label="Community name"]').value = 'Neighborhood'; // CHANGE
-    form.querySelector('select').value = '__new'; // CHANGE
+    form.querySelector('[aria-label="Garden project"]').value = '__new'; selectCommunityHome(form); // CHANGE
     form.querySelector('input[aria-label="New garden name"]').value = 'First garden'; // CHANGE
     form.querySelector('button[type=submit]').click(); await tick(); // CHANGE
     assert.equal(mechanics.forms.length, 1); assert.equal(communities.length, 0); // CHANGE
@@ -1332,6 +1328,88 @@ test('community creation waits for its new starter garden to finish setup', asyn
     assert.deepEqual(communities.map(community => community.diagramId), ['first-garden']); // CHANGE
     assert.equal(mechanics.invited.length, 0); // CHANGE
 }); // CHANGE
+/** Exercise creation through the production form with a controllable native request. */ // NEW
+function selectCommunityHome(form) { // NEW
+    const home = form.querySelector('[aria-label="Home city"]'), option = home.ownerDocument.createElement('option'); // NEW
+    option.value = JSON.stringify({ kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }); option.textContent = 'Test region'; home.append(option); home.value = option.value; // NEW
+} // NEW
+async function communityProgressFixture() { // NEW
+    const f = fixture(); f.setSession({ identityId: 'alice', generation: 1, username: 'Alice' }); // NEW
+    const calls = []; let resolve, reject; // NEW
+    f.window.trellisGardenLibrary.list = async () => ({ gardens: [{ diagramId: 'existing', name: 'Existing garden', available: true, canRename: true }] }); // NEW
+    f.window.trellisGardenCommunities = { listRequests: async () => ({ requests: [] }), list: async () => ({ communities: [] }), create(input) { calls.push(input); return new Promise((yes, no) => { resolve = yes; reject = no; }); } }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // NEW
+    const state = f.ui.__trellisGardenHome; state.creationButtons.find(node => node.dataset.quickstartProjectKind === 'communities').click(); // NEW
+    const panel = state.actionPanel, form = panel.querySelector('form'), submit = form.querySelector('button[type=submit]'); // NEW
+    await tick(); selectCommunityHome(form); // NEW: let catalog loading settle before selecting the required location.
+    form.querySelector('input[aria-label="Community name"]').value = 'Neighborhood'; // NEW
+    return { ...f, state, panel, form, submit, calls, resolve: value => resolve(value), reject: error => reject(error), send: () => form.dispatchEvent(new f.window.Event('submit', { cancelable: true })) }; // NEW
+} // NEW
+
+test('community progress handles keyboard submission, captures values, prevents duplicates and announces success before refresh', async () => { // NEW
+    const f = await communityProgressFixture(), clock = homeClock(f), controls = [...f.form.querySelectorAll('input,select,textarea,button')]; // NEW
+    f.submit.focus(); f.send(); f.send(); // NEW: Enter reaches this same submit event.
+    assert.equal(f.calls.length, 1); assert.ok(controls.every(control => control.disabled)); // NEW
+    assert.equal(f.form.querySelector('[aria-live]').textContent, 'Creating your community…'); // NEW
+    const spinner = f.form.querySelector('.is-loading'); assert.equal(spinner.hidden, false); assert.equal(spinner.getAttribute('aria-hidden'), 'true'); // NEW
+    f.form.querySelector('input').value = 'Changed programmatically'; assert.equal(f.calls[0].name, 'Neighborhood'); // NEW
+    await clock.advance(9999); assert.doesNotMatch(f.form.textContent, /longer than usual/); await clock.advance(1); assert.match(f.form.textContent, /longer than usual/); // NEW
+    f.window.trellisGardenCommunities.list = () => new Promise(() => {}); f.resolve({ status: 'completed' }); await tick(); // NEW
+    assert.equal(f.panel.isConnected, false); assert.equal(f.state.projectsStatus.textContent, 'Community created.'); assert.equal(spinner.hidden, true); // NEW
+    assert.equal([...clock.timers.values()].filter(timer => timer.at >= 11000).length, 0); // NEW
+}); // NEW
+
+test('community timing separates the native response from the refreshed display and ignores observer failures', async () => { // NEW
+    const f = await communityProgressFixture(), timings = []; let release; // NEW
+    f.window.TrellisGardenHomeTiming = sample => { if (sample.phase.startsWith('community-create:')) { timings.push(sample); throw new Error('Timing observer failed'); } }; // NEW
+    f.window.trellisGardenCommunities.list = () => new Promise(resolve => { release = resolve; }); // NEW
+    f.send(); f.resolve({ status: 'completed' }); await tick(); // NEW
+    assert.equal(f.panel.isConnected, false); assert.equal(f.state.projectsStatus.textContent, 'Community created.'); // NEW
+    assert.deepEqual(timings.map(sample => sample.phase), ['community-create:response']); // NEW
+    release({ communities: [] }); await tick(); // NEW
+    assert.deepEqual(timings.map(sample => sample.phase), ['community-create:response', 'community-create:total']); // NEW
+    assert.equal(timings[1].outcome, 'completed'); assert.equal(timings[1].displayed, true); assert.ok(timings[1].milliseconds >= timings[0].milliseconds); // NEW
+}); // NEW
+
+test('community linking wait stops foreground progress without implying another community approval', async () => { // NEW
+    const f = await communityProgressFixture(); f.send(); f.resolve({ status: 'waiting', reason: 'Waiting for the garden coordinator.' }); await tick(); // NEW
+    assert.equal(f.panel.isConnected, false); assert.equal(f.state.projectsStatus.textContent, 'Waiting for your garden’s coordinating device to finish linking it.'); // NEW
+    assert.equal(f.form.querySelector('.is-loading'), null); assert.doesNotMatch(f.state.projectsStatus.textContent, /approval|Community created/); // NEW
+}); // NEW
+
+test('community progress failure restores original disabled states, retains the draft and supports retry', async () => { // NEW
+    const f = await communityProgressFixture(), clock = homeClock(f), description = f.form.querySelector('[aria-label="Community description"]'); description.disabled = true; // NEW
+    f.send(); f.reject(new Error('Storage unavailable')); await tick(); // NEW
+    assert.equal(f.panel.isConnected, true); assert.equal(f.submit.disabled, false); assert.equal(description.disabled, true); // NEW
+    assert.equal([...f.form.querySelectorAll('button')].find(control => control.textContent === 'Cancel').disabled, false); // NEW
+    assert.equal(f.form.querySelector('[aria-live]').textContent, 'Storage unavailable'); assert.equal(f.state.communityDraft.name, 'Neighborhood'); // NEW
+    await clock.advance(10000); assert.doesNotMatch(f.form.textContent, /longer than usual/); // NEW
+    f.send(); assert.equal(f.calls.length, 2); assert.equal(f.form.querySelector('[aria-live]').textContent, 'Creating your community…'); // NEW
+    f.resolve({ status: 'completed' }); await tick(); assert.equal(f.state.communityDraft, null); // NEW
+}); // NEW
+
+for (const change of ['dismissal', 'identity']) for (const failure of [false, true]) test('community progress ignores late ' + (failure ? 'failure' : 'success') + ' after ' + change, async () => { // NEW
+    const f = await communityProgressFixture(), clock = homeClock(f); f.send(); // NEW
+    if (change === 'dismissal') f.ui.hideDialog(true); // NEW
+    else { const session = { identityId: 'bob', generation: 2, username: 'Bob' }; f.setSession(session); await f.emitStatus({ session }); } // NEW
+    await tick(); assert.equal(f.form.querySelector('.is-loading'), null); // NEW
+    if (failure) f.reject(new Error('Obsolete error')); else f.resolve({ status: 'completed' }); await tick(); await clock.advance(10000); // NEW
+    assert.doesNotMatch(f.window.document.body.textContent, /Obsolete error|Community created|longer than usual/); // NEW
+    if (change === 'dismissal') assert.equal(f.state.projectsRoot.isConnected, false); // NEW
+}); // NEW
+
+test('new first garden restores the same progress form after settings and retries without another garden', async () => { // NEW
+    const f = await communityProgressFixture(), mechanics = creationMechanics(f); let gardens = 0; // NEW
+    f.window.LocalFile.prototype.isModified = () => false; // NEW: reopening the retained file uses the production replacement guard.
+    f.window.trellisGardenLibrary.create = async () => { gardens++; return { path: '/first-garden', entry: { diagramId: 'first', name: 'First' } }; }; // NEW
+    f.form.querySelector('[aria-label="Garden project"]').value = '__new'; f.form.querySelector('[aria-label="New garden name"]').value = 'First'; f.send(); await tick(); // NEW
+    assert.equal(f.calls.length, 0); assert.equal(mechanics.forms.length, 1); mechanics.forms[0].garden.configured = true; await mechanics.forms[0].confirm(); await tick(); // NEW
+    assert.equal(f.form.isConnected, true); assert.equal(f.state.actionPanel, f.panel); assert.equal(f.form.querySelector('.is-loading').hidden, false); assert.equal(f.calls[0].diagramId, 'first'); // NEW
+    f.reject(new Error('Community request failed')); await tick(); assert.match(f.form.textContent, /Community request failed/); // NEW
+    f.send(); await tick(); assert.equal(gardens, 1); assert.equal(f.calls.length, 2); f.resolve({ status: 'completed' }); await tick(); // NEW
+    assert.equal(f.state.projectsStatus.textContent, 'Community created.'); // NEW
+}); // NEW
+
 test('creation cancellation does not create, and a failed opening retries without duplicate creation', async () => { // NEW
     const f = await loginFixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); await f.emitStatus({ session: await f.window.trellisIdentity.getSession() }); await tick(); // NEW
     let created = 0; f.window.trellisGardenLibrary.create = async () => { created++; return { path: '/created' }; }; // NEW
@@ -1409,7 +1487,7 @@ test('delete removes the active row, exposes Trash, restores it, and omits the o
     assert.equal(f.ui.__trellisGardenHome.privateRows.querySelector('.trellis-home-garden'), null); // NEW
     [...root.querySelectorAll('button')].find(b => b.textContent === 'Trash').click(); await tick(); // NEW
     assert.equal(f.ui.__trellisGardenHome.trashSection.hidden, false); root.querySelector('[data-project-focus="trash-one:restore"]').click(); await tick(); // NEW
-    [...root.querySelectorAll('button')].find(b => b.textContent === 'Projects').click(); await tick(); assert.match(f.ui.__trellisGardenHome.privateRows.textContent, /Kitchen garden/); // NEW
+    [...root.querySelectorAll('button')].find(b => b.textContent === 'Private gardens').click(); await tick(); assert.match(f.ui.__trellisGardenHome.privateRows.textContent, /Kitchen garden/); // NEW
 }); // NEW
 
 test('leaving requires a selected connected successor and remains visible while acknowledgement is pending', async () => { // NEW
@@ -1452,7 +1530,7 @@ async function removalFixture(overrides = {}, options) { // CHANGE
     f.window.trellisGardenLibrary.list = async () => ({ gardens: [project] }); // CHANGE
     f.window.trellisGardenLibrary.actions = async () => ({ canDelete: true }); // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); // CHANGE
-    return { ...f, project, state: f.ui.__trellisGardenHome }; // CHANGE
+    f.ui.__trellisGardenHome.setProjectView('private'); return { ...f, project, state: f.ui.__trellisGardenHome }; // CHANGE // CHANGE
 } // CHANGE
 
 test('library, identity, creation, and dynamic menu buttons reuse the production semantic contract', async () => { // CHANGE
@@ -1462,9 +1540,9 @@ test('library, identity, creation, and dynamic menu buttons reuse the production
     for (const node of root.querySelectorAll('button')) assert.ok(node.classList.contains('trellis-button'), node.textContent); // CHANGE
     variant('Open', 'open'); variant('Create New Private Garden Project', 'add'); variant('Move to Trash…', 'danger'); variant('Log out', 'close'); variant('Reload', 'neutral'); // CHANGE
     assert.equal(root.querySelector('.trellis-project-menu>summary').getAttribute('data-trellis-button-variant'), 'neutral'); // CHANGE
-    assert.equal(find('Projects').classList.contains('trellis-button-active'), true); find('Trash').click(); await tick(); // CHANGE
-    assert.equal(find('Projects').classList.contains('trellis-button-active'), false); assert.equal(find('Trash').getAttribute('aria-pressed'), 'true'); assert.equal(find('Trash').classList.contains('trellis-button-active'), true); // CHANGE
-    find('Projects').click(); await tick(); find('Create New Private Garden Project').click(); // CHANGE
+    assert.equal(find('Private gardens').classList.contains('trellis-button-active'), true); find('Trash').click(); await tick(); // CHANGE
+    assert.equal(find('Private gardens').classList.contains('trellis-button-active'), false); assert.equal(find('Trash').getAttribute('aria-selected'), 'true'); assert.equal(find('Trash').classList.contains('trellis-button-active'), true); // CHANGE
+    find('Private gardens').click(); await tick(); find('Create New Private Garden Project').click(); // CHANGE
     assert.equal(root.querySelector('button[type=submit]').getAttribute('data-trellis-button-variant'), 'add'); find('Cancel').click(); // CHANGE
     find('Edit my suffix').click(); variant('Save suffix', 'add'); find('Cancel').click(); // CHANGE
     f.state.accountHost.querySelector('summary').click(); find('Change password').click(); // CHANGE
@@ -1491,7 +1569,7 @@ test('modal cancellation preserves the library, traps focus, and resolves refres
     for (const dismissal of ['cancel', 'escape', 'close']) { // CHANGE
         const f = await removalFixture(), root = f.state.projectsRoot; // CHANGE
         const search = f.state.searchControl; search.value = 'Apple'; search.dispatchEvent(new f.window.Event('input')); // CHANGE
-        root.querySelector('details[data-project-details="garden:locations"]').open = true; root.scrollTop = 123; // CHANGE
+        root.querySelector('.trellis-project-menu').open = true; root.scrollTop = 123; // CHANGE
         root.querySelector('.trellis-project-menu').open = true; root.querySelector('[data-project-focus="garden:remove"]').click(); await tick(); // CHANGE
         const prompt = f.state.confirmation, cancel = prompt.controls.lastChild; assert.equal(f.ui.dialogs.length, 2); assert.equal(root.querySelector('.trellis-project-action'), null); assert.equal(root.inert, true); // CHANGE
         assert.equal(f.window.document.activeElement, cancel); assert.equal(prompt.panel.getAttribute('role'), 'alertdialog'); assert.equal(f.window.document.getElementById(prompt.panel.getAttribute('aria-labelledby')), prompt.heading); // CHANGE
@@ -1501,7 +1579,7 @@ test('modal cancellation preserves the library, traps focus, and resolves refres
         reloadProjects(f.ui.__trellisGardenHome); await tick(); assert.equal(f.window.document.activeElement, cancel); // CHANGE
         if (dismissal === 'cancel') cancel.click(); else if (dismissal === 'escape') key('Escape'); else f.ui.dialog.container.querySelector('.geButton').click(); // CHANGE
         await new Promise(resolve => setTimeout(resolve, 5)); assert.equal(f.ui.dialogs.length, 1); assert.equal(f.ui.dialog.container.firstChild, root); assert.equal(root.inert, false); // CHANGE
-        assert.equal(f.window.document.activeElement.getAttribute('data-project-focus'), 'garden:menu'); assert.equal(search.value, 'Apple'); assert.equal(root.scrollTop, 123); assert.equal(root.querySelector('details[data-project-details="garden:locations"]').open, true); // CHANGE
+        assert.equal(f.window.document.activeElement.getAttribute('data-project-focus'), 'garden:menu'); assert.equal(search.value, ''); // CHANGE assert.equal(root.scrollTop, 123); assert.equal(root.querySelector('details[data-project-details="garden:locations"]').open, true); // CHANGE
     } // CHANGE
 }); // CHANGE
 
@@ -1643,7 +1721,7 @@ test('quickstart highlights communities after loading and reuses open dialogs wi
     f.window.TrellisGardenHome.showProjects(f.ui, { highlight: 'community-sharing', diagramId: 'target', communityPath: 'create' });
     const create = original.querySelector('[data-trellis-quickstart="community-sharing"]'); assert.equal(create.textContent, 'Create Garden Community'); create.click();
     const form = f.state.actionPanel.querySelector('form'), name = form.querySelector('input[aria-label="Community name"]'); name.value = 'My unsent community'; name.focus();
-    assert.equal(form.querySelector('select').value, 'target');
+    assert.equal(form.querySelector('[aria-label="Garden project"]').value, 'target'); // CHANGE: the location picker is also a select.
     f.window.TrellisGardenHome.showProjects(f.ui, { highlight: 'community-sharing', diagramId: 'target', communityPath: 'existing' }); await tick();
     assert.equal(f.state.projectsRoot, original); assert.equal(f.state.actionPanel.querySelector('form'), form); assert.equal(name.value, 'My unsent community'); assert.equal(f.window.document.activeElement, name);
     f.ui.hideDialog(); assert.equal(f.state.quickstartHighlight, null);
@@ -1657,12 +1735,13 @@ test('both community paths preselect the requested project and record only succe
         if (route === 'create') f.state.creationButtons.find(node => node.dataset.quickstartProjectKind === 'communities').click();
         else { const group = f.state.communitiesRows.querySelector('details'); group.open = true; group.querySelector('[data-quickstart-community-add]').click(); }
         const form = f.state.actionPanel.querySelector('form');
-        assert.equal(form.querySelector('select').value, 'target');
+        assert.equal(form.querySelector('[aria-label="Garden project"]').value, 'target'); // CHANGE
         assert.equal(form.dataset.quickstartForm, route === 'create' ? 'community-create' : 'community-admit'); // NEW
         assert.equal(form.querySelector('[data-trellis-quickstart="community-gardenDescription"]').getAttribute('aria-label'), 'Garden description'); // NEW
         assert.equal(form.querySelector('[data-trellis-quickstart="community-submit"]').type, 'submit'); // NEW
         const name = form.querySelector('input[aria-label="Community name"]'); if (name) name.value = 'Shared neighborhood';
-        form.requestSubmit(); await tick(); assert.match(form.textContent, /Try again/); assert.equal(f.records.length, 0);
+        if (route === 'create') { await tick(); selectCommunityHome(form); } // NEW: submit valid details through the current native form.
+        form.requestSubmit(); await tick(); assert.match(form.textContent, /Try again/); assert.equal(f.records.length, 0); // CHANGE
         fail = false; form.requestSubmit(); await tick(); assert.equal(sent.diagramId, 'target'); assert.equal(f.records.length, 1); assert.equal(f.records[0].kind, 'community');
     }
 });
@@ -1680,7 +1759,7 @@ test('switching community paths during a descriptor read retains its completion 
     f.window.TrellisGardenHome.showProjects(f.ui, { highlight: 'community-sharing', diagramId: 'late', communityPath: 'create' });
     assert.equal(f.state.quickstartHighlight, request);
     f.state.creationButtons.find(node => node.dataset.quickstartProjectKind === 'communities').click();
-    const form = f.state.actionPanel.querySelector('form'), select = form.querySelector('select');
+    const form = f.state.actionPanel.querySelector('form'), select = form.querySelector('[aria-label="Garden project"]'); // CHANGE
     assert.equal(select.value, 'late'); assert.equal(select.selectedOptions[0].disabled, true); assert.equal(form.querySelector('[type=submit]').disabled, true);
     release({ gardens: [{ diagramId: 'late', name: 'Loaded current garden', available: true, canRename: true, source: 'library' }] }); await tick(); await tick();
     assert.equal(request.loading, false); assert.equal(select.value, 'late'); assert.equal(select.selectedOptions[0].disabled, false); assert.equal(form.querySelector('[type=submit]').disabled, false);
@@ -1697,7 +1776,7 @@ test('directory reviews page safely and redo preserves the form until durable ac
     find(state.actionPanel, 'More changes').click(); await tick(); assert.equal(pages, 2); // CHANGE
     find(state.actionPanel, 'Redo').click(); const form = state.actionPanel.querySelector('form'); // CHANGE
     assert.equal(form.querySelector('[aria-label="Community name"]').value, 'Current name'); // CHANGE
-    form.querySelector('[aria-label="Community name"]').value = 'Reviewed name'; form.requestSubmit(); await tick(); // CHANGE
+    form.querySelector('[aria-label="Community name"]').value = 'Reviewed name'; await tick(); selectCommunityHome(form); form.requestSubmit(); await tick(); // CHANGE
     assert.equal(form.isConnected, true); assert.equal(sent.reviewId, 'review-id'); assert.equal(sent.data.name, 'Reviewed name'); assert.equal(sent.action, 'redo'); // CHANGE
     accepted({ ok: true }); await tick(); assert.equal(form.isConnected, false); // CHANGE
 }); // CHANGE
@@ -1803,4 +1882,63 @@ test('join request groups expose only the fields for the selected invitation typ
         assert.equal(guide.querySelector('[data-trellis-quickstart="join-sender"]').type, 'email'); // NEW
         f.ui.hideDialog(); // NEW
     }
+}); // NEW
+
+test('project Duplicate waits for download and refresh restores availability', async () => { // CHANGE
+    const f = fixture({ rowControls: true }); let copies = 0; // CHANGE
+    const state = { session: { identityId: 'alice', username: 'Alice' }, projectRowNodes: new Map() }, project = { diagramId: 'garden', source: 'library', name: 'Remote garden', available: false, userCount: 1 }; // CHANGE
+    const host = f.window.document.createElement('div'); f.window.document.body.append(host); // CHANGE
+    f.window.trellisGardenLibrary.duplicate = async () => { copies++; return {}; }; // CHANGE
+    host.append(f.window.TrellisGardenHome.projectRow(f.ui, state, project)); // CHANGE
+    const duplicate = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Duplicate'); // CHANGE
+    assert.equal(duplicate().disabled, true); assert.match(duplicate().parentElement.textContent, /Download this project first/); duplicate().click(); assert.equal(copies, 0); // CHANGE
+    project.available = true; host.replaceChildren(f.window.TrellisGardenHome.projectRow(f.ui, state, project)); assert.equal(duplicate().disabled, false); // CHANGE
+}); // CHANGE
+
+/** Community admission exercises the actual starter handoff and existing admission bridge together. */ // NEW
+test('Add garden creates and configures once, retains admission failure, and retries the same garden', async () => { // NEW
+    const f = fixture(); f.setSession({ identityId: 'alice', generation: 1, username: 'Alice' }); const mechanics = creationMechanics(f); let creates = 0, attempts = 0; const admitted = []; // NEW
+    f.window.trellisGardenLibrary.create = async () => { creates++; return { path: '/new-community-garden', entry: { diagramId: 'new-garden', name: 'New garden' } }; }; // NEW
+    f.window.trellisGardenCommunities = { list: async () => ({ communities: [{ id: 'c', name: 'Neighborhood', gardens: [] }] }), listRequests: async () => ({ requests: [] }), addGarden: async input => { attempts++; admitted.push(input); if (attempts === 1) throw Error('Admission unavailable'); return { status: 'pending' }; } }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; state.communitiesRows.querySelector('[data-quickstart-community-add]').click(); // NEW
+    const form = state.actionPanel.querySelector('form'), garden = form.querySelector('select'); assert.equal(garden.options[0].textContent, 'Create a new garden…'); garden.value = '__new'; garden.dispatchEvent(new f.window.Event('change')); // NEW
+    form.querySelector('[aria-label="New garden name"]').value = 'New garden'; form.querySelector('[aria-label="Garden description"]').value = 'A new plot'; form.requestSubmit(); await tick(); assert.equal(creates, 1); assert.equal(attempts, 0); // NEW
+    await mechanics.forms[0].confirm(); await tick(); assert.equal(attempts, 1); assert.equal(state.projectTab, 'communities'); assert.match(state.actionPanel.textContent, /Admission unavailable/); // NEW
+    state.actionPanel.querySelector('form').requestSubmit(); await tick(); assert.equal(creates, 1); assert.equal(attempts, 2); assert.deepEqual(admitted.map(input => input.diagramId), ['new-garden', 'new-garden']); assert.equal(admitted[1].description, 'A new plot'); assert.match(state.projectsStatus.textContent, /waiting for community approval/); // NEW
+}); // NEW
+
+test('canceling new garden admission before replacement creates nothing and preserves its form', async () => { // NEW
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); const file = { isModified: () => true }; f.setCurrent(file); f.ui.confirm = (_text, cancel) => cancel(); let creates = 0, admissions = 0; // NEW
+    f.window.trellisGardenLibrary.create = async () => { creates++; }; f.window.trellisGardenCommunities = { list: async () => ({ communities: [{ id: 'c', name: 'Community', gardens: [] }] }), listRequests: async () => ({ requests: [] }), addGarden: async () => { admissions++; } }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; state.communitiesRows.querySelector('[data-quickstart-community-add]').click(); const form = state.actionPanel.querySelector('form'); form.querySelector('[aria-label="New garden name"]').value = 'Keep this name'; form.requestSubmit(); await tick(); // NEW
+    assert.equal(creates, 0); assert.equal(admissions, 0); assert.equal(form.isConnected, true); assert.equal(form.querySelector('[aria-label="New garden name"]').value, 'Keep this name'); assert.equal(f.ui.getCurrentFile(), file); // NEW
+}); // NEW
+
+test('community home-city groups and pending requests stay distinct from the gardens own cities', async () => { // NEW
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); const city = (cityId, longitude) => ({ cityId, name: 'Same name', region: cityId, country: 'Country', latitude: 0, longitude }); // NEW
+    f.window.trellisGardenLibrary.getReferenceCity = async () => ({ city: city('origin', 0) }); // NEW
+    f.window.trellisGardenCommunities = { list: async () => ({ communities: [{ id: 'far', name: 'A far community', homeCity: city('far-city', 2), gardens: [{ diagramId: 'one', name: 'Near garden', joined: false, moduleCities: [city('near-city', 0)] }], admissions: [{ id: 'admit', name: 'Pending garden' }] }, { id: 'near', name: 'Z near community', homeCity: city('near-city', 0), gardens: [] }] }), listRequests: async () => ({ requests: [{ id: 'owned', communityId: 'far', gardenName: 'Near garden', requesterName: 'Bob', status: 'pending' }, { id: 'other', communityId: 'missing', gardenName: 'Unlisted garden', requesterName: 'Carol', status: 'waiting' }] }) }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.equal(state.projectTab, 'communities'); // NEW
+    assert.deepEqual([...state.communitiesRows.querySelectorAll(':scope > .trellis-city-group')].map(node => node.dataset.cityId), ['near-city', 'far-city']); // NEW
+    const card = state.communitiesRows.querySelector('[data-project-details="community:far"]'); assert.match(card.textContent, /Pending admissions \(1\)/); assert.match(card.textContent, /Access requests \(1\)/); assert.match(card.textContent, /Bob/); assert.doesNotMatch(card.textContent, /Carol/); // NEW
+    assert.equal(card.querySelector('[data-project-details$=":not-joined"] .trellis-city-group').dataset.cityId, 'near-city'); assert.match(state.communityRequestRows.textContent, /Carol/); assert.match(state.projectTabs.communities.textContent, /3 pending/); assert.equal(state.searchField.hidden, true); // NEW
+}); // NEW
+
+test('community search threshold counts gardens and explicit guide routing reveals Communities without reads on selection', async () => { // NEW
+    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); let calls = 0; f.window.trellisGardenCommunities = { list: async () => { calls++; return { communities: [{ id: 'c', name: 'Community', gardens: Array.from({ length: 6 }, (_, i) => ({ diagramId: 'g' + i, name: 'Garden ' + i, joined: false })) }] }; }, listRequests: async () => ({ requests: [] }) }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; assert.equal(state.searchField.hidden, false); state.setProjectView('private'); assert.equal(state.searchField.hidden, true); // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui, { highlight: 'community-sharing', communityPath: 'create' }); await tick(); assert.equal(state.projectTab, 'communities'); assert.equal(state.searchField.hidden, false); assert.equal(calls, 1); // NEW
+}); // NEW
+
+/** A failed geographic lookup or save must leave the real form and its unsaved fields usable. */ // NEW
+test('account creation retains fields while a failed city catalog retries and rejects a missing city', async () => { // NEW
+    const f = fixture(); let reads = 0, creates = 0; f.window.trellisGardenLibrary.cities = async () => { reads++; if (reads === 1) throw Error('Catalog offline'); return { cities: [{ cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country', latitude: 0, longitude: 0 }] }; }; f.window.trellisIdentity.create = async () => { creates++; throw Error('Save unavailable'); }; // NEW
+    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; [...state.panel.querySelectorAll('button')].find(node => node.textContent === 'Create identity').click(); const form = state.panel.querySelector('form'); form.querySelector('[aria-label=Username]').value = 'Keep Alice'; form.querySelector('[type=password]').value = 'Keep secret'; await tick(); // NEW
+    form.requestSubmit(); await tick(); assert.equal(creates, 0); assert.match(state.panel.textContent, /Choose a home city/); assert.match(form.textContent, /Catalog offline/); form.querySelector('.trellis-city-picker').open = true; [...form.querySelectorAll('button')].find(node => node.textContent === 'Retry city catalog').click(); await tick(); await chooseHomeCity(f, form); form.requestSubmit(); await tick(); // NEW
+    assert.equal(creates, 1); assert.equal(form.isConnected, true); assert.equal(form.querySelector('[aria-label=Username]').value, 'Keep Alice'); assert.equal(form.querySelector('[type=password]').value, 'Keep secret'); assert.match(state.panel.textContent, /Save unavailable/); // NEW
+}); // NEW
+
+test('failed home-city settings save preserves the selected city and search draft', async () => { // NEW
+    const f = await accountFixture(); f.window.trellisGardenLibrary.setReferenceCity = async () => { throw Error('City save unavailable'); }; f.find('User settings').click(); await chooseHomeCity(f, f.state.accountHost); const picker = f.state.accountHost.querySelector('.trellis-city-picker'), search = picker.querySelector('input'); // NEW
+    f.find('Save settings').click(); await tick(); assert.equal(picker.isConnected, true); assert.equal(search.value, 'Test home'); assert.match(picker.querySelector('summary').textContent, /Test home/); assert.match(f.account.textContent, /City save unavailable/); assert.equal(f.find('Save settings').disabled, false); // NEW
 }); // NEW

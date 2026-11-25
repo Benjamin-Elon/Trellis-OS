@@ -1,0 +1,112 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: a
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: b
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# (node:25928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: production estimate bridge calculates multiple crops through captured garden and climate SQL views
+ok 1 - production estimate bridge calculates multiple crops through captured garden and climate SQL views
+  ---
+  duration_ms: 2236.4561
+  type: 'test'
+  ...
+# Subtest: project city changes only affect later crop captures across modules and saved graph reload
+ok 2 - project city changes only affect later crop captures across modules and saved graph reload
+  ---
+  duration_ms: 883.9603
+  type: 'test'
+  ...
+# Subtest: community home locations require a city or region without restricting project cities
+ok 3 - community home locations require a city or region without restricting project cities
+  ---
+  duration_ms: 1.2981
+  type: 'test'
+  ...
+# Subtest: community city and region updates survive checkpoint evidence and restart while missing locations are rejected
+ok 4 - community city and region updates survive checkpoint evidence and restart while missing locations are rejected
+  ---
+  duration_ms: 1652.5021
+  type: 'test'
+  ...
+# Subtest: directory reviews page safely and redo preserves the form until durable acceptance
+ok 5 - directory reviews page safely and redo preserves the form until durable acceptance
+  ---
+  duration_ms: 1277.7546
+  type: 'test'
+  ...
+# Subtest: project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+ok 6 - project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+  ---
+  duration_ms: 150.1795
+  type: 'test'
+  ...
+# Subtest: Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+ok 7 - Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+  ---
+  duration_ms: 3103.7165
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10861.727

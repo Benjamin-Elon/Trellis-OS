@@ -20,7 +20,7 @@ test('Home login survives process restart, canceled logout preserves drafts, and
             let output = ''; child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; }); // NEW
             const timeout = setTimeout(() => { child.kill(); reject(new Error('Electron phase timed out: ' + phase + '\n' + output.slice(-8000))); }, 125000); // NEW
             child.once('error', error => { clearTimeout(timeout); reject(error); }); // NEW
-            child.once('exit', code => { clearTimeout(timeout); if (code === 0) resolve(); else reject(new Error('Electron ' + phase + ' failed (' + code + '):\n' + output)); }); // NEW
+            child.once('exit', code => { clearTimeout(timeout); if (code === 0 && require('node:fs').existsSync(path.join(project, '.test-artifacts', 'identity-login', path.basename(profile), phase + '.json'))) resolve(); else reject(new Error('Electron ' + phase + ' failed or exited before completing (' + code + '):\n' + output)); }); // CHANGE: a premature clean exit cannot masquerade as a successful phase.
         }); // NEW
     } // NEW
 }); // NEW

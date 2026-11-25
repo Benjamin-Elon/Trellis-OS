@@ -2068,6 +2068,7 @@ Draw.loadPlugin(function (ui) {
         chart.track.style.gridTemplateColumns = 'repeat(' + rows.length + ',minmax(0,1fr))';
         for (const row of rows) {
             const button = document.createElement('button');
+            button.dataset.trellisButtonException = 'chart'; // CHANGE: preserve the documented chart control geometry.
             button.type = 'button';
             button.dataset.allocationWeek = String(row.weekIndex);
             button.style.cssText = 'position:relative;height:80px;min-width:0;padding:0;border:0;border-left:1px solid #eef0f2;border-bottom:1px solid #9aa0a6;background:transparent;cursor:pointer;';
@@ -2150,6 +2151,7 @@ Draw.loadPlugin(function (ui) {
             }
             if (!item.proposed) {
                 const select = document.createElement('button');
+                select.dataset.trellisButtonException = 'chart'; // CHANGE: preserve the documented chart control geometry.
                 select.type = 'button';
                 select.textContent = item.label;
                 select.title = 'Select this existing planting on the canvas: ' + item.label; // CHANGE
@@ -2227,7 +2229,7 @@ Draw.loadPlugin(function (ui) {
         panel.appendChild(title);
         if (input.onViewChange) { // CHANGE: callers without editing support retain the existing timeline contract.
             const toggleRow = document.createElement('div'); toggleRow.style.cssText = 'display:flex;flex-wrap:wrap;margin:6px 0;'; // CHANGE: keep the joined view selector below the crop title.
-            const toggle = document.createElement('div'); toggle.style.cssText = 'display:inline-flex;align-items:center;gap:0;border:1px solid #c7c7cc;border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE: match the irrigation Build/Analysis selector.
+            const toggle = document.createElement('div'); toggle.className = 'trellis-mode-toggle'; toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Allocation view'); // CHANGE: shared joined selector. // CHANGE: match the irrigation Build/Analysis selector.
             ['occupancy', 'spacing'].forEach(view => { // CHANGE
                 const button = document.createElement('button'); button.type = 'button'; button.textContent = view === 'spacing' ? 'Spacing' : 'Occupancy'; // CHANGE
                 button.dataset.allocationView = view; button.setAttribute('aria-pressed', String((input.view || 'occupancy') === view)); // CHANGE

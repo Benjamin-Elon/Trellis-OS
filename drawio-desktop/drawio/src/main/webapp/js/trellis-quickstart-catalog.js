@@ -325,5 +325,16 @@
     function bindControls(bindings) { // NEW
         for (const [key, value] of Object.entries(bindings)) for (const node of Array.isArray(value) ? value : [value]) if (node?.setAttribute) node.setAttribute('data-quickstart-controls', [...new Set([...(node.getAttribute('data-quickstart-controls') || '').split(' ').filter(Boolean), key])].join(' ')); // NEW
     } // NEW
-    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), workflows, planGroups, journeys, reconcile, bindSurface, bindControls, resolveSurface, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
+    /** Browser categories describe presentation only; section.group continues to govern authority checks. */ // NEW
+    const businessTopics = new Set(['exchange-overview', 'csa-overview', 'activity', 'inventory', 'exchange', 'csa', 'seed-listing', 'csa-publication']); // NEW
+    const browserCategories = Object.freeze([ // NEW
+        ['Garden', 'Set up your garden'], // NEW
+        ['Planning', 'Plan your growing'], // NEW
+        ['Modules', 'Teams, tasks, and organization'], // NEW
+        ['Projects', 'Projects and sharing'], // NEW
+        ['Business', 'Exchange and CSA'], // NEW
+        ['Tools', 'Tools and support'], // NEW
+        ['Management', 'Management'] // NEW
+    ].map(([key, title]) => Object.freeze({ key, title, sections: Object.freeze(Object.values(sections).filter(section => (businessTopics.has(section.key) ? 'Business' : section.group) === key).map(section => section.key)) }))); // NEW
+    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), browserCategories, workflows, planGroups, journeys, reconcile, bindSurface, bindControls, resolveSurface, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

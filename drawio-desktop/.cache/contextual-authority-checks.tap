@@ -1,0 +1,106 @@
+TAP version 13
+# Subtest: every explicit Trellis button construction is styled or declares a documented special control
+ok 1 - every explicit Trellis button construction is styled or declares a documented special control
+  ---
+  duration_ms: 14995.2069
+  type: 'test'
+  ...
+# Subtest: native approved owners keep private shared accounts through peer acceptance, task effects, restart and acknowledged handoff
+ok 2 - native approved owners keep private shared accounts through peer acceptance, task effects, restart and acknowledged handoff # SKIP
+  ---
+  duration_ms: 1.5757
+  type: 'test'
+  ...
+# Subtest: one project-owner account shares stock and annual demand across pages while other scopes remain independent
+ok 3 - one project-owner account shares stock and annual demand across pages while other scopes remain independent
+  ---
+  duration_ms: 4573.807
+  type: 'test'
+  ...
+# Subtest: accepted owner plans reject invalid CSA recurrence and retain private calendar compatibility on restart
+ok 4 - accepted owner plans reject invalid CSA recurrence and retain private calendar compatibility on restart
+  ---
+  duration_ms: 5837.6517
+  type: 'test'
+  ...
+# Subtest: task XML and its single stock deduction commit together and survive restart, retry and reopening
+ok 5 - task XML and its single stock deduction commit together and survive restart, retry and reopening
+  ---
+  duration_ms: 9443.7436
+  type: 'test'
+  ...
+# Subtest: private commands resolve exact retries and reject changed-content IDs and stale drafts
+ok 6 - private commands resolve exact retries and reject changed-content IDs and stale drafts
+  ---
+  duration_ms: 5006.7566
+  type: 'test'
+  ...
+# Subtest: a lost accepted-head reply repairs the private result after restart without a second balance edit
+ok 7 - a lost accepted-head reply repairs the private result after restart without a second balance edit
+  ---
+  duration_ms: 6306.8233
+  type: 'test'
+  ...
+# Subtest: managed graph saves cannot publish a decrypted stock or plan payload
+ok 8 - managed graph saves cannot publish a decrypted stock or plan payload
+  ---
+  duration_ms: 3448.0161
+  type: 'test'
+  ...
+# Subtest: retained private outcomes use an indexed root with bounded current heads and no directory enumeration
+ok 9 - retained private outcomes use an indexed root with bounded current heads and no directory enumeration
+  ---
+  duration_ms: 17217.0958
+  type: 'test'
+  ...
+# Subtest: receiving-only obligations block departure until accepted settlement archives their ledger and fences late effects
+ok 10 - receiving-only obligations block departure until accepted settlement archives their ledger and fences late effects
+  ---
+  duration_ms: 2607.4217
+  type: 'test'
+  ...
+# Subtest: retired sowings use indexed history and restore original accounting after restart without another deduction
+ok 11 - retired sowings use indexed history and restore original accounting after restart without another deduction
+  ---
+  duration_ms: 3874.8303
+  type: 'test'
+  ...
+# Subtest: project departure controls block owned gardens and private balances before consulting transport
+ok 12 - project departure controls block owned gardens and private balances before consulting transport
+  ---
+  duration_ms: 1636.6018
+  type: 'test'
+  ...
+# Subtest: standalone setup binds the single local account and copied workspaces omit balances, owned equipment and history
+ok 13 - standalone setup binds the single local account and copied workspaces omit balances, owned equipment and history
+  ---
+  duration_ms: 41.8687
+  type: 'test'
+  ...
+# Subtest: large retired sowing history keeps active metadata bounded and selects one archived effect by identity
+ok 14 - large retired sowing history keeps active metadata bounded and selects one archived effect by identity
+  ---
+  duration_ms: 42816.2883
+  type: 'test'
+  ...
+# Subtest: shared owner workspaces keep same-name independent crop and equipment references distinct across gardens
+ok 15 - shared owner workspaces keep same-name independent crop and equipment references distinct across gardens
+  ---
+  duration_ms: 1542.0042
+  type: 'test'
+  ...
+# Subtest: administrator cannot relink its account to another owner workspace
+ok 16 - administrator cannot relink its account to another owner workspace
+  ---
+  duration_ms: 3094.6304
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 108266.0506

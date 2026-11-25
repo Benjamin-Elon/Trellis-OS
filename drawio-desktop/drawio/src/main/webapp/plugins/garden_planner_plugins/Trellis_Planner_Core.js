@@ -1075,15 +1075,17 @@
                     ? (crop.useActualHarvest === true ? "actual_harvest" : "manual")
                     : String(crop.harvestWindowSource);
                 crop.harvestWindowSource = source;
+                if (crop.preferredHarvestWindowSource != null && !HARVEST_WINDOW_SOURCES.includes(String(crop.preferredHarvestWindowSource))) crop.preferredHarvestWindowSource = "sowing_window_estimate"; // NEW: persisted preferences use the same source enum.
                 crop.useActualHarvest = source === "actual_harvest";
                 crop.__harvestWindowSourceMissing = missingSource; // CHANGE: allows first estimate response to default legacy/manual rows once.
                 return source;
             }
 
-            function setCropHarvestWindowSource(crop, source) {
+            function setCropHarvestWindowSource(crop, source, effectiveOnly = false) { // CHANGE: automatic fallbacks never replace the selected preference.
                 if (!crop) return "manual";
                 crop.harvestWindowSource = HARVEST_WINDOW_SOURCES.includes(String(source || "")) ? String(source) : "manual";
                 crop.useActualHarvest = crop.harvestWindowSource === "actual_harvest";
+                if (!effectiveOnly) crop.preferredHarvestWindowSource = crop.harvestWindowSource; // NEW
                 crop.__harvestWindowSourceMissing = false;
                 return crop.harvestWindowSource;
             }
@@ -1160,7 +1162,7 @@
                     delete crop.__sync_lastHarvestStart;
                     delete crop.__sync_lastHarvestEnd;
                     delete crop.__sync_lastAvailEnd;
-                    delete crop.__growthStageUnavailable; delete crop.__harvestRequestVersion; // CHANGE: asynchronous state is not persisted.
+                    delete crop.__growthStageUnavailable; delete crop.__harvestRequestVersion; delete crop.__harvestWindowPending; // CHANGE // CHANGE: asynchronous state is not persisted.
                     delete crop.__kgpp_lastAuto;
                     delete crop.__baseKgPerPlant;
                     delete crop.__harvestWindowSourceMissing;
@@ -1950,36 +1952,36 @@
                 return true;
             }
 
-            function resolveCropHarvestWindowSource(crop, hasActualSeries, exactRange) {
-                const source = String(crop && crop.harvestWindowSource || "manual");
+            function resolveCropHarvestWindowSource(crop, hasExistingDates, exactRange) {
+                const source = String(crop && (crop.preferredHarvestWindowSource || crop.harvestWindowSource) || "manual"); // CHANGE
                 const hasEstimate = hasEstimatedHarvestWindow(crop);
 
-                if (source === "actual_harvest" && hasActualSeries && exactRange) {
+                if (source === "actual_harvest" && hasExistingDates && exactRange) {
                     crop.harvestStart = exactRange.start;
                     crop.harvestEnd = exactRange.end;
-                    PlanSchema.setCropHarvestWindowSource(crop, "actual_harvest");
+                    PlanSchema.setCropHarvestWindowSource(crop, "actual_harvest", true); // CHANGE
                     return "actual_harvest";
                 }
 
                 if (source === "sowing_window_estimate" && hasEstimate) {
                     applyEstimatedHarvestWindow(crop);
-                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate");
+                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate", true); // CHANGE
                     return "sowing_window_estimate";
                 }
 
                 if (source === "sowing_window_estimate" && !crop.estimatedHarvestUnavailableReason) {
-                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate");
+                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate", true); // CHANGE
                     return "sowing_window_estimate";
                 } // CHANGE: newly added crops can show a pending sowing window before dates arrive.
 
                 const manualBlankWindow = source === "manual" && !PlanMath.hasYmd(crop.harvestStart) && !PlanMath.hasYmd(crop.harvestEnd);
-                if (!hasActualSeries && hasEstimate && (crop.__harvestWindowSourceMissing || manualBlankWindow)) {
+                if (!crop.preferredHarvestWindowSource && !hasExistingDates && hasEstimate && (crop.__harvestWindowSourceMissing || manualBlankWindow)) { // CHANGE: explicit Manual dates remain selected.
                     applyEstimatedHarvestWindow(crop);
-                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate");
+                    PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate", true); // CHANGE
                     return "sowing_window_estimate";
                 }
 
-                PlanSchema.setCropHarvestWindowSource(crop, "manual");
+                PlanSchema.setCropHarvestWindowSource(crop, "manual", true); // CHANGE
                 return "manual";
             }
 
@@ -2168,8 +2170,8 @@
                         || Array(weekStarts.length).fill(0);
                     crop.__actualHarvestSourceRows = diagramFacts.actualHarvestSourceRowsByCropKey.get(key) || []; // CHANGE
                     const exactRange = diagramFacts.actualHarvestDateRangeByCropKey.get(key);
-                    const hasActualSeries = hasPositiveActualHarvestSeries(crop.__actualHarvestWeeklyKg);
-                    resolveCropHarvestWindowSource(crop, hasActualSeries, exactRange); // CHANGE: choose manual, actual, or sowing-window estimate before downstream math.
+                    const hasExistingDates = !!exactRange; // CHANGE: usable planting dates do not require a positive yield estimate.
+                    resolveCropHarvestWindowSource(crop, hasExistingDates, exactRange); // CHANGE: choose manual, actual, or sowing-window estimate before downstream math.
                 }
 
                 for (const crop of plan.crops) syncCropDatesIfEnabled(plan, crop, beforeHarvestById.get(crop.id));
@@ -2197,6 +2199,7 @@
                         : 0;
                     crop.plantsReq = requiredPlants;
                     crop.seedsReq = requiredSeeds;
+                    const existingRange = diagramFacts.actualHarvestDateRangeByCropKey.get(DiagramPlanReader.getCropKeyFromPlanCrop(crop)); // NEW
                     derivedByCropId.set(String(crop.id), {
                         actualPlants: crop.actualPlants,
                         requiredPlants,
@@ -2208,6 +2211,7 @@
                         estimatedHarvestEnd: crop.estimatedHarvestEnd || "",
                         estimatedHarvestUnavailableReason: crop.estimatedHarvestUnavailableReason || "",
                         actualHarvestWeeklyKg: crop.__actualHarvestWeeklyKg,
+                        existingHarvestStart: existingRange?.start || "", existingHarvestEnd: existingRange?.end || "", // NEW
                         actualHarvestSourceRows: crop.__actualHarvestSourceRows // CHANGE
                     });
                 }

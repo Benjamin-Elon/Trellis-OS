@@ -1,0 +1,98 @@
+TAP version 13
+# Subtest: garden dashboard toolbar exposes share only for eligible selected scopes
+ok 1 - garden dashboard toolbar exposes share only for eligible selected scopes
+  ---
+  duration_ms: 9.1657
+  type: 'test'
+  ...
+# Subtest: garden dashboard hides garden tools outside Garden workspace
+ok 2 - garden dashboard hides garden tools outside Garden workspace
+  ---
+  duration_ms: 24.0528
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: Duplicate tracks creation permission and cannot create an unusable read-only copy
+ok 3 - Duplicate tracks creation permission and cannot create an unusable read-only copy
+  ---
+  duration_ms: 1121.3883
+  type: 'test'
+  ...
+# Subtest: context actions retain disabled explanations and reject stale activation without empty groups
+ok 4 - context actions retain disabled explanations and reject stale activation without empty groups
+  ---
+  duration_ms: 634.2577
+  type: 'test'
+  ...
+# Subtest: project Duplicate waits for download and refresh restores availability
+ok 5 - project Duplicate waits for download and refresh restores availability
+  ---
+  duration_ms: 1486.8831
+  type: 'test'
+  ...
+# (node:24660) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: review acceptance requires a current successful preview and invalidates after edits or model changes
+ok 6 - review acceptance requires a current successful preview and invalidates after edits or model changes
+  ---
+  duration_ms: 29888.8849
+  type: 'test'
+  ...
+# Subtest: conflicting reference previews never enable acceptance
+ok 7 - conflicting reference previews never enable acceptance
+  ---
+  duration_ms: 13505.9285
+  type: 'test'
+  ...
+# Subtest: top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards
+ok 8 - top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards
+  ---
+  duration_ms: 652.8704
+  type: 'test'
+  ...
+# Subtest: Crop change history is isolated by year and garden object even when cell IDs match
+ok 9 - Crop change history is isolated by year and garden object even when cell IDs match
+  ---
+  duration_ms: 7977.2077
+  type: 'test'
+  ...
+# Subtest: frozen planner stays mounted but Save and Close cannot persist its old draft
+ok 10 - frozen planner stays mounted but Save and Close cannot persist its old draft
+  ---
+  duration_ms: 2314.7795
+  type: 'test'
+  ...
+# Subtest: public annual-plan opening uses owner authority independently of canvas read-only status
+ok 11 - public annual-plan opening uses owner authority independently of canvas read-only status
+  ---
+  duration_ms: 1287.8369
+  type: 'test'
+  ...
+# Subtest: denied workspace permits inspection but blocks editing, save, reset, and direct persistence
+ok 12 - denied workspace permits inspection but blocks editing, save, reset, and direct persistence
+  ---
+  duration_ms: 499.7763
+  type: 'test'
+  ...
+# Subtest: access loss retains dirty owner draft and closing requires explicit discard without autosave
+ok 13 - access loss retains dirty owner draft and closing requires explicit discard without autosave
+  ---
+  duration_ms: 912.5245
+  type: 'test'
+  ...
+# Subtest: public opening rejects denied hydration and late account changes without exposing a modal
+ok 14 - public opening rejects denied hydration and late account changes without exposing a modal
+  ---
+  duration_ms: 347.7356
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 56520.8766

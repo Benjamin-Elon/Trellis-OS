@@ -43,7 +43,12 @@ test('Quickstart view reveals grouped fields without modifying plan values or cr
     savePlan(h, 2026, plan => { plan.crops.push(makePlanCrop({ id: 'crop_two', plantId: 2 })); addDemand(plan); }); // NEW
     const session = await h.openModal(2026), card = h.document.querySelector('[data-quickstart-surface="plan"]'), view = card.__trellisQuickstartView; // NEW
     const original = JSON.stringify(session.plan), selected = card.dataset.quickstartCrop; assert.equal(selected, 'crop_1'); // NEW
-    for (const group of ['year-crops', 'growing', 'harvest', 'crop-packages', 'demand-setup', 'demand-values', 'review', 'save']) { view.showFields(group, 'sales', 'demand_1'); await h.settle(); assert.equal(JSON.stringify(session.plan), original); assert.equal(card.dataset.quickstartCrop, selected); } // NEW
+    for (const group of ['year-crops', 'growing', 'harvest', 'crop-packages', 'demand-setup', 'demand-values', 'review', 'save']) { // CHANGE
+        view.showFields(group, 'sales', 'demand_1'); await h.settle(); assert.equal(JSON.stringify(session.plan), original); assert.equal(card.dataset.quickstartCrop, selected); // CHANGE
+        const expected = ['demand-setup', 'demand-values'].includes(group) ? 'sales-planning' : ['review', 'save'].includes(group) ? 'plan-check' : 'crop-plan'; // CHANGE
+        assert.equal(card.querySelector('[data-year-plan-tab][aria-selected="true"]').dataset.yearPlanTab, expected); // CHANGE
+    } // CHANGE
+    view.showFields('demand-values', 'self'); assert.equal(card.querySelector('[data-year-plan-tab][aria-selected="true"]').dataset.yearPlanTab, 'self-sufficiency'); // CHANGE
     assert.equal(findStripDetails(h.document, 'demand').style.display, 'block'); assert.ok(h.document.querySelector('[data-trellis-quickstart="plan-review"]').matches('[data-year-plan-strip="plan-check"]')); // NEW
     h.setControlValue(h.document.querySelector('[data-trellis-quickstart="plan-year"]'), 2027, 'change'); await h.settle(); assert.equal(card.dataset.quickstartYear, '2027'); // NEW
 }); // NEW
@@ -194,6 +199,9 @@ function findStripDetails(document, id) {
 }
 
 function setStripExpanded(document, id, expanded) {
+    const sectionId = ["demand", "csa"].includes(id) ? "sales-planning" : id; // CHANGE: interaction fixtures reveal the workspace before expanding its nested section.
+    if (expanded) document.querySelector(`[data-year-plan-tab="${sectionId}"]`).click(); // CHANGE
+    else if (["crop-plan", "self-sufficiency", "plan-check"].includes(id)) document.querySelector(`[data-year-plan-tab="${id === 'crop-plan' ? 'plan-check' : 'crop-plan'}"]`).click(); // CHANGE: single-section content is hidden by leaving its tab.
     const header = findStripHeader(document, id);
     assert.ok(header);
     if ((header.getAttribute("aria-expanded") === "true") !== expanded) header.click();
@@ -828,7 +836,7 @@ function yearPlannerStyleText(document) {
     return style.textContent.replace(/\s+/g, " ");
 }
 
-test("modal renders ordered strips with the expected defaults and crop tabs", async t => {
+test("modal renders four accessible section tabs with the full summary and existing crop tabs", async t => { // CHANGE
     const harness = createYearPlannerHarness();
     t.after(() => harness.dom.window.close());
     savePlan(harness, 2026);
@@ -843,7 +851,17 @@ test("modal renders ordered strips with the expected defaults and crop tabs", as
     assert.deepEqual(tabLabels, ["Basics", "Packages"]);
     const strips = Array.from(harness.document.querySelectorAll("[data-year-plan-strip]"));
     assert.deepEqual(strips.map(strip => strip.dataset.yearPlanStrip), ["crop-plan", "self-sufficiency", "demand", "csa", "plan-check"]);
-    assert.deepEqual(strips.map(strip => strip.querySelector(".yp-strip-title").textContent), ["Crop Plan", "Self Sufficiency", "Demand", "CSA", "Plan Check"]);
+    assert.deepEqual(strips.map(strip => strip.querySelector(".yp-strip-title").textContent), ["Crop Plan", "Self Sufficiency", "Sales Channels", "CSA", "Plan Check"]); // CHANGE
+    const tabs = Array.from(harness.document.querySelectorAll('[role="tablist"] [role="tab"]')); // CHANGE
+    assert.deepEqual(tabs.map(tab => tab.textContent), ["Crop Plan", "Self Sufficiency", "Sales Planning", "Plan Check"]); // CHANGE
+    assert.deepEqual(tabs.map(tab => tab.getAttribute('aria-selected')), ['true', 'false', 'false', 'false']); // CHANGE
+    for (const tab of tabs) { // CHANGE
+        const panel = harness.document.getElementById(tab.getAttribute('aria-controls')); // CHANGE
+        assert.equal(panel.getAttribute('role'), 'tabpanel'); assert.equal(panel.getAttribute('aria-labelledby'), tab.id); // CHANGE
+        assert.equal(panel.hidden, tab.getAttribute('aria-selected') !== 'true'); // CHANGE
+    } // CHANGE
+    assert.ok(planHero(harness.document).compareDocumentPosition(tabs[0]) & harness.window.Node.DOCUMENT_POSITION_FOLLOWING); // CHANGE
+    assert.equal(planHero(harness.document).closest('[role="tabpanel"]'), null); // CHANGE
     assert.doesNotMatch(harness.document.body.textContent, /Diagnostics/);
 
     const csaStrip = findCsaStrip(harness.document);
@@ -851,9 +869,9 @@ test("modal renders ordered strips with the expected defaults and crop tabs", as
     assert.match(csaStrip.textContent, /Enabled\s*Disabled/); // CHANGE
     assert.equal(csaStrip.getAttribute("aria-expanded"), "false");
     assert.equal(findStripHeader(harness.document, "demand").getAttribute("aria-expanded"), "true");
-    assert.equal(findStripHeader(harness.document, "self-sufficiency").getAttribute("aria-expanded"), "false");
+    assert.equal(findStripHeader(harness.document, "self-sufficiency").getAttribute("aria-expanded"), "true"); // CHANGE
     assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "true");
-    assert.equal(findStripHeader(harness.document, "plan-check").getAttribute("aria-expanded"), "false");
+    assert.equal(findStripHeader(harness.document, "plan-check").getAttribute("aria-expanded"), "true"); // CHANGE
     const styleText = yearPlannerStyleText(harness.document);
     assert.match(styleText, /\.yp-dashboard-grid\{display:grid;grid-template-columns:minmax\(340px,32%\) minmax\(0,1fr\)/);
     assert.match(styleText, /\.yp-strip-header\{box-sizing:border-box;display:flex;[^}]*padding:9px 12px 9px 10px/);
@@ -863,8 +881,95 @@ test("modal renders ordered strips with the expected defaults and crop tabs", as
     const cropPlanToggle = findStripHeader(harness.document, "crop-plan").querySelector(".yp-strip-toggle");
     assert.equal(cropPlanToggle.textContent, "Collapse");
     assert.equal(cropPlanToggle.children.length, 0);
+    for (const id of ['crop-plan', 'self-sufficiency', 'plan-check']) { // CHANGE
+        const header = findStripHeader(harness.document, id); // CHANGE
+        assert.equal(header.getAttribute('role'), null); assert.equal(header.tabIndex, -1); // CHANGE
+        assert.equal(header.querySelector('.yp-strip-toggle').hidden, true); // CHANGE
+        header.click(); assert.equal(findStripDetails(harness.document, id).style.display, 'block'); // CHANGE
+    } // CHANGE
+    assert.match(styleText, /\.yp-section-tabs\{position:sticky;/); // CHANGE: dialog tabs now wrap using the shared style.
+    assert.match(styleText, /scroll-margin-top:var\(--yp-section-tabs-height,62px\)/); // CHANGE: sticky reveal offsets follow the measured tab bar height.
     assert.equal(harness.findButton("Add component"), null);
 });
+
+/** Exercise navigation against mounted production controls so hidden-panel regressions cannot pass through DOM-only visibility checks. */ // CHANGE
+test('section tabs support keyboard navigation without changing the plan or dirty state', async t => { // CHANGE
+    const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); // CHANGE
+    const session = await h.openModal(2026), before = JSON.stringify(session.plan); // CHANGE
+    const tabs = [...h.document.querySelectorAll('[data-year-plan-tab]')]; // CHANGE
+    tabs[0].focus(); // CHANGE
+    for (const [key, index] of [['ArrowLeft', 3], ['ArrowRight', 0], ['End', 3], ['Home', 0], ['ArrowRight', 1], ['ArrowRight', 2]]) { // CHANGE
+        h.document.activeElement.dispatchEvent(new h.window.KeyboardEvent('keydown', { key, bubbles: true })); // CHANGE
+        assert.equal(h.document.activeElement, tabs[index]); // CHANGE
+        assert.equal(tabs[index].getAttribute('aria-selected'), 'true'); // CHANGE
+        assert.deepEqual(tabs.map(tab => tab.tabIndex), tabs.map((_, i) => i === index ? 0 : -1)); // CHANGE
+        assert.equal(h.document.querySelectorAll('[data-year-plan-panel]:not([hidden])').length, 1); // CHANGE
+    } // CHANGE
+    assert.equal(JSON.stringify(session.plan), before); assert.doesNotMatch(planHero(h.document).textContent, /Unsaved/); // CHANGE
+    assert.equal(h.api.PlanRepository.loadDraftForYear(h.moduleCell, 2026), null); // CHANGE
+}); // CHANGE
+
+test('section tab preferences restore independently per garden and year and survive planner reopening', async t => { // CHANGE
+    const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); savePlan(h, 2027); // CHANGE
+    const selected = () => h.document.querySelector('[data-year-plan-tab][aria-selected="true"]').dataset.yearPlanTab; // CHANGE
+    const select = id => h.document.querySelector(`[data-year-plan-tab="${id}"]`).click(); // CHANGE
+    await h.openModal(2026); select('sales-planning'); // CHANGE
+    h.setControlValue(h.document.querySelector('[data-trellis-quickstart="plan-year"]'), 2027, 'change'); await h.settle(); // CHANGE
+    assert.equal(selected(), 'crop-plan'); select('self-sufficiency'); // CHANGE
+    h.setControlValue(h.document.querySelector('[data-trellis-quickstart="plan-year"]'), 2026, 'change'); await h.settle(); // CHANGE
+    assert.equal(selected(), 'sales-planning'); // CHANGE
+    h.api.SessionController.close(); await h.openModal(2027); assert.equal(selected(), 'self-sufficiency'); // CHANGE
+    const other = new h.TestCell('other-garden', { label: 'Other', garden_module: '1' }); h.addCell(h.root, other); // CHANGE
+    h.api.YearPlanModalController.open(other, 2026); await h.settle(); assert.equal(selected(), 'crop-plan'); // CHANGE
+}); // CHANGE
+
+test('switching section tabs preserves unsaved package inputs, crop selection, and the crop editor tab', async t => { // CHANGE
+    const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); // CHANGE
+    const session = await h.openModal(2026); h.findButton('Packages').click(); // CHANGE
+    const price = findYearPlanField(h.document, 'price', { cropId: 'crop_1', packageIndex: '0' }); // CHANGE
+    h.setControlValue(price, '7.25'); await h.settle(110); price.focus(); // CHANGE
+    const before = JSON.stringify(session.plan); // CHANGE
+    for (const id of ['sales-planning', 'self-sufficiency', 'plan-check', 'crop-plan']) { // CHANGE
+        h.document.querySelector(`[data-year-plan-tab="${id}"]`).click(); // CHANGE
+        assert.equal(price.isConnected, true); assert.equal(price.value, '7.25'); // CHANGE
+        assert.equal(JSON.stringify(session.plan), before); // CHANGE
+        assert.equal(h.document.querySelector('[data-quickstart-surface="plan"]').dataset.quickstartCrop, 'crop_1'); // CHANGE
+        assert.ok(h.document.activeElement.closest('[data-year-plan-panel][hidden]') === null); // CHANGE
+    } // CHANGE
+    assert.equal(findYearPlanField(h.document, 'price', { cropId: 'crop_1', packageIndex: '0' }), price); // CHANGE
+    assert.match(planHero(h.document).textContent, /Unsaved/); // CHANGE
+    h.findButton('Save').click(); await h.settle(); // CHANGE
+    assert.equal(h.api.PlanRepository.loadPlanForYear(h.moduleCell, 2026).crops[0].packages[0].price, 7.25); // CHANGE
+}); // CHANGE
+
+test('section navigation restores session scroll positions and closes transient diagnostics', async t => { // CHANGE
+    const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026, plan => addDemand(plan, { qty: 20 })); // CHANGE
+    await h.openModal(2026); const body = h.document.querySelector('.yp-scroll-body'); // CHANGE
+    Object.defineProperty(planHero(h.document), 'offsetHeight', { value: 500 }); // CHANGE: jsdom needs a deterministic summary height for scroll restoration.
+    body.scrollTop = 150; h.document.querySelector('[data-year-plan-tab="sales-planning"]').click(); body.scrollTop = 470; // CHANGE
+    h.document.querySelector('[data-year-plan-tab="crop-plan"]').click(); assert.equal(body.scrollTop, 150); // CHANGE
+    h.document.querySelector('[data-year-plan-tab="sales-planning"]').click(); assert.equal(body.scrollTop, 470); // CHANGE
+    h.document.querySelector('[data-year-plan-tab="crop-plan"]').click(); // CHANGE
+    const dot = h.document.querySelector('.yp-crop-status-dot'); // CHANGE
+    assert.ok(dot); dot.click(); assert.ok(visibleDiagnosticsPopover(h.document)); // CHANGE
+    h.document.querySelector('[data-year-plan-tab="plan-check"]').click(); // CHANGE
+    assert.equal(h.document.querySelector('.yp-diagnostics-popover:not([hidden])'), null); // CHANGE
+}); // CHANGE
+
+test('legacy, invalid, and unavailable local tab preferences safely expose single-section contents', async t => { // CHANGE
+    for (const scenario of ['legacy', 'invalid', 'unavailable']) await t.test(scenario, async t => { // CHANGE
+        const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); // CHANGE
+        if (scenario === 'unavailable') Object.defineProperty(h.window, 'localStorage', { get() { throw new Error('Storage unavailable'); }, configurable: true }); // CHANGE
+        else h.window.localStorage.setItem(h.api.YearPlanCollapsePreferences.storageKey(h.moduleCell, 2026), JSON.stringify({ activeSectionTab: scenario === 'invalid' ? 'removed-tab' : undefined, top: { cropPlanExpanded: false, selfSufficiencyExpanded: false, planCheckExpanded: false } })); // CHANGE
+        const session = await h.openModal(2026), before = JSON.stringify(session.plan); // CHANGE
+        assert.equal(h.document.querySelector('[data-year-plan-tab][aria-selected="true"]').dataset.yearPlanTab, 'crop-plan'); // CHANGE
+        for (const id of ['self-sufficiency', 'plan-check', 'crop-plan']) { // CHANGE
+            h.document.querySelector(`[data-year-plan-tab="${id}"]`).click(); // CHANGE
+            assert.equal(findStripDetails(h.document, id).style.display, 'block'); // CHANGE
+        } // CHANGE
+        assert.equal(JSON.stringify(session.plan), before); // CHANGE
+    }); // CHANGE
+}); // CHANGE
 
 test("Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset", async t => {
     const harness = createYearPlannerHarness({
@@ -887,7 +992,7 @@ test("Crop Plan Basics separates editable controls, derived totals, tooltips, an
     const syncHarvest = Array.from(editor.querySelectorAll("label.yp-row")).find(label => label.textContent.includes("Sync demand to harvest window"));
     assert.match(harvestSource.title, /diagram harvest records/); // CHANGE: one source selector replaces the old paired checkboxes.
     assert.match(harvestSource.title, /feasible sowing dates/);
-    assert.deepEqual(Array.from(harvestSource.options).map(option => option.textContent), ["Manual dates", "Actual harvest", "Sowing window"]);
+    assert.deepEqual(Array.from(harvestSource.options).map(option => option.textContent), ["Manual dates", "Existing planting dates", "Sowing window estimate"]);
     assert.match(syncHarvest.title, /matching demand and CSA dates/);
     const fieldOrder = Array.from(editor.querySelectorAll("label > span")).map(span => span.textContent.trim());
     assert.deepEqual(
@@ -1236,7 +1341,7 @@ test("Unavailable sowing window is disabled and reports the scheduler reason", a
     assert.equal(harvestSource.value, "manual");
     assert.equal(harvestSource.querySelector('option[value="sowing_window_estimate"]').disabled, true);
     assert.equal(session.plan.crops[0].harvestWindowSource, "manual");
-    assert.match(findEditorBox(harness).textContent, /Sowing window unavailable: Module city_id\/city_name not set/);
+    assert.match(findEditorBox(harness).textContent, /Sowing window estimate unavailable: Module city_id\/city_name not set/);
 });
 
 test("Harvest date source selector switches markers without replacing actual harvest bars", async t => {
@@ -1318,6 +1423,7 @@ test("Edit packages and Add package scroll to the package section", async t => {
 
     assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "true");
     assert.ok(findEditorBox(harness).querySelector("[data-year-plan-packages-section]"));
+    assert.equal(findEditorBox(harness).closest('[data-year-plan-panel]').hidden, false); // CHANGE: package repair must switch out of Self Sufficiency.
     assert.ok(scrollSpy.calls.some(call => call.element.matches("[data-year-plan-packages-section]")));
 
     scrollSpy.reset();
@@ -1526,7 +1632,7 @@ test("Self Sufficiency invalid badge shows count, tooltip, and navigates to the 
     badge.click();
     let popover = visibleDiagnosticsPopover(harness.document); // CHANGE
     assert.ok(popover); // CHANGE
-    assert.equal(findStripHeader(harness.document, "self-sufficiency").getAttribute("aria-expanded"), "false"); // CHANGE
+    assert.equal(findStrip(harness.document, "self-sufficiency").closest('[role="tabpanel"]').hidden, true); // CHANGE: previewing diagnostics leaves the destination tab hidden until an item is chosen.
     clickDiagnosticItem(popover, /start on or before end/); // CHANGE
 
     assert.equal(findStripHeader(harness.document, "self-sufficiency").getAttribute("aria-expanded"), "true");
@@ -1594,6 +1700,7 @@ test("crop metric warning badge selects crop, opens editor, and scrolls to Plan 
     const row = findPlanCheckCropRow(harness.document, "crop_2");
     assert.ok(row);
     assert.ok(row.classList.contains("yp-target-highlight")); // CHANGE
+    assert.equal(row.closest('[data-year-plan-panel]').hidden, false); // CHANGE: aggregate shortage links land in the visible Plan Check panel.
     assert.ok(scrollSpy.calls.some(call => call.element === row));
 }); // NEW
 
@@ -1807,7 +1914,7 @@ test("CSA diagnostics popover navigates to global and component fields", async t
     }
 });
 
-test("save failure focuses diagnostics trigger and unavailable actual harvest is disabled", async t => {
+test("save failure focuses visible diagnostics and unavailable actual harvest is disabled", async t => { // CHANGE
     const harness = createYearPlannerHarness();
     t.after(() => harness.dom.window.close());
     const saved = savePlan(harness, 2026, plan => {
@@ -1825,7 +1932,8 @@ test("save failure focuses diagnostics trigger and unavailable actual harvest is
     harness.findButton("Save draft").click();
     assert.match(harness.document.body.textContent, /Draft saved .*validation failed/);
     assert.ok(harness.api.PlanRepository.loadDraftForYear(harness.moduleCell, 2026));
-    assert.ok(harness.document.activeElement.classList.contains("yp-diagnostics-trigger"));
+    assert.ok(harness.document.activeElement.matches('.yp-diagnostics-trigger, .yp-diagnostics-item, .yp-chip[data-clickable="true"]')); // CHANGE
+    assert.equal(harness.document.activeElement.closest('[data-year-plan-panel]').hidden, false); // CHANGE
     assert.equal(saved.crops[0].useActualHarvest, true);
 });
 
@@ -1845,11 +1953,11 @@ test("strip expansion preferences are year scoped and survive template applicati
     setStripExpanded(harness.document, "plan-check", true);
     const assertCustomLayout = () => assert.deepEqual(
         ["csa", "demand", "crop-plan", "plan-check"].map(id => findStripHeader(harness.document, id).getAttribute("aria-expanded")),
-        ["true", "false", "false", "true"]
+        ["true", "false", "true", "true"] // CHANGE: only Sales sections retain outer collapse preferences.
     );
     const assertDefaultLayout = () => assert.deepEqual(
         ["csa", "demand", "crop-plan", "plan-check"].map(id => findStripHeader(harness.document, id).getAttribute("aria-expanded")),
-        ["false", "true", "true", "false"]
+        ["false", "true", "true", "true"] // CHANGE
     );
 
     const yearInput = Array.from(harness.document.querySelectorAll('input[type="number"]')).find(input => input.value === "2026");
@@ -1983,7 +2091,7 @@ test("Year Planner collapse preferences persist by garden and year", async t => 
 
     harness.api.SessionController.close();
     await harness.openModal(2026);
-    assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "false");
+    assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "true"); // CHANGE: legacy single-section collapse state is ignored.
     assert.equal(findStripHeader(harness.document, "csa").getAttribute("aria-expanded"), "true");
     assert.equal(findDemandLine(harness.document).querySelector(".yp-demand-line-details").style.display, "none");
     assert.equal(findStripDetails(harness.document, "demand").querySelectorAll("[data-demand-channel-id]")[1].querySelector(".yp-demand-channel-details").style.display, "none");
@@ -2853,7 +2961,7 @@ test("Add crop tree ignores legacy expansion and preserves other saved preferenc
     await harness.openModal(2026); // CHANGE
     harness.findButton("Add/Remove crops").click(); // CHANGE
     assert.deepEqual(pickerLabels(harness.document), ["Annual crops"]); // CHANGE
-    assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "false"); // CHANGE
+    assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "true"); // CHANGE: old collapse settings cannot hide crop setup.
     assert.equal(findStripHeader(harness.document, "csa").getAttribute("aria-expanded"), "true"); // CHANGE
 
     expandPickerRow(harness.document, "Annual crops"); // CHANGE
@@ -2979,7 +3087,7 @@ test("Add crop tree resets in a fresh window with the same persistent preference
 
     freshWindow.window.localStorage.setItem(key, saved); // CHANGE
     await freshWindow.openModal(2026); // CHANGE
-    assert.equal(findStripHeader(freshWindow.document, "crop-plan").getAttribute("aria-expanded"), "false"); // CHANGE
+    assert.equal(findStripHeader(freshWindow.document, "crop-plan").getAttribute("aria-expanded"), "true"); // CHANGE: only nested Sales sections can collapse.
     freshWindow.findButton("Add/Remove crops").click(); // CHANGE
     assert.deepEqual(pickerLabels(freshWindow.document), ["Annual crops"]); // CHANGE
     harness.findButton("Add/Remove crops").click(); // CHANGE
@@ -3557,6 +3665,7 @@ test("Crop change history is isolated by year and garden object even when cell I
     assert.equal(pickerRows(harness.document).length, 0); // CHANGE
     closeOpenPicker(harness); // CHANGE
     harness.api.SessionController.close(); // CHANGE
+    harness.addCell(harness.root, harness.moduleCell); // CHANGE: simulate restoring the original diagram object in the live model.
     await harness.openModal(2026); // CHANGE
     harness.findButton("Add/Remove crops").click(); // CHANGE
     setPickerSearch(harness, "Added"); // CHANGE
@@ -3857,7 +3966,7 @@ test("adding a crop selects it and syncs Plan Check filter", async t => {
     assert.match(findEditorBox(harness).textContent, /Tomato/);
     const harvestSource = findYearPlanField(harness.document, "harvestWindowSource", { cropId: session.plan.crops[0].id });
     assert.equal(harvestSource.value, "sowing_window_estimate");
-    assert.equal(harvestSource.querySelector('option[value="sowing_window_estimate"]').textContent, "Sowing window"); // CHANGE: new crops immediately use the renamed sowing-window source.
+    assert.equal(harvestSource.querySelector('option[value="sowing_window_estimate"]').textContent, "Sowing window estimate"); // CHANGE: new crops immediately use the renamed sowing-window source.
 });
 
 test("Add crop stores planting method category from defaults and blank defaults use direct sow field", async t => {
@@ -4197,7 +4306,7 @@ test("interactive chart legend controls drawing and hover details without changi
     assert.equal(legend.getAttribute("role"), "group");
     assert.equal(harness.window.getComputedStyle(legend).flexWrap, "wrap");
     setStripExpanded(harness.document, "plan-check", false);
-    assert.equal(findStripDetails(harness.document, "plan-check").style.display, "none");
+    assert.equal(findStrip(harness.document, "plan-check").closest('[role="tabpanel"]').hidden, true); // CHANGE: switching tabs hides the mounted chart without collapsing its contents.
     setStripExpanded(harness.document, "plan-check", true);
     assert.equal(harness.document.querySelector("canvas"), initialCanvas);
     assert.equal(harness.document.querySelector(".yp-chart-legend"), legend);

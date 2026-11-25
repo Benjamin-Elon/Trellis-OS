@@ -8,6 +8,7 @@ const test = require('node:test'); // NEW
 const { JSDOM } = require('jsdom'); // NEW
 const { createYearPlannerHarness, makePlanCrop } = require('./helpers/year-planner-harness.cjs'); // NEW
 const { schedulerSnapshot, panelSnapshots } = require('./helpers/dialog-theme-fixtures.cjs'); // NEW
+const { assertButtonContract } = require('./helpers/button-contract.cjs'); // CHANGE
 const project = path.resolve(__dirname, '..'); // NEW
 const sharedSource = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
 const output = path.join(project, '.test-artifacts/layered-surfaces'); // NEW
@@ -32,6 +33,7 @@ test('surface styles install once per document and support an independent owner 
 
 /** Serialize live form values too: DOM properties are not all reflected in HTML attributes. */ // NEW
 function snapshot(harness, name) { // NEW
+    assertButtonContract(harness.document); // CHANGE: include controls rebuilt by disclosures and pickers.
     for (const input of harness.document.querySelectorAll('input')) { input.setAttribute('value', input.value); input.toggleAttribute('checked', input.checked); } // NEW
     for (const select of harness.document.querySelectorAll('select')) for (const option of select.options) option.toggleAttribute('selected', option.selected); // NEW
     fs.writeFileSync(path.join(output, name + '.html'), harness.dom.serialize()); // NEW
@@ -47,6 +49,7 @@ test('production section hierarchy survives collapse and disabled-state rebuilds
         plan.crops.push(makePlanCrop()); // NEW
         plan.demands.push({ id: 'surface_line', channelId: 'farm_store', cropId: 'crop_1', qty: 12, unit: 'kg', frequency: 'week', everyN: 1, from: '2026-06-01', to: '2026-09-30', notes: '' }); // NEW
         h.api.PlanRepository.savePlanForYear(h.moduleCell, 2026, plan); await h.openModal(); // NEW
+        h.document.querySelector('[data-year-plan-tab="sales-planning"]').click(); // CHANGE: capture the demand workspace introduced by the existing tabbed planner.
         const demandHeader = () => h.document.querySelector('[data-year-plan-strip="demand"] .yp-strip-header'); // NEW
         if (demandHeader().getAttribute('aria-expanded') !== 'true') demandHeader().click(); // NEW
         const channel = () => h.document.querySelector('[data-demand-channel-id="farm_store"]'); // NEW

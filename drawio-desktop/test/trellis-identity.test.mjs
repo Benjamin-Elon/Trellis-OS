@@ -1,3 +1,4 @@
+import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Device-targeted setup, credential changes, branch resolution, and isolation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,14 +9,44 @@ import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'; // 
 import vm from 'node:vm'; // NEW
 import { createIdentityService } from '../src/main/trellis-identity-service.js';
 const p = globalThis.TrellisIdentityProtocol;
+test('startup requires signed identity licensing, not a device profile acknowledgement', async t => { // NEW
+    const f = await fixture(t, 'license'); // NEW
+    assert.deepEqual(await f.service.getStartupState(), { session: null, licenseStatus: 'required', license: null }); // NEW
+    await assert.rejects(f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId }), /license and oath/); // NEW
+    assert.equal((await f.service.list()).identities.length, 0); // NEW
+    const created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense, keepLoggedIn: true }); // NEW
+    assert.equal((await f.service.getStartupState()).licenseStatus, 'accepted'); assert.deepEqual(await f.service.requireReadySession(), created.session); // NEW
+    const restarted = f.restart(); await restarted.initialize(); assert.deepEqual((await restarted.getStartupState()).license, testLicense); // NEW
+    const directory = path.resolve(f.service.metadataRoot(created.session.identityId), 'licenses'); assert.ok(directory.startsWith(path.resolve(f.root) + path.sep)); await fs.rm(directory, { recursive: true }); // NEW: simulate an existing identity created before identity-linked licensing.
+    assert.equal((await f.service.getStartupState()).licenseStatus, 'required'); await assert.rejects(f.service.requireReadySession(), /license/); // NEW
+    await assert.rejects(f.service.acceptLicense({ ...created.session, generation: -1, license: testLicense }), /identity changed/); // NEW
+    await f.service.acceptLicense({ ...created.session, license: testLicense }); assert.deepEqual((await f.service.getStartupState()).license, testLicense); // NEW
+    const [name] = await fs.readdir(directory), filename = path.join(directory, name), record = JSON.parse(await fs.readFile(filename, 'utf8')); record.payload.license.name = 'Forged'; await fs.writeFile(filename, JSON.stringify(record)); // NEW
+    await assert.rejects(f.service.getStartupState(), /signature/); await assert.rejects(f.service.requireReadySession(), /signature/); // NEW
+}); // NEW
+
+test('paired setup carries licensing, and old packages require acceptance after authentication', async t => { // NEW
+    const a = await fixture(t, 'license-owner'), b = await fixture(t, 'license-peer'), c = await fixture(t, 'old-license-peer'); // NEW
+    const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    const connected = await pair(a, b); await b.service.unlock({ identityId: connected.identityId, password: 'first-password' }); assert.deepEqual((await b.service.getStartupState()).license, testLicense); // NEW
+    const directory = path.resolve(a.service.metadataRoot(created.session.identityId), 'licenses'); assert.ok(directory.startsWith(path.resolve(a.root) + path.sep)); await fs.rm(directory, { recursive: true }); // NEW
+    const older = await pair(a, c); await c.service.unlock({ identityId: older.identityId, password: 'first-password' }); assert.equal((await c.service.getStartupState()).licenseStatus, 'required'); // NEW
+    await c.service.acceptLicense({ ...c.service.session(), license: testLicense }); assert.equal((await c.service.getStartupState()).licenseStatus, 'accepted'); // NEW
+}); // NEW
+
+test('committed creation retains its licensed identity when transport setup fails', async t => { // NEW
+    const f = await fixture(t, 'license-transport', { transportFactory: async () => ({ getTransportIdentity: async () => ({ deviceId: 'transport', publicKey: 'test' }), configureIdentityMetadata: async () => { throw new Error('Injected offline transport'); } }) }); // NEW
+    const created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    assert.match(created.persistenceWarning, /identity was created.*offline transport/); assert.equal((await f.service.getStartupState()).licenseStatus, 'accepted'); assert.equal((await f.service.list()).identities.length, 1); // NEW
+}); // NEW
 async function fixture(t, name, overrides = {}) { // CHANGE: restart services against the same isolated profile and protection provider.
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-identity-' + name + '-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const storageKey = randomBytes(32); // NEW
-    const options = { root, transportFactory: async identityId => ({ getTransportIdentity: async () => ({ deviceId: name + '-' + identityId, publicKey: 'test-transport-public' }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => Buffer.from(text).toString('base64'), unprotectPending: text => Buffer.from(text, 'base64').toString(), ...overrides }; // CHANGE: transport fixtures also support revocation shutdown.
+    const options = { root, listCities: async () => [testHomeCity], transportFactory: async identityId => ({ getTransportIdentity: async () => ({ deviceId: name + '-' + identityId, publicKey: 'test-transport-public' }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => Buffer.from(text).toString('base64'), unprotectPending: text => Buffer.from(text, 'base64').toString(), ...overrides }; // CHANGE: transport fixtures also support revocation shutdown.
     options.protectSession ??= text => { const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', storageKey, iv); const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]); return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64'); }; // NEW
     options.unprotectSession ??= text => { const data = Buffer.from(text, 'base64'), decipher = createDecipheriv('aes-256-gcm', storageKey, data.subarray(0, 12)); decipher.setAuthTag(data.subarray(12, 28)); return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8'); }; // NEW
-    const restart = overrides => createIdentityService({ ...options, ...overrides }); // NEW
+    const restart = overrides => createIdentityService({ listCities: async () => [testHomeCity], ...options, ...overrides }); // NEW
     return { root, service: restart(), restart, unprotectSession: options.unprotectSession }; // CHANGE
 }
 async function syncEvents(from, to, identityId) {
@@ -31,7 +62,7 @@ async function pair(a, b) {
 }
 test('creation and targeted setup protect credentials and are resumable', async t => {
     const a = await fixture(t, 'a'), b = await fixture(t, 'b'), wrong = await fixture(t, 'wrong');
-    const created = await a.service.create({ username: 'Alice', password: 'first-password' });
+    const created = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const { request, setup, identityId } = await pair(a, b);
     assert.equal(identityId, created.session.identityId);
     assert.equal(JSON.stringify(setup).includes('first-password'), false);
@@ -47,7 +78,7 @@ test('creation and targeted setup protect credentials and are resumable', async 
 });
 test('concurrent passwords retain branches and resolve with authenticated new credential', async t => {
     const a = await fixture(t, 'a'), b = await fixture(t, 'b');
-    await a.service.create({ username: 'Alice', password: 'first-password' });
+    await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const { identityId } = await pair(a, b);
     await b.service.unlock({ identityId, password: 'first-password' });
     await a.service.changePassword({ currentPassword: 'first-password', password: 'a-password' });
@@ -66,14 +97,14 @@ test('concurrent passwords retain branches and resolve with authenticated new cr
 });
 test('multiple identities remain separate and revoked devices cannot unlock', async t => {
     const a = await fixture(t, 'a'), b = await fixture(t, 'b');
-    const first = await a.service.create({ username: 'Alice', password: 'first-password' });
+    const first = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const { identityId } = await pair(a, b);
     const deviceId = (await b.service.state(identityId)).devices.find(d => d.name === 'Second device').id;
     await a.service.removeDevice({ deviceId });
     await syncEvents(a, b, identityId);
     await assert.rejects(b.service.unlock({ identityId, password: 'first-password' }), /removed/);
     await a.service.lock(); // CHANGE
-    const second = await a.service.create({ username: 'Bob', password: 'bob-password' });
+    const second = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Bob', password: 'bob-password' }); // CHANGE: identities require a catalog home city.
     assert.notEqual(first.session.identityId, second.session.identityId);
     assert.equal((await a.service.list()).identities.length, 2);
     await assert.rejects(a.service.unlock({ identityId, password: 'first-password' }), /Log out/);
@@ -91,7 +122,7 @@ test('signed event tampering and wrong encryption contexts fail closed', async (
 
 test('remembered creation and unlock restore across service restart without exposing secrets', async t => { // NEW
     const f = await fixture(t, 'remember'), filename = path.join(f.root, 'remembered-session.json'); // NEW
-    const made = await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const made = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     const text = await fs.readFile(filename, 'utf8'); // NEW
     assert.equal(text.includes('first-password'), false); assert.equal(text.includes('vaultKey'), false); assert.equal(text.includes('privateKey'), false); // NEW
     assert.deepEqual(Object.keys(made.session).sort(), ['deviceId', 'generation', 'identityId', 'passwordConflict', 'username']); assert.ok(Number.isSafeInteger(made.session.generation)); // CHANGE: the public login generation invalidates browsing snapshots and carries no credentials.
@@ -106,7 +137,7 @@ test('remembered creation and unlock restore across service restart without expo
 
 test('omitted and unchecked persistence remain temporary and erase previous remembered access', async t => { // NEW
     const f = await fixture(t, 'temporary'); // NEW
-    const made = await f.service.create({ username: 'Alice', password: 'first-password' }); // NEW
+    const made = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // NEW
     assert.equal((await f.restart().list()).session, null); // NEW
     await f.service.unlock({ identityId: made.session.identityId, password: 'first-password', keepLoggedIn: true }); // NEW
     await assert.rejects(f.service.unlock({ identityId: made.session.identityId, password: 'wrong', keepLoggedIn: false }), /Incorrect/); // NEW
@@ -120,9 +151,9 @@ test('omitted and unchecked persistence remain temporary and erase previous reme
 
 test('logout precedes identity switching and serializes concurrent authentication', async t => { // NEW
     const f = await fixture(t, 'switch'); // NEW
-    const alice = await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const alice = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     await f.service.lock(); // NEW
-    const bob = await f.service.create({ username: 'Bob', password: 'bob-password', keepLoggedIn: true }); // NEW
+    const bob = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Bob', password: 'bob-password', keepLoggedIn: true }); // NEW
     await assert.rejects(f.service.unlock({ identityId: alice.session.identityId, password: 'first-password' }), /Log out/); // NEW
     const logout = f.service.lock(), login = f.service.unlock({ identityId: alice.session.identityId, password: 'first-password', keepLoggedIn: true }); // NEW
     await Promise.all([logout, login]); // NEW
@@ -135,7 +166,7 @@ test('logout precedes identity switching and serializes concurrent authenticatio
 
 test('OS protection and credential-file write failures allow a temporary session with a notice', async t => { // NEW
     const f = await fixture(t, 'unavailable', { protectSession() { throw new Error('OS protection unavailable'); } }); // NEW
-    const made = await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const made = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     assert.equal(made.persistenceWarning, 'You’re logged in, but Trellis couldn’t keep you logged in. Enter your password next time.'); // NEW
     assert.equal(f.service.session().username, 'Alice'); assert.equal((await f.restart().list()).session, null); // NEW
     const filename = path.join(f.root, 'remembered-session.json'); // NEW
@@ -149,7 +180,7 @@ test('OS protection and credential-file write failures allow a temporary session
 
 test('logout deletion failure is reported and cannot claim that remembered access was removed', async t => { // NEW
     const f = await fixture(t, 'delete'), filename = path.join(f.root, 'remembered-session.json'); // NEW
-    await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     const record = await fs.readFile(filename); await fs.rm(filename); await fs.mkdir(filename); await fs.writeFile(path.join(filename, 'blocked'), 'fixture'); // NEW: a nonempty directory reliably rejects nonrecursive credential removal.
     await assert.rejects(f.service.lock()); assert.equal(f.service.session().username, 'Alice'); // NEW
     await fs.rm(path.join(filename, 'blocked')); await fs.rmdir(filename); await fs.writeFile(filename, record); // NEW
@@ -159,7 +190,7 @@ test('logout deletion failure is reported and cannot claim that remembered acces
 
 test('corrupt, unavailable, stale and mismatched credentials fail closed during restoration', async t => { // NEW
     const f = await fixture(t, 'corrupt'), filename = path.join(f.root, 'remembered-session.json'); // NEW
-    const made = await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const made = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     const record = await fs.readFile(filename, 'utf8'); // NEW
     const unavailable = f.restart({ unprotectSession() { throw new Error('Cannot decrypt on this OS account'); } }); // NEW
     assert.equal((await unavailable.list()).session, null); await assert.rejects(fs.stat(filename), { code: 'ENOENT' }); // NEW
@@ -188,7 +219,7 @@ test('corrupt, unavailable, stale and mismatched credentials fail closed during 
 }); // NEW
 
 test('initialization waits for OS restoration exactly once across concurrent queries', async t => { // NEW
-    const f = await fixture(t, 'initialize'); const made = await f.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const f = await fixture(t, 'initialize'); const made = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     let resume, entered, calls = 0; // NEW
     const gate = new Promise(resolve => { resume = resolve; }), ready = new Promise(resolve => { entered = resolve; }); // NEW
     const restarted = f.restart({ unprotectSession: async text => { calls++; entered(); await gate; return f.unprotectSession(text); } }); // NEW
@@ -199,7 +230,7 @@ test('initialization waits for OS restoration exactly once across concurrent que
 
 test('local password changes retain the preference and remote changes revoke remembered and active sessions', async t => { // NEW
     const a = await fixture(t, 'password-a'), b = await fixture(t, 'password-b'); // NEW
-    await a.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     const { identityId } = await pair(a, b); // NEW
     await b.service.unlock({ identityId, password: 'first-password', keepLoggedIn: true }); // NEW
     const oldB = await fs.readFile(path.join(b.root, 'remembered-session.json')); // NEW
@@ -219,7 +250,7 @@ test('local password changes retain the preference and remote changes revoke rem
 
 test('received and self device removal erase persistence while ordinary pairing preserves it', async t => { // NEW
     const a = await fixture(t, 'revoke-a'), b = await fixture(t, 'revoke-b'); // NEW
-    await a.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
     const { identityId } = await pair(a, b); // NEW
     assert.equal((await a.restart().list()).session.username, 'Alice'); // NEW
     await b.service.unlock({ identityId, password: 'first-password', keepLoggedIn: true }); // NEW
@@ -244,7 +275,7 @@ test('main-process protection rejects unavailable encryption and the Linux plain
 test('self-revocation clears access even if the transport cannot publish its new membership', async t => { // NEW
     let failing = false; // NEW
     const a = await fixture(t, 'self-failure', { transportFactory: async identityId => ({ getTransportIdentity: async () => ({ deviceId: 'transport-' + identityId, publicKey: 'test-public' }), configureIdentityMetadata: async () => { if (failing) throw new Error('Transport unavailable'); return { ok: true }; } }) }); // NEW
-    const b = await fixture(t, 'self-peer'); await a.service.create({ username: 'Alice', password: 'first-password', keepLoggedIn: true }); await pair(a, b); // NEW
+    const b = await fixture(t, 'self-peer'); await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); await pair(a, b); // NEW
     const deviceId = a.service.session().deviceId; failing = true; // NEW
     await assert.rejects(a.service.removeDevice({ deviceId }), /Transport unavailable/); // NEW
     assert.equal(a.service.session(), null); assert.equal((await a.restart().list()).session, null); // NEW
@@ -254,7 +285,7 @@ test('self-revocation clears access even if the transport cannot publish its new
 test('API keys require sign-in and isolate profiles without exposing values', async t => { // NEW
     const a = await fixture(t, 'api-keys');
     await assert.rejects(a.service.apiKeys('status'), /Log in/);
-    const alice = await a.service.create({ username: 'Alice', password: 'first-password' });
+    const alice = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const initial = await a.service.apiKeys('status');
     const saved = await a.service.apiKeys('save', { provider: 'openai', value: 'synthetic-alice-api-key', sessionToken: initial.sessionToken, identityId: 'attacker-supplied-profile' });
     assert.equal(saved.identityId, alice.session.identityId);
@@ -271,7 +302,7 @@ test('API keys require sign-in and isolate profiles without exposing values', as
     await assert.rejects(a.service.apiKeys('save', { provider: '../../escape', value: 'bad', sessionToken: saved.sessionToken }), /Unsupported/);
     await assert.rejects(a.service.apiKeys('save', { provider: 'openai', value: '   ', sessionToken: saved.sessionToken }), /nonblank/);
     await a.service.lock();
-    await a.service.create({ username: 'Bob', password: 'bob-password' });
+    await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Bob', password: 'bob-password' }); // CHANGE: identities require a catalog home city.
     assert.equal((await a.service.apiKeys('status')).providers.openai, 'missing');
     await assert.rejects(a.service.apiKeys('remove', { provider: 'openai', sessionToken: saved.sessionToken }), /session changed/);
     await a.service.lock();
@@ -285,7 +316,7 @@ test('API keys require sign-in and isolate profiles without exposing values', as
 
 test('profile API-key filesystem failures leave the previous encrypted entry intact', async t => { // NEW
     const a = await fixture(t, 'api-keys-disk-failure');
-    const created = await a.service.create({ username: 'Alice', password: 'first-password' });
+    const created = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const status = await a.service.apiKeys('status');
     await a.service.apiKeys('save', { provider: 'openai', value: 'synthetic-disk-key', sessionToken: status.sessionToken });
     const filename = path.join(a.root, created.session.identityId, 'api-keys/openai.json');
@@ -300,10 +331,10 @@ test('profile API-key filesystem failures leave the previous encrypted entry int
 
 test('queued logout and profile changes reject stale API-key writes', async t => { // NEW
     const a = await fixture(t, 'api-keys-race');
-    await a.service.create({ username: 'Alice', password: 'first-password' });
+    await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const status = await a.service.apiKeys('status');
     const lock = a.service.lock();
-    const create = a.service.create({ username: 'Bob', password: 'bob-password' });
+    const create = a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Bob', password: 'bob-password' }); // CHANGE: identities require a catalog home city.
     const stale = a.service.apiKeys('save', { provider: 'fdc', value: 'synthetic-stale-key', sessionToken: status.sessionToken });
     await lock; await create;
     await assert.rejects(stale, /session changed/);
@@ -312,7 +343,7 @@ test('queued logout and profile changes reject stale API-key writes', async t =>
 
 test('encryption failures preserve previously saved profile keys', async t => { // NEW
     const a = await fixture(t, 'api-keys-failure');
-    const created = await a.service.create({ username: 'Alice', password: 'first-password' });
+    const created = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const initial = await a.service.apiKeys('status');
     await a.service.apiKeys('save', { provider: 'fdc', value: 'synthetic-original-key', sessionToken: initial.sessionToken });
     const filename = path.join(a.root, created.session.identityId, 'api-keys/fdc.json');
@@ -324,3 +355,27 @@ test('encryption failures preserve previously saved profile keys', async t => { 
     assert.equal(await fs.readFile(filename, 'utf8'), before);
     assert.equal((await restarted.apiKeys('status')).providers.fdc, 'configured');
 });
+
+/** Missing geography cannot allocate an account or publish a logged-in session. */ // NEW
+test('identity creation requires a catalog home city before transport or registry writes', async t => { // NEW
+    let transports = 0; const f = await fixture(t, 'home-required', { transportFactory: async () => { transports++; throw Error('should not start'); } }); // NEW
+    for (const homeCityId of [undefined, '', 'missing']) await assert.rejects(f.service.create({ license: testLicense, username: 'Alice', password: 'first-password', homeCityId }), /home city/); // NEW
+    assert.equal(transports, 0); assert.equal(f.service.session(), null); assert.deepEqual((await f.service.list()).identities, []); // NEW
+}); // NEW
+
+test('home-city persistence failure leaves creation retryable without registering an incomplete identity', async t => { // NEW
+    const f = await fixture(t, 'home-write'), rename = fs.rename; // NEW
+    const mock = t.mock.method(fs, 'rename', async (source, target) => { if (target.includes('reference-city')) throw Error('Home city disk failure'); return rename(source, target); }); // NEW
+    await assert.rejects(f.service.create({ license: testLicense, username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId }), /Home city disk failure/); // NEW
+    assert.equal(f.service.session(), null); assert.deepEqual((await f.service.list()).identities, []); mock.mock.restore(); // NEW
+    const created = await f.service.create({ license: testLicense, username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId }); // NEW
+    const names = await fs.readdir(path.join(f.service.metadataRoot(created.session.identityId), 'reference-city')); assert.equal(names.length, 1); // NEW
+    const record = JSON.parse(await fs.readFile(path.join(f.service.metadataRoot(created.session.identityId), 'reference-city', names[0]), 'utf8')); assert.deepEqual(record.payload.city, testHomeCity); // NEW
+}); // NEW
+
+test('paired setup includes the signed home city before the metadata transport synchronizes', async t => { // NEW
+    const a = await fixture(t, 'home-owner'), b = await fixture(t, 'home-peer'); await a.service.create({ license: testLicense, username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId }); // NEW
+    const { identityId } = await pair(a, b), folder = path.join(b.service.metadataRoot(identityId), 'reference-city'), files = await fs.readdir(folder); // NEW
+    assert.equal(files.length, 1); const record = JSON.parse(await fs.readFile(path.join(folder, files[0]), 'utf8')); assert.deepEqual(record.payload.city, testHomeCity); // NEW
+    assert.equal(await p.verify(record, (await b.service.state(identityId)).genesis.payload.device.publicKey), true); // NEW
+}); // NEW

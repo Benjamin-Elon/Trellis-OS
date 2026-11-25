@@ -385,37 +385,33 @@ test("legacy tags are tolerated but omitted from normalized bed profiles", () =>
     assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(bed.getAttribute("bed_conditions_json")), "tags"), false);
 });
 
-test("bed dialog exposes copy, paste, and clear actions", () => {
+test("bed dialog offers one Save/Cancel row and only saves the edited bed", () => { // CHANGE
     const setup = loadPlugin();
     const { api, bed, bed2, ui } = setup;
     api.writeBedConditions(bed, { bedType: "raised_bed", bedHeightCm: 30, userBedName: "Cloned name", sunExposure: "full_sun", irrigation: "drip", trellis: "available" });
 
     api._test.showConditionEditorDialog(bed);
-    assert.deepEqual(getDialogButtonLabels(ui), ["Set as defaults", "Copy", "Paste", "Clear", "Cancel", "Save"]);
-    assert.equal(getDialogButton(ui, "Clear").getAttribute("data-trellis-button-variant"), "danger"); // NEW
-    assert.match(getDialogButton(ui, "Clear").getAttribute("style") || "", /background:\s*(?:#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
+    assert.deepEqual(getDialogButtonLabels(ui), ["Set as defaults", "Cancel", "Save"]); // CHANGE
+    const footer = ui.lastDialog.lastElementChild; // CHANGE
+    assert.equal(footer.children.length, 1); // CHANGE
+    assert.equal(footer.firstElementChild.style.justifyContent, "flex-end"); // CHANGE
     assert.equal(getDialogButton(ui, "Cancel").getAttribute("data-trellis-button-variant"), "close"); // CHANGE: Cancel now uses the dismissal contract.
-    getDialogButton(ui, "Copy").click();
-
     setup.graph.getSelectionCells = () => [bed, bed2];
-    api._test.showConditionEditorDialog(bed2);
-    getDialogButton(ui, "Paste").click();
+    const untouchedBed = bed2.value.outerHTML; // CHANGE
+    getDialogFieldControl(ui, "Sun exposure").value = "part_shade"; // CHANGE
+    getDialogButton(ui, "Save").click(); // CHANGE
+    assert.equal(api.readBedConditions(bed).sunExposure, "part_shade"); // CHANGE
+    assert.equal(bed2.value.outerHTML, untouchedBed); // CHANGE
+    assert.equal(ui.hidden, true); // CHANGE
 
-    assert.equal(bed2.getAttribute("sun_exposure"), "full_sun");
-    assert.equal(bed2.getAttribute("irrigation"), null);
-    assert.equal(bed2.getAttribute("trellis"), "available");
-    assert.equal(bed2.getAttribute("bed_type"), "raised_bed");
-    assert.equal(bed2.getAttribute("user_bed_name"), "Cloned name");
-    assert.equal(bed2.getAttribute("label"), "Raised bed (30 cm) - Cloned name");
-
-    setup.graph.getSelectionCells = () => [bed2];
-    api._test.showConditionEditorDialog(bed2);
-    getDialogButton(ui, "Clear").click();
-    assert.equal(JSON.parse(bed2.getAttribute("bed_conditions_json")).sunExposure, "unknown");
-    assert.equal(bed2.getAttribute("sun_exposure"), null);
-    assert.equal(bed2.getAttribute("bed_type"), "raised_bed");
-    assert.equal(bed2.getAttribute("user_bed_name"), "Cloned name");
-    assert.equal(bed2.getAttribute("label"), "Raised bed (30 cm) - Cloned name");
+    api._test.showConditionEditorDialog(bed); // CHANGE
+    const savedBed = bed.value.outerHTML; // CHANGE
+    ui.hidden = false; // CHANGE
+    getDialogFieldControl(ui, "Sun exposure").value = "full_sun"; // CHANGE
+    getDialogButton(ui, "Cancel").click(); // CHANGE
+    assert.equal(bed.value.outerHTML, savedBed); // CHANGE
+    assert.equal(bed2.value.outerHTML, untouchedBed); // CHANGE
+    assert.equal(ui.hidden, true); // CHANGE
 });
 
 test("selected bed overlays render for garden-bed-only selections", () => {
@@ -601,7 +597,7 @@ test("selected bed overlay opens the bed conditions editor", () => {
     const button = getSelectedBedOverlays(graph)[0].querySelector("button");
     assert.equal(button.textContent, "Set Bed Conditions");
     button.click();
-    assert.deepEqual(getDialogButtonLabels(ui), ["Set as defaults", "Copy", "Paste", "Clear", "Cancel", "Save"]);
+    assert.deepEqual(getDialogButtonLabels(ui), ["Set as defaults", "Cancel", "Save"]); // CHANGE
 });
 
 test("selected bed overlay edits user names without changing conditions", () => {
@@ -999,21 +995,16 @@ test("additional detail count follows edits and presets without opening or disca
     assert.equal(ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']").open, false); // CHANGE
 }); // CHANGE
 
-test("saving and copying closed disclosures retain optional details and custom scheduling effects", () => { // CHANGE
-    const { api, bed, bed2, ui } = loadPlugin(); // CHANGE
+test("saving closed disclosures retains optional details and custom scheduling effects", () => { // CHANGE
+    const { api, bed, ui } = loadPlugin(); // CHANGE
     const profile = { bedType: "raised_bed", bedHeightCm: 40, fertility: "high", trellis: "available", cropProtection: "none", bedUse: "annuals", notes: "Saved details", seasonExtension: "heated_greenhouse", seasonExtensionAirOffsetC: 6, seasonExtensionSoilOffsetC: 4, seasonExtensionFrostShiftDays: -50, seasonExtensionMinAirTempC: 8 }; // CHANGE
     api.writeBedConditions(bed, profile); // CHANGE
     api._test.showConditionEditorDialog(bed); // CHANGE
     assert.equal(ui.lastDialog.querySelector("[data-bed-additional-details='1']").firstChild.textContent, "Additional bed details — 6 details set"); // CHANGE
     assert.match(ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']").firstChild.textContent, /Custom effects/); // CHANGE
-    getDialogButton(ui, "Copy").click(); // CHANGE
     getDialogButton(ui, "Save").click(); // CHANGE
-    api._test.showConditionEditorDialog(bed2); // CHANGE
-    getDialogButton(ui, "Paste").click(); // CHANGE
-    for (const target of [bed, bed2]) { // CHANGE
-        const saved = api.readBedConditions(target); // CHANGE
-        Object.entries(profile).forEach(([key, value]) => assert.equal(saved[key], value, key)); // CHANGE
-    } // CHANGE
+    const saved = api.readBedConditions(bed); // CHANGE
+    Object.entries(profile).forEach(([key, value]) => assert.equal(saved[key], value, key)); // CHANGE
 }); // CHANGE
 
 test("effect summaries track edits, blank fallbacks, module defaults and extension changes in both units", () => { // CHANGE

@@ -1,0 +1,832 @@
+TAP version 13
+# Subtest: oath completion rejects stale clip callbacks and accepts completed fallback in source
+ok 1 - oath completion rejects stale clip callbacks and accepts completed fallback in source
+  ---
+  duration_ms: 484.423
+  type: 'test'
+  ...
+# Subtest: oath completion rejects stale clip callbacks and accepts completed fallback in bundle
+ok 2 - oath completion rejects stale clip callbacks and accepts completed fallback in bundle
+  ---
+  duration_ms: 244.8856
+  type: 'test'
+  ...
+# Subtest: splash keeps a fixed Parchment scope over a saved Midnight preference in source
+ok 3 - splash keeps a fixed Parchment scope over a saved Midnight preference in source
+  ---
+  duration_ms: 106.1774
+  type: 'test'
+  ...
+# Subtest: splash keeps a fixed Parchment scope over a saved Midnight preference in bundle
+ok 4 - splash keeps a fixed Parchment scope over a saved Midnight preference in bundle
+  ---
+  duration_ms: 174.9747
+  type: 'test'
+  ...
+# Subtest: source and bundled startup render Parchment before and after plugin initialization in Chromium
+ok 5 - source and bundled startup render Parchment before and after plugin initialization in Chromium
+  ---
+  duration_ms: 11611.3371
+  type: 'test'
+  ...
+# Subtest: identity oath stages acceptance without changing the device license in source
+ok 6 - identity oath stages acceptance without changing the device license in source
+  ---
+  duration_ms: 141.7147
+  type: 'test'
+  ...
+# Subtest: identity oath stages acceptance without changing the device license in bundle
+ok 7 - identity oath stages acceptance without changing the device license in bundle
+  ---
+  duration_ms: 154.1976
+  type: 'test'
+  ...
+# Subtest: SplashDialog renders the personal project intro before license selection
+ok 8 - SplashDialog renders the personal project intro before license selection
+  ---
+  duration_ms: 29.5632
+  type: 'test'
+  ...
+# Subtest: SplashDialog routes from project intro to usage wizard
+ok 9 - SplashDialog routes from project intro to usage wizard
+  ---
+  duration_ms: 34.3627
+  type: 'test'
+  ...
+# Subtest: Commercial path shows contact guidance and the Grand Oath gate
+ok 10 - Commercial path shows contact guidance and the Grand Oath gate
+  ---
+  duration_ms: 111.1741
+  type: 'test'
+  ...
+# Subtest: Nonprofit path shows the short obligation copy before oath completion
+ok 11 - Nonprofit path shows the short obligation copy before oath completion
+  ---
+  duration_ms: 77.0343
+  type: 'test'
+  ...
+# Subtest: Skip oath decoy evades pointer proximity only before gate completion
+ok 12 - Skip oath decoy evades pointer proximity only before gate completion
+  ---
+  duration_ms: 85.9811
+  type: 'test'
+  ...
+# Subtest: Skip oath decoy caps non-pointer evasions before the oath is ready
+ok 13 - Skip oath decoy caps non-pointer evasions before the oath is ready
+  ---
+  duration_ms: 80.6577
+  type: 'test'
+  ...
+# Subtest: Real affirm button stays put and reports missing oath requirements
+ok 14 - Real affirm button stays put and reports missing oath requirements
+  ---
+  duration_ms: 79.5581
+  type: 'test'
+  ...
+# Subtest: Oath agreement preview personalizes individual and commercial paths
+ok 15 - Oath agreement preview personalizes individual and commercial paths
+  ---
+  duration_ms: 131.5323
+  type: 'test'
+  ...
+# Subtest: Commercial oath requires organization before affirmation
+ok 16 - Commercial oath requires organization before affirmation
+  ---
+  duration_ms: 87.3594
+  type: 'test'
+  ...
+# Subtest: Oath completion stores the wizard record and reveals actions after two seconds
+ok 17 - Oath completion stores the wizard record and reveals actions after two seconds
+  ---
+  duration_ms: 60.7473
+  type: 'test'
+  ...
+# Subtest: New oath records require a complete email without invalidating legacy records
+ok 18 - New oath records require a complete email without invalidating legacy records
+  ---
+  duration_ms: 122.2886
+  type: 'test'
+  ...
+# Subtest: Saved wizard records show summary, contact guidance, Change license, and immediately usable actions
+ok 19 - Saved wizard records show summary, contact guidance, Change license, and immediately usable actions
+  ---
+  duration_ms: 50.689
+  type: 'test'
+  ...
+# Subtest: Incomplete or corrupt saved wizard records are ignored
+ok 20 - Incomplete or corrupt saved wizard records are ignored
+  ---
+  duration_ms: 54.2611
+  type: 'test'
+  ...
+# Subtest: Saved commercial wizard records show the completed organization agreement
+ok 21 - Saved commercial wizard records show the completed organization agreement
+  ---
+  duration_ms: 28.3849
+  type: 'test'
+  ...
+# Subtest: SplashDialog ignores old v1 license acknowledgements
+ok 22 - SplashDialog ignores old v1 license acknowledgements
+  ---
+  duration_ms: 27.4234
+  type: 'test'
+  ...
+# Subtest: Incomplete splash dismissal requests exit and does not create a blank diagram
+ok 23 - Incomplete splash dismissal requests exit and does not create a blank diagram
+  ---
+  duration_ms: 4.2011
+  type: 'test'
+  ...
+# Subtest: Completed splash rejects dismissal and only explicit launch actions can leave Home
+ok 24 - Completed splash rejects dismissal and only explicit launch actions can leave Home
+  ---
+  duration_ms: 102.9148
+  type: 'test'
+  ...
+# Subtest: SplashDialog source and bundle use oath wizard storage, close hook, validation, and card dimensions
+ok 25 - SplashDialog source and bundle use oath wizard storage, close hook, validation, and card dimensions
+  ---
+  duration_ms: 239.1177
+  type: 'test'
+  ...
+# Subtest: three-button Home preserves icons and support routing across repeated decoration in source
+ok 26 - three-button Home preserves icons and support routing across repeated decoration in source
+  ---
+  duration_ms: 97.8135
+  type: 'test'
+  ...
+# Subtest: three-button Home preserves icons and support routing across repeated decoration in the shipped bundle
+ok 27 - three-button Home preserves icons and support routing across repeated decoration in the shipped bundle
+  ---
+  duration_ms: 153.8451
+  type: 'test'
+  ...
+# Subtest: Trellis splash enhancement adds the branded shell, saved-state structure, and actions without the Help row
+ok 28 - Trellis splash enhancement adds the branded shell, saved-state structure, and actions without the Help row
+  ---
+  duration_ms: 51.5855
+  type: 'test'
+  ...
+# Subtest: Trellis splash renders a saved local avatar without changing license state
+ok 29 - Trellis splash renders a saved local avatar without changing license state
+  ---
+  duration_ms: 43.4436
+  type: 'test'
+  ...
+# Subtest: Trellis splash ignores corrupt local avatar data
+ok 30 - Trellis splash ignores corrupt local avatar data
+  ---
+  duration_ms: 19.5865
+  type: 'test'
+  ...
+# Subtest: Trellis splash remove avatar control clears local avatar storage
+ok 31 - Trellis splash remove avatar control clears local avatar storage
+  ---
+  duration_ms: 40.5961
+  type: 'test'
+  ...
+# Subtest: Trellis splash avatar click opens an image file picker
+ok 32 - Trellis splash avatar click opens an image file picker
+  ---
+  duration_ms: 42.6125
+  type: 'test'
+  ...
+# Subtest: Trellis splash avatar upload crops, stores, and renders the compact image
+ok 33 - Trellis splash avatar upload crops, stores, and renders the compact image
+  ---
+  duration_ms: 54.0552
+  type: 'test'
+  ...
+# Subtest: Trellis splash outer decoration stays below app chrome and applies a validated background
+ok 34 - Trellis splash outer decoration stays below app chrome and applies a validated background
+  ---
+  duration_ms: 38.0076
+  type: 'test'
+  ...
+# Subtest: Trellis splash eats percentage margins before compact mode and removes its resize listener
+ok 35 - Trellis splash eats percentage margins before compact mode and removes its resize listener
+  ---
+  duration_ms: 38.9855
+  type: 'test'
+  ...
+# Subtest: Trellis splash hides top chrome only while the splash dialog remains active
+ok 36 - Trellis splash hides top chrome only while the splash dialog remains active
+  ---
+  duration_ms: 34.6985
+  type: 'test'
+  ...
+# Subtest: Trellis splash rejects unsafe background filenames and keeps the gradient fallback
+ok 37 - Trellis splash rejects unsafe background filenames and keeps the gradient fallback
+  ---
+  duration_ms: 39.8558
+  type: 'test'
+  ...
+# Subtest: Change license restores the original exit control until licensing completes again
+ok 38 - Change license restores the original exit control until licensing completes again
+  ---
+  duration_ms: 99.8549
+  type: 'test'
+  ...
+# Subtest: Trellis splash tries the packaged default before Electron selection
+ok 39 - Trellis splash tries the packaged default before Electron selection
+  ---
+  duration_ms: 26.5873
+  type: 'test'
+  ...
+# Subtest: Trellis splash reveals a loaded background on the next animation frame
+ok 40 - Trellis splash reveals a loaded background on the next animation frame
+  ---
+  duration_ms: 47.2222
+  type: 'test'
+  ...
+# Subtest: Trellis splash skips duplicate pending Electron background selection
+ok 41 - Trellis splash skips duplicate pending Electron background selection
+  ---
+  duration_ms: 41.663
+  type: 'test'
+  ...
+# Subtest: Trellis splash handles image load failures without setting the background
+ok 42 - Trellis splash handles image load failures without setting the background
+  ---
+  duration_ms: 41.2065
+  type: 'test'
+  ...
+# Subtest: Trellis splash assets and bootstrap wire the same enhancement into packaged runtime
+ok 43 - Trellis splash assets and bootstrap wire the same enhancement into packaged runtime
+  ---
+  duration_ms: 5.7373
+  type: 'test'
+  ...
+# Subtest: garden close detects unapplied entries and only saves them on explicit approval
+ok 44 - garden close detects unapplied entries and only saves them on explicit approval
+  ---
+  duration_ms: 485.7885
+  type: 'test'
+  ...
+# Subtest: identity locking stops when a window cannot check unsaved changes
+ok 45 - identity locking stops when a window cannot check unsaved changes
+  ---
+  duration_ms: 112.4833
+  type: 'test'
+  ...
+# Subtest: project logout waits for approved saves and rejects canceled saves or obsolete discard decisions
+ok 46 - project logout waits for approved saves and rejects canceled saves or obsolete discard decisions
+  ---
+  duration_ms: 502.6934
+  type: 'test'
+  ...
+# Subtest: canceling an untitled Save during logout returns without deleting the draft
+ok 47 - canceling an untitled Save during logout returns without deleting the draft
+  ---
+  duration_ms: 126.4309
+  type: 'test'
+  ...
+# Subtest: native first-save and read-only Save As cancellation complete quietly and retain recovery
+ok 48 - native first-save and read-only Save As cancellation complete quietly and retain recovery
+  ---
+  duration_ms: 224.9749
+  type: 'test'
+  ...
+# Subtest: native autosave without an optional success callback completes without throwing
+ok 49 - native autosave without an optional success callback completes without throwing
+  ---
+  duration_ms: 50.9373
+  type: 'test'
+  ...
+# Subtest: overlapping local saves both complete in order instead of dropping the second callback
+ok 50 - overlapping local saves both complete in order instead of dropping the second callback
+  ---
+  duration_ms: 60.6242
+  type: 'test'
+  ...
+# Subtest: a queued local save cannot capture a replacement diagram into the previous file
+ok 51 - a queued local save cannot capture a replacement diagram into the previous file
+  ---
+  duration_ms: 100.0967
+  type: 'test'
+  ...
+# Subtest: desktop save failure retains the draft and existing callers need no cancellation callback
+ok 52 - desktop save failure retains the draft and existing callers need no cancellation callback
+  ---
+  duration_ms: 116.5319
+  type: 'test'
+  ...
+# Subtest: source and packaged file closure release every page, tab, graph, and undo reference
+ok 53 - source and packaged file closure release every page, tab, graph, and undo reference
+  ---
+  duration_ms: 323.9827
+  type: 'test'
+  ...
+# Subtest: approved snapshot stays local, seals input, and defers draft removal until discard
+ok 54 - approved snapshot stays local, seals input, and defers draft removal until discard
+  ---
+  duration_ms: 175.6434
+  type: 'test'
+  ...
+# Subtest: Cancel restores input and the draft writer without deleting a draft
+ok 55 - Cancel restores input and the draft writer without deleting a draft
+  ---
+  duration_ms: 164.6094
+  type: 'test'
+  ...
+# Subtest: edits, replacement documents, and saves invalidate an approved snapshot
+ok 56 - edits, replacement documents, and saves invalidate an approved snapshot
+  ---
+  duration_ms: 640.5803
+  type: 'test'
+  ...
+# Subtest: deletion and existence-check failures return correlated cleanup warnings
+ok 57 - deletion and existence-check failures return correlated cleanup warnings
+  ---
+  duration_ms: 280.621
+  type: 'test'
+  ...
+# Subtest: a deletion safety guard that retains the draft returns a cleanup warning
+ok 58 - a deletion safety guard that retains the draft returns a cleanup warning
+  ---
+  duration_ms: 149.8097
+  type: 'test'
+  ...
+# Subtest: IndexedDB draft removal waits for transaction completion and preserves IDs on failure
+ok 59 - IndexedDB draft removal waits for transaction completion and preserves IDs on failure
+  ---
+  duration_ms: 166.7737
+  type: 'test'
+  ...
+# Subtest: reference draft flush failures stay blocking during seal and discard
+ok 60 - reference draft flush failures stay blocking during seal and discard
+  ---
+  duration_ms: 393.037
+  type: 'test'
+  ...
+# Subtest: garden discard leaves obsolete native and private drafts untouched
+ok 61 - garden discard leaves obsolete native and private drafts untouched
+  ---
+  duration_ms: 198.2272
+  type: 'test'
+  ...
+# Subtest: production close adapter logs cleanup warnings and completes window close and Quit
+ok 62 - production close adapter logs cleanup warnings and completes window close and Quit
+  ---
+  duration_ms: 866.9885
+  type: 'test'
+  ...
+# Subtest: production close adapter still rejects blocking errors, invalid snapshots and unanswered requests
+ok 63 - production close adapter still rejects blocking errors, invalid snapshots and unanswered requests
+  ---
+  duration_ms: 210.5601
+  type: 'test'
+  ...
+# Subtest: clean and empty startup documents complete without draft deletion
+ok 64 - clean and empty startup documents complete without draft deletion
+  ---
+  duration_ms: 249.6808
+  type: 'test'
+  ...
+# Subtest: preload fallback correlates startup preparation and stops matching once editor listeners exist
+ok 65 - preload fallback correlates startup preparation and stops matching once editor listeners exist
+  ---
+  duration_ms: 8.3166
+  type: 'test'
+  ...
+# Subtest: failed native tray creation requests the agreed explanatory quit once per attempt
+ok 66 - failed native tray creation requests the agreed explanatory quit once per attempt
+  ---
+  duration_ms: 121.4817
+  type: 'test'
+  ...
+# Subtest: delayed tray creation is disposed when committed shutdown overtakes it
+ok 67 - delayed tray creation is disposed when committed shutdown overtakes it
+  ---
+  duration_ms: 211.227
+  type: 'test'
+  ...
+# Subtest: sender validation rejects absent and destroyed frames without reading invalid URLs
+ok 68 - sender validation rejects absent and destroyed frames without reading invalid URLs
+  ---
+  duration_ms: 202.8793
+  type: 'test'
+  ...
+# Subtest: late IPC results never reply to destroyed or replaced renderer frames
+ok 69 - late IPC results never reply to destroyed or replaced renderer frames
+  ---
+  duration_ms: 168.3454
+  type: 'test'
+  ...
+# Subtest: Resume All skips retired shares while resuming active shares and the identity catalog
+ok 70 - Resume All skips retired shares while resuming active shares and the identity catalog
+  ---
+  duration_ms: 161.569
+  type: 'test'
+  ...
+# Subtest: window actions use their live sender even when no native window has focus
+ok 71 - window actions use their live sender even when no native window has focus
+  ---
+  duration_ms: 74.898
+  type: 'test'
+  ...
+# Subtest: a valid remembered identity bypasses the gate and exposes its own license
+ok 72 - a valid remembered identity bypasses the gate and exposes its own license
+  ---
+  duration_ms: 280.9645
+  type: 'test'
+  ...
+# Subtest: logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+ok 73 - logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+  ---
+  duration_ms: 117.7903
+  type: 'test'
+  ...
+# Subtest: an empty device offers identity creation and connection without a dead login form
+ok 74 - an empty device offers identity creation and connection without a dead login form
+  ---
+  duration_ms: 49.8246
+  type: 'test'
+  ...
+# Subtest: old identities authenticate before completing licensing, and the Home wait resumes afterward
+ok 75 - old identities authenticate before completing licensing, and the Home wait resumes afterward
+  ---
+  duration_ms: 56.9289
+  type: 'test'
+  ...
+# Subtest: creation stages licensing before password fields and preserves drafts on failed creation
+ok 76 - creation stages licensing before password fields and preserves drafts on failed creation
+  ---
+  duration_ms: 142.8342
+  type: 'test'
+  ...
+# Subtest: the first file request resumes once after login, while additional requests stay rejected
+ok 77 - the first file request resumes once after login, while additional requests stay rejected
+  ---
+  duration_ms: 100.1149
+  type: 'test'
+  ...
+# Subtest: resumed native startup can discover drafts and reach Home before releasing its request
+ok 78 - resumed native startup can discover drafts and reach Home before releasing its request
+  ---
+  duration_ms: 35.5078
+  type: 'test'
+  ...
+# Subtest: an empty startup yields to the first file selected while the login gate is open
+ok 79 - an empty startup yields to the first file selected while the login gate is open
+  ---
+  duration_ms: 63.0128
+  type: 'test'
+  ...
+# Subtest: duplicate submissions and navigation are blocked while login is pending
+ok 80 - duplicate submissions and navigation are blocked while login is pending
+  ---
+  duration_ms: 69.3826
+  type: 'test'
+  ...
+# Subtest: forced logout discards the active draft and document, then returns to the login gate
+ok 81 - forced logout discards the active draft and document, then returns to the login gate
+  ---
+  duration_ms: 67.3075
+  type: 'test'
+  ...
+# Subtest: failed draft cleanup blocks login and opening until cleanup is retried
+ok 82 - failed draft cleanup blocks login and opening until cleanup is retried
+  ---
+  duration_ms: 35.6904
+  type: 'test'
+  ...
+# Subtest: a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+ok 83 - a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+  ---
+  duration_ms: 30.0088
+  type: 'test'
+  ...
+# Subtest: startup requires signed identity licensing, not a device profile acknowledgement
+ok 84 - startup requires signed identity licensing, not a device profile acknowledgement
+  ---
+  duration_ms: 865.3533
+  type: 'test'
+  ...
+# Subtest: paired setup carries licensing, and old packages require acceptance after authentication
+ok 85 - paired setup carries licensing, and old packages require acceptance after authentication
+  ---
+  duration_ms: 2438.0318
+  type: 'test'
+  ...
+# Subtest: committed creation retains its licensed identity when transport setup fails
+ok 86 - committed creation retains its licensed identity when transport setup fails
+  ---
+  duration_ms: 772.182
+  type: 'test'
+  ...
+# Subtest: creation and targeted setup protect credentials and are resumable
+ok 87 - creation and targeted setup protect credentials and are resumable
+  ---
+  duration_ms: 1443.7722
+  type: 'test'
+  ...
+# Subtest: concurrent passwords retain branches and resolve with authenticated new credential
+ok 88 - concurrent passwords retain branches and resolve with authenticated new credential
+  ---
+  duration_ms: 5087.423
+  type: 'test'
+  ...
+# Subtest: multiple identities remain separate and revoked devices cannot unlock
+ok 89 - multiple identities remain separate and revoked devices cannot unlock
+  ---
+  duration_ms: 1149.6255
+  type: 'test'
+  ...
+# Subtest: signed event tampering and wrong encryption contexts fail closed
+ok 90 - signed event tampering and wrong encryption contexts fail closed
+  ---
+  duration_ms: 7.3967
+  type: 'test'
+  ...
+# Subtest: remembered creation and unlock restore across service restart without exposing secrets
+ok 91 - remembered creation and unlock restore across service restart without exposing secrets
+  ---
+  duration_ms: 958.9591
+  type: 'test'
+  ...
+# Subtest: omitted and unchecked persistence remain temporary and erase previous remembered access
+ok 92 - omitted and unchecked persistence remain temporary and erase previous remembered access
+  ---
+  duration_ms: 2287.0056
+  type: 'test'
+  ...
+# Subtest: logout precedes identity switching and serializes concurrent authentication
+ok 93 - logout precedes identity switching and serializes concurrent authentication
+  ---
+  duration_ms: 1269.753
+  type: 'test'
+  ...
+# Subtest: OS protection and credential-file write failures allow a temporary session with a notice
+ok 94 - OS protection and credential-file write failures allow a temporary session with a notice
+  ---
+  duration_ms: 646.7077
+  type: 'test'
+  ...
+# Subtest: logout deletion failure is reported and cannot claim that remembered access was removed
+ok 95 - logout deletion failure is reported and cannot claim that remembered access was removed
+  ---
+  duration_ms: 348.8581
+  type: 'test'
+  ...
+# Subtest: corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+ok 96 - corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+  ---
+  duration_ms: 463.184
+  type: 'test'
+  ...
+# Subtest: initialization waits for OS restoration exactly once across concurrent queries
+ok 97 - initialization waits for OS restoration exactly once across concurrent queries
+  ---
+  duration_ms: 318.0439
+  type: 'test'
+  ...
+# Subtest: local password changes retain the preference and remote changes revoke remembered and active sessions
+ok 98 - local password changes retain the preference and remote changes revoke remembered and active sessions
+  ---
+  duration_ms: 3251.2461
+  type: 'test'
+  ...
+# Subtest: received and self device removal erase persistence while ordinary pairing preserves it
+ok 99 - received and self device removal erase persistence while ordinary pairing preserves it
+  ---
+  duration_ms: 1397.7785
+  type: 'test'
+  ...
+# Subtest: main-process protection rejects unavailable encryption and the Linux plaintext backend
+ok 100 - main-process protection rejects unavailable encryption and the Linux plaintext backend
+  ---
+  duration_ms: 13.631
+  type: 'test'
+  ...
+# Subtest: self-revocation clears access even if the transport cannot publish its new membership
+ok 101 - self-revocation clears access even if the transport cannot publish its new membership
+  ---
+  duration_ms: 685.3308
+  type: 'test'
+  ...
+# Subtest: API keys require sign-in and isolate profiles without exposing values
+ok 102 - API keys require sign-in and isolate profiles without exposing values
+  ---
+  duration_ms: 1422.7603
+  type: 'test'
+  ...
+# Subtest: profile API-key filesystem failures leave the previous encrypted entry intact
+ok 103 - profile API-key filesystem failures leave the previous encrypted entry intact
+  ---
+  duration_ms: 304.1527
+  type: 'test'
+  ...
+# Subtest: queued logout and profile changes reject stale API-key writes
+ok 104 - queued logout and profile changes reject stale API-key writes
+  ---
+  duration_ms: 588.6132
+  type: 'test'
+  ...
+# Subtest: encryption failures preserve previously saved profile keys
+ok 105 - encryption failures preserve previously saved profile keys
+  ---
+  duration_ms: 595.3107
+  type: 'test'
+  ...
+# Subtest: identity creation requires a catalog home city before transport or registry writes
+ok 106 - identity creation requires a catalog home city before transport or registry writes
+  ---
+  duration_ms: 4.069
+  type: 'test'
+  ...
+# Subtest: home-city persistence failure leaves creation retryable without registering an incomplete identity
+ok 107 - home-city persistence failure leaves creation retryable without registering an incomplete identity
+  ---
+  duration_ms: 569.257
+  type: 'test'
+  ...
+# Subtest: paired setup includes the signed home city before the metadata transport synchronizes
+ok 108 - paired setup includes the signed home city before the metadata transport synchronizes
+  ---
+  duration_ms: 600.949
+  type: 'test'
+  ...
+# Subtest: fresh Electron settings use Trellis startup defaults
+ok 109 - fresh Electron settings use Trellis startup defaults
+  ---
+  duration_ms: 42.7549
+  type: 'test'
+  ...
+# Subtest: empty stored plugin settings are normalized to the full Trellis default set
+ok 110 - empty stored plugin settings are normalized to the full Trellis default set
+  ---
+  duration_ms: 11.9833
+  type: 'test'
+  ...
+# Subtest: non-empty stored plugin settings are preserved
+ok 111 - non-empty stored plugin settings are preserved
+  ---
+  duration_ms: 23.3558
+  type: 'test'
+  ...
+# Subtest: old editor autosave transition no longer forces Trellis autosave off
+ok 112 - old editor autosave transition no longer forces Trellis autosave off
+  ---
+  duration_ms: 38.2037
+  type: 'test'
+  ...
+# Subtest: Trellis splash is not suppressed by stored false Electron preference
+ok 113 - Trellis splash is not suppressed by stored false Electron preference
+  ---
+  duration_ms: 4.2883
+  type: 'test'
+  ...
+# Subtest: Trellis plugin defaults stay aligned across source and bundled runtime
+ok 114 - Trellis plugin defaults stay aligned across source and bundled runtime
+  ---
+  duration_ms: 1147.0738
+  type: 'test'
+  ...
+# Subtest: new blank diagram runtime flag is carried through fileLoaded
+ok 115 - new blank diagram runtime flag is carried through fileLoaded
+  ---
+  duration_ms: 346.4158
+  type: 'test'
+  ...
+# Subtest: desktop startup migrates saved profiles to object details once and loads its script
+ok 116 - desktop startup migrates saved profiles to object details once and loads its script
+  ---
+  duration_ms: 198.3061
+  type: 'test'
+  ...
+# Subtest: App.js actual registry, public list, and defaults register Roadmap dependencies
+ok 117 - App.js actual registry, public list, and defaults register Roadmap dependencies
+  ---
+  duration_ms: 4.097
+  type: 'test'
+  ...
+# Subtest: App.js waits for Core completion, deduplicates requests, and retries failures
+ok 118 - App.js waits for Core completion, deduplicates requests, and retries failures
+  ---
+  duration_ms: 12.2605
+  type: 'test'
+  ...
+# Subtest: app.min.js actual registry, public list, and defaults register Roadmap dependencies
+ok 119 - app.min.js actual registry, public list, and defaults register Roadmap dependencies
+  ---
+  duration_ms: 118.1015
+  type: 'test'
+  ...
+# Subtest: app.min.js waits for Core completion, deduplicates requests, and retries failures
+ok 120 - app.min.js waits for Core completion, deduplicates requests, and retries failures
+  ---
+  duration_ms: 451.0513
+  type: 'test'
+  ...
+# Subtest: integrate.min.js actual registry, public list, and defaults register Roadmap dependencies
+ok 121 - integrate.min.js actual registry, public list, and defaults register Roadmap dependencies
+  ---
+  duration_ms: 209.5603
+  type: 'test'
+  ...
+# Subtest: integrate.min.js waits for Core completion, deduplicates requests, and retries failures
+ok 122 - integrate.min.js waits for Core completion, deduplicates requests, and retries failures
+  ---
+  duration_ms: 1129.0593
+  type: 'test'
+  ...
+# Subtest: App.js canonical and legacy planting plugins normalize and load once
+ok 123 - App.js canonical and legacy planting plugins normalize and load once
+  ---
+  duration_ms: 21.8037
+  type: 'test'
+  ...
+# Subtest: app.min.js canonical and legacy planting plugins normalize and load once
+ok 124 - app.min.js canonical and legacy planting plugins normalize and load once
+  ---
+  duration_ms: 82.9734
+  type: 'test'
+  ...
+# Subtest: integrate.min.js canonical and legacy planting plugins normalize and load once
+ok 125 - integrate.min.js canonical and legacy planting plugins normalize and load once
+  ---
+  duration_ms: 205.4415
+  type: 'test'
+  ...
+# Subtest: App.js desktop roadmap URLs include the separator and share stored-plugin keys
+ok 126 - App.js desktop roadmap URLs include the separator and share stored-plugin keys
+  ---
+  duration_ms: 3.9046
+  type: 'test'
+  ...
+# Subtest: app.min.js desktop roadmap URLs include the separator and share stored-plugin keys
+ok 127 - app.min.js desktop roadmap URLs include the separator and share stored-plugin keys
+  ---
+  duration_ms: 75.4973
+  type: 'test'
+  ...
+# Subtest: integrate.min.js desktop roadmap URLs include the separator and share stored-plugin keys
+ok 128 - integrate.min.js desktop roadmap URLs include the separator and share stored-plugin keys
+  ---
+  duration_ms: 199.9901
+  type: 'test'
+  ...
+# Subtest: App.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+ok 129 - App.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+  ---
+  duration_ms: 110.6041
+  type: 'test'
+  ...
+# Subtest: app.min.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+ok 130 - app.min.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+  ---
+  duration_ms: 180.6514
+  type: 'test'
+  ...
+# Subtest: integrate.min.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+ok 131 - integrate.min.js inventory consumers wait for shared cores, deduplicate, and retry failed loads
+  ---
+  duration_ms: 334.401
+  type: 'test'
+  ...
+# Subtest: native opening waits for verification and uses its renamed projection path
+ok 132 - native opening waits for verification and uses its renamed projection path
+  ---
+  duration_ms: 7.8476
+  type: 'test'
+  ...
+# Subtest: native opening cannot replace a document changed while verification was pending
+ok 133 - native opening cannot replace a document changed while verification was pending
+  ---
+  duration_ms: 2.5981
+  type: 'test'
+  ...
+# Subtest: native verification failure has no read fallback and other import types keep their existing path
+ok 134 - native verification failure has no read fallback and other import types keep their existing path
+  ---
+  duration_ms: 3.5105
+  type: 'test'
+  ...
+# Subtest: prepared opening reads exactly once without repeating garden verification
+ok 135 - prepared opening reads exactly once without repeating garden verification
+  ---
+  duration_ms: 1.8178
+  type: 'test'
+  ...
+# Subtest: recovery selection returns a deferred-consumption draft and cancellation preserves it
+ok 136 - recovery selection returns a deferred-consumption draft and cancellation preserves it
+  ---
+  duration_ms: 18.1744
+  type: 'test'
+  ...
+# Subtest: discarding the last recovery draft continues opening the original file and obsolete prompts close safely
+ok 137 - discarding the last recovery draft continues opening the original file and obsolete prompts close safely
+  ---
+  duration_ms: 5.8603
+  type: 'test'
+  ...
+1..137
+# tests 137
+# suites 0
+# pass 137
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 30490.7593

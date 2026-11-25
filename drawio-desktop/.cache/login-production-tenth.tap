@@ -1,0 +1,53 @@
+TAP version 13
+# Subtest: Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+not ok 1 - Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+  ---
+  duration_ms: 148169.7616
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-identity-login-electron.test.cjs:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Electron logged-out failed or exited before completing (1):
+    
+    Login UI state: {
+      gate: undefined,
+      gateVersion: 4,
+      busy: false,
+      session: {
+        identityId: '8a9594eb-8dc7-4753-b3a2-d10c6f5e2520',
+        username: 'Restart Test',
+        deviceId: 'e041575f-d263-49b1-9d65-be20d9268d4e',
+        passwordConflict: false,
+        generation: 1
+      },
+      mode: 'idle',
+      currentFile: false,
+      opening: undefined,
+      openingError: undefined,
+      sharing: null,
+      dialogTypes: [
+        'trellis-splash-root trellis-saved-state trellis-splash-project-launcher'
+      ]
+    }
+    Login test failed at requested file resumes after login Error: Timed out waiting for requested file resumes after login
+        at until (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:36:11)
+        at async run (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:100:9)
+    
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:36:11)
+    async run (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:100:9)
+    ChildProcess.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-identity-login-electron.test.cjs:23:235)
+    Object.onceWrapper (node:events:634:26)
+    ChildProcess.emit (node:events:519:28)
+    ChildProcess._handle.onexit (node:internal/child_process:293:12)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 148489.9651

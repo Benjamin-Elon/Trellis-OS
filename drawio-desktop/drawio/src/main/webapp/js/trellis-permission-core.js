@@ -610,6 +610,7 @@
       } // CHANGE
     } // CHANGE
     if (old?.attributes.trellis_managed_project_json !== next?.attributes.trellis_managed_project_json) return decision(false, 'Managed-project provenance can change only through project setup, restore or duplication.'); // CHANGE: saving/exporting a copy cannot erase its managed boundary.
+    if (old?.attributes.trellis_project_location_json !== next?.attributes.trellis_project_location_json && !account?.admin) return decision(false, 'Only an administrator may change the project city.'); // NEW
     if (old?.attributes.trellis_project_name !== next?.attributes.trellis_project_name && !account?.admin) return decision(false, 'Only an administrator may rename the project.'); // NEW
     if (next && old?.attributes.trellis_comments_json !== next.attributes.trellis_comments_json && (old?.attributes.trellis_comments_json || next.attributes.trellis_comments_json)) { // NEW
       const editable = old ? can('edit', key) : createAllowed(key), // NEW
@@ -669,7 +670,7 @@
     const structure = ['style', 'geometry', 'source', 'target', 'collapsed', 'visible', 'order', 'vertex', 'edge', 'root', 'layer', 'model', 'modelContent', 'valueContent'].some(name => !equal(old[name], next[name])); // NEW
     const moved = old.parent !== next.parent; // NEW
     if (moved && !(type(old, 'task') ? can('moveTask', key) : can('delete', key) && (before.cells[next.parent] ? can('add', next.parent) : createAllowed(next.parent)))) return decision(false, 'You cannot move this object between these scopes.'); // NEW
-    if (names.includes('lastEditedByUserId') && next.attributes.lastEditedByUserId !== actor || names.includes('trellis_actor_name') && next.attributes.trellis_actor_name !== account?.name || names.includes('trellis_actor_role') && next.attributes.trellis_actor_role !== (account?.admin ? 'admin' : 'regular')) return decision(false, 'Actor metadata does not match the author.'); // NEW
+    // Object badges describe restored content; the signed proposal identifies its current author. // CHANGE
     if (names.some(name => AUDIT.has(name)) && !content.length && !structure && !can('edit', key) && !derivedPlanting(nearest(before, key, 'planting')) && equal(before.store, after.store) && !roleSync && !companionSync && !invitationLinks) return decision(false, 'Actor metadata cannot authorize an otherwise forbidden edit.'); // NEW
     if (!content.length && !structure || !structure && (roleSync || companionSync || invitationLinks)) return decision(true); // CHANGE // NEW
     const planting = nearest(before, key, 'planting'); // NEW

@@ -157,7 +157,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function hasCitySet(moduleCell) {
-        return !!(moduleCell && moduleCell.getAttribute && (moduleCell.getAttribute("city_id") || moduleCell.getAttribute("city_name")));
+        return window.TrellisProjectLocation ? !!window.TrellisProjectLocation.read(ui) : !!(moduleCell && moduleCell.getAttribute && (moduleCell.getAttribute("city_id") || moduleCell.getAttribute("city_name"))); // CHANGE
     }
 
     // -------------------- Germ Rate helpers ------------
@@ -509,7 +509,7 @@ Draw.loadPlugin(function (ui) {
             })
             .sort((a, b) => a.crop.localeCompare(b.crop));
 
-        const city = hasCitySet(moduleCell) ? getCellAttr(moduleCell, "city_name", "") : "";
+        const city = hasCitySet(moduleCell) ? (window.TrellisProjectLocation?.read(ui)?.city.city_name || getCellAttr(moduleCell, "city_name", "")) : "";
         const moduleName = (moduleCell.value && moduleCell.value.getAttribute)
             ? (moduleCell.value.getAttribute("label") || moduleCell.getAttribute("label") || moduleCell.getId())
             : (moduleCell.getAttribute ? (moduleCell.getAttribute("label") || moduleCell.getId()) : moduleCell.getId());
@@ -844,7 +844,7 @@ Draw.loadPlugin(function (ui) {
     function gardenCity(moduleCell) {
         const clusters = graph.__trellisModules && graph.__trellisModules.clusters; // NEW
         if (clusters) return clusters.gardenCity(moduleCell); // NEW: city grouping and sorting reuse indexed display labels.
-        return plainTextLabel(getCellAttr(moduleCell, "city_name", "") || getCellAttr(moduleCell, "city_id", ""), "");
+        return plainTextLabel((window.TrellisProjectLocation?.read(ui)?.city.city_name || getCellAttr(moduleCell, "city_name", "")) || getCellAttr(moduleCell, "city_id", ""), "");
     }
 
     function allModelCells() {
@@ -1394,6 +1394,7 @@ Draw.loadPlugin(function (ui) {
             popover.appendChild(heading);
             visible.forEach(function (garden) { // CHANGE: keep picker DOM bounded even for thousands of matches.
                 const row = document.createElement("button");
+                row.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry.
                 row.type = "button";
                 row.className = "trellis-garden-dashboard-picker-row";
                 row.textContent = gardenLabel(garden);
@@ -1418,6 +1419,7 @@ Draw.loadPlugin(function (ui) {
             paging.textContent = (gardenPickerPage * 100 + 1) + "–" + Math.min((gardenPickerPage + 1) * 100, matches.length) + " of " + matches.length + " gardens "; // NEW
             function pageButton(label, delta, disabled) { // NEW
                 const button = document.createElement("button"); button.type = "button"; button.textContent = label; button.disabled = disabled; // NEW
+                window.Trellis?.ui?.applyButtonStyle?.(button, "open", { compact: true }); // CHANGE: shared pagination.
                 button.addEventListener("click", () => { gardenPickerPage += delta; renderGardenPickerPopover(entry, context); }); paging.appendChild(button); // NEW
             } // NEW
             pageButton("Previous", -1, gardenPickerPage === 0); // NEW
@@ -1470,40 +1472,31 @@ Draw.loadPlugin(function (ui) {
     }
 
     function createWorkspaceSegment(label, workspace) {
-        const btn = createToolbarButton(label, "Open " + label + " workspace", "open"); // NEW
-        btn.className = "trellis-garden-workspace-segment trellis-garden-workspace-" + workspace;
+        const btn = createToolbarButton(label, "Open " + label + " workspace", "mode"); // CHANGE: workspace navigation shares the joined overlay toggle style.
+        btn.classList.add('trellis-garden-workspace-segment', 'trellis-garden-workspace-' + workspace); // CHANGE: retain shared semantic classes.
         btn.setAttribute("data-workspace", workspace);
-        btn.style.position = "relative";
-        btn.style.borderRadius = "0";
-        btn.style.marginLeft = "-1px";
-        btn.style.minWidth = workspace === "garden" ? "58px" : "52px";
+        btn.style.display = "inline-flex"; btn.style.alignItems = "center"; btn.style.gap = "6px"; btn.style.height = "auto"; // CHANGE: make room for an inline notification without changing shared segment geometry.
+        applyWorkspaceSegmentState(btn, false, false); // CHANGE: initialize both shared and standalone hosts consistently.
         return btn;
     }
 
     function attachTaskWorkspaceBadge(btn) {
         const badge = document.createElement("span");
         badge.className = "trellis-garden-workspace-task-badge"; // CHANGE: unseen task count now belongs to the Tasks segment
-        badge.style.cssText = "display:none;position:absolute;right:-7px;top:-7px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#dc2626;color:#fff;font:10px Arial,sans-serif;line-height:16px;text-align:center;box-sizing:border-box;";
+        badge.style.cssText = "display:none;flex:0 0 auto;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#dc2626;color:#fff;font:10px Arial,sans-serif;line-height:16px;text-align:center;box-sizing:border-box;"; // CHANGE: the notification stays inside Tasks, to the right of its label.
         btn.appendChild(badge);
         btn.__trellisTaskBadge = badge; // CHANGE: preserve existing badge update path on the new switcher segment
     }
 
     function createWorkspaceSwitcher() {
         const wrap = document.createElement("div");
-        wrap.className = "trellis-garden-workspace-switcher"; // NEW
-        wrap.style.display = "inline-flex";
-        wrap.style.alignItems = "center";
-        wrap.style.gap = "0";
-        wrap.style.height = BTN_SIZE + "px";
+        wrap.className = "trellis-garden-workspace-switcher trellis-mode-toggle"; // CHANGE: shared container owns borders, corners, and horizontal overflow.
+        wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", "Workspace"); // CHANGE
 
         const gardenBtn = createWorkspaceSegment("Garden", "garden");
         const tasksBtn = createWorkspaceSegment("Tasks", "tasks");
         const teamBtn = createWorkspaceSegment("Team", "team");
         const roadmapBtn = createWorkspaceSegment("Roadmap", "roadmap"); // NEW
-        gardenBtn.style.borderTopLeftRadius = "6px";
-        gardenBtn.style.borderBottomLeftRadius = "6px";
-        roadmapBtn.style.borderTopRightRadius = "6px"; // CHANGE: Roadmap is now the final switcher segment.
-        roadmapBtn.style.borderBottomRightRadius = "6px"; // CHANGE
         attachTaskWorkspaceBadge(tasksBtn);
         wrap.appendChild(gardenBtn);
         wrap.appendChild(tasksBtn);
@@ -1561,16 +1554,15 @@ Draw.loadPlugin(function (ui) {
 
     function applyWorkspaceSegmentState(btn, active, disabled) {
         if (!btn) return;
-        if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === "function") window.Trellis.ui.applyButtonStyle(btn, "open", { compact: true, active: !!active }); // NEW
         btn.disabled = !!disabled;
-        btn.style.height = BTN_SIZE + "px";
-        btn.style.padding = "0 8px";
-        btn.style.background = active ? "var(--trellis-blue-soft,#eff6ff)" : "var(--trellis-surface-base,#fff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        btn.style.borderColor = active ? "var(--trellis-blue-border,#2563eb)" : "var(--trellis-control-border,#777)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        btn.style.color = active ? "var(--trellis-blue,#1e3a8a)" : "var(--trellis-blue,#1d4ed8)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        btn.style.fontWeight = active ? "700" : "";
-        btn.style.opacity = disabled ? "0.45" : "1";
-        btn.style.cursor = disabled ? "not-allowed" : "pointer";
+        if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === "function") { // CHANGE: shared styles own semantic paint and interaction states.
+            window.Trellis.ui.applyButtonStyle(btn, "mode", { compact: true, active: !!active }); // CHANGE
+        } else { // CHANGE: isolated plugin hosts retain the reference appearance before shared UI installation.
+            btn.setAttribute("data-trellis-button-variant", "mode"); btn.style.border = "0"; btn.style.borderRadius = "0"; btn.style.padding = "3px 6px"; // CHANGE
+            btn.style.background = active ? "var(--trellis-teal-soft,#ecfeff)" : "var(--trellis-surface-base,#fff)"; // CHANGE
+            btn.style.color = active ? "var(--trellis-teal,#155e75)" : "var(--trellis-surface-ink,#374151)"; btn.style.fontWeight = active ? "700" : ""; // CHANGE
+            btn.style.opacity = disabled ? "0.55" : "1"; btn.style.cursor = disabled ? "not-allowed" : "pointer"; btn.style.outlineOffset = "-2px"; // CHANGE
+        } // CHANGE
         btn.setAttribute("aria-pressed", active ? "true" : "false");
     }
 
@@ -1689,7 +1681,12 @@ Draw.loadPlugin(function (ui) {
     function shareSelectionState() {
         const users = trellisUsersApi();
         if (!users || typeof users.getEligibleShareScopes !== "function") return { ok: false, reason: "Trellis Users is unavailable." };
-        return users.getEligibleShareScopes(selectedCellsForShare());
+        const cells = selectedCellsForShare(), eligible = users.getEligibleShareScopes(cells); // CHANGE
+        if (!eligible.ok || !users.isEnabled?.() || !users.isLoggedIn?.() || !users.canInviteScopes || ui.getCurrentFile?.()?.isModified?.()) return eligible; // CHANGE: setup and save-before-inviting remain reachable.
+        const managed = window.Trellis?.sharing?.getInfo?.()?.managed; // CHANGE
+        if (typeof managed !== 'boolean') return eligible; // CHANGE: opening Share still resolves registration before mutation.
+        const permission = users.canInviteScopes(cells, { firstShare: !managed }); // CHANGE
+        return permission.ok ? eligible : { ...eligible, ok: false, reason: permission.reason || 'You do not have permission to invite people to all selected areas.' }; // CHANGE
     }
 
     function incomingMessagesCount(moduleCell) {
@@ -1733,7 +1730,7 @@ Draw.loadPlugin(function (ui) {
         applyWorkspaceSegmentState(entry.workspaceRoadmapBtn, activeWorkspace === "roadmap", false); // NEW
         const badge = entry.workspaceTasksBtn && entry.workspaceTasksBtn.__trellisTaskBadge;
         const badgeTotal = taskSummary && !taskSummary.hidden ? (Number(taskSummary.total) || 0) : 0;
-        if (badge) { badge.style.display = badgeTotal > 0 ? "" : "none"; badge.textContent = String(badgeTotal); } // CHANGE
+        if (badge) { badge.style.display = badgeTotal > 0 ? "" : "none"; badge.textContent = String(badgeTotal); badge.setAttribute("aria-label", badgeTotal + " unseen new " + (badgeTotal === 1 ? "task" : "tasks")); } // CHANGE: retain count semantics and describe the inline notification.
     }
 
     function alertShareStatus(message) {
@@ -2164,6 +2161,7 @@ Draw.loadPlugin(function (ui) {
         trigger.type = 'button'; trigger.textContent = 'View options ▾'; trigger.className = 'trellis-canvas-view-options'; // NEW
         trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); // NEW
         trigger.style.cssText = 'font:12px Arial,sans-serif;padding:4px 8px;border:1px solid var(--trellis-control-border,#b8b8b8);border-radius:4px;background:transparent;color:inherit;cursor:pointer;'; // NEW
+        window.Trellis?.ui?.applyButtonStyle?.(trigger, 'open', { compact: true }); // CHANGE: view options opens a shared-style popover.
         Object.assign(trigger.style, { minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }); // CHANGE: preserve the full accessible name while narrowing the visible label.
         popover.className = 'trellis-canvas-view-options'; popover.hidden = true; popover.setAttribute('role', 'dialog'); popover.setAttribute('aria-label', 'Canvas view options'); // NEW
         popover.classList.add('trellis-surfaces'); // NEW: the personal settings popover follows the dialog palette.
@@ -2325,7 +2323,7 @@ Draw.loadPlugin(function (ui) {
         gardenPickerArrow.textContent = "▾"; gardenPickerArrow.setAttribute('aria-hidden', 'true'); gardenPickerArrow.style.flexShrink = "0"; gardenPickerBtn.append(gardenPickerName, gardenPickerArrow); // NEW
 
         const createGardenBtn = createToolbarButton("Create a new garden", "Create a garden with companion team, task, and roadmap workspaces.", "add"); // CHANGE
-        createGardenBtn.className = "trellis-garden-dashboard-create-garden";
+        createGardenBtn.classList.add("trellis-garden-dashboard-create-garden"); // CHANGE: retain shared semantic classes.
         createGardenBtn.style.display = "none";
 
         gardenPickerWrap.appendChild(gardenPickerBtn);
@@ -2352,9 +2350,8 @@ Draw.loadPlugin(function (ui) {
         leftControls.appendChild(createGardenBtn);
         leftControls.appendChild(workspaceWrap);
         leftControls.appendChild(taskBoardSelect);
-        leftControls.appendChild(prev);
-        leftControls.appendChild(yearLabel);
-        leftControls.appendChild(next);
+        const yearControls = document.createElement('span'); yearControls.style.cssText = 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap;'; // CHANGE: year navigation stays together when the contextual toolbar wraps.
+        yearControls.append(prev, yearLabel, next); leftControls.appendChild(yearControls); // CHANGE
         leftControls.appendChild(planBtn);
         leftControls.appendChild(allocateBtn);
         leftControls.appendChild(irrigationBtn);
@@ -2366,17 +2363,18 @@ Draw.loadPlugin(function (ui) {
             return activeToolbarModule ? 'garden' : 'module';
         }, () => ({ projectId: window.Trellis?.history?.getDiagramId?.(), gardenId: activeToolbarModule?.id || '', objectId: graph.getSelectionCell?.()?.id || '', year: activeToolbarModule ? getModuleCurrentYear(activeToolbarModule) : '' })); // CHANGE
         const exchangeBtn = createToolbarButton("The Grand Exchange", "Open community seed trading and CSA", "neutral"); exchangeBtn.disabled = true; leftControls.appendChild(exchangeBtn); // CHANGE: the shared availability controller owns activation.
-        rightActions.appendChild(messagesBtn);
+        if (!window.trellisMemberHub) rightActions.appendChild(messagesBtn); // CHANGE: native messaging lives in Member hub.
         rightActions.appendChild(shareBtn);
         rightActions.appendChild(syncBtn); // NEW
         controls.appendChild(leftControls);
         controls.appendChild(rightActions);
         panel.appendChild(controls);
+        const availabilityNote = document.createElement('div'); availabilityNote.style.cssText = 'font-size:11px;padding:2px 4px;color:var(--trellis-surface-muted,#64748b);'; availabilityNote.setAttribute('role', 'status'); availabilityNote.hidden = true; panel.appendChild(availabilityNote); // CHANGE
         wrap.appendChild(panel);
         host.appendChild(wrap);
 
         for (const [key, node] of Object.entries({ 'create-garden': createGardenBtn, plan: planBtn, irrigation: irrigationBtn, allocation: allocateBtn, share: shareBtn, sync: syncBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
-        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
+        viewportToolbar = { wrap, panel, availabilityNote, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, yearControls, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
         window.TrellisQuickstartCatalog?.bindControls({ 'tasks-board': taskBoardSelect, 'roadmap-objects': workspaceRoadmapBtn }); // NEW: semantic guide targets retain native behavior.
         viewportToolbar.exchangeControl = window.TrellisInventories?.bindExchangeButton(exchangeBtn, () => ({ ui, garden: activeToolbarModule })); // CHANGE: read the active garden when opening, rather than capturing the initial selection.
         refreshSharingCount(); // NEW
@@ -2449,24 +2447,35 @@ Draw.loadPlugin(function (ui) {
         entry.wrap.style.width = Math.max(0, Math.round(viewportToolbarWidth(host))) + "px";
     }
 
-    function setGardenActionControlsDisabled(entry, disabled, title) {
-        if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // NEW: a disabled launcher cannot own stale inventory options.
-        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
-            setButtonDisabled(button, disabled, disabled ? "Select a garden module first." : (button.__trellisDashboardDefaultTitle || ""));
-        });
-        if (disabled && title) {
-            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
-        }
-        entry.taskBoardSelect.disabled = true;
-        entry.taskBoardSelect.style.opacity = disabled ? "0.45" : "1";
-        entry.taskBoardSelect.style.cursor = disabled ? "not-allowed" : "pointer";
-    }
+    /** Hide only irrelevant controls and preserve focus when their workspace disappears. */ // CHANGE
+    function setToolbarControlVisible(entry, control, visible) { // CHANGE
+        if (!control) return; // CHANGE
+        const focused = !visible && control.contains(document.activeElement); // CHANGE
+        control.style.display = visible ? '' : 'none'; // CHANGE
+        if (focused) (entry.workspaceWrap?.style.display !== 'none' && entry.workspaceWrap?.querySelector('[aria-pressed="true"]') || entry.createGardenBtn?.style.display !== 'none' && entry.createGardenBtn || entry.gardenPickerBtn).focus(); // CHANGE
+    } // CHANGE
 
-    function setYearActionControlsDisabled(entry, disabled, title) {
-        [entry.prev, entry.next].forEach(function (button) { // NEW: year navigation has different workspace availability than garden-only tools
-            setButtonDisabled(button, disabled, disabled ? (title || "Select a garden module first.") : (button.__trellisDashboardDefaultTitle || ""));
-        });
-    }
+    function setGardenActionControlsDisabled(entry, disabled) { // CHANGE
+        if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // CHANGE
+        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn].forEach(button => { // CHANGE
+            setToolbarControlVisible(entry, button, !disabled); // CHANGE
+            setButtonDisabled(button, disabled, disabled ? 'Select a garden in the Garden workspace first.' : button.__trellisDashboardDefaultTitle || ''); // CHANGE
+        }); // CHANGE
+    } // CHANGE
+
+    function setYearActionControlsDisabled(entry, disabled) { // CHANGE
+        if (entry.yearControls) entry.yearControls.style.display = disabled ? 'none' : 'inline-flex'; // CHANGE
+        [entry.prev, entry.next, entry.yearLabel].forEach(control => setToolbarControlVisible(entry, control, !disabled)); // CHANGE
+        [entry.prev, entry.next].forEach(button => setButtonDisabled(button, disabled, disabled ? 'Year navigation is available in Garden and Tasks.' : button.__trellisDashboardDefaultTitle || '')); // CHANGE
+    } // CHANGE
+
+    /** Explanations stay readable without hovering a native disabled button. */ // CHANGE
+    function renderToolbarAvailability(entry) { // CHANGE
+        if (!entry.availabilityNote) return; // CHANGE
+        const blocked = [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.shareBtn, entry.messagesBtn].filter(button => button?.isConnected && button.disabled && button.style.display !== 'none' && !(button === entry.allocateBtn && button.title === ALLOCATE_NO_PLAN_TITLE)); // CHANGE: keep the missing-plan explanation only in Allocate's tooltip.
+        entry.availabilityNote.textContent = blocked.map(button => button.textContent + ': ' + button.title).join(' · '); // CHANGE
+        entry.availabilityNote.hidden = !blocked.length; // CHANGE
+    } // CHANGE
 
     function renderBlankViewportToolbar(context) {
         const entry = ensureViewportToolbar();
@@ -2481,9 +2490,10 @@ Draw.loadPlugin(function (ui) {
         entry.taskBoardSelect.style.display = "none"; // NEW: no board chooser without an active garden
         entry.workspaceWrap.style.display = "none"; // NEW: no switcher until there is an active garden
         entry.messagesBtn.textContent = "Messages";
+        setButtonDisabled(entry.messagesBtn, true, 'Select a garden to review access messages.'); // CHANGE
+        const shareState = shareSelectionState(); setButtonDisabled(entry.shareBtn, !shareState.ok, shareState.ok ? 'Invite someone to selected areas' : shareState.reason); // CHANGE
         applyToolbarActiveButtonState(entry.irrigationBtn, false);
-        setGardenActionControlsDisabled(entry, true);
-        setYearActionControlsDisabled(entry, true);
+
 
         const candidates = sortGardensForPicker(context && context.candidates || []);
         const hasClusters = graph.__trellisModules?.clusters?.hasModules() || false; // NEW
@@ -2491,8 +2501,11 @@ Draw.loadPlugin(function (ui) {
         entry.createGardenBtn.style.display = candidates.length ? "none" : "inline-block";
         setButtonDisabled(entry.gardenPickerBtn, !candidates.length && !hasClusters, candidates.length || hasClusters ? "Select a garden or city" : "No garden modules found."); // CHANGE
         setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces."); // CHANGE
+        setGardenActionControlsDisabled(entry, true); // CHANGE
+        setYearActionControlsDisabled(entry, true); // CHANGE: focus fallback is resolved after empty-state navigation is visible.
         if (!gardenPickerOpen) closeGardenPicker(entry);
         else renderGardenPickerPopover(entry, context || {});
+        renderToolbarAvailability(entry); // CHANGE
         entry.wrap.style.display = "block";
         positionViewportToolbar(entry);
     }
@@ -2540,12 +2553,13 @@ Draw.loadPlugin(function (ui) {
         entry.taskBoardSelect.style.cursor = entry.taskBoardSelect.disabled ? "not-allowed" : "pointer";
         entry.taskBoardSelect.title = "Task Boards"; // CHANGE
         entry.messagesBtn.textContent = messagesButtonLabel(moduleCell);
-        entry.messagesBtn.title = gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : "Review access requests"; // CHANGE
+        setButtonDisabled(entry.messagesBtn, false, "Review access requests"); // CHANGE: access messages are relevant in every linked workspace. // CHANGE
         applyToolbarActiveButtonState(entry.irrigationBtn, activeIrrigationModuleMatches(moduleCell));
         const allocateStatus = allocationPlanStatus(moduleCell, year); // CHANGE: gate Allocate from the selected year's saved crop plan.
         setButtonDisabled(entry.allocateBtn, gardenToolsDisabled || !allocateStatus.enabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : allocateStatus.title); // CHANGE
         const shareState = shareSelectionState();
-        setButtonDisabled(entry.shareBtn, gardenToolsDisabled || !shareState.ok, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : (shareState.ok ? "Invite someone to selected areas" : shareState.reason)); // CHANGE
+        setButtonDisabled(entry.shareBtn, !shareState.ok, shareState.ok ? "Invite someone to selected areas" : shareState.reason); // CHANGE // CHANGE
+        renderToolbarAvailability(entry); // CHANGE
         entry.wrap.style.display = "block";
         positionViewportToolbar(entry);
         const moduleId = cellId(moduleCell); // CHANGE: consume queued module-specific flashes only while rendering an active module.

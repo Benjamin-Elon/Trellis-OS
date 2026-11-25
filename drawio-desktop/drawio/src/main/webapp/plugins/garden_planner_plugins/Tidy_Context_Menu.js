@@ -167,24 +167,40 @@ Draw.loadPlugin(function (ui) {
         return actionKey;
     }
 
-    /**
-     * Adds a menu item for a named UI action to the given menu/submenu.
-     * Uses manual display labels for consistency.
-     */
-    function addActionMenuItem(menu, parent, actionKey) {
-        const action = ui.actions.get(actionKey);
-        if (!action) {
-            return;
-        }
+    /** Explain facts we can establish; native actions without a reason retain an honest fallback. */ // CHANGE
+    function unavailableActionReason(actionKey) { // CHANGE
+        if (actionKey === 'undo' && ui.canUndo && !ui.canUndo()) return 'There are no changes to undo.'; // CHANGE
+        if (actionKey === 'redo' && ui.canRedo && !ui.canRedo()) return 'There are no changes to redo.'; // CHANGE
+        const graph = ui.editor && ui.editor.graph; // CHANGE
+        if (graph?.isEnabled && !graph.isEnabled()) return 'Editing is disabled in this editor.'; // CHANGE
+        const selectionActions = ['cut', 'copy', 'delete', 'duplicate', 'edit', 'editData', 'editStyle', 'editGeometry', 'toFront', 'toBack']; // CHANGE
+        if (graph?.isSelectionEmpty?.() && selectionActions.includes(actionKey)) return 'Select an appropriate object first.'; // CHANGE
+        return 'Unavailable in the current editor state.'; // CHANGE
+    } // CHANGE
 
-        const label = getDisplayLabelForAction(actionKey);
-
-        menu.addItem(label, null, function () {
-            if (typeof action.funct === 'function') {
-                action.funct();
-            }
-        }, parent);
-    }
+    /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
+    function addActionMenuItem(menu, parent, actionKey) { // CHANGE
+        const action = ui.actions.get(actionKey); // CHANGE
+        if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
+        const enabled = typeof action.isEnabled === 'function' ? !!action.isEnabled() : action.enabled !== false; // CHANGE
+        const row = menu.addItem(getDisplayLabelForAction(actionKey), null, function (event) { // CHANGE
+            const current = ui.actions.get(actionKey); // CHANGE
+            if (!current || current.visible === false || (typeof current.isEnabled === 'function' ? !current.isEnabled() : current.enabled === false)) return; // CHANGE
+            if (typeof current.funct === 'function') current.funct(null, event); // CHANGE
+        }, parent || null, null, enabled); // CHANGE
+        if (row) { // CHANGE
+            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
+            if (!enabled) { // CHANGE
+                const reason = unavailableActionReason(actionKey); // CHANGE
+                const description = row.ownerDocument.createElement('span'); // CHANGE
+                description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;font-weight:normal;white-space:normal;max-width:260px;'; // CHANGE
+                (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-description', reason); // CHANGE
+            } // CHANGE
+            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE
+            if (action.toggleAction && action.isSelected && action.isSelected() && menu.addCheckmark && typeof Editor !== 'undefined') menu.addCheckmark(row, Editor.checkmarkImage); // CHANGE
+        } // CHANGE
+        return true; // CHANGE
+    } // CHANGE
 
     /**
      * Hides the first menu row whose text matches the given candidates
@@ -269,7 +285,7 @@ Draw.loadPlugin(function (ui) {
      * Builds one submenu with items mapped from the given action keys.
      */
     function buildSubmenu(menu, title, actionKeys, parent) {
-        if (!actionKeys || !actionKeys.length) {
+        if (!actionKeys || !actionKeys.some(key => { const action = ui.actions.get(key); return action && action.visible !== false; })) { // CHANGE
             return null;
         }
 
@@ -293,6 +309,7 @@ Draw.loadPlugin(function (ui) {
      * Builds the grouped standard editor submenu for Trellis cell menus.
      */
     function buildStandardActionsSubmenu(menu) {
+        if (![...COPY_PASTE_ACTIONS, ...MOVE_ACTIONS, ...EDIT_ACTIONS, ...STYLE_ACTIONS].some(key => { const action = ui.actions.get(key); return action && action.visible !== false; })) return null; // CHANGE
         const parent = menu.addItem(STANDARD_ACTIONS_LABEL, null, null);
         buildTidyActionSubmenus(menu, parent);
         return parent;

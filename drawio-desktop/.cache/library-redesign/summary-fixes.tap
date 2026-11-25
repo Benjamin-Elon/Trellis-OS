@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: signed city summaries support directory distances and unchanged polls retain their evidence revision
+ok 1 - signed city summaries support directory distances and unchanged polls retain their evidence revision
+  ---
+  duration_ms: 10392.8774
+  type: 'test'
+  ...
+# Subtest: summaries reclassify joined users, persist locations, and retain details after local removal
+ok 2 - summaries reclassify joined users, persist locations, and retain details after local removal
+  ---
+  duration_ms: 5283.8166
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12017.5099

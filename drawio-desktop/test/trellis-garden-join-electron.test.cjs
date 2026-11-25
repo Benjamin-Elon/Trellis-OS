@@ -51,8 +51,8 @@ test('two desktops join from Home, resume approval across restart, and reopen th
         throw new Error(label + ' timed out: ' + await client.eval("JSON.stringify({connected:joinTestUi.__trellisGardenHome?.projectsRoot?.isConnected,session:joinTestUi.__trellisGardenHome?.session,guide:joinTestUi.__trellisGardenHome?.projectsRoot?.textContent || document.body.textContent.slice(-3000),messages:window.joinMessages,context:Trellis.sharing?.context(),userId:Trellis.users?.getCurrentUser()?.id})")); // CHANGE
     } // NEW
     const owner = await start(); let member = await start(); // NEW
-    await owner.eval("trellisIdentity.create({username:'Join Owner',password:'join-test-password',keepLoggedIn:true})"); // NEW
-    await member.eval("trellisIdentity.create({username:'Join Member',password:'join-test-password',keepLoggedIn:true})"); // NEW
+    await owner.eval("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Join Owner',password:'join-test-password',keepLoggedIn:true}))"); // NEW
+    await member.eval("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Join Member',password:'join-test-password',keepLoggedIn:true}))"); // NEW
     await owner.eval("(async()=>{ window.testGarden = await trellisGardenLibrary.create({name:'Join integration garden'}); await TrellisGardenHome.openPath(joinTestUi,testGarden.path); })()"); // NEW
     await until(owner, "!!joinTestUi.editor.graph.__trellisModules && !!Trellis.users?.isLoggedIn() && !!Trellis.sharing", 'owner project tools'); // NEW
     await until(owner, "(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false})()", 'owner verified coordinator'); // CHANGE: setup authoring uses the same public read-only boundary as native user commands.

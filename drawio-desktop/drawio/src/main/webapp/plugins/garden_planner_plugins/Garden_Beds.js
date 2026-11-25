@@ -171,7 +171,6 @@ Draw.loadPlugin(function (ui) {
         resting: { label: "Resting bed", values: { sunExposure: "unknown", drainage: "unknown", fertility: "low", trellis: "unknown", bedUse: "resting" } }
     };
 
-    let copiedProfile = null;
     const selectedBedOverlays = new Map();
     const BED_DRAG_SUPPRESS_THRESHOLD_PX = 4; // NEW
     const selectedBedOverlayDrag = { candidate: null, startPoint: null, suppressed: false }; // NEW
@@ -770,11 +769,17 @@ Draw.loadPlugin(function (ui) {
         if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
     }
 
-    function showConditionEditorDialog(targetCell, transitionResolved = false) {
-        if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showConditionEditorDialog(targetCell, true)); // CHANGE
+    /** Open the existing editor above an optional owning draft; notify it after each applied bed change. */ // CHANGE
+    function showConditionEditorDialog(targetCell, options = {}) { // CHANGE
+        if (!options.transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showConditionEditorDialog(targetCell, { ...options, transitionResolved: true }), { parentEditor: options.parentEditor }); // CHANGE
+        if (options.parentEditor && !options.parentEditor.active()) throw new Error('The scheduler is closed or blocked.'); // CHANGE
         const current = readBedConditions(targetCell);
         const dialogHeight = conditionDialogHeight();
         const div = document.createElement("div");
+        let closed = false, resolveClosed; // CHANGE
+        const closedPromise = new Promise(resolve => { resolveClosed = resolve; }); // CHANGE
+        const isCurrent = () => !closed && (!options.parentEditor || options.parentEditor.active()) && (!model.getCell || model.getCell(targetCell.id) === targetCell) && (!options.isCurrent || options.isCurrent()); // CHANGE
+        const closeEditor = () => { if (!ui.dialog || ui.dialog.container?.contains(div)) ui.hideDialog(false, false, div); }; // CHANGE: never dismiss another stacked dialog.
         div.classList.add("trellis-bed-conditions-editor"); // CHANGE
         const styles = document.createElement("style"); // CHANGE: scoped sizing keeps scheduling borders from moving or widening controls.
         styles.textContent = `
@@ -903,69 +908,35 @@ Draw.loadPlugin(function (ui) {
         const footer = document.createElement("div");
         footer.style.flex = "0 0 auto";
         footer.style.padding = "0 14px 14px";
-        const actionRow = document.createElement("div");
-        actionRow.style.display = "flex";
-        actionRow.style.justifyContent = "space-between";
-        actionRow.style.alignItems = "center";
-        actionRow.style.gap = "8px";
-        actionRow.style.marginTop = "12px";
-        actionRow.style.paddingTop = "10px";
-        actionRow.style.borderTop = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const secondaryButtons = document.createElement("div");
-        secondaryButtons.style.display = "flex";
-        secondaryButtons.style.gap = "8px";
-        actionRow.appendChild(document.createElement("span"));
-        secondaryButtons.appendChild(bedButton("Copy", function () { copiedProfile = normalizeProfile(readDialogProfile(), { allowPreset: true }); }, "neutral", { title: "Copy the current bed conditions for use on other beds." })); // CHANGE
-        secondaryButtons.appendChild(bedButton("Paste", async function () {
-            if (!copiedProfile) { ui.alert("No copied bed conditions are available."); return; }
-            const targets = collectSelectedBeds(targetCell);
-            try { // CHANGE
-                if (conditionsHold) await conditionsHold.acquire(); // CHANGE
-                const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-                const apply = () => { model.beginUpdate(); try { targets.forEach(function (target) { writeBedConditions(target, copiedProfile, { writeIdentityLabel: true }); }); } finally { model.endUpdate(); } }; // CHANGE
-                if (context?.apply) context.apply({ cells: targets, manualSources: [targetCell], includeAncestors: false, editor: conditionsHold }, apply); else apply(); // CHANGE
-                conditionsHold?.complete?.(); // CHANGE
-            } catch (error) { ui.alert(error.message); return; } // CHANGE
-            ui.hideDialog();
-        }, "add", { title: "Apply previously copied bed conditions to the selected beds and close this dialog." })); // CHANGE
-        secondaryButtons.appendChild(bedButton("Clear", async function () {
-            const targets = collectSelectedBeds(targetCell);
-            try { // CHANGE
-                if (conditionsHold) await conditionsHold.acquire(); // CHANGE
-                const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-                const apply = () => { model.beginUpdate(); try { targets.forEach(clearBedConditions); } finally { model.endUpdate(); } }; // CHANGE
-                if (context?.apply) context.apply({ cells: targets, manualSources: [targetCell], includeAncestors: false, editor: conditionsHold }, apply); else apply(); // CHANGE
-                conditionsHold?.complete?.(); // CHANGE
-            } catch (error) { ui.alert(error.message); return; } // CHANGE
-            ui.hideDialog();
-        }, "danger", { title: "Clear saved conditions from the selected beds and close this dialog." })); // CHANGE
-
-        actionRow.appendChild(secondaryButtons);
-        footer.appendChild(actionRow);
-
         const buttonRow = document.createElement("div");
         buttonRow.style.display = "flex";
         buttonRow.style.justifyContent = "flex-end";
         buttonRow.style.gap = "8px";
         buttonRow.style.marginTop = "12px";
-        buttonRow.appendChild(bedButton("Cancel", function () { ui.hideDialog(); }, "close")); // CHANGE: bed-condition cancellation uses the red outline.
+        buttonRow.style.paddingTop = "10px"; // CHANGE: keep the footer separator on the remaining action row.
+        buttonRow.style.borderTop = "1px solid var(--trellis-surface-border,#e5e7eb)"; // CHANGE: preserve shared dialog colors.
+        buttonRow.appendChild(bedButton("Cancel", closeEditor, "close")); // CHANGE: cancellation only dismisses this child.
         let conditionsHold = null; // CHANGE
         function saveConditions(saveOptions = {}) { // CHANGE
+            if (!isCurrent()) return false; // CHANGE
             if (String(controls.bedHeight.value || '').trim() && displayHeightToCm(controls.bedHeight.value, identityUnits) == null) { additional.open = true; ui.alert('Bed height must be greater than 0.'); controls.bedHeight.focus(); return false; } // CHANGE: reveal an invalid optional field before focusing it.
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
             const apply = () => { model.beginUpdate(); try { writeBedConditions(targetCell, readDialogProfile(), { writeIdentityLabel: true }); } finally { model.endUpdate(); } }; // CHANGE
             if (context?.apply) context.apply({ cells: [targetCell], manualSources: [targetCell], includeAncestors: false, editor: conditionsHold, finalize: () => graph.refresh(targetCell) }, apply); else apply(); // CHANGE
-            conditionsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; // CHANGE
+            const finishSave = () => { conditionsHold?.complete?.(); if (saveOptions.closeAfter !== false) closeEditor(); return true; }; // CHANGE
+            const notified = options.onSaved?.(); // CHANGE: global saves await the parent's recalculation before saving its schedule.
+            return notified?.then ? notified.then(finishSave) : finishSave(); // CHANGE: preserve synchronous callers when no notification is required.
         } // CHANGE
         buttonRow.appendChild(bedButton('Save', () => { if (conditionsHold) void conditionsHold.commit(); else saveConditions(); }, 'add', { title: 'Save the current conditions to this garden bed.' })); // CHANGE
         footer.appendChild(buttonRow);
         div.appendChild(footer);
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
-        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({  title: 'Bed conditions', element: div, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: () => ui.hideDialog() }); // CHANGE
+        conditionsHold = graph.__trellisSharing?.registerObjectForm?.({ title: 'Bed conditions', element: div, parentEditor: options.parentEditor, targets: [JSON.stringify([pageId, String(targetCell.id)])], save: saveConditions, discard: closeEditor }); // CHANGE
         div.classList.add('trellis-surfaces'); // NEW: theme this Trellis-owned dialog, including its editor shell.
 
-        ui.showDialog(div, 520, dialogHeight, true, true, () => conditionsHold?.dispose(true)); // CHANGE
+        ui.showDialog(div, 520, dialogHeight, true, true, () => { closed = true; conditionsHold?.dispose(true); resolveClosed(); }); // CHANGE
         elevateBedConditionsDialog();
+        return { element: div, closed: closedPromise, close: closeEditor }; // CHANGE: callers resume the same retained scheduler after every close path.
     }
 
     function isOverlayDisplayValue(key, value) {
@@ -1384,6 +1355,8 @@ Draw.loadPlugin(function (ui) {
     graph.addListener && graph.addListener(mxEvent.DESTROY, clearSelectedBedOverlays);
 
     window.TrellisGardenBeds = {
+        getBedName: getBedName, // CHANGE: consumers share the canonical Garden Bed fallback.
+        showConditionEditorDialog: showConditionEditorDialog, // CHANGE: reuse the production editor from nested scheduler flows.
         getDisplayBedConditions: getDisplayBedConditions,
         readBedConditions: readBedConditions,
         writeBedConditions: writeBedConditions,

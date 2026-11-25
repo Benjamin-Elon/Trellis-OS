@@ -1,0 +1,172 @@
+/** Real browser controller behavior with a narrow native fixture, including session and draft boundaries. */ // NEW
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
+const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-member-hub.js'), 'utf8'); // NEW
+const { assertButtonContract } = require('./helpers/button-contract.cjs'); // CHANGE
+const settle = () => new Promise(resolve => setTimeout(resolve, 30)); // NEW
+function fixture(t) { // NEW
+    const dom = new JSDOM('<!doctype html><button id="account">Alex</button><textarea id="editor">Unsaved garden draft</textarea>', { url: 'https://trellis.test', runScripts: 'outside-only', pretendToBeVisual: true });
+    t.after(() => dom.window.close()); const w = dom.window, calls = [], listeners = {}, group = { key: 'garden-key', kind: 'project', id: 'garden', name: 'Willow Garden', count: 1, canSend: true, canManageAccess: false };
+    let identity = { identityId: 'alex', username: 'Alex', generation: 1 }, count = 1;
+    const item = { id: 'conversation', groupKey: group.key, kind: 'conversation', label: 'Maya', participants: ['alex', 'maya'], unread: true };
+    Object.defineProperty(w.document, 'hasFocus', { value: () => true });
+    w.trellisIdentity = { getSession: async () => identity, onLocked: fn => { listeners.lock = fn; }, onStatus: fn => { listeners.identity = fn; }, lock: async () => { identity = null; listeners.lock(); } };
+    w.trellisMemberHub = {
+        summary: async () => ({ identityId: identity?.identityId, groups: [group], count, complete: true, canManageAccess: false }),
+        inbox: async () => ({ identityId: identity?.identityId, groups: [group], rows: [item], count, complete: true }),
+        conversation: async input => ({ identityId: identity.identityId, groupKey: group.key, groupName: group.name, conversationId: item.id, label: item.label, participants: item.participants, version: 3, canSend: true, messages: [{ id: 'first', author: 'maya', authorName: 'Maya', text: '<script>not executable</script> https://example.com/garden', acceptedAt: Date.now() - 1000, editUntil: Date.now() + 299000 }], outbox: [], next: null }),
+        markRead: async args => { calls.push(['read', args]); count = 0; },
+        beginEdit: async args => { calls.push(['begin', args]); return { state: 'accepted', sessionId: args.operationId, remainingMs: 240000, expiresAt: Date.now() + 30000 }; }, // CHANGE
+        renewEdit: async args => { calls.push(['renew', args]); return { state: 'accepted', expiresAt: Date.now() + 30000 }; }, // CHANGE
+        endEdit: async args => { calls.push(['end', args]); return { state: 'accepted' }; }, edit: async args => { calls.push(['edit', args]); return { state: 'accepted' }; }, // CHANGE
+        notificationPreferences: async () => ({ desktop: false }), send: async args => { calls.push(['send', args]); return { state: 'queued' }; }, onStatus: fn => { listeners.status = fn; }, onOpen: fn => { listeners.open = fn; },
+        members: async () => [{ id: 'alex', name: 'Alex' }, { id: 'maya', name: 'Maya' }], startConversation: async () => ({ id: 'conversation', participants: item.participants })
+    };
+    w.Draw = { loadPlugin() {} }; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE: exercise the real shared style contract.
+    w.eval(source); const ui = { getCurrentFile: () => null }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);
+    const click = label => { const control = [...w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.textContent.trim().startsWith(label)); assert.ok(control, 'missing button: ' + label); control.click(); };
+    return { w, controller, anchor, click, calls, listeners, identity: value => { identity = value; } };
+} // NEW
+
+test('regular members enter grouped Messages, expand and return without losing draft or editor state', async t => { // NEW
+    const f = fixture(t); await settle(); f.anchor.click(); await settle();
+    assert.ok(f.w.document.body.textContent.includes('Account & devices'));
+    assert.ok(![...f.w.document.querySelectorAll('.trellis-member-hub button')].some(button => button.textContent === 'Manage access'));
+    f.click('Messages'); await settle(); f.click('Willow Garden'); await settle(); f.click('Maya'); await settle();
+    let composer = f.w.document.querySelector('.trellis-member-composer textarea'); composer.value = 'Keep this draft'; composer.dispatchEvent(new f.w.Event('input'));
+    assert.equal(f.w.document.querySelector('.trellis-member-message-text script'), null);
+    assert.equal(f.w.document.querySelector('.trellis-member-message-text a').href, 'https://example.com/garden');
+    f.click('↗ Expand'); await settle(); assert.equal(f.w.document.querySelector('.trellis-member-composer textarea').value, 'Keep this draft');
+    assert.ok(f.w.document.querySelector('.trellis-member-expanded'));
+    const modal = f.w.document.querySelector('.trellis-member-expanded'); assert.equal(modal.getAttribute('role'), 'dialog'); assert.equal(modal.getAttribute('aria-modal'), 'true'); // NEW
+    const send = [...modal.querySelectorAll('button')].find(button => button.textContent === 'Send'); send.focus(); send.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true })); assert.equal(f.w.document.activeElement, modal.querySelector('button')); // NEW
+    f.click('↙ Compact'); await settle(); assert.equal(f.w.document.querySelector('.trellis-member-composer textarea').value, 'Keep this draft');
+    assert.equal(f.w.document.getElementById('editor').value, 'Unsaved garden draft');
+    assert.ok(f.calls.some(([name, args]) => name === 'read' && args.through === 3));
+}); // NEW
+
+test('Member hub actions and dynamically rebuilt messaging controls follow the semantic contract', async t => { // CHANGE
+    const f = fixture(t), variant = label => [...f.w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.firstChild?.nodeValue?.trim() === label)?.dataset.trellisButtonVariant; // CHANGE: badges are separate from the action label.
+    await settle(); await f.controller.open(); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
+    assert.equal(variant('Messages'), 'open'); assert.equal(variant('Sign out'), 'close'); assert.equal(variant('×'), 'close'); // CHANGE
+    f.click('Messages'); await settle(); f.click('Willow Garden'); await settle(); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
+    f.click('New private conversation'); await settle(); assert.equal(variant('Open conversation'), 'add'); assert.equal(variant('Cancel'), 'close'); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
+    f.click('Cancel'); await settle(); // CHANGE
+    const conversation = f.w.trellisMemberHub.conversation; f.w.trellisMemberHub.conversation = async input => { const page = await conversation(input); page.messages[0].author = 'alex'; return page; }; // CHANGE
+    f.click('Maya'); await settle(); assert.equal(variant('Send'), 'add'); assert.equal(variant('Delete'), 'danger'); assert.equal(variant('Edit'), 'neutral'); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
+    f.click('Edit'); await settle(); assert.equal(variant('Save edit'), 'add'); assert.equal(variant('Cancel edit'), 'close'); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
+}); // CHANGE
+
+test('an uncertain Send retries its original operation instead of creating a duplicate', async t => { // NEW
+    const f = fixture(t); await settle(); await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'conversation', participants: ['alex', 'maya'] });
+    const sent = []; f.w.trellisMemberHub.send = async args => { sent.push(args); if (sent.length === 1) throw Object.assign(Error('Confirmation unavailable'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); return { state: 'queued' }; };
+    const composer = f.w.document.querySelector('.trellis-member-composer textarea'); composer.value = 'Send exactly once'; composer.dispatchEvent(new f.w.Event('input'));
+    f.click('Send'); await settle(); assert.equal(composer.readOnly, true);
+    f.click('Confirm send'); await settle(); assert.equal(sent.length, 2); assert.equal(sent[0].operationId, sent[1].operationId); assert.equal(f.w.document.querySelector('.trellis-member-composer textarea').value, '');
+}); // NEW
+
+test('identity lock clears drafts and detached asynchronous work cannot reopen the old conversation', async t => { // NEW
+    const f = fixture(t); await settle(); await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'conversation', participants: ['alex', 'maya'] }); await settle();
+    const input = f.w.document.querySelector('.trellis-member-composer textarea'); input.value = 'Private unfinished text'; input.dispatchEvent(new f.w.Event('input'));
+    f.identity(null); f.listeners.lock(); assert.equal(f.w.document.querySelector('.trellis-member-hub'), null);
+    f.listeners.status(); await new Promise(resolve => setTimeout(resolve, 200)); assert.equal(f.w.document.querySelector('.trellis-member-hub'), null);
+    f.identity({ identityId: 'alex', username: 'Alex', generation: 2 }); await f.listeners.identity();
+    await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'conversation', participants: ['alex', 'maya'] });
+    assert.equal(f.w.document.querySelector('.trellis-member-composer textarea').value, '');
+}); // NEW
+
+/** Mutable fixture content exercises confirmed saves and production refresh merging. */ // CHANGE
+async function ownConversation(f) {
+    const original = f.w.trellisMemberHub.conversation;
+    const rows = [
+        { id: 'own-one', ordinal: 1, author: 'alex', authorName: 'Alex', text: 'First message', acceptedAt: Date.now() - 10000, editUntil: Date.now() + 240000, version: 1 },
+        { id: 'own-two', ordinal: 2, author: 'alex', authorName: 'Alex', text: 'Second message', acceptedAt: Date.now() - 9000, editUntil: Date.now() + 241000, version: 2 }
+    ];
+    f.w.trellisMemberHub.conversation = async input => ({ ...await original(input), messages: rows.map(row => ({ ...row })) });
+    await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'conversation', participants: ['alex', 'maya'] });
+    return rows;
+} // CHANGE
+const inline = f => f.w.document.querySelector('.trellis-member-inline-editor textarea'); // CHANGE
+const composer = f => f.w.document.querySelector('.trellis-member-composer textarea'); // CHANGE
+function type(f, input, text) { input.value = text; input.dispatchEvent(new f.w.Event('input')); } // CHANGE
+function editRow(f, id) { f.w.document.querySelector('[data-message-id="' + id + '"] .trellis-member-edit-button').click(); } // CHANGE
+
+test('inline controls replace message actions while composer and edit drafts stay independent', async t => {
+    const f = fixture(t); await settle(); await ownConversation(f);
+    type(f, composer(f), 'New message draft'); editRow(f, 'own-one'); await settle();
+    const row = inline(f).closest('article'); assert.equal(row.dataset.messageId, 'own-one');
+    assert.deepEqual([...row.querySelectorAll('button')].map(button => button.textContent), ['Save edit', 'Cancel edit']);
+    assert.equal(f.w.document.activeElement, inline(f)); assert.equal(composer(f).value, 'New message draft');
+    type(f, inline(f), 'First edit draft'); editRow(f, 'own-two'); await settle();
+    assert.equal(inline(f).value, 'Second message'); assert.equal(f.calls.filter(([name]) => name === 'end').length, 1);
+    editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First edit draft');
+    f.click('Cancel edit'); await settle(); assert.equal(inline(f), null);
+    assert.equal(f.w.document.activeElement, f.w.document.querySelector('[data-message-id="own-one"] .trellis-member-edit-button'));
+    editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First message');
+    type(f, inline(f), 'Discard with Escape'); inline(f).dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First message'); assert.equal(composer(f).value, 'New message draft');
+}); // CHANGE
+
+test('refresh, expansion and sending preserve inline text, selection and the active lease', async t => {
+    const f = fixture(t); await settle(); await ownConversation(f); editRow(f, 'own-one'); await settle();
+    type(f, inline(f), 'Keep this edit'); inline(f).focus(); inline(f).setSelectionRange(2, 7);
+    f.listeners.status(); await new Promise(resolve => setTimeout(resolve, 220));
+    assert.equal(inline(f).value, 'Keep this edit'); assert.equal(f.w.document.activeElement, inline(f)); assert.equal(inline(f).selectionStart, 2); assert.equal(inline(f).selectionEnd, 7);
+    f.click('\u2197 Expand'); await settle(); assert.equal(inline(f).selectionStart, 2); assert.equal(f.w.document.activeElement, inline(f));
+    type(f, composer(f), 'Send independently'); f.click('Send'); await settle();
+    assert.equal(inline(f).value, 'Keep this edit'); assert.equal(composer(f).value, ''); assert.equal(f.calls.filter(([name]) => name === 'end').length, 0);
+    f.click('\u2199 Compact'); await settle(); assert.equal(inline(f).value, 'Keep this edit');
+    f.controller.hide(); await settle(); assert.equal(f.calls.filter(([name]) => name === 'end').length, 1);
+}); // CHANGE
+
+test('save waits for acceptance, prevents duplicates, validates whitespace and supports keyboard submission', async t => {
+    const f = fixture(t); await settle(); const rows = await ownConversation(f); editRow(f, 'own-one'); await settle();
+    type(f, inline(f), '   '); f.click('Save edit'); await settle(); assert.equal(f.calls.filter(([name]) => name === 'edit').length, 0); assert.ok(inline(f));
+    let accept; f.w.trellisMemberHub.edit = args => new Promise(resolve => { f.calls.push(['edit', args]); accept = () => { rows[0].text = args.text; rows[0].version = 4; rows[0].edited = true; resolve({ state: 'accepted' }); }; });
+    type(f, inline(f), 'Corrected inline'); inline(f).dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); assert.equal(accept, undefined);
+    inline(f).dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })); await settle();
+    assert.ok(inline(f)); assert.equal(inline(f).readOnly, true);
+    assert.equal([...inline(f).closest('form').querySelectorAll('button')].every(button => button.disabled), true);
+    f.w.document.querySelector('.trellis-member-inline-editor').dispatchEvent(new f.w.Event('submit', { bubbles: true, cancelable: true })); await settle(); assert.equal(f.calls.filter(([name]) => name === 'edit').length, 1);
+    accept(); await settle(); assert.equal(inline(f), null); assert.equal(f.w.document.querySelector('[data-message-id="own-one"] .trellis-member-message-text').textContent, 'Corrected inline');
+}); // CHANGE
+
+test('uncertain inline saves retry the original operation and explicit rejection preserves editable text', async t => {
+    const f = fixture(t); await settle(); await ownConversation(f); editRow(f, 'own-one'); await settle();
+    const attempts = []; f.w.trellisMemberHub.edit = async args => { attempts.push(args); if (attempts.length === 1) throw Object.assign(Error('Confirmation unavailable'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); return { state: 'accepted' }; };
+    type(f, inline(f), 'Exactly one edit'); f.click('Save edit'); await settle(); assert.equal(inline(f).readOnly, true); assert.ok(inline(f).closest('form').textContent.includes('Confirm edit'));
+    f.click('Confirm edit'); await settle(); assert.equal(attempts[0].operationId, attempts[1].operationId); assert.equal(attempts[0].sessionId, attempts[1].sessionId);
+    editRow(f, 'own-one'); await settle(); f.w.trellisMemberHub.edit = async () => { throw Object.assign(Error('Message changed'), { code: 'MEMBER_MESSAGE_REJECTED' }); };
+    type(f, inline(f), 'Keep rejected draft'); f.click('Save edit'); await settle(); assert.equal(inline(f).value, 'Keep rejected draft'); assert.equal(inline(f).readOnly, false); f.click('Cancel edit'); assert.equal(inline(f), null);
+}); // CHANGE
+
+test('delayed acquisition cannot reopen a hidden editor and locks erase inline drafts', async t => {
+    const f = fixture(t); await settle(); await ownConversation(f); let grant;
+    f.w.trellisMemberHub.beginEdit = () => new Promise(resolve => { grant = resolve; }); editRow(f, 'own-one'); await settle(); assert.equal(inline(f), null);
+    f.controller.hide(); grant({ sessionId: 'late-lease', remainingMs: 240000, expiresAt: Date.now() + 30000 }); await settle(); assert.equal(inline(f), null); assert.equal(f.calls.at(-1)[0], 'end');
+    f.w.trellisMemberHub.beginEdit = async () => ({ sessionId: 'fresh-lease', remainingMs: 240000, expiresAt: Date.now() + 30000 }); await ownConversation(f); editRow(f, 'own-one'); await settle(); type(f, inline(f), 'Private inline draft');
+    f.identity(null); f.listeners.lock(); assert.equal(f.w.document.querySelector('.trellis-member-hub'), null);
+    f.identity({ identityId: 'alex', username: 'Alex', generation: 2 }); await f.listeners.identity(); await ownConversation(f); editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First message');
+}); // CHANGE
+
+
+test('renewal preserves typing and lease loss requires a fresh confirmed pause before saving', async t => {
+    const f = fixture(t); await settle(); await ownConversation(f);
+    let clock = Date.now(), heartbeat; f.w.Date.now = () => clock;
+    const nativeTimeout = f.w.setTimeout.bind(f.w); f.w.setTimeout = (callback, ms) => ms === 5000 ? (heartbeat = callback, 999999) : nativeTimeout(callback, ms);
+    f.w.trellisMemberHub.beginEdit = async args => { f.calls.push(['begin', args]); return { state: 'accepted', sessionId: args.operationId, remainingMs: 100000, expiresAt: clock + 30000 }; };
+    f.w.trellisMemberHub.renewEdit = async args => { f.calls.push(['renew', args]); return { state: 'accepted', expiresAt: clock + 30000 }; };
+    editRow(f, 'own-one'); await settle(); type(f, inline(f), 'Typing during renewal'); inline(f).setSelectionRange(3, 6);
+    clock += 5000; await heartbeat(); assert.equal(inline(f).value, 'Typing during renewal'); assert.equal(inline(f).selectionStart, 3); assert.equal(f.calls.filter(([name]) => name === 'renew').length, 1);
+    f.w.trellisMemberHub.renewEdit = async () => { throw Object.assign(Error('Disconnected'), { code: 'MEMBER_OFFLINE' }); };
+    clock += 30000; await heartbeat(); assert.equal(inline(f).value, 'Typing during renewal');
+    f.click('Save edit'); await settle(); assert.equal(f.calls.filter(([name]) => name === 'begin').length, 2); assert.equal(f.calls.filter(([name]) => name === 'edit').length, 1);
+}); // CHANGE
+
+test('revisiting an uncertain edit confirms its original version and session without another acquisition', async t => {
+    const f = fixture(t); await settle(); const rows = await ownConversation(f); editRow(f, 'own-one'); await settle();
+    const attempts = []; f.w.trellisMemberHub.edit = async args => { attempts.push(args); if (attempts.length === 1) throw Object.assign(Error('Uncertain'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); return { state: 'accepted' }; };
+    type(f, inline(f), 'Original immutable correction'); f.click('Save edit'); await settle();
+    rows[0].version = 4; rows[0].text = 'Original immutable correction'; f.controller.hide(); await ownConversation(f);
+    editRow(f, 'own-one'); await settle(); assert.equal(f.calls.filter(([name]) => name === 'begin').length, 1); f.click('Confirm edit'); await settle();
+    assert.equal(attempts[0].operationId, attempts[1].operationId); assert.equal(attempts[0].expectedVersion, attempts[1].expectedVersion); assert.equal(attempts[0].sessionId, attempts[1].sessionId);
+}); // CHANGE

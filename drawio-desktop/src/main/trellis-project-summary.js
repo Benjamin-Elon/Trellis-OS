@@ -36,11 +36,11 @@ export function projectSummary(xml, cities, sharingConfigured, now = Date.now(),
     const users = new Set((diagram.store.users || []).filter(user => !user.disabled && hasCanvasAccess(diagram, user.id, now)).map(user => user.id)); // NEW
     const modules = diagram.cells.filter(cell => cell.node.getAttribute('garden_module') === '1'); // NEW
     const moduleCities = []; // NEW
-    for (const module of modules) { // NEW
-        const id = module.node.getAttribute('city_id'), name = module.node.getAttribute('city_name'); // NEW
-        const matches = id ? cities.filter(city => String(city.cityId) === id) : name ? cities.filter(city => city.name === name) : []; // NEW
-        if (matches.length === 1) moduleCities.push(matches[0]); // NEW
-    } // NEW
+    const locationCells = diagram.cells.filter(cell => cell.node.hasAttribute('trellis_project_location_json')); // NEW
+    if (locationCells.length > 1) throw new Error('The project has conflicting location records.'); // NEW
+    const location = locationCells.length ? JSON.parse(locationCells[0].node.getAttribute('trellis_project_location_json')) : null; // NEW
+    const projectCity = cityRecord(location?.city); // NEW
+    if (projectCity) for (const module of modules) moduleCities.push(projectCity); // CHANGE: retain the existing summary wire shape with one inherited project city.
     const members = (diagram.store.users || []).filter(user => users.has(user.id)).map(user => ({ userId: user.id, identityId: user.portableIdentityId || null })); // NEW
     const userCount = new Set(members.map(member => member.identityId || member.userId)).size; // NEW
     return { diagramId, members, userCount, classification: sharingConfigured && userCount >= 2 ? 'shared' : 'private', accessible: !actorUserId || users.has(actorUserId), moduleCities, gardenModuleCount: modules.length, locationsComplete: moduleCities.length === modules.length, pendingInvitationCount: (diagram.store.invites || []).filter(invite => invite.status === 'pending' && invite.expiresAt > now).length, updatedAt: now }; // CHANGE

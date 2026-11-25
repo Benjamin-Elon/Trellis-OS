@@ -191,7 +191,7 @@ test("task manager installs a selected Task Module add-board overlay", () => {
 });
 
 function modeToggleButton(root) {
-    return buttonByText(root, "Switch to Full view") || buttonByText(root, "Switch to Week view");
+    return root.querySelector('[data-task-board-view][aria-pressed="false"]'); // CHANGE: the inactive segment is the other explicit view.
 }
 
 function loadTaskManagerHooks() {
@@ -2431,8 +2431,9 @@ test("task manager toggles destination view labels, arrows, and board selection"
     await nextTick();
 
     assert.equal(boardModeLabel(boardOverlay).textContent, "Mode: Week"); // CHANGE
-    assert.equal(modeToggleButton(boardOverlay).textContent, "Switch to Full view");
-    assert.equal(modeToggleButton(boardOverlay).getAttribute("aria-pressed"), "true");
+    assert.equal(modeToggleButton(boardOverlay).textContent, "Full");
+    assert.equal(modeToggleButton(boardOverlay).getAttribute("aria-pressed"), "false"); // CHANGE: only the selected segment is pressed.
+    assert.equal(boardOverlay.querySelector('[data-task-board-view="WEEK"]').getAttribute('aria-pressed'), 'true'); // CHANGE
     assert.equal(buttonByText(boardOverlay, "<").style.display, "");
     assert.equal(buttonByText(boardOverlay, ">").style.display, "");
     assert.equal(buttonByText(boardOverlay, "This Week").style.display, "");
@@ -2443,7 +2444,7 @@ test("task manager toggles destination view labels, arrows, and board selection"
     assert.equal(attr(h.board, "task_view_mode"), "FULL");
     assert.equal(h.graph.getSelectionCell(), h.board);
     assert.equal(boardModeLabel(boardOverlay).textContent, "Mode: Full"); // CHANGE
-    assert.equal(modeToggleButton(boardOverlay).textContent, "Switch to Week view");
+    assert.equal(modeToggleButton(boardOverlay).textContent, "Week");
     assert.equal(modeToggleButton(boardOverlay).getAttribute("aria-pressed"), "false");
     assert.equal(buttonByText(boardOverlay, "<").style.display, "none");
     assert.equal(buttonByText(boardOverlay, ">").style.display, "none");
@@ -2454,7 +2455,7 @@ test("task manager toggles destination view labels, arrows, and board selection"
 
     assert.equal(attr(h.board, "task_view_mode"), "WEEK");
     assert.equal(boardModeLabel(boardOverlay).textContent, "Mode: Week"); // CHANGE
-    assert.equal(modeToggleButton(boardOverlay).textContent, "Switch to Full view");
+    assert.equal(modeToggleButton(boardOverlay).textContent, "Full");
     assert.equal(buttonByText(boardOverlay, "<").style.display, "");
     assert.equal(buttonByText(boardOverlay, ">").style.display, "");
 
@@ -2470,7 +2471,7 @@ test("task manager toggles destination view labels, arrows, and board selection"
     assert.equal(h.graph.getSelectionCell(), h.board);
     assert.equal(boardOverlay.style.display, "flex");
     assert.equal(boardModeLabel(boardOverlay).textContent, "Mode: Full"); // CHANGE
-    assert.equal(modeToggleButton(boardOverlay).textContent, "Switch to Week view");
+    assert.equal(modeToggleButton(boardOverlay).textContent, "Week");
 });
 
 test("task manager board controls show current-mode lane toggles and apply visibility", async () => {

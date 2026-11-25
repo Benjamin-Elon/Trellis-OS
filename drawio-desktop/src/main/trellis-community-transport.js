@@ -7,6 +7,7 @@ import { COMMUNITY_VERSION, COMMUNITY_PRESETS, verifyGardenEvidence, evidenceSig
 import { projectName } from './trellis-project-naming.js'; // NEW
 import { cityRecord, projectSummary } from './trellis-project-summary.js'; // NEW
 import { createCommunityCoordinator } from './trellis-community-coordinator.js'; // NEW
+import { createMemberMessageArchive, memberPrincipals, memberProjectGroup } from './trellis-member-messages.js'; // NEW
 import { verifyCommunityEvidence, verifyCommunityAuthority } from './trellis-community-current-state.js'; // CHANGE
 import { managesCommunityScope as manages } from './trellis-community-access.js'; // CHANGE
 import { communityDevices, communityCoordinatorCandidates, coordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
@@ -80,6 +81,34 @@ export function createCommunityTransport(context) { // NEW
         const shared = await cryptoProtocol.sharedKey(encryptionKeys.privateKey, envelope.exchangeKey); // NEW
         try { const { key } = await cryptoProtocol.open(envelope.envelope, shared, channelId); const raw = cryptoProtocol.un64(key); try { return await cryptoProtocol.open(p.body, raw, channelId); } finally { raw.fill(0); } } finally { shared.fill(0); } // NEW
     } // NEW
+    /** Unwrap only inside the native transport; raw content keys never cross the renderer bridge. */ // NEW
+    async function memberContentKey(record) { // NEW
+        const own = await endpoint(), p = record?.payload;
+        if (p?.kind !== 'private-community-message' || !verifyRecord(p.sender, p.sender?.payload?.publicKey) || !verifyRecord(record, p.sender.payload.publicKey)) throw new Error('Invalid encrypted message.');
+        const wrap = p.envelopes?.find(item => item.deviceId === own.payload.deviceId); if (!wrap) return null;
+        const shared = await cryptoProtocol.sharedKey(encryptionKeys.privateKey, wrap.exchangeKey);
+        try { return cryptoProtocol.un64((await cryptoProtocol.open(wrap.envelope, shared, p.channelId)).key); } finally { shared.fill(0); }
+    } // NEW
+    /** Re-envelop an unchanged queued body after a membership change, preserving exact intent identity. */ // NEW
+    async function memberRecipients(record, recipients) { // NEW
+        const own = await endpoint(); if (record.payload.sender.payload.deviceId !== own.payload.deviceId) throw new Error('Only the original sending device may retry delivery.');
+        const raw = await memberContentKey(record); if (!raw) throw new Error('The outgoing message key is unavailable.');
+        try { const wraps = await seal({}, recipients, record.payload.channelId, raw); return signRecord({ ...record.payload, envelopes: wraps.payload.envelopes }, context.keys().privateKey); } finally { raw.fill(0); }
+    } // NEW
+    /** Eligible participant devices may supply history keys without revealing plaintext to coordinators. */ // NEW
+    async function memberGrant(record, recipient, ownGrant) { // CHANGE
+        let raw = await memberContentKey(record);
+        if (!raw && ownGrant) { const existing = await open(ownGrant, 'member-key-' + digest(canonical(record))); if (existing?.sourceHash === digest(canonical(record))) raw = cryptoProtocol.un64(existing.key); }
+        if (!raw) return null;
+        const sourceHash = digest(canonical(record));
+        try { return await seal({ sourceHash, key: cryptoProtocol.b64(raw) }, [recipient], 'member-key-' + sourceHash); } finally { raw.fill(0); }
+    } // NEW
+    async function memberOpen(record, grant) { // NEW
+        const direct = await open(record, record.payload.channelId); if (direct !== null || !grant) return direct;
+        const sourceHash = digest(canonical(record)), value = await open(grant, 'member-key-' + sourceHash);
+        if (!value || value.sourceHash !== sourceHash) return null;
+        const raw = cryptoProtocol.un64(value.key); try { return await cryptoProtocol.open(record.payload.body, raw, record.payload.channelId); } finally { raw.fill(0); }
+    } // NEW
     /** Public bootstrap packets reveal only their source coordinator; each approved recipient tries a bounded set of unlabelled wraps. */ // NEW
     async function openAnonymous(message, channelId) { // NEW
         if (message.envelopes.length > 512 || message.envelopes.some(envelope => !envelope || Object.hasOwn(envelope, 'deviceId'))) throw new Error('Invalid anonymous recipient envelopes.'); // NEW
@@ -121,6 +150,20 @@ export function createCommunityTransport(context) { // NEW
         }) : []; // CHANGE
         return { proof, bootstrap, canAdminister: !!user?.admin, scopes }; // CHANGE
     } // NEW
+    /** Native callers resolve chat state from accepted membership, never renderer-supplied roles. */ // NEW
+    async function memberContext(input) { // NEW
+        await initialize(); const canvas = context.known(input.shareId);
+        if (canvas && (canvas.revoked || canvas.projectRetired || canvas.projectFenced)) throw Object.assign(new Error('Project access was removed.'), { code: 'MEMBER_ACCESS_REMOVED' }); // NEW
+        if (!canvas || canvas.protocolVersion !== 5 || canvas.pending || canvas.revoked || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Project messaging is unavailable.'), { code: 'MEMBER_GROUP_UNAVAILABLE' });
+        const store = collaborationStore(canvas), directory = path.join(canvas.folderPath, '.trellis', 'member-messages'), group = memberProjectGroup(canvas);
+        const available = () => { if (!context.online?.() || canvas.paused || canvas.coordinatorDeviceId !== context.deviceId()) throw Object.assign(new Error('Waiting for the project coordinator.'), { code: 'MEMBER_OFFLINE' }); };
+        if (input.intent) {
+            const archive = createMemberMessageArchive({ directory, writeImmutable });
+            await store.commitMemberMessage('member-delivery-' + digest(canonical(input.intent)), previous => archive.prepare(previous, input.intent, group, memberPrincipals(previous, canvas, 'project'), Date.now()), available);
+        }
+        const state = await store.read();
+        return { group, directory, state, members: memberPrincipals(state, canvas, 'project'), owner: canvas.coordinatorDeviceId === context.deviceId(), coordinator: { deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey }, available: !canvas.paused && context.online?.() === true };
+    } // NEW
     async function command(input) { // NEW
         await initialize(); const canvas = context.known(input.shareId); // NEW
         if (!canvas || canvas.localRemoved || canvas.projectRetired) throw new Error('Download the garden before changing its community.'); // NEW
@@ -139,7 +182,7 @@ export function createCommunityTransport(context) { // NEW
     /** Materialize eligibility from accepted Users policy, never from UI claims or pending invites. */ // NEW
     async function evidence(canvas, state) { // NEW
         const principals = exchangeGardenPrincipals(state, canvas, Date.now()), exchangeScopes = principals.exchangeScopes; // CHANGE
-        const members = principals.members.map(member => ({ ...member, manager: scopeCells(state).some(cell => manages(state, state.store.users.find(user => user.id === member.userId), cell)) })); // CHANGE
+        const members = principals.members.map(member => ({ ...member, name: state.store.users.find(user => user.id === member.userId)?.name || member.identityId, manager: scopeCells(state).some(cell => manages(state, state.store.users.find(user => user.id === member.userId), cell)) })); // CHANGE
         const association = await binding(canvas), previous = await previousEvidence(canvas); // CHANGE
         const policies = (context.capabilities || SYNC_PROTOCOL.capabilities).backup ? (await collaborationStore(canvas).snapshot()).backupConsents || [] : []; // CHANGE
         const backupApproval = policies.find(policy => !policy.detached && policy.approval.payload.enabled && policy.approval.payload.communityId === association?.communityId && policy.approval.payload.bindingGeneration === association.generation)?.approval; // CHANGE
@@ -437,5 +480,5 @@ export function createCommunityTransport(context) { // NEW
         await directoryCoordinator.current({ entry, operation: 'submit', record, evidence: [publicEvidence] }); // CHANGE
         return directoryCoordinator.current({ entry, operation: 'snapshot' }); // NEW
     } // NEW
-    return { publishCsa, workspaceRecipients, exchangeReferences, publishSeedReference, seedRequestDirectory, submissionRecipients, exchangeAuthority, prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); if (input.operation === 'availability' && context.online?.() === false) return { online: false, reason: 'Resume synchronization before using Exchange.' }; return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, refreshExchangeKeys, publishExchangeEndpoint, endpoints, grant, retire, prepareGrant }; // CHANGE
+    return { memberRecipients, memberGrant, memberOpen, memberContext, publishCsa, workspaceRecipients, exchangeReferences, publishSeedReference, seedRequestDirectory, submissionRecipients, exchangeAuthority, prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); if (input.operation === 'availability' && context.online?.() === false) return { online: false, reason: 'Resume synchronization before using Exchange.' }; return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, refreshExchangeKeys, publishExchangeEndpoint, endpoints, grant, retire, prepareGrant }; // CHANGE
 } // NEW

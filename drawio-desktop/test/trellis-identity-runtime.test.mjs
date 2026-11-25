@@ -1,3 +1,4 @@
+import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Real daemon identity pairing, catalog transfer, and selective diagram download.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,13 +29,13 @@ test('real paired desktops download a garden and resume an interrupted signed fi
             }
             return services.get(identityId);
         };
-        const identities = createIdentityService({ root: path.join(base, 'identities'), transportFactory, protectPending: text => text, unprotectPending: text => text, adoptTransport: async (oldId, newId, target) => { await services.get(oldId).stop(); services.delete(oldId); await fs.rename(path.join(base, 'identities', oldId, 'transport'), path.join(target, 'transport')); } });
+        const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(base, 'identities'), transportFactory, protectPending: text => text, unprotectPending: text => text, adoptTransport: async (oldId, newId, target) => { await services.get(oldId).stop(); services.delete(oldId); await fs.rename(path.join(base, 'identities', oldId, 'transport'), path.join(target, 'transport')); } }); // CHANGE: identities require a catalog home city.
         const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) });
         return { identities, library };
     }
     t.after(() => cleanupRuntimeServices(all, root)); // CHANGE
     const a = await client('a'), b = await client('b');
-    const made = await a.identities.create({ username: 'Alice', password: 'runtime-password' });
+    const made = await a.identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'runtime-password' }); // CHANGE: identities require a catalog home city.
     const garden = await a.library.create({ name: 'Runtime garden' });
     const request = (await b.identities.createPairRequest()).request;
     const setup = (await a.identities.approvePairRequest({ request })).setup;

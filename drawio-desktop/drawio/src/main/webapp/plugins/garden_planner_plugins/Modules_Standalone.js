@@ -893,7 +893,7 @@ Draw.loadPlugin(function (ui) {
     function hasGardenSettingsSet(cell) {                                                     
         const v = cell && cell.value;                                                         
         if (!(v && v.nodeType === 1)) return false;                                           
-        const city = (v.getAttribute("city_id") || v.getAttribute("city_name") || "").trim();
+        const city = window.TrellisProjectLocation ? window.TrellisProjectLocation.read(ui)?.city.city_name : (v.getAttribute("city_id") || v.getAttribute("city_name") || "").trim(); // CHANGE: configured projects do not require a module city override.
         const units = (v.getAttribute("unit_system") || "").trim();                           
         return !!(city && units);                                                             
     }                                                                                         
@@ -4032,9 +4032,10 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         /** Stable IDs distinguish same-named cities; legacy names include available geography. */ // NEW
         function cityInfo(cell) { // NEW
-            const rawName = attr(cell, "city_name").trim(); // NEW
+            const projectCity = window.TrellisProjectLocation?.read(ui)?.city; // NEW
+            const rawName = String(projectCity?.city_name || attr(cell, "city_name")).trim(); // NEW
             const name = rawName ? plainCellLabel({ value: rawName }, "").trim() : ""; // NEW
-            const id = attr(cell, "city_id").trim(); // NEW
+            const id = String(projectCity?.city_id ?? attr(cell, "city_id")).trim(); // NEW
             const region = attr(cell, "region_name") || attr(cell, "region_code"); // NEW
             const country = attr(cell, "country_name") || attr(cell, "country_code"); // NEW
             if (!name && !id) return { key: NONE, label: "No city" }; // NEW
@@ -4177,6 +4178,10 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         function sync(changes) { // NEW
             if (root !== model.getRoot()) { reset(); return; } // NEW
+            const locationAttr = window.TrellisProjectLocation?.ATTR; // NEW
+            const locationChanged = locationAttr && (changes || []).some(change => changeIs(change, 'mxValueChange') ? String(change.previous?.getAttribute?.(locationAttr) || '') !== attr(change.cell, locationAttr) : changeIs(change, 'mxCellAttributeChange') && change.attribute === locationAttr); // NEW
+            if (locationChanged) { geographicLabels.clear(); pendingCities.clear(); cityGeneration++; for (const entry of records.values()) record(entry.cell); neighborhoodDirty = true; } // NEW: one project edit invalidates every indexed module's inherited city.
+
             (changes || []).forEach(change => { // NEW
                 if (changeIs(change, "mxRootChange")) return; // NEW
                 if (changeIs(change, "mxChildChange")) { // NEW
@@ -4224,12 +4229,13 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         function isRendered(cell) { // NEW
             if (!cell) return true; // NEW
+            const group = getCluster(cell); // CHANGE: an edge's containing module owns its eligibility even when its endpoints are free.
+            if (group && !rendered.has(group.id)) return false; // CHANGE
             if (model.isEdge(cell)) { // NEW
                 const source = model.getTerminal(cell, true), target = model.getTerminal(cell, false); // NEW
-                return !!source && !!target && isRendered(source) && isRendered(target); // NEW
+                return isRendered(source) && isRendered(target); // CHANGE: missing terminals impose no cluster restriction; native rendering still requires valid endpoint geometry.
             } // NEW
-            const group = getCluster(cell); // NEW
-            return !group || rendered.has(group.id); // NEW
+            return true; // CHANGE
         } // NEW
         function renderedCells() { // NEW
             return graph.view.states.getValues().map(state => state.cell).filter(cell => live(cell) && isRendered(cell)); // NEW

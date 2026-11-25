@@ -1535,7 +1535,8 @@ test("YearPlanDashboard expands checks only when blocking errors first appear", 
     assert.equal(state.csaExpanded, false);
     assert.equal(state.demandExpanded, true);
     assert.equal(state.cropPlanExpanded, true);
-    assert.equal(state.planCheckExpanded, false);
+    assert.equal(state.planCheckExpanded, true); // CHANGE: single-section tabs start expanded independently of navigation.
+    state.planCheckExpanded = false; // CHANGE: exercise the legacy expansion synchronizer with an explicitly collapsed state.
     const invalid = { validationErrors: ["Plan error"] };
     let changes = api.YearPlanDashboard.syncExpansionState(state, invalid, ["CSA error"], []);
     assert.deepEqual(JSON.parse(JSON.stringify(changes)), { planCheckChanged: true, csaChanged: true, demandChanged: false, selfSufficiencyChanged: false });
@@ -1716,9 +1717,11 @@ test("NutritionPlanner calculates requested and fulfilled self-use nutrition", (
     assert.equal(energy.requirementAmount, 36500);
 });
 
-test("YearPlanDashboard opens Self Sufficiency strip on first self-use validation errors", () => {
+test("YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state", () => { // CHANGE
     const { api } = createHarness();
     const state = api.YearPlanDashboard.createState();
+    assert.equal(state.selfSufficiencyExpanded, true); // CHANGE
+    state.selfSufficiencyExpanded = false; // CHANGE: legacy runtime expansion remains supported without hiding the tab's UI.
 
     const first = api.YearPlanDashboard.syncExpansionState(state, { validationErrors: [] }, [], [], [{ code: "self.line_invalid_quantity" }]);
     const repeated = api.YearPlanDashboard.syncExpansionState(state, { validationErrors: [] }, [], [], [{ code: "self.line_invalid_quantity" }]);

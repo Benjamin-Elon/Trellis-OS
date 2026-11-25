@@ -1,9 +1,10 @@
 /** Community protocol 2 current state: signed checkpoint plus at most thirty decisions, without journal enumeration. */ // NEW
 import { reconciliationChildren, reconcileDecisionPages } from './trellis-reconciliation.js'; // CHANGE
+import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState } from './trellis-member-messages.js'; // NEW
 import path from 'node:path'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
-import { applyCommunityDecision, communityHash, communityCoordinator, evidenceSigner } from './trellis-community-protocol.js'; // CHANGE
+import { applyCommunityDecision, communityHash, communityCoordinator, evidenceSigner, communityHomeLocation } from './trellis-community-protocol.js'; // CHANGE
 import { communityDevices, communityCoordinatorCandidates, coordinatorReadiness, verifyCoordinatorTransition, compareCoordinatorTransitions } from './trellis-coordinator-policy.js'; // CHANGE
 
 const encode = value => ({ ...value, evidence: [...value.evidence], members: [...value.members] }); // NEW
@@ -14,8 +15,9 @@ function verifyBundle(proof, entry, coordinator, epoch) { // CHANGE: an already 
     if (proof?.version !== 2 || proof.genesisHash !== entry.genesisHash || !Array.isArray(proof.decisions)) throw new Error('Unsupported community current-state evidence.'); // NEW
     const head = verify(proof.head, 'community-head'), cp = verify(proof.checkpoint, 'community-checkpoint'); // NEW
     if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
-    if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
+    if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW validateMemberMessageState(cp.state); // CHANGE
     if (!Number.isSafeInteger(head.sequence) || !Number.isSafeInteger(head.checkpointSequence) || head.checkpointSequence < 0 || head.sequence < head.checkpointSequence || head.sequence - head.checkpointSequence > 30 || proof.decisions.length !== head.sequence - head.checkpointSequence || cp.sequence !== head.checkpointSequence || cp.genesisHash !== entry.genesisHash || communityHash(proof.checkpoint) !== head.checkpointId || cp.state?.community?.id !== entry.id || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid bounded community checkpoint evidence.'); // NEW
+    communityHomeLocation(cp.state.community.homeLocation); // NEW: checkpoints obey the same required geography contract as live decisions.
     let state = decode(cp.state), hash = cp.hash, sequence = cp.sequence; // NEW
     for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], coordinator); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
     if (sequence !== head.sequence || hash !== head.hash) throw new Error('Community evidence head mismatch.'); return { state, head }; // CHANGE
@@ -30,6 +32,11 @@ export function canReviewDirectory(state, identityId, authorDeviceId) { // CHANG
 /** Review state is verified by the same reducer for live decisions, restart and portable evidence. */ // CHANGE
 export function applyDirectoryDecision(previous, record, genesisHash, evidence = [], coordinator = null) { // CHANGE
     const p = record.payload, reviews = previous?.reviews || []; // CHANGE
+    if (p.kind === 'member-message-record') { // NEW: chat acceptance is opaque to directory administrators.
+        if (!previous || previous.archived || p.actorIdentityId !== null || p.authorDeviceId !== coordinator?.deviceId || !verifyRecord(record, coordinator.publicKey) || p.communityId !== previous.community.id || p.clock !== previous.clock + 1 || canonical(p.parents) !== canonical(previous.heads)) throw new Error('Invalid community message authority.');
+        const group = { kind: 'community', id: p.communityId, anchor: genesisHash };
+        return { ...applyMemberMessageRecord(previous, p.memberMessage, group, memberPrincipals(previous, null, 'community')), clock: p.clock, heads: [p.id] };
+    } // NEW
     if (!['review-import', 'review-dismiss'].includes(p.kind)) { // CHANGE
         if (p.reviewId) { // CHANGE
             const review = reviews.find(review => review.id === p.reviewId), original = review?.command.payload; // CHANGE
@@ -37,6 +44,13 @@ export function applyDirectoryDecision(previous, record, genesisHash, evidence =
         } // CHANGE
         if (p.reviewId && (!canReviewDirectory(previous, p.actorIdentityId, p.authorDeviceId) || !reviews.some(review => review.id === p.reviewId) || !previous.gardens.some(garden => evidenceSigner(previous.evidence.get(garden.anchor.shareId), record)))) throw new Error('Current directory administrator access and an open review are required.'); // CHANGE
         const next = applyCommunityDecision(previous, record, genesisHash, evidence, coordinator); // CHANGE
+        if (previous?.memberMessagingProtocol) Object.assign(next, { memberMessagingProtocol: previous.memberMessagingProtocol, memberMessagesRoot: previous.memberMessagesRoot, memberConversations: previous.memberConversations }); // NEW: directory edits retain the accepted chat domain.
+        const epochs = { ...(previous?.memberMessageMemberships || {}) }; // NEW
+        for (const id of previous?.members || []) if (!next.members.has(id)) epochs[id] = (epochs[id] || 0) + 1; // NEW
+        if (Object.keys(epochs).length) next.memberMessageMemberships = epochs; // NEW
+        const deviceEpochs = { ...(previous?.memberMessageDeviceMemberships || {}) }, nextDevices = communityDevices(next); // NEW
+        for (const device of previous ? communityDevices(previous) : []) if (!nextDevices.some(nextDevice => nextDevice.deviceId === device.deviceId && nextDevice.publicKey === device.publicKey)) deviceEpochs[device.deviceId] = (deviceEpochs[device.deviceId] || 0) + 1; // NEW
+        if (Object.keys(deviceEpochs).length) next.memberMessageDeviceMemberships = deviceEpochs; // NEW
         return reviews.length ? { ...next, reviews: reviews.filter(review => review.id !== p.reviewId) } : next; // CHANGE
     } // CHANGE
     if (!previous || p.communityId !== previous.community.id || p.clock !== previous.clock + 1 || canonical([...p.parents].sort()) !== canonical([...previous.heads].sort())) throw new Error('The community changed while this proposal was pending.'); // CHANGE
@@ -146,8 +160,9 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (!next || incoming.checkpointSequence > next.sequence) { // NEW
             const record = await readJson(path.join(root, 'checkpoints', incoming.checkpointId + '.json'), LIMITS.record), cp = verify(record, 'community-checkpoint'); // NEW
             if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
-            if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
+            if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW validateMemberMessageState(cp.state); // CHANGE
             if (communityHash(record) !== incoming.checkpointId || cp.genesisHash !== genesisHash || cp.sequence !== incoming.checkpointSequence || cp.state?.community?.id !== communityId || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid community checkpoint.'); // NEW
+            communityHomeLocation(cp.state.community.homeLocation); // NEW
             next = { state: decode(cp.state), sequence: cp.sequence, hash: cp.hash }; // NEW
         } // NEW
         while (next.sequence < incoming.sequence) next = apply(await readJson(decisionFile(next.sequence + 1), LIMITS.record), next); // NEW
@@ -208,7 +223,8 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
     const verifyTransition = record => verifyCoordinatorTransition(record, { canvas, state: coordinationState(), checkpointId: head.checkpointId, eligibleCandidates: candidates() }); // CHANGE
     async function readiness() { // CHANGE
         await read(); const candidate = candidates().find(member => member.deviceId === deviceId); // CHANGE
-        if (!candidate) throw new Error('Only a current community administrator device may coordinate.'); // CHANGE
+        if (!candidate) throw new Error('Only a current community administrator device may coordinate.');
+        if (current.state.memberMessagingProtocol) await createMemberMessageArchive({ directory: path.join(directory, 'member-messages'), writeImmutable }).assertRoot(current.state.memberMessagesRoot); // NEW // CHANGE
         return coordinatorReadiness(canvas, coordinationState(), head.checkpointId, candidate, keys.privateKey); // CHANGE
     } // CHANGE
     async function beginHandoff(record) { // CHANGE

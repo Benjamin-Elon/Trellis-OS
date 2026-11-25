@@ -20,6 +20,14 @@ Direct headers inside an inset use the inset shade, so nested headings have less
 
 Remove conflicting inline surface declarations at adoption sites. Keep local fallbacks where useful for standalone plugin hosts. Do not resolve precedence with global selectors or additional `!important` rules.
 
+## Dialog tabs <!-- NEW -->
+
+Add `trellis-dialog-tabs` to an existing dialog navigation row and `trellis-dialog-tab` only to its navigation buttons. Main and nested tabs share 12px Arial, 8px by 12px padding, 4px gaps, rounded top corners, and a bold blue-underlined selection with a pale blue fill. Rows wrap, and labels wider than a row can wrap within their button. Colors use the existing Parchment and Midnight variables. <!-- NEW -->
+
+Selection comes from the existing `aria-selected="true"`, `aria-current="page"`, `aria-pressed="true"`, or `data-active="true"` state. Builders still own activation, keyboard navigation, persistence, and draft guards. The narrowly scoped tab rules override semantic button inline paint so repeated button styling cannot replace the tab appearance; remove obsolete local tab rules when migrating. Action buttons sharing a navigation row do not receive the tab class. <!-- NEW -->
+
+This contract applies to the project library, Year Planner, Scheduler, Equipment, Task Recipes, and Exchange/CSA dialogs, including nested tabs. The Home splash, floating Object Details panels, on-canvas controls, and native draw.io tabs keep their own styles. Library tabs retain their fixed Parchment palette, tablist keyboard navigation, and existing selection state. Year Planner measures its sticky tab bar with a session-owned `ResizeObserver` and updates field reveal offsets when rows change. <!-- CHANGE -->
+
 ## Palette ownership
 
 `--trellis-surface-base` defaults to white and `--trellis-surface-ink` to `#172033`. Canvas, header, inset, border, and shadow are derived/customizable properties under the same prefix. The border mixes 24% ink into the base; section shadow is `0 1px 3px rgba(0,0,0,.12)`.

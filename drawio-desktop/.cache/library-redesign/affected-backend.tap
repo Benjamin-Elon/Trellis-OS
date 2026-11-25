@@ -1,0 +1,730 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: a
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: b
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# (node:24696) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: production estimate bridge calculates multiple crops through captured garden and climate SQL views
+ok 1 - production estimate bridge calculates multiple crops through captured garden and climate SQL views
+  ---
+  duration_ms: 1412.4189
+  type: 'test'
+  ...
+# Subtest: project city changes only affect later crop captures across modules and saved graph reload
+ok 2 - project city changes only affect later crop captures across modules and saved graph reload
+  ---
+  duration_ms: 529.6077
+  type: 'test'
+  ...
+# Subtest: community home locations require a city without restricting project cities
+ok 3 - community home locations require a city without restricting project cities
+  ---
+  duration_ms: 1.0022
+  type: 'test'
+  ...
+# Subtest: new template crops use the destination project city and lifecycle patches retain their captured city
+ok 4 - new template crops use the destination project city and lifecycle patches retain their captured city
+  ---
+  duration_ms: 389.5744
+  type: 'test'
+  ...
+# Subtest: Garden Settings inherits the project city and keeps it read-only for nonadministrators
+ok 5 - Garden Settings inherits the project city and keeps it read-only for nonadministrators
+  ---
+  duration_ms: 262.3311
+  type: 'test'
+  ...
+# Subtest: an administrator saves the project city once without creating module overrides
+ok 6 - an administrator saves the project city once without creating module overrides
+  ---
+  duration_ms: 298.2699
+  type: 'test'
+  ...
+# Subtest: project location reads the live current page root rather than a stale draw.io page cache
+ok 7 - project location reads the live current page root rather than a stale draw.io page cache
+  ---
+  duration_ms: 216.2103
+  type: 'test'
+  ...
+# Subtest: an administrator saves the shared city from a garden on another page
+ok 8 - an administrator saves the shared city from a garden on another page
+  ---
+  duration_ms: 223.5719
+  type: 'test'
+  ...
+# Subtest: accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+ok 9 - accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+  ---
+  duration_ms: 6412.8931
+  type: 'test'
+  ...
+# Subtest: community administrators cannot publish another origin reference and private reference fields fail before acceptance
+ok 10 - community administrators cannot publish another origin reference and private reference fields fail before acceptance
+  ---
+  duration_ms: 2872.4931
+  type: 'test'
+  ...
+# Subtest: a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+ok 11 - a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+  ---
+  duration_ms: 3428.0155
+  type: 'test'
+  ...
+# Subtest: remote community decisions survive restart and retry through device streams without personal credentials
+ok 12 - remote community decisions survive restart and retry through device streams without personal credentials
+  ---
+  duration_ms: 1072.9909
+  type: 'test'
+  ...
+# Subtest: community health and accepted publication reuse exact-file transport announcements without publishing private positions
+ok 13 - community health and accepted publication reuse exact-file transport announcements without publishing private positions
+  ---
+  duration_ms: 2048.8219
+  type: 'test'
+  ...
+# Subtest: remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+ok 14 - remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+  ---
+  duration_ms: 2867.3418
+  type: 'test'
+  ...
+# Subtest: community registration remains pinned and ordinary device refresh never reads retained journal files
+ok 15 - community registration remains pinned and ordinary device refresh never reads retained journal files
+  ---
+  duration_ms: 629.5212
+  type: 'test'
+  ...
+# Subtest: device evidence refresh continues after the creator loses personal community membership
+ok 16 - device evidence refresh continues after the creator loses personal community membership
+  ---
+  duration_ms: 1194.6721
+  type: 'test'
+  ...
+# Subtest: accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+ok 17 - accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+  ---
+  duration_ms: 7625.3996
+  type: 'test'
+  ...
+# Subtest: an eligible community administrator may take over only after sixty seconds of verified silence
+ok 18 - an eligible community administrator may take over only after sixty seconds of verified silence
+  ---
+  duration_ms: 2855.9793
+  type: 'test'
+  ...
+# Subtest: competing directory takeovers preserve the losing signed directory and select the stable device ID
+ok 19 - competing directory takeovers preserve the losing signed directory and select the stable device ID
+  ---
+  duration_ms: 25490.8731
+  type: 'test'
+  ...
+# Subtest: accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+ok 20 - accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+  ---
+  duration_ms: 1817.1594
+  type: 'test'
+  ...
+# Subtest: accepted unbind retires backup authority and stale consent cannot revive reattachment
+ok 21 - accepted unbind retires backup authority and stale consent cannot revive reattachment
+  ---
+  duration_ms: 1863.4949
+  type: 'test'
+  ...
+# Subtest: directory reconciliation routes losing descendant commands into shared review before and after restart
+ok 22 - directory reconciliation routes losing descendant commands into shared review before and after restart
+  ---
+  duration_ms: 10201.6505
+  type: 'test'
+  ...
+# Subtest: garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+ok 23 - garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+  ---
+  duration_ms: 1418.4448
+  type: 'test'
+  ...
+# Subtest: authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+ok 24 - authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+  ---
+  duration_ms: 1246.4053
+  type: 'test'
+  ...
+# Subtest: community administration and another garden scope cannot publish or withdraw seed advertisements
+ok 25 - community administration and another garden scope cannot publish or withdraw seed advertisements
+  ---
+  duration_ms: 791.4492
+  type: 'test'
+  ...
+# Subtest: public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+ok 26 - public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+  ---
+  duration_ms: 429.6107
+  type: 'test'
+  ...
+# Subtest: CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+ok 27 - CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+  ---
+  duration_ms: 1553.6462
+  type: 'test'
+  ...
+# Subtest: current discovery removes advertisements when the source loses trading authority or leaves the community
+ok 28 - current discovery removes advertisements when the source loses trading authority or leaves the community
+  ---
+  duration_ms: 1351.6425
+  type: 'test'
+  ...
+# Subtest: incremental community decisions match legacy domain semantics without retaining the accepted journal
+ok 29 - incremental community decisions match legacy domain semantics without retaining the accepted journal
+  ---
+  duration_ms: 281.9593
+  type: 'test'
+  ...
+# Subtest: restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+ok 30 - restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+  ---
+  duration_ms: 4935.8625
+  type: 'test'
+  ...
+# Subtest: invalid author and stale community bases cannot borrow checkpoint authority
+ok 31 - invalid author and stale community bases cannot borrow checkpoint authority
+  ---
+  duration_ms: 292.0366
+  type: 'test'
+  ...
+# Subtest: an interrupted head publication repairs the next exact decision and does not duplicate it
+ok 32 - an interrupted head publication repairs the next exact decision and does not duplicate it
+  ---
+  duration_ms: 260.623
+  type: 'test'
+  ...
+# Subtest: signed rollback and caller mutations cannot replace accepted community state
+ok 33 - signed rollback and caller mutations cannot replace accepted community state
+  ---
+  duration_ms: 233.7698
+  type: 'test'
+  ...
+# Subtest: portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+ok 34 - portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+  ---
+  duration_ms: 278.8433
+  type: 'test'
+  ...
+# Subtest: cancellation after an immutable decision stops publication and restart recovers the preserved intent
+ok 35 - cancellation after an immutable decision stops publication and restart recovers the preserved intent
+  ---
+  duration_ms: 175.4339
+  type: 'test'
+  ...
+# Subtest: authoritative evidence can remove its relaying member without admitting future personal commands
+ok 36 - authoritative evidence can remove its relaying member without admitting future personal commands
+  ---
+  duration_ms: 161.1462
+  type: 'test'
+  ...
+# Subtest: minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+ok 37 - minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+  ---
+  duration_ms: 235.1426
+  type: 'test'
+  ...
+# Subtest: scoped private source authority cannot replace public community membership or initialize public discovery
+ok 38 - scoped private source authority cannot replace public community membership or initialize public discovery
+  ---
+  duration_ms: 139.0689
+  type: 'test'
+  ...
+# Subtest: community city updates survive checkpoint evidence and restart while missing locations are rejected
+ok 39 - community city updates survive checkpoint evidence and restart while missing locations are rejected
+  ---
+  duration_ms: 398.8418
+  type: 'test'
+  ...
+# Subtest: selected garden preparation coalesces verification, reports failures, and permits retry
+ok 40 - selected garden preparation coalesces verification, reports failures, and permits retry
+  ---
+  duration_ms: 3627.1731
+  type: 'test'
+  ...
+# Subtest: cached managed selections resolve the current path by ID and never fall through to standalone opening
+ok 41 - cached managed selections resolve the current path by ID and never fall through to standalone opening
+  ---
+  duration_ms: 4363.9192
+  type: 'test'
+  ...
+# Subtest: confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+ok 42 - confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+  ---
+  duration_ms: 3929.9982
+  type: 'test'
+  ...
+# Subtest: old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+ok 43 - old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 11796.4064
+  type: 'test'
+  ...
+# Subtest: old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+ok 44 - old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 14396.2115
+  type: 'test'
+  ...
+# Subtest: old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+ok 45 - old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 12937.3491
+  type: 'test'
+  ...
+# Subtest: old protocol undefined registrations without a catalog stay hidden whether available or missing
+ok 46 - old protocol undefined registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 1688.9592
+  type: 'test'
+  ...
+# Subtest: old protocol 1 registrations without a catalog stay hidden whether available or missing
+ok 47 - old protocol 1 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 1346.7841
+  type: 'test'
+  ...
+# Subtest: old protocol 2 registrations without a catalog stay hidden whether available or missing
+ok 48 - old protocol 2 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 2490.1926
+  type: 'test'
+  ...
+# Subtest: application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+ok 49 - application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+  ---
+  duration_ms: 1409.792
+  type: 'test'
+  ...
+# Subtest: a current catalog descriptor cannot expose an old local registration
+ok 50 - a current catalog descriptor cannot expose an old local registration
+  ---
+  duration_ms: 1072.4779
+  type: 'test'
+  ...
+# Subtest: dialog listing benchmark reports cold warm and long-history work
+ok 51 - dialog listing benchmark reports cold warm and long-history work # SKIP
+  ---
+  duration_ms: 0.2631
+  type: 'test'
+  ...
+# Subtest: listing batches trust and registry reads without journal replay or filesystem writes
+ok 52 - listing batches trust and registry reads without journal replay or filesystem writes
+  ---
+  duration_ms: 2355.9573
+  type: 'test'
+  ...
+# Subtest: a newer verified directory loss blocks an older local replica and a direct opening attempt
+ok 53 - a newer verified directory loss blocks an older local replica and a direct opening attempt
+  ---
+  duration_ms: 1764.8694
+  type: 'test'
+  ...
+# Subtest: library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+ok 54 - library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+  ---
+  duration_ms: 3803.5477
+  type: 'test'
+  ...
+# Subtest: shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+ok 55 - shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+  ---
+  duration_ms: 6180.3946
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at private read
+ok 56 - project copy fences identity logout at private read
+  ---
+  duration_ms: 1625.4242
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at destination setup
+ok 57 - project copy fences identity logout at destination setup
+  ---
+  duration_ms: 1140.9489
+  type: 'test'
+  ...
+# Subtest: forged rename actor fields cannot elevate a regular identity-linked member
+ok 58 - forged rename actor fields cannot elevate a regular identity-linked member
+  ---
+  duration_ms: 1812.6068
+  type: 'test'
+  ...
+# Subtest: suffix metadata is signed, identity-isolated, and survives Trash and restore
+ok 59 - suffix metadata is signed, identity-isolated, and survives Trash and restore
+  ---
+  duration_ms: 2184.9284
+  type: 'test'
+  ...
+# Subtest: paired identity metadata carries suffix changes between controllers without changing the shared name
+ok 60 - paired identity metadata carries suffix changes between controllers without changing the shared name
+  ---
+  duration_ms: 2136.3724
+  type: 'test'
+  ...
+# Subtest: accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+ok 61 - accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+  ---
+  duration_ms: 1870.5008
+  type: 'test'
+  ...
+# Subtest: library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+ok 62 - library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+  ---
+  duration_ms: 1280.8054
+  type: 'test'
+  ...
+# Subtest: coordinator replacement retains the identity library worker and follows the new local project
+ok 63 - coordinator replacement retains the identity library worker and follows the new local project
+  ---
+  duration_ms: 2214.8257
+  type: 'test'
+  ...
+# Subtest: creation, rename, duplication and local deletion retain stable catalog identities
+ok 64 - creation, rename, duplication and local deletion retain stable catalog identities
+  ---
+  duration_ms: 1582.2668
+  type: 'test'
+  ...
+# Subtest: registry listing works stopped, and source changes/missing assets preserve the original
+ok 65 - registry listing works stopped, and source changes/missing assets preserve the original
+  ---
+  duration_ms: 706.3051
+  type: 'test'
+  ...
+# Subtest: local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+ok 66 - local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+  ---
+  duration_ms: 313.6129
+  type: 'test'
+  ...
+# Subtest: summaries reclassify joined users, persist locations, and retain details after local removal
+not ok 67 - summaries reclassify joined users, persist locations, and retain details after local removal
+  ---
+  duration_ms: 1559.4401
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-library.test.mjs:364:1'
+  failureType: 'testCodeFailure'
+  error: "ENOENT: no such file or directory, open 'C:\\Users\\user\\AppData\\Local\\Temp\\trellis-library-jkVY42\\gardens\\80f25b72-8f6e-4c2e-b85f-e42f9319181e\\22afaac0-9c6a-45e3-9f95-961739ac6dcf\\Shared fixture.drawio'"
+  code: 'ENOENT'
+  stack: |-
+    async open (node:internal/fs/promises:641:25)
+    async Object.readFile (node:internal/fs/promises:1245:14)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:375:36)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+ok 68 - reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+  ---
+  duration_ms: 828.5396
+  type: 'test'
+  ...
+# Subtest: signed project descriptors with unsupported protocols are isolated from valid library entries
+ok 69 - signed project descriptors with unsupported protocols are isolated from valid library entries
+  ---
+  duration_ms: 715.7586
+  type: 'test'
+  ...
+# Subtest: an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+ok 70 - an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+  ---
+  duration_ms: 637.3024
+  type: 'test'
+  ...
+# Subtest: signed location snapshots survive a missing city catalog and revoked project access removes the row
+ok 71 - signed location snapshots survive a missing city catalog and revoked project access removes the row
+  ---
+  duration_ms: 6144.7498
+  type: 'test'
+  ...
+# Subtest: starter completion survives later empty saves and verifies the registered saved project
+ok 72 - starter completion survives later empty saves and verifies the registered saved project
+  ---
+  duration_ms: 2898.6078
+  type: 'test'
+  ...
+# Subtest: Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+ok 73 - Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+  ---
+  duration_ms: 16037.6175
+  type: 'test'
+  ...
+# Subtest: purge persists a terminal record and stale catalog/download records cannot resurrect the project
+ok 74 - purge persists a terminal record and stale catalog/download records cannot resurrect the project
+  ---
+  duration_ms: 10613.2248
+  type: 'test'
+  ...
+# Subtest: a project without a download can enter Trash and restore its unavailable library entry
+ok 75 - a project without a download can enter Trash and restore its unavailable library entry
+  ---
+  duration_ms: 9469.6067
+  type: 'test'
+  ...
+# Subtest: stale sole-user metadata cannot delete another member’s project
+ok 76 - stale sole-user metadata cannot delete another member’s project
+  ---
+  duration_ms: 10566.6678
+  type: 'test'
+  ...
+# Subtest: standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+ok 77 - standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+  ---
+  duration_ms: 3067.2019
+  type: 'test'
+  ...
+# Subtest: paired lifecycle metadata converges and keeps late catalog updates out of the active list
+ok 78 - paired lifecycle metadata converges and keeps late catalog updates out of the active list
+  ---
+  duration_ms: 11465.1328
+  type: 'test'
+  ...
+# Subtest: Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+ok 79 - Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+  ---
+  duration_ms: 17369.1345
+  type: 'test'
+  ...
+# Subtest: authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+ok 80 - authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+  ---
+  duration_ms: 15568.6602
+  type: 'test'
+  ...
+# Subtest: standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+ok 81 - standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+  ---
+  duration_ms: 6083.0079
+  type: 'test'
+  ...
+# Subtest: preparation observers share work, receive its latest progress, and detach independently
+ok 82 - preparation observers share work, receive its latest progress, and detach independently
+  ---
+  duration_ms: 4230.5416
+  type: 'test'
+  ...
+# Subtest: opening a retained previous filename prepares the current registered projection
+ok 83 - opening a retained previous filename prepares the current registered projection
+  ---
+  duration_ms: 7350.5193
+  type: 'test'
+  ...
+# Subtest: recipe sources include readable standalone projects and recheck access and revisions on load
+ok 84 - recipe sources include readable standalone projects and recheck access and revisions on load
+  ---
+  duration_ms: 2254.5944
+  type: 'test'
+  ...
+# Subtest: creation and targeted setup protect credentials and are resumable
+ok 85 - creation and targeted setup protect credentials and are resumable
+  ---
+  duration_ms: 1997.2295
+  type: 'test'
+  ...
+# Subtest: concurrent passwords retain branches and resolve with authenticated new credential
+ok 86 - concurrent passwords retain branches and resolve with authenticated new credential
+  ---
+  duration_ms: 6722.5719
+  type: 'test'
+  ...
+# Subtest: multiple identities remain separate and revoked devices cannot unlock
+ok 87 - multiple identities remain separate and revoked devices cannot unlock
+  ---
+  duration_ms: 2654.026
+  type: 'test'
+  ...
+# Subtest: signed event tampering and wrong encryption contexts fail closed
+ok 88 - signed event tampering and wrong encryption contexts fail closed
+  ---
+  duration_ms: 6.3594
+  type: 'test'
+  ...
+# Subtest: remembered creation and unlock restore across service restart without exposing secrets
+ok 89 - remembered creation and unlock restore across service restart without exposing secrets
+  ---
+  duration_ms: 1230.2891
+  type: 'test'
+  ...
+# Subtest: omitted and unchecked persistence remain temporary and erase previous remembered access
+ok 90 - omitted and unchecked persistence remain temporary and erase previous remembered access
+  ---
+  duration_ms: 3695.5558
+  type: 'test'
+  ...
+# Subtest: logout precedes identity switching and serializes concurrent authentication
+ok 91 - logout precedes identity switching and serializes concurrent authentication
+  ---
+  duration_ms: 3726.1631
+  type: 'test'
+  ...
+# Subtest: OS protection and credential-file write failures allow a temporary session with a notice
+ok 92 - OS protection and credential-file write failures allow a temporary session with a notice
+  ---
+  duration_ms: 1418.7433
+  type: 'test'
+  ...
+# Subtest: logout deletion failure is reported and cannot claim that remembered access was removed
+ok 93 - logout deletion failure is reported and cannot claim that remembered access was removed
+  ---
+  duration_ms: 1372.4555
+  type: 'test'
+  ...
+# Subtest: corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+ok 94 - corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+  ---
+  duration_ms: 1501.3405
+  type: 'test'
+  ...
+# Subtest: initialization waits for OS restoration exactly once across concurrent queries
+ok 95 - initialization waits for OS restoration exactly once across concurrent queries
+  ---
+  duration_ms: 560.6169
+  type: 'test'
+  ...
+# Subtest: local password changes retain the preference and remote changes revoke remembered and active sessions
+ok 96 - local password changes retain the preference and remote changes revoke remembered and active sessions
+  ---
+  duration_ms: 7535.1215
+  type: 'test'
+  ...
+# Subtest: received and self device removal erase persistence while ordinary pairing preserves it
+ok 97 - received and self device removal erase persistence while ordinary pairing preserves it
+  ---
+  duration_ms: 4184.4338
+  type: 'test'
+  ...
+# Subtest: main-process protection rejects unavailable encryption and the Linux plaintext backend
+ok 98 - main-process protection rejects unavailable encryption and the Linux plaintext backend
+  ---
+  duration_ms: 9.3613
+  type: 'test'
+  ...
+# Subtest: self-revocation clears access even if the transport cannot publish its new membership
+ok 99 - self-revocation clears access even if the transport cannot publish its new membership
+  ---
+  duration_ms: 1457.3399
+  type: 'test'
+  ...
+# Subtest: API keys require sign-in and isolate profiles without exposing values
+ok 100 - API keys require sign-in and isolate profiles without exposing values
+  ---
+  duration_ms: 2982.0615
+  type: 'test'
+  ...
+# Subtest: profile API-key filesystem failures leave the previous encrypted entry intact
+ok 101 - profile API-key filesystem failures leave the previous encrypted entry intact
+  ---
+  duration_ms: 698.2068
+  type: 'test'
+  ...
+# Subtest: queued logout and profile changes reject stale API-key writes
+ok 102 - queued logout and profile changes reject stale API-key writes
+  ---
+  duration_ms: 1021.3917
+  type: 'test'
+  ...
+# Subtest: encryption failures preserve previously saved profile keys
+ok 103 - encryption failures preserve previously saved profile keys
+  ---
+  duration_ms: 1914.7982
+  type: 'test'
+  ...
+# Subtest: identity creation requires a catalog home city before transport or registry writes
+ok 104 - identity creation requires a catalog home city before transport or registry writes
+  ---
+  duration_ms: 57.2945
+  type: 'test'
+  ...
+# Subtest: home-city persistence failure leaves creation retryable without registering an incomplete identity
+ok 105 - home-city persistence failure leaves creation retryable without registering an incomplete identity
+  ---
+  duration_ms: 1189.0337
+  type: 'test'
+  ...
+# Subtest: paired setup includes the signed home city before the metadata transport synchronizes
+ok 106 - paired setup includes the signed home city before the metadata transport synchronizes
+  ---
+  duration_ms: 2666.7265
+  type: 'test'
+  ...
+1..106
+# tests 106
+# suites 0
+# pass 104
+# fail 1
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 224281.6039

@@ -1,0 +1,161 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: variety timing defaults preserve unrelated overrides and never update the base plant
+ok 1 - variety timing defaults preserve unrelated overrides and never update the base plant
+  ---
+  duration_ms: 1249.5296
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# Subtest: main Save writes opted-in timing defaults only after the planting commit and failed defaults remain retryable
+not ok 2 - main Save writes opted-in timing defaults only after the planting commit and failed defaults remain retryable
+  ---
+  duration_ms: 19716.3986
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-timeline-timing.test.cjs:155:1'
+  failureType: 'testCodeFailure'
+  error: 'scheduler action should settle'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    waitFor (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\scheduler-overlap-fixture.cjs:76:12)
+    async TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-timeline-timing.test.cjs:164:31)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23783.8623

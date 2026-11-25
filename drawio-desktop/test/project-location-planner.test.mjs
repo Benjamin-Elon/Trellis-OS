@@ -1,0 +1,141 @@
+/** Exercise the shipped harvest bridge against real captured SQLite views and native graph changes. */ // NEW
+import test from 'node:test'; // NEW
+import assert from 'node:assert/strict'; // NEW
+import fs from 'node:fs'; // NEW
+import { DatabaseSync } from 'node:sqlite'; // NEW
+import { createReferenceDatabaseService, referenceCore as C } from '../src/main/trellis-reference-database.js'; // NEW
+import { communityHomeLocation } from '../src/main/trellis-community-protocol.js'; // NEW
+import { loadPlantTilerMxGraph } from './helpers/plant-tiler-mxgraph-harness.cjs'; // NEW
+
+/** Adapt node's SQLite statements to the production service's injected constructor. */ // NEW
+class Sqlite { // NEW
+    constructor(filename) { this.db = new DatabaseSync(filename); } // NEW
+    prepare(sql) { const statement = this.db.prepare(sql); return { readonly: /^\s*(SELECT|PRAGMA)\b/i.test(sql), all: params => statement.all(...(params || [])), run: params => statement.run(...(params || [])) }; } // NEW
+    exec(sql) { return this.db.exec(sql); } // NEW
+    close() { this.db.close(); } // NEW
+    transaction(fn) { return () => { this.db.exec('BEGIN'); try { const value = fn(); this.db.exec('COMMIT'); return value; } catch (error) { this.db.exec('ROLLBACK'); throw error; } }; } // NEW
+} // NEW
+
+function references() { // NEW
+    const plants = [1, 2].map(plant_id => ({ plant_id, plant_name: 'Crop ' + plant_id, direct_sow: 1, transplant: 0, annual: 1, perennial: 0, biennial: 0, lifespan_years: 1, overwinter_ok: 0, days_maturity: 30, gdd_to_maturity: 475.85, days_transplant: 0, days_germ: 5, harvest_window_days: 7, tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, yield_per_plant_kg: 1 })); // NEW
+    const cities = [1, 2].map(city_id => ({ city_id, city_name: 'City ' + city_id, country_name: 'Canada', region_name: 'BC', latitude: 45, longitude: -122, last_spring_frost_doy: 1, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [[`avg_monthly_high_c${i + 1}`, 22], [`avg_monthly_low_c${i + 1}`, 18]]).flat()) })); // NEW
+    const tables = { Plants: plants, Cities: cities, PlantGrowthStages: [], CityWeatherMonthly: [] }; // NEW
+    const columns = { Plants: plants[0], Cities: cities[0], PlantGrowthStages: { stage_id: 1, plant_id: 1, stage_key: '', stage_label: '', active: 1, sort_order: 0, is_default: 0, gdd_ratio: 1, yield_ratio: 1, spacing_ratio: 1, plant_diameter_ratio: 1, plant_height_ratio: 1, created_at: '', updated_at: '' }, CityWeatherMonthly: { city_id: 1, month: 1, temp_min_c: 1, temp_max_c: 1, temp_mean_c: 1 } }; // NEW
+    const schema = Object.fromEntries(Object.entries(columns).map(([name, row]) => { const pk = name === 'Plants' ? ['plant_id'] : name === 'Cities' ? ['city_id'] : name === 'PlantGrowthStages' ? ['stage_id'] : ['city_id', 'month']; return [name, { pk, foreignKeys: [], columns: Object.entries(row).map(([key, value]) => ({ name: key, type: typeof value === 'number' ? 'REAL' : 'TEXT', pk: pk.indexOf(key) + 1, notnull: 0, dflt_value: null })) }]; })); // NEW
+    return C.capture({ schema, tables }); // NEW
+} // NEW
+
+function fixture(t) { // NEW
+    const h = loadPlantTilerMxGraph(), { window: w, graph, ui } = h; t.after(() => h.close()); // NEW
+    const load = name => w.eval(fs.readFileSync(new URL('../drawio/src/main/webapp/' + name, import.meta.url), 'utf8')); // NEW
+    load('js/trellis-reference-core.js'); load('js/trellis-project-location.js'); // NEW
+    const store = references(), service = createReferenceDatabaseService({ Database: Sqlite, readDefaults() { throw new Error('No ambient defaults permitted.'); } }); // NEW
+    t.after(() => service.closeOwner('test')); // NEW
+    const node = attributes => { const value = w.mxUtils.createXmlDocument().createElement('object'); for (const [key, item] of Object.entries(attributes)) value.setAttribute(key, String(item)); return value; }; // NEW
+    graph.getModel().setValue(graph.getDefaultParent(), node({ trellis_users_diagram_id: 'project' })); // NEW
+    const gardens = ['a', 'b'].map(id => graph.insertVertex(graph.getDefaultParent(), id, node({ garden_module: 1, unit_system: 'metric', default_bed_width_cm: '100', default_bed_length_cm: '200', trellis_references_json: JSON.stringify(store) }), 0, 0, 100, 100)); // NEW
+    graph.__trellisOwnerWorkspace = { gardens: () => gardens, cellKey: cell => JSON.stringify(['main', cell.id]) }; // NEW
+    graph.__trellisReferences = { // NEW
+        gardenFor(cell) { for (let current = cell; current; current = current.parent) if (current.getAttribute?.('garden_module') === '1') return current; return null; }, // NEW
+        activeGarden: () => gardens[0], read: () => store, // NEW
+        sqlContext(cell, options = {}) { // NEW
+            const captured = options.store || store, manifestId = options.manifestId || captured.current; let scope; // NEW
+            const ensure = async () => scope ||= await service.request('test', 'create', { store: captured, manifestId }); // NEW
+            return { garden: cell, store: captured, manifestId, filterRows: (_table, rows) => rows, release: async () => { if (scope) { await service.request('test', 'release', { scopeId: scope.scopeId }); scope = null; } }, bridge: { resolvePath: async () => ({ dbPath: (await ensure()).scopeId }), open: async () => service.request('test', 'open', { scopeId: (await ensure()).scopeId }), query: async (dbId, sql, params) => service.request('test', 'query', { dbId, sql, params }), close: async dbId => service.request('test', 'close', { dbId }) } }; // NEW
+        } // NEW
+    }; // NEW
+    w.Draw = { loadPlugin: register => register(ui) }; w.USL_SCHEDULER_TESTING = true; // NEW
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) load('plugins/garden_planner_plugins/' + name); // NEW
+    const location = w.TrellisProjectLocation.capture(1, store); w.TrellisProjectLocation.write(ui, location); // NEW
+    const request = (garden, crops) => new Promise(resolve => { w.addEventListener('usl:harvestWindowsSuggested', event => resolve(event.detail), { once: true }); w.dispatchEvent(new w.CustomEvent('usl:harvestWindowsNeeded', { detail: { moduleCellId: garden.id, year: 2026, crops } })); }); // NEW
+    return { ...h, gardens, store, location, request, load }; // NEW
+} // NEW
+
+test('production estimate bridge calculates multiple crops through captured garden and climate SQL views', async t => { // NEW
+    const f = fixture(t), crops = [1, 2].map(plantId => ({ cropId: 'crop-' + plantId, plantId, growthStageKey: 'mature', methodId: 'direct_sow.field', calculationLocation: f.location, requestVersion: 7 })); // NEW
+    const first = await f.request(f.gardens[0], crops), second = await f.request(f.gardens[1], crops); // NEW
+    assert.deepEqual(first.results, second.results); // NEW
+    for (const result of first.results) { assert.match(result.harvestStart || '', /^2026-/u, JSON.stringify(result)); assert.ok(result.harvestEnd >= result.harvestStart); assert.equal(result.requestVersion, 7); } // NEW
+}); // NEW
+
+test('project city changes only affect later crop captures across modules and saved graph reload', t => { // NEW
+    const f = fixture(t), api = f.window.TrellisProjectLocation, crop = { calculationLocation: api.read(f.ui) }; // NEW
+    api.write(f.ui, api.capture(2, f.store)); // NEW
+    assert.equal(api.read(f.ui).city.city_id, 2); assert.equal(api.forCrop(f.ui, crop).city.city_id, 1); // NEW
+    const laterCrop = { calculationLocation: JSON.parse(JSON.stringify(api.read(f.ui))) }; f.undoManager.undo(); // NEW
+    assert.equal(api.read(f.ui).city.city_id, 1); assert.equal(api.forCrop(f.ui, laterCrop).city.city_id, 2); // NEW
+    f.undoManager.redo(); assert.equal(api.read(f.ui).city.city_id, 2); // NEW
+    assert.equal(api.forCrop(f.ui, {}).city.city_id, 2); assert.equal(JSON.stringify(crop).includes('\"references\"'), false); // CHANGE: crop serialization never duplicates weather tables. // NEW
+    const xml = f.window.mxUtils.getXml(new f.window.mxCodec().encode(f.graph.getModel())); // NEW
+    const document = f.window.mxUtils.parseXml(xml); new f.window.mxCodec(document).decode(document.documentElement, f.graph.getModel()); // NEW
+    assert.equal(api.read(f.ui).city.city_id, 2); assert.equal(api.forCrop(f.ui, JSON.parse(JSON.stringify(crop))).city.city_id, 1); // NEW
+    f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ admin: false }) }; // NEW
+    assert.throws(() => api.write(f.ui, f.location), /administrator/u); // NEW
+    const damaged = JSON.parse(JSON.stringify(f.location)); damaged.city.city_name = 'Wrong city'; assert.throws(() => api.validate(damaged, f.ui), /inconsistent/u); // NEW
+}); // NEW
+
+test('community home locations require a city without restricting project cities', () => { // NEW
+    assert.throws(() => communityHomeLocation({ kind: 'region', name: 'BC', country: 'Canada' }), /home city/); // CHANGE // NEW
+    assert.equal(communityHomeLocation({ kind: 'city', name: 'Other city', cityId: '99', country: 'Canada' }).cityId, '99'); // NEW
+    for (const value of [null, {}, { kind: 'region', name: 'BC' }, { kind: 'city', name: 'City', country: 'Canada' }]) assert.throws(() => communityHomeLocation(value), /home city|valid community/u); // NEW
+}); // NEW
+
+test('new template crops use the destination project city and lifecycle patches retain their captured city', async t => { // NEW
+    const f = fixture(t), w = f.window, location = w.TrellisProjectLocation; // NEW
+    w.__USL_YEAR_PLANNER_TEST_HOOK__ = true; // NEW
+    for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Planner_Core.js', 'Year_Planner.js']) f.load('plugins/garden_planner_plugins/' + name); // NEW
+    const api = w.__uslYearPlannerTestApi, template = api.PlanSchema.createEmptyPlan(2026); template.crops = [{ id: 'old', plantId: 1, plant: 'Crop 1', calculationLocation: f.location, packages: [] }]; // NEW
+    location.write(f.ui, location.capture(2, f.store)); // NEW
+    const copied = api.PlanRepository.rekeyTemplateToPlan(template, 2027); assert.equal(copied.crops[0].calculationLocation.city.city_id, 2); assert.equal(template.crops[0].calculationLocation.city.city_id, 1); // NEW
+    const scheduler = w.USL.scheduler.forGarden(f.gardens[0]); // NEW
+    const plant = C.project(f.store).tables.Plants[0], lifecycle = await scheduler.proposeLifecycle({ plant, calculationLocation: f.location, primaryDateISO: '2026-04-01', methodId: 'direct_sow.field', methodCategoryId: 'direct_sow', taskTemplate: { version: 2, rules: [] }, seasonStartYear: 2026 }); // NEW
+    assert.equal(lifecycle.ok, true, JSON.stringify(lifecycle)); // NEW
+    assert.equal(JSON.parse(lifecycle.attributePatch.calculation_location_json).city.city_id, 1); assert.equal(lifecycle.attributePatch.city_id, '1'); // NEW
+}); // NEW
+
+test('Garden Settings inherits the project city and keeps it read-only for nonadministrators', async t => { // NEW
+    const f = fixture(t); assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); // NEW
+    assert.equal(f.graph.__trellisStarterSettings.isConfigured(f.gardens[0]), true); // NEW
+    f.graph.__trellisReferences.templates = async () => []; // NEW
+    f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ id: 'member', admin: false }) }; // NEW
+    let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; // NEW
+    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); // NEW
+    assert.match(dialog.textContent, /Project city.*applies to all garden modules/u); // NEW
+    const city = dialog.querySelector('[aria-label="Project city (administrator controlled)"]'); assert.ok(city); assert.equal(city.firstChild.inert, true); // NEW
+    assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); // NEW
+}); // NEW
+
+test('an administrator saves the project city once without creating module overrides', async t => { // NEW
+    const f = fixture(t), L = f.window.TrellisProjectLocation; let dialog; // NEW
+    f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
+    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); // NEW
+    const city = dialog.querySelector('[data-trellis-quickstart="settings-city"]'); city.value = '2'; // NEW
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); // NEW
+    for (let count = 0; count < 30 && L.read(f.ui).city.city_id !== 2; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
+    assert.equal(L.read(f.ui).city.city_id, 2, dialog.textContent); // NEW
+    assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); assert.equal(f.gardens[1].getAttribute('city_id') ?? null, null); // NEW
+    assert.equal(L.forCrop(f.ui, { calculationLocation: JSON.parse(JSON.stringify(f.location)) }).city.city_id, 1); // NEW
+}); // NEW
+
+test('project location reads the live current page root rather than a stale draw.io page cache', t => { // NEW
+    const f = fixture(t), w = f.window, stale = new w.mxCell(), layer = new w.mxCell(f.graph.getDefaultParent().value.cloneNode(true)); stale.insert(layer); // NEW
+    f.ui.currentPage = { root: stale, getId: () => 'current' }; f.ui.pages = [f.ui.currentPage]; // NEW
+    assert.equal(w.TrellisProjectLocation.read(f.ui).city.city_id, 1); // NEW
+    w.TrellisProjectLocation.write(f.ui, w.TrellisProjectLocation.capture(2, f.store)); // NEW
+    assert.equal(w.TrellisProjectLocation.read(f.ui).city.city_id, 2); assert.equal(JSON.parse(layer.getAttribute(w.TrellisProjectLocation.ATTR)).city.city_id, 1); // NEW
+}); // NEW
+
+test('an administrator saves the shared city from a garden on another page', async t => { // NEW
+    const f = fixture(t), w = f.window, model = f.graph.getModel(), L = w.TrellisProjectLocation, projectRoot = model.getRoot(); // NEW
+    const otherRoot = new w.mxCell(), layer = new w.mxCell(); otherRoot.insert(layer); model.setRoot(otherRoot); // NEW
+    const garden = f.graph.insertVertex(layer, 'other-garden', f.gardens[0].value.cloneNode(true), 0, 0, 100, 100); // NEW
+    const projectPage = { root: projectRoot, getId: () => 'project-page' }, otherPage = { root: otherRoot, getId: () => 'other-page' }; // NEW
+    f.ui.pages = [projectPage, otherPage]; f.ui.currentPage = otherPage; let dialog; // NEW
+    f.ui.showDialog = node => { dialog = node; w.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
+    await f.graph.__trellisStarterSettings.open(garden, null, () => {}); // NEW
+    dialog.querySelector('[data-trellis-quickstart="settings-city"]').value = '2'; // NEW
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); // NEW
+    for (let count = 0; count < 30 && L.read(f.ui).city.city_id !== 2; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
+    assert.equal(L.read(f.ui).city.city_id, 2, dialog.textContent); assert.equal(projectPage.needsUpdate, true); assert.equal(model.getRoot(), otherRoot); // NEW
+    assert.equal(L.forCrop(f.ui, { calculationLocation: JSON.parse(JSON.stringify(f.location)) }).city.city_id, 1); // NEW
+}); // NEW

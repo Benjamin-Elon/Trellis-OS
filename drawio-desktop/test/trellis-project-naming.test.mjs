@@ -122,3 +122,19 @@ test('a failed post-move handle or draft update retries with its persisted previ
     fail = false; await f.engine.reconcile(f.canvas, f.document); assert.equal(f.canvas.filenamePending, false); // NEW
     assert.ok(notices.at(-1).outcome.previousPaths.includes(original)); assert.equal(f.sessions.get('window').diagramPath, f.canvas.diagramPath); // NEW
 }); // NEW
+
+/** Project location uses the same early administrator boundary as shared naming. */ // NEW
+test('project city metadata cannot be added, changed, moved or deleted by a nonadministrator', () => { // NEW
+    const C = globalThis.TrellisReferenceCore, L = globalThis.TrellisProjectLocation; // NEW
+    const store = C.capture({ schema: { Cities: { pk: ['city_id'], foreignKeys: [], columns: [{ name: 'city_id', type: 'INTEGER', pk: 1, notnull: 0, dflt_value: null }, { name: 'city_name', type: 'TEXT', pk: 0, notnull: 0, dflt_value: null }] } }, tables: { Cities: [{ city_id: 1, city_name: 'City' }] } }); // NEW
+    const initial = xml(), state = inspectDiagram(initial); state.cells.find(cell => cell.id === '1').node.setAttribute(L.ATTR, JSON.stringify(L.record(L.capture(1, store)))); const located = state.document.serialize(); // NEW
+    assert.throws(() => validateProjectNameChange(initial, located, 'member'), /project administrator/u); // NEW
+    assert.doesNotThrow(() => validateProjectNameChange(initial, located, 'admin')); // NEW
+    assert.throws(() => validateProjectNameChange(located, initial, 'member'), /project administrator/u); // NEW
+    const damaged = inspectDiagram(located), value = JSON.parse(damaged.cells.find(cell => cell.id === '1').node.getAttribute(L.ATTR)); value.city.city_name = 'Other city'; damaged.cells.find(cell => cell.id === '1').node.setAttribute(L.ATTR, JSON.stringify(value)); // NEW
+    assert.throws(() => validateProjectNameChange(located, damaged.document.serialize(), 'admin'), /inconsistent/u); // NEW
+    const rewritten = inspectDiagram(located), metadata = rewritten.cells.find(cell => cell.id === '1'), history = JSON.parse(metadata.node.getAttribute(L.ATTR)); // NEW
+    const snapshot = history.snapshots[history.referenceId], revision = snapshot.references.revisions[Object.values(snapshot.references.manifests[history.referenceId].heads)[0]]; // NEW
+    revision.data.city_name = 'Rewritten'; snapshot.city.city_name = 'Rewritten'; history.city.city_name = 'Rewritten'; metadata.node.setAttribute(L.ATTR, JSON.stringify(history)); // NEW
+    assert.throws(() => validateProjectNameChange(located, rewritten.document.serialize(), 'admin'), /cannot be removed or rewritten/u); // NEW
+}); // NEW

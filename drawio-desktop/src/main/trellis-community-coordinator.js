@@ -7,6 +7,7 @@ import { createCommunityCurrentState, applyDirectoryDecision, canReviewDirectory
 import { createPeerSubmissions } from './trellis-peer-submissions.js'; // NEW
 import { createCoordinatorController } from './trellis-coordinator-controller.js'; // CHANGE
 import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // CHANGE
+import { createMemberMessageArchive, memberPrincipals } from './trellis-member-messages.js'; // NEW
 
 export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, writeAtomic, writeImmutable, announceFiles = async () => {}, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), availableDevices = () => [], prepareBackup }) { // CHANGE
     const registryFile = path.join(profile, 'community-coordinators.json'), instances = new Map(); let entries = null, queue = Promise.resolve(), generation = 0; // NEW
@@ -105,6 +106,21 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
 
     async function current(input, expected) { // CHANGE
         requireCapability(); const entry = await register(input.entry, expected), value = instance(entry); // CHANGE
+        if (input.operation === 'memberContext' || input.operation === 'memberCommit') { // NEW: internal-only chat source interface.
+            let snapshot = await read(value);
+            const group = { kind: 'community', id: entry.id, anchor: entry.genesisHash }, directory = path.join(value.directory, 'member-messages');
+            const members = memberPrincipals(snapshot.state, value.canvas, 'community');
+            if (input.operation === 'memberCommit') {
+                if (snapshot.state.archived || value.canvas.coordinatorDeviceId !== deviceId()) throw Object.assign(new Error('The community coordinator is unavailable.'), { code: 'MEMBER_OFFLINE' }); // CHANGE
+                const archive = createMemberMessageArchive({ directory, writeImmutable });
+                const prepared = await archive.prepare(snapshot.state, input.intent, group, members, Date.now());
+                if (!prepared.duplicate) {
+                    const record = signRecord({ schema: 2, id: 'member-delivery-' + digest(canonical(input.intent)), kind: 'member-message-record', communityId: entry.id, clock: snapshot.state.clock + 1, parents: snapshot.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: {}, memberMessage: prepared }, keys().privateKey);
+                    assertGeneration(expected); await value.store.accept(record); snapshot = await read(value);
+                }
+            }
+            return { group, directory, members, state: snapshot.state, owner: value.canvas.coordinatorDeviceId === deviceId(), coordinator: { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }, available: !snapshot.pending && !snapshot.state.archived };
+        } // NEW
         if (input.operation === 'availability') { // NEW: fresh signed coordinator health, rather than roster presence, gates online Exchange actions.
             const snapshot = await read(value), coordination = snapshot.pending ? { available: false, reason: 'Waiting for current community state.' } : await value.controller.tick(new Set(availableDevices())); // NEW
             assertGeneration(expected); return { online: coordination.available === true, coordinatorDeviceId: value.canvas.coordinatorDeviceId, reason: coordination.available ? '' : coordination.reason || 'The community coordinator is unavailable.' }; // NEW

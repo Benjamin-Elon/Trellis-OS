@@ -1,0 +1,124 @@
+/** Project climate ownership, compact crop provenance and descriptive community geography. */ // NEW
+(function (root) { // NEW
+    'use strict'; // NEW
+    const ATTR = 'trellis_project_location_json', locations = new WeakMap(); // NEW
+    const attr = (cell, name) => cell?.getAttribute?.(name) ?? cell?.value?.getAttribute?.(name) ?? ''; // NEW
+
+    /** Read cached pages without changing the selected page. */ // NEW
+    function cells(ui) { // NEW
+        const activeRoot = ui.editor.graph.getModel().getRoot(), roots = [{ root: activeRoot, page: ui.currentPage }]; // NEW
+        for (const page of ui.pages || []) { // NEW: draw.io's current page cache can lag behind a native root change.
+            if (page === ui.currentPage) continue; // NEW
+            if (!page.root) ui.updatePageRoot?.(page); // NEW
+            if (page.root && page.root !== activeRoot) roots.push({ root: page.root, page }); // NEW
+        } // NEW
+        const result = [], seen = new Set(); // NEW
+        function visit(cell, page) { if (!cell || seen.has(cell)) return; seen.add(cell); result.push({ cell, page }); (cell.children || []).forEach(child => visit(child, page)); } // NEW
+        for (const entry of roots) visit(entry.root, entry.page); // NEW
+        return result; // NEW
+    } // NEW
+
+    /** Settings claims and writes name the same identity object, including off-page metadata. */ // NEW
+    function metadata(ui) { // NEW
+        const graph = ui.editor.graph, entries = cells(ui); // NEW
+        return entries.find(({ cell }) => attr(cell, ATTR)) || entries.find(({ cell }) => attr(cell, 'trellis_project_name') || attr(cell, 'trellis_users_diagram_id')) || { cell: graph.getDefaultParent?.() || graph.getModel().getRoot(), page: ui.currentPage }; // NEW
+    } // NEW
+
+    /** Validate climate bytes before exposing their compact reference to a crop. */ // NEW
+    function bind(city, referenceId, references) { // NEW
+        const C = root.TrellisReferenceCore; // NEW
+        if (!city || !String(city.city_name || '').trim() || city.city_id == null || !references || referenceId !== references.current) throw new Error('The captured project city definitions are missing or inconsistent.'); // NEW
+        const projected = C.project(references).tables.Cities || []; // NEW
+        if (!projected.some(row => String(row.city_id) === String(city.city_id) && C.equal(row, city))) throw new Error('The captured project city definitions are missing or inconsistent.'); // NEW
+        const value = { version: 1, city: C.freeze(C.clone(city)), referenceId }; // NEW
+        Object.defineProperty(value, 'references', { value: C.freeze(references), enumerable: false }); // NEW: JSON retains a compact pointer; weather stays in project metadata.
+        return Object.freeze(value); // NEW
+    } // NEW
+
+    /** Keep the city and its accepted weather together; no ambient database lookup is permitted. */ // NEW
+    function capture(cityId, store) { // NEW
+        const C = root.TrellisReferenceCore, snapshot = C.project(store); // NEW
+        const city = snapshot.tables.Cities?.find(row => String(row.city_id) === String(cityId)); // NEW
+        if (!city) throw new Error('Choose a project city from the captured reference catalog.'); // NEW
+        const tables = Object.fromEntries(Object.keys(snapshot.schema).map(table => [table, table === 'Cities' ? [city] : /^CityWeather/.test(table) ? snapshot.tables[table].filter(row => String(row.city_id) === String(cityId)) : []])); // NEW
+        const references = C.capture({ schema: snapshot.schema, tables }, null, { source: 'project-city' }); // NEW
+        return bind(city, references.current, references); // NEW
+    } // NEW
+
+    /** Validate every retained snapshot, so a signed current-city record cannot hide invalid historical data. */ // NEW
+    function validateRecord(value) { // NEW
+        if (!value || value.version !== 1 || !value.snapshots || Array.isArray(value.snapshots) || !value.referenceId) throw new Error('Set the project city in Garden Settings.'); // NEW
+        for (const [id, snapshot] of Object.entries(value.snapshots)) bind(snapshot.city, id, snapshot.references); // NEW
+        const snapshot = value.snapshots[value.referenceId]; // NEW
+        if (!snapshot || !root.TrellisReferenceCore.equal(value.city, snapshot.city)) throw new Error('The captured project city definitions are missing or inconsistent.'); // NEW
+        return bind(value.city, value.referenceId, snapshot.references); // NEW
+    } // NEW
+
+    /** Cache immutable project data by its serialized value, rather than reprojecting weather on every render. */ // NEW
+    function documentLocation(ui) { // NEW
+        const entries = cells(ui).filter(({ cell }) => attr(cell, ATTR)); // NEW
+        if (entries.length > 1) throw new Error('The project has more than one location record.'); // NEW
+        if (!entries.length) return null; // NEW
+        const cell = entries[0].cell, raw = attr(cell, ATTR), cached = locations.get(cell); // NEW
+        if (cached?.raw === raw) return cached; // NEW
+        const record = JSON.parse(raw), current = validateRecord(record); root.TrellisReferenceCore.freeze(record); // NEW
+        const result = { raw, record, current }; locations.set(cell, result); return result; // NEW
+    } // NEW
+
+    /** Resolve a saved crop pointer in this document; absent snapshots are an actionable error. */ // NEW
+    function validate(value, ui) { // NEW
+        if (value?.snapshots) return validateRecord(value); // NEW
+        if (!value || value.version !== 1 || !value.referenceId) throw new Error('Set the project city in Garden Settings.'); // NEW
+        if (value.references) return bind(value.city, value.referenceId, value.references); // NEW
+        const snapshot = ui && documentLocation(ui)?.record.snapshots[value.referenceId]; // NEW
+        if (!snapshot || !root.TrellisReferenceCore.equal(value.city, snapshot.city)) throw new Error('The captured project city definitions are missing or inconsistent.'); // NEW
+        return bind(value.city, value.referenceId, snapshot.references); // NEW
+    } // NEW
+
+    function read(ui) { return documentLocation(ui)?.current || null; } // NEW
+    function canEdit(ui) { const users = ui.editor.graph.__trellisUsers; return !users?.isEnabled?.() || !!users.getCurrentUser?.()?.admin; } // NEW
+
+    /** Append immutable climate versions once; changing the current city cannot rewrite old crop pointers. */ // NEW
+    function record(value, previous = null) { // NEW
+        const location = validate(value); if (previous) validateRecord(previous); // NEW
+        const snapshot = { city: location.city, references: location.references }, snapshots = { ...previous?.snapshots }; // NEW
+        if (snapshots[location.referenceId] && !root.TrellisReferenceCore.equal(snapshots[location.referenceId], snapshot)) throw new Error('A captured project city snapshot cannot be rewritten.'); // NEW
+        snapshots[location.referenceId] = snapshot; // NEW
+        return { version: 1, city: location.city, referenceId: location.referenceId, snapshots }; // NEW
+    } // NEW
+
+    /** Called inside the settings transaction so first setup, location and undo share one boundary. */ // NEW
+    function write(ui, value) { // NEW
+        if (!canEdit(ui)) throw new Error('Only a project administrator may change the project city.'); // NEW
+        const graph = ui.editor.graph, model = graph.getModel(), entry = metadata(ui); // NEW
+        const next = record(value, documentLocation(ui)?.record); // NEW
+        const node = entry.cell.value?.nodeType === 1 ? entry.cell.value.cloneNode(true) : root.mxUtils.createXmlDocument().createElement('object'); // NEW
+        node.setAttribute(ATTR, JSON.stringify(next)); // NEW
+        const change = new root.mxValueChange(model, entry.cell, node), execute = change.execute; // NEW
+        change.execute = function () { // NEW: native undo changes the selected city, never deletes climate referenced by saved crops.
+            const before = attr(this.cell, ATTR); execute.call(this); const after = attr(this.cell, ATTR); // NEW
+            if (before && after) { // NEW
+                const previous = JSON.parse(before), target = JSON.parse(after); // NEW
+                for (const [id, snapshot] of Object.entries(previous.snapshots)) { // NEW
+                    if (target.snapshots[id] && !root.TrellisReferenceCore.equal(target.snapshots[id], snapshot)) throw new Error('A captured project city snapshot cannot be rewritten.'); // NEW
+                    target.snapshots[id] = snapshot; // NEW
+                } // NEW
+                const updated = this.cell.value.cloneNode(true); updated.setAttribute(ATTR, JSON.stringify(target)); model.valueForCellChanged(this.cell, updated); // NEW
+            } // NEW
+            if (entry.page && entry.page !== ui.currentPage) entry.page.needsUpdate = true; // NEW
+        }; // NEW
+        model.execute(change); // NEW
+    } // NEW
+
+    function forCrop(ui, crop) { return validate(crop?.calculationLocation || read(ui), ui); } // NEW
+
+    /** Community geography describes a network; it never supplies crop climate inputs. */ // NEW
+    function homeLocation(value) { // NEW
+        const text = item => typeof item === 'string' && item.trim() && item.length <= 200; // NEW
+        if (!value || value.kind !== 'city' || !text(value.name) || !text(value.country) || !text(value.cityId) || Object.keys(value).some(key => !['kind', 'name', 'country', 'region', 'cityId'].includes(key))) throw new Error('Choose a home city for the community.'); // CHANGE: regions have no single distance origin and are unsupported.
+        if (value.region !== undefined && (typeof value.region !== 'string' || value.region.length > 200)) throw new Error('Choose a valid community home city.'); // CHANGE
+        return { kind: 'city', cityId: value.cityId.trim(), name: value.name.trim(), region: (value.region || '').trim(), country: value.country.trim() }; // CHANGE
+    } // NEW
+    function homeLabel(value) { const location = homeLocation(value); return [location.name, location.region, location.country].filter(Boolean).join(', '); } // NEW
+    root.TrellisProjectLocation = Object.freeze({ ATTR, cells, capture, validate, validateRecord, record, read, write, metadata, canEdit, forCrop, homeLocation, homeLabel }); // NEW
+})(typeof window !== 'undefined' ? window : globalThis); // NEW

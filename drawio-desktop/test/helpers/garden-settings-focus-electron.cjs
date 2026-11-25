@@ -81,7 +81,7 @@ async function initialize() { // NEW
     await run('new Promise(resolve=>Draw.loadPlugin(ui=>{window.focusUi=ui;const loaded=ui.fileLoaded;ui.fileLoaded=function(){const result=loaded.apply(this,arguments);Promise.resolve(result).then(()=>{window.focusInitialFileLoaded=true});return result;};resolve();}))', 'editor plugin callback'); // CHANGE
     await until('!!window.focusInitialFileLoaded && !focusUi.openingFile', 'initial file load'); // CHANGE: plugin installation precedes asynchronous startup loading.
     await run(`localStorage.setItem('trellis.licenseWizard.v2',JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:new Date().toISOString(),name:'Focus Test',signature:'Focus Test',email:'focus@example.test'}));focusUi.hideDialog();focusUi.showSplash(true);`); // NEW
-    await run(`trellisIdentity.create({username:'Focus Test',password:'focus-test-password'}).then(()=>true)`, 'create identity'); // CHANGE
+    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Focus Test',password:'focus-test-password'})).then(()=>true)`, 'create identity'); // CHANGE
     const starterPath = await run(`trellisGardenLibrary.create({name:'Focus test'}).then(garden=>{window.focusGarden=garden;return garden.path;})`, 'create library garden'); // CHANGE
     const blankProject = fs.readFileSync(starterPath, 'utf8'); // CHANGE
     await run(`window.starterState='opening';window.starterOpening=TrellisGardenHome.openPath(focusUi,focusGarden.path,{starterPending:true}).then(result=>{starterState='completed '+result;return result},error=>{starterState=error.stack;throw error});void 0;`, 'open library garden'); // CHANGE

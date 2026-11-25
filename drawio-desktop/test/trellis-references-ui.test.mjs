@@ -159,7 +159,7 @@ async function allocationSetupFixture(t, { variety = false, missingMethod = fals
     const h = fixture(t, null, {}, true), garden = h.garden('allocation-setup'); await h.initialize(garden); // CHANGE
     const original = h.api.read(garden), snapshot = h.C.project(original), plant = snapshot.tables.Plants[0]; // CHANGE
     const plantId = plant.plant_id; // CHANGE: first-time setup also supports a previously removed stage set.
-    Object.assign(plant, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: null, days_germ: 5, days_transplant: 0, harvest_window_days: 7, default_planting_method: 'direct_sow.field', default_planting_method_category: 'direct_sow', tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, yield_per_plant_kg: 1, spacing_cm: 30 }); // CHANGE
+    Object.assign(plant, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: 475.85, days_germ: 5, days_transplant: 0, harvest_window_days: 7, default_planting_method: 'direct_sow.field', default_planting_method_category: 'direct_sow', tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, yield_per_plant_kg: 1, spacing_cm: 30 }); // CHANGE: supply a valid thermal maturity budget in the native test fixture.
     if (missingMethod) plant.default_planting_method = null; // CHANGE
     snapshot.tables.PlantTaskTemplates = snapshot.tables.PlantTaskTemplates.filter(row => row.plant_id !== plantId); // CHANGE
     if (missingGrowth) snapshot.tables.PlantGrowthStages = snapshot.tables.PlantGrowthStages.filter(row => row.plant_id !== plantId); // CHANGE
@@ -555,6 +555,21 @@ test('template creation without source geometry uses the final selected unit pre
     assert.ok(Math.abs(target.geometry.width - 329.184) < 1e-8); assert.ok(Math.abs(target.geometry.height - 658.368) < 1e-8); // CHANGE
     assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id')); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); // CHANGE
 }); // CHANGE
+test('scheduler loading covers native draft restoration and reports its failure once', async t => { // CHANGE
+    const h = fixture(t, null, {}, true), garden = h.garden('scheduler-loading'); await h.initialize(garden); // CHANGE
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name); // CHANGE
+    const bed = h.graph.insertVertex(garden, 'loading-bed', '', 0, 0, 300, 120, ''); h.attrs(bed, { garden_bed: '1' }); // CHANGE
+    let resume, restores = 0; const gate = new Promise(resolve => { resume = resolve; }); t.after(() => resume()); // CHANGE
+    h.api.restoreDraft = async () => { restores++; await gate; throw new Error('Draft storage is unavailable'); }; // CHANGE
+    const pending = h.w.USL.scheduler.openBedScheduleDialog(h.ui, bed), shell = h.dialogs.at(-1).panel; // CHANGE
+    assert.equal(shell.getAttribute('aria-busy'), 'true'); assert.equal(restores, 0); // CHANGE
+    const duplicate = h.w.USL.scheduler.openBedScheduleDialog(h.ui, bed); assert.equal(h.dialogs.length, 1); // CHANGE
+    resume(); await Promise.all([pending, duplicate]); // CHANGE
+    assert.equal(restores, 1); assert.equal(h.dialogs.length, 1); assert.match(shell.textContent, /Draft storage is unavailable/); // CHANGE
+    [...shell.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); // CHANGE
+    assert.equal(shell.isConnected, false); assert.equal(h.dialogs.length, 0); assert.deepEqual(h.errors, []); // CHANGE
+}); // CHANGE
+
 test('scoped scheduler reads the embedded data after the active garden changes, with no local SQLite fallback', async t => {
     const h = fixture(t), garden = h.garden('schedule'); await h.initialize(garden);
     for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name);
@@ -586,7 +601,7 @@ test('selected future planting updates share the acceptance transaction and task
     const planting = h.graph.insertVertex(garden, 'future', '', 100, 100, 350, 300, 'tiler_group=1;'); // NEW
     const attrs = { tiler_group: '1', plant_id: binding.key.plant_id, city_id: garden.getAttribute('city_id'), sow_date: '2099-06-15', season_start_year: '2099', method_id: 'direct_sow.field', method_category_id: 'direct_sow', [h.C.PIN]: base.current, spacing_cm: '30', spacing_x_cm: '30', spacing_y_cm: '30', plant_abbr: 'TEST' }; h.attrs(planting, attrs); // CHANGE
     const neighbor = h.graph.insertVertex(garden, 'neighbor', '', 500, 100, 350, 300, 'tiler_group=1;'); h.attrs(neighbor, attrs); const neighborText = neighbor.value.outerHTML, rectangle = [planting.geometry.x, planting.geometry.y, planting.geometry.width, planting.geometry.height]; // NEW
-    const candidate = changed(h.C, base, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: null, days_germ: 5, days_transplant: 0, harvest_window_days: 7, tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, spacing_cm: 60, spacing_x_cm: 60, spacing_y_cm: 60, yield_per_plant_kg: 2 }); // NEW
+    const candidate = changed(h.C, base, { annual: 1, biennial: 0, perennial: 0, lifespan_years: 1, days_maturity: 30, gdd_to_maturity: 475.85, days_germ: 5, days_transplant: 0, harvest_window_days: 7, tbase_c: 5, tmin_c: 0, topt_low_c: 15, topt_high_c: 25, tmax_c: 40, spacing_cm: 60, spacing_x_cm: 60, spacing_y_cm: 60, yield_per_plant_kg: 2 }); // CHANGE: supply a valid thermal maturity budget in the native test fixture.
     const request = h.api.submit(garden, garden, base, candidate), selected = request.changes.filter(item => !item.dependency).map(item => item.entityId); let fail = true, taskCalls = 0; // NEW
     h.w.USL.tasks = { applySchedulerTaskReplacement(command, options) { taskCalls++; assert.equal(command.plantName, h.C.project(candidate).tables.Plants.find(row => row.plant_id === binding.key.plant_id).plant_name); assert.equal(command.varietyName, ''); assert.equal(options.insideUpdate, true); assert.equal(options.focusCreated, false); if (fail) throw new Error('Injected task reconciliation failure'); } }; // CHANGE: compiled names reach both the failing and retried transaction without a live scheduler context.
     const preview = await h.api.preview(garden, request.id, selected, {}, {}, [planting.id]); assert.equal(preview.recalculations.length, 1); // NEW
@@ -809,4 +824,23 @@ test('scheduler recipe picker includes other pages and copies source snapshots i
     const sourceBefore = source.getAttribute(h.C.ATTR); h.button('Save a copy in this garden…').click(); const name = h.panel.querySelector('[aria-label="Recipe name"]'); name.value = 'Local copied care'; name.dispatchEvent(new h.w.Event('input')); h.button('Save recipe now').click(); // CHANGE
     await until(() => library.read(h.garden).some(recipe => recipe.name === 'Local copied care')); assert.equal(source.getAttribute(h.C.ATTR), sourceBefore); assert.equal(library.listDefaultAssignments(h.garden).length, 0); await until(() => !h.panel.querySelector('[aria-label="Rename recipe"]').hidden); // CHANGE
     h.button('Cancel').click(); await h.pending; // CHANGE
+}); // CHANGE
+
+test('review acceptance requires a current successful preview and invalidates after edits or model changes', async t => { // CHANGE
+    const h = fixture(t), garden = h.garden('context-review'); await h.initialize(garden); const base = h.api.read(garden); h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 145 })); // CHANGE
+    const host = h.w.document.createElement('div'); h.w.document.body.append(host); h.api.renderMessages(host, { scopeCell: garden }); // CHANGE
+    const button = text => [...host.querySelectorAll('button')].find(value => value.textContent === text), accept = button('Accept preview'); assert.equal(accept.disabled, true); // CHANGE
+    button('Preview selected changes').click(); await until(() => !accept.disabled); const check = host.querySelector('input[type="checkbox"]'); check.checked = false; check.dispatchEvent(new h.w.Event('change')); assert.equal(accept.disabled, true); // CHANGE
+    check.checked = true; check.dispatchEvent(new h.w.Event('change')); button('Preview selected changes').click(); await until(() => !accept.disabled); // CHANGE
+    h.attrs(garden, { label: 'Changed while reviewing' }); assert.equal(accept.disabled, true); // CHANGE
+    let release; const original = h.w.trellisReferenceDatabase.request; h.w.trellisReferenceDatabase.request = (method, payload) => method === 'validate' ? new Promise(resolve => { release = async () => resolve(await original(method, payload)); }) : original(method, payload); // CHANGE
+    button('Preview selected changes').click(); await until(() => !!release); check.checked = false; check.dispatchEvent(new h.w.Event('change')); await release(); await tick(); assert.equal(accept.disabled, true); // CHANGE
+    const dispose = host.__trellisReferenceReviewDispose; host.remove(); await tick(); assert.doesNotThrow(dispose); // CHANGE
+}); // CHANGE
+test('conflicting reference previews never enable acceptance', async t => { // CHANGE
+    const h = fixture(t), garden = h.garden('conflicting-review'); await h.initialize(garden); const base = h.api.read(garden), first = h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 145 })), other = h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 146 })); // CHANGE
+    h.api.commit(await h.api.preview(garden, other.id, other.changes.filter(item => !item.dependency).map(item => item.entityId))); // CHANGE
+    const host = h.w.document.createElement('div'); h.w.document.body.append(host); h.api.renderMessages(host, { scopeCell: garden }); const box = [...host.querySelectorAll('fieldset')].find(box => box.querySelector('button')?.textContent === 'Preview selected changes'); // CHANGE
+    const buttons = [...box.querySelectorAll('button')]; buttons.find(button => button.textContent === 'Preview selected changes').click(); await until(() => box.textContent.includes('Choose a value for each overlapping field')); // CHANGE
+    assert.equal(buttons.find(button => button.textContent === 'Accept preview').disabled, true); host.remove(); // CHANGE
 }); // CHANGE

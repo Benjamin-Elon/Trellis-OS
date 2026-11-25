@@ -1,0 +1,304 @@
+TAP version 13
+# Subtest: accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+ok 1 - accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+  ---
+  duration_ms: 17479.9668
+  type: 'test'
+  ...
+# Subtest: community administrators cannot publish another origin reference and private reference fields fail before acceptance
+ok 2 - community administrators cannot publish another origin reference and private reference fields fail before acceptance
+  ---
+  duration_ms: 5697.9658
+  type: 'test'
+  ...
+# Subtest: a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+ok 3 - a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+  ---
+  duration_ms: 6796.7526
+  type: 'test'
+  ...
+# Subtest: remote community decisions survive restart and retry through device streams without personal credentials
+ok 4 - remote community decisions survive restart and retry through device streams without personal credentials
+  ---
+  duration_ms: 5780.3699
+  type: 'test'
+  ...
+# Subtest: community health and accepted publication reuse exact-file transport announcements without publishing private positions
+ok 5 - community health and accepted publication reuse exact-file transport announcements without publishing private positions
+  ---
+  duration_ms: 4578.5435
+  type: 'test'
+  ...
+# Subtest: remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+ok 6 - remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+  ---
+  duration_ms: 5718.8017
+  type: 'test'
+  ...
+# Subtest: community registration remains pinned and ordinary device refresh never reads retained journal files
+ok 7 - community registration remains pinned and ordinary device refresh never reads retained journal files
+  ---
+  duration_ms: 3842.532
+  type: 'test'
+  ...
+# Subtest: device evidence refresh continues after the creator loses personal community membership
+ok 8 - device evidence refresh continues after the creator loses personal community membership
+  ---
+  duration_ms: 5149.3425
+  type: 'test'
+  ...
+# Subtest: accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+ok 9 - accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+  ---
+  duration_ms: 28415.9274
+  type: 'test'
+  ...
+# Subtest: an eligible community administrator may take over only after sixty seconds of verified silence
+ok 10 - an eligible community administrator may take over only after sixty seconds of verified silence
+  ---
+  duration_ms: 9442.4161
+  type: 'test'
+  ...
+# Subtest: competing directory takeovers preserve the losing signed directory and select the stable device ID
+ok 11 - competing directory takeovers preserve the losing signed directory and select the stable device ID
+  ---
+  duration_ms: 129293.0046
+  type: 'test'
+  ...
+# Subtest: accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+ok 12 - accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+  ---
+  duration_ms: 9358.3353
+  type: 'test'
+  ...
+# Subtest: accepted unbind retires backup authority and stale consent cannot revive reattachment
+ok 13 - accepted unbind retires backup authority and stale consent cannot revive reattachment
+  ---
+  duration_ms: 5359.4878
+  type: 'test'
+  ...
+# Subtest: directory reconciliation routes losing descendant commands into shared review before and after restart
+ok 14 - directory reconciliation routes losing descendant commands into shared review before and after restart
+  ---
+  duration_ms: 69127.6458
+  type: 'test'
+  ...
+# Subtest: garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+ok 15 - garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+  ---
+  duration_ms: 3718.1831
+  type: 'test'
+  ...
+# Subtest: authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+ok 16 - authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+  ---
+  duration_ms: 4293.8978
+  type: 'test'
+  ...
+# Subtest: community administration and another garden scope cannot publish or withdraw seed advertisements
+ok 17 - community administration and another garden scope cannot publish or withdraw seed advertisements
+  ---
+  duration_ms: 3407.6103
+  type: 'test'
+  ...
+# Subtest: public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+ok 18 - public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+  ---
+  duration_ms: 746.1069
+  type: 'test'
+  ...
+# Subtest: CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+ok 19 - CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+  ---
+  duration_ms: 1500.713
+  type: 'test'
+  ...
+# Subtest: current discovery removes advertisements when the source loses trading authority or leaves the community
+ok 20 - current discovery removes advertisements when the source loses trading authority or leaves the community
+  ---
+  duration_ms: 2447.7399
+  type: 'test'
+  ...
+# Subtest: incremental community decisions match legacy domain semantics without retaining the accepted journal
+ok 21 - incremental community decisions match legacy domain semantics without retaining the accepted journal
+  ---
+  duration_ms: 432.2634
+  type: 'test'
+  ...
+# Subtest: restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+ok 22 - restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+  ---
+  duration_ms: 18399.8664
+  type: 'test'
+  ...
+# Subtest: invalid author and stale community bases cannot borrow checkpoint authority
+ok 23 - invalid author and stale community bases cannot borrow checkpoint authority
+  ---
+  duration_ms: 237.5547
+  type: 'test'
+  ...
+# Subtest: an interrupted head publication repairs the next exact decision and does not duplicate it
+ok 24 - an interrupted head publication repairs the next exact decision and does not duplicate it
+  ---
+  duration_ms: 1425.6367
+  type: 'test'
+  ...
+# Subtest: signed rollback and caller mutations cannot replace accepted community state
+ok 25 - signed rollback and caller mutations cannot replace accepted community state
+  ---
+  duration_ms: 1177.5965
+  type: 'test'
+  ...
+# Subtest: portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+ok 26 - portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+  ---
+  duration_ms: 960.2651
+  type: 'test'
+  ...
+# Subtest: cancellation after an immutable decision stops publication and restart recovers the preserved intent
+ok 27 - cancellation after an immutable decision stops publication and restart recovers the preserved intent
+  ---
+  duration_ms: 1018.5131
+  type: 'test'
+  ...
+# Subtest: authoritative evidence can remove its relaying member without admitting future personal commands
+ok 28 - authoritative evidence can remove its relaying member without admitting future personal commands
+  ---
+  duration_ms: 932.7655
+  type: 'test'
+  ...
+# Subtest: minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+ok 29 - minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+  ---
+  duration_ms: 1156.663
+  type: 'test'
+  ...
+# Subtest: scoped private source authority cannot replace public community membership or initialize public discovery
+ok 30 - scoped private source authority cannot replace public community membership or initialize public discovery
+  ---
+  duration_ms: 467.2254
+  type: 'test'
+  ...
+# Subtest: display text, validation and portable filenames have deterministic Unicode-safe rules
+ok 31 - display text, validation and portable filenames have deterministic Unicode-safe rules
+  ---
+  duration_ms: 4.6328
+  type: 'test'
+  ...
+# Subtest: active admins alone may add, change, or remove shared names, including deleting metadata
+ok 32 - active admins alone may add, change, or remove shared names, including deleting metadata
+  ---
+  duration_ms: 178.004
+  type: 'test'
+  ...
+# Subtest: remote replay rejects a non-admin naming edit even on an editable metadata object
+ok 33 - remote replay rejects a non-admin naming edit even on an editable metadata object
+  ---
+  duration_ms: 158.8903
+  type: 'test'
+  ...
+# Subtest: concurrent administrator names converge through ordinary collaboration arbitration
+ok 34 - concurrent administrator names converge through ordinary collaboration arbitration
+  ---
+  duration_ms: 349.0974
+  type: 'test'
+  ...
+# Subtest: projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+ok 35 - projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+  ---
+  duration_ms: 1472.852
+  type: 'test'
+  ...
+# Subtest: collisions and busy editors preserve files and permit retry or choosing another suffix
+ok 36 - collisions and busy editors preserve files and permit retry or choosing another suffix
+  ---
+  duration_ms: 4482.2767
+  type: 'test'
+  ...
+# Subtest: distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+ok 37 - distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+  ---
+  duration_ms: 1085.2652
+  type: 'test'
+  ...
+# Subtest: a locked original rolls back our new link before a subsequent save changes the source
+ok 38 - a locked original rolls back our new link before a subsequent save changes the source
+  ---
+  duration_ms: 1444.7197
+  type: 'test'
+  ...
+# Subtest: an unremovable partial link blocks projection writes until its recovery journal can finish
+ok 39 - an unremovable partial link blocks projection writes until its recovery journal can finish
+  ---
+  duration_ms: 1021.5992
+  type: 'test'
+  ...
+# Subtest: restart completes a journaled case rename after its old directory entry disappeared
+ok 40 - restart completes a journaled case rename after its old directory entry disappeared
+  ---
+  duration_ms: 323.7512
+  type: 'test'
+  ...
+# Subtest: external filenames are recovered by identity without becoming naming metadata
+ok 41 - external filenames are recovered by identity without becoming naming metadata
+  ---
+  duration_ms: 564.4644
+  type: 'test'
+  ...
+# Subtest: a failed post-move handle or draft update retries with its persisted previous filenames
+ok 42 - a failed post-move handle or draft update retries with its persisted previous filenames
+  ---
+  duration_ms: 388.0815
+  type: 'test'
+  ...
+# Subtest: nearest distance handles multiple cities, zero, missing data and the date line
+ok 43 - nearest distance handles multiple cities, zero, missing data and the date line
+  ---
+  duration_ms: 3.302
+  type: 'test'
+  ...
+# Subtest: people counts deduplicate devices and portable identities without disclosing identities
+ok 44 - people counts deduplicate devices and portable identities without disclosing identities
+  ---
+  duration_ms: 3.8467
+  type: 'test'
+  ...
+# Subtest: classification requires configured sharing and distinct enabled joined users with access
+ok 45 - classification requires configured sharing and distinct enabled joined users with access
+  ---
+  duration_ms: 38.8276
+  type: 'test'
+  ...
+# Subtest: all modules inherit the project city independently of module attributes and ambient catalog rows
+ok 46 - all modules inherit the project city independently of module attributes and ambient catalog rows
+  ---
+  duration_ms: 5.0181
+  type: 'test'
+  ...
+# Subtest: great-circle distance handles the date line, poles, and valid zero coordinates
+ok 47 - great-circle distance handles the date line, poles, and valid zero coordinates
+  ---
+  duration_ms: 0.6127
+  type: 'test'
+  ...
+# Subtest: seeds count serving devices independently, excluding offline, paused, partial, and unshared peers
+ok 48 - seeds count serving devices independently, excluding offline, paused, partial, and unshared peers
+  ---
+  duration_ms: 0.9899
+  type: 'test'
+  ...
+# Subtest: missing completion telemetry remains Unknown while known absence yields zero seeds
+ok 49 - missing completion telemetry remains Unknown while known absence yields zero seeds
+  ---
+  duration_ms: 0.5273
+  type: 'test'
+  ...
+1..49
+# tests 49
+# suites 0
+# pass 49
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 312592.5223

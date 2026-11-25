@@ -1,0 +1,244 @@
+TAP version 13
+# Subtest: garden close detects unapplied entries and only saves them on explicit approval
+ok 1 - garden close detects unapplied entries and only saves them on explicit approval
+  ---
+  duration_ms: 914.2943
+  type: 'test'
+  ...
+# Subtest: identity locking stops when a window cannot check unsaved changes
+ok 2 - identity locking stops when a window cannot check unsaved changes
+  ---
+  duration_ms: 275.2619
+  type: 'test'
+  ...
+# Subtest: project logout waits for approved saves and rejects canceled saves or obsolete discard decisions
+ok 3 - project logout waits for approved saves and rejects canceled saves or obsolete discard decisions
+  ---
+  duration_ms: 878.529
+  type: 'test'
+  ...
+# Subtest: canceling an untitled Save during logout returns without deleting the draft
+ok 4 - canceling an untitled Save during logout returns without deleting the draft
+  ---
+  duration_ms: 377.3227
+  type: 'test'
+  ...
+# Subtest: native first-save and read-only Save As cancellation complete quietly and retain recovery
+ok 5 - native first-save and read-only Save As cancellation complete quietly and retain recovery
+  ---
+  duration_ms: 235.2604
+  type: 'test'
+  ...
+# Subtest: native autosave without an optional success callback completes without throwing
+ok 6 - native autosave without an optional success callback completes without throwing
+  ---
+  duration_ms: 77.9982
+  type: 'test'
+  ...
+# Subtest: overlapping local saves both complete in order instead of dropping the second callback
+ok 7 - overlapping local saves both complete in order instead of dropping the second callback
+  ---
+  duration_ms: 77.0808
+  type: 'test'
+  ...
+# Subtest: a queued local save cannot capture a replacement diagram into the previous file
+ok 8 - a queued local save cannot capture a replacement diagram into the previous file
+  ---
+  duration_ms: 114.1778
+  type: 'test'
+  ...
+# Subtest: desktop save failure retains the draft and existing callers need no cancellation callback
+ok 9 - desktop save failure retains the draft and existing callers need no cancellation callback
+  ---
+  duration_ms: 244.813
+  type: 'test'
+  ...
+# Subtest: source and packaged file closure release every page, tab, graph, and undo reference
+ok 10 - source and packaged file closure release every page, tab, graph, and undo reference
+  ---
+  duration_ms: 468.324
+  type: 'test'
+  ...
+# Subtest: approved snapshot stays local, seals input, and defers draft removal until discard
+ok 11 - approved snapshot stays local, seals input, and defers draft removal until discard
+  ---
+  duration_ms: 251.7613
+  type: 'test'
+  ...
+# Subtest: Cancel restores input and the draft writer without deleting a draft
+ok 12 - Cancel restores input and the draft writer without deleting a draft
+  ---
+  duration_ms: 239.0237
+  type: 'test'
+  ...
+# Subtest: edits, replacement documents, and saves invalidate an approved snapshot
+ok 13 - edits, replacement documents, and saves invalidate an approved snapshot
+  ---
+  duration_ms: 700.8291
+  type: 'test'
+  ...
+# Subtest: deletion and existence-check failures return correlated cleanup warnings
+ok 14 - deletion and existence-check failures return correlated cleanup warnings
+  ---
+  duration_ms: 476.332
+  type: 'test'
+  ...
+# Subtest: a deletion safety guard that retains the draft returns a cleanup warning
+ok 15 - a deletion safety guard that retains the draft returns a cleanup warning
+  ---
+  duration_ms: 346.5989
+  type: 'test'
+  ...
+# Subtest: IndexedDB draft removal waits for transaction completion and preserves IDs on failure
+ok 16 - IndexedDB draft removal waits for transaction completion and preserves IDs on failure
+  ---
+  duration_ms: 241.4845
+  type: 'test'
+  ...
+# Subtest: reference draft flush failures stay blocking during seal and discard
+ok 17 - reference draft flush failures stay blocking during seal and discard
+  ---
+  duration_ms: 368.0636
+  type: 'test'
+  ...
+# Subtest: garden discard leaves obsolete native and private drafts untouched
+ok 18 - garden discard leaves obsolete native and private drafts untouched
+  ---
+  duration_ms: 150.1823
+  type: 'test'
+  ...
+# Subtest: production close adapter logs cleanup warnings and completes window close and Quit
+ok 19 - production close adapter logs cleanup warnings and completes window close and Quit
+  ---
+  duration_ms: 976.1378
+  type: 'test'
+  ...
+# Subtest: production close adapter still rejects blocking errors, invalid snapshots and unanswered requests
+ok 20 - production close adapter still rejects blocking errors, invalid snapshots and unanswered requests
+  ---
+  duration_ms: 313.0828
+  type: 'test'
+  ...
+# Subtest: clean and empty startup documents complete without draft deletion
+ok 21 - clean and empty startup documents complete without draft deletion
+  ---
+  duration_ms: 474.0909
+  type: 'test'
+  ...
+# Subtest: preload fallback correlates startup preparation and stops matching once editor listeners exist
+ok 22 - preload fallback correlates startup preparation and stops matching once editor listeners exist
+  ---
+  duration_ms: 12.6475
+  type: 'test'
+  ...
+# Subtest: failed native tray creation requests the agreed explanatory quit once per attempt
+ok 23 - failed native tray creation requests the agreed explanatory quit once per attempt
+  ---
+  duration_ms: 136.5473
+  type: 'test'
+  ...
+# Subtest: delayed tray creation is disposed when committed shutdown overtakes it
+ok 24 - delayed tray creation is disposed when committed shutdown overtakes it
+  ---
+  duration_ms: 152.539
+  type: 'test'
+  ...
+# Subtest: sender validation rejects absent and destroyed frames without reading invalid URLs
+ok 25 - sender validation rejects absent and destroyed frames without reading invalid URLs
+  ---
+  duration_ms: 129.5505
+  type: 'test'
+  ...
+# Subtest: late IPC results never reply to destroyed or replaced renderer frames
+ok 26 - late IPC results never reply to destroyed or replaced renderer frames
+  ---
+  duration_ms: 157.351
+  type: 'test'
+  ...
+# Subtest: Resume All skips retired shares while resuming active shares and the identity catalog
+ok 27 - Resume All skips retired shares while resuming active shares and the identity catalog
+  ---
+  duration_ms: 210.3657
+  type: 'test'
+  ...
+# Subtest: window actions use their live sender even when no native window has focus
+ok 28 - window actions use their live sender even when no native window has focus
+  ---
+  duration_ms: 203.7574
+  type: 'test'
+  ...
+# Subtest: a valid remembered identity bypasses the gate and exposes its own license
+ok 29 - a valid remembered identity bypasses the gate and exposes its own license
+  ---
+  duration_ms: 356.1542
+  type: 'test'
+  ...
+# Subtest: logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+ok 30 - logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+  ---
+  duration_ms: 312.5573
+  type: 'test'
+  ...
+# Subtest: an empty device offers identity creation and connection without a dead login form
+ok 31 - an empty device offers identity creation and connection without a dead login form
+  ---
+  duration_ms: 50.0907
+  type: 'test'
+  ...
+# Subtest: old identities authenticate before completing licensing, and the Home wait resumes afterward
+ok 32 - old identities authenticate before completing licensing, and the Home wait resumes afterward
+  ---
+  duration_ms: 77.4466
+  type: 'test'
+  ...
+# Subtest: creation stages licensing before password fields and preserves drafts on failed creation
+ok 33 - creation stages licensing before password fields and preserves drafts on failed creation
+  ---
+  duration_ms: 226.754
+  type: 'test'
+  ...
+# Subtest: the first file request resumes once after login, while additional requests stay rejected
+ok 34 - the first file request resumes once after login, while additional requests stay rejected
+  ---
+  duration_ms: 170.6221
+  type: 'test'
+  ...
+# Subtest: resumed native startup can discover drafts and reach Home before releasing its request
+ok 35 - resumed native startup can discover drafts and reach Home before releasing its request
+  ---
+  duration_ms: 75.5186
+  type: 'test'
+  ...
+# Subtest: duplicate submissions and navigation are blocked while login is pending
+ok 36 - duplicate submissions and navigation are blocked while login is pending
+  ---
+  duration_ms: 60.2862
+  type: 'test'
+  ...
+# Subtest: forced logout discards the active draft and document, then returns to the login gate
+ok 37 - forced logout discards the active draft and document, then returns to the login gate
+  ---
+  duration_ms: 167.5177
+  type: 'test'
+  ...
+# Subtest: failed draft cleanup blocks login and opening until cleanup is retried
+ok 38 - failed draft cleanup blocks login and opening until cleanup is retried
+  ---
+  duration_ms: 137.5303
+  type: 'test'
+  ...
+# Subtest: a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+ok 39 - a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+  ---
+  duration_ms: 79.8936
+  type: 'test'
+  ...
+1..39
+# tests 39
+# suites 0
+# pass 39
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10730.2567

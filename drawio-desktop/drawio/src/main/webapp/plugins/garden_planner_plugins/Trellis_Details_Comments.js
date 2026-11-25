@@ -45,10 +45,10 @@
         editor.style.cssText = 'min-height:44px;max-height:160px;overflow:auto;overflow-wrap:anywhere;outline:none;padding:5px;border:1px solid var(--trellis-surface-border,#cbd5e1);'; // CHANGE
         const message = document.createElement('div'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite'); message.style.cssText = 'font-size:11px;color:var(--trellis-surface-muted,#64748b);padding:3px 0;'; // CHANGE
         const actions = document.createElement('div'); actions.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;'; // CHANGE
-        const submit = options.button('Post', 'Post comment', () => submitDraft()); submit.dataset.commentAction = 'submit'; // CHANGE
-        const discard = options.button('Discard', 'Discard this private draft', () => { delete saved.drafts[saved.active]; saved.active = 'new'; commandError = ''; loadDraft(); persist(); refresh(); }); // CHANGE
+        const submit = options.button('Post', 'Post comment', () => submitDraft(), 'add'); submit.dataset.commentAction = 'submit'; // CHANGE // CHANGE: explicit action semantics.
+        const discard = options.button('Discard', 'Discard this private draft', () => { delete saved.drafts[saved.active]; saved.active = 'new'; commandError = ''; loadDraft(); persist(); refresh(); }, 'danger'); // CHANGE // CHANGE: explicit action semantics.
         discard.dataset.commentAction = 'discard'; actions.append(submit, discard); // CHANGE
-        const newComment = options.button('New comment', 'Keep this edit draft and compose a new comment', () => { capture(); saved.active = 'new'; loadDraft(); persist(); refresh(); editor.focus(); }); // CHANGE
+        const newComment = options.button('New comment', 'Keep this edit draft and compose a new comment', () => { capture(); saved.active = 'new'; loadDraft(); persist(); refresh(); editor.focus(); }, 'add'); // CHANGE // CHANGE: explicit action semantics.
         const copy = options.button('Copy', 'Copy this private draft', () => { // CHANGE
             const selection = root.getSelection(), range = document.createRange(); range.selectNodeContents(editor); selection.removeAllRanges(); selection.addRange(range); // CHANGE
             if (!document.execCommand('copy')) { commandError = 'Select the draft and press Ctrl+C to copy it.'; updateMessage(); } // CHANGE
@@ -209,7 +209,7 @@
             const button = options.button(label, tooltip, () => { // CHANGE
                 if (type === 'edit') startEdit(item); // CHANGE
                 else if (type !== 'delete' || root.confirm('Delete this resolved comment? This removes it from the diagram.')) execute({ type, id: item.id, baseline: JSON.stringify(item) }); // CHANGE
-            }); // CHANGE
+            }, type === 'delete' ? 'danger' : type === 'resolve' || type === 'reopen' || type === 'markAlert' || type === 'removeAlert' ? 'add' : 'neutral'); // CHANGE // CHANGE: explicit action semantics.
             button.dataset.commentAction = type; button.disabled = disabled || !editable(); parent.appendChild(button); // CHANGE
         } // CHANGE
         function renderComment(item, currentActor) { // CHANGE

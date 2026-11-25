@@ -1,3 +1,4 @@
+import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 /** Community behavior against real identity, library, journal, crypto, and isolated REST transports. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
@@ -22,6 +23,88 @@ import { fixtureProfile } from './helpers/fixture-profile.mjs'; // CHANGE
 
 const testCapabilities = Object.freeze({ communities: true, peerProposals: true, handoff: false, takeover: false, backup: false }); // CHANGE: baseline directory tests isolate admission policy; continuity and backup cases explicitly enable their capabilities.
 
+test('optional creation diagnostics preserve durable completion even when the observer fails', async t => { // NEW
+    const f = await fixture(t), timings = [], errors = []; // NEW
+    const communities = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities, onCreationTiming(sample) { timings.push(sample); throw new Error('Diagnostic observer failed'); }, onDiagnostic: error => errors.push(error.message) }); // NEW
+    const garden = await f.garden(), result = await communities.create({ diagramId: garden.entry.diagramId, name: 'Measured community', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // CHANGE
+    assert.equal(result.status, 'completed'); assert.equal((await communities.list()).communities[0].name, 'Measured community'); // NEW
+    assert.equal(timings.length, 1); assert.equal(timings[0].outcome, 'completed'); assert.ok(timings[0].milliseconds > 0); // NEW
+    for (const phase of ['queue', 'session', 'initial-source', 'persist-intent', 'association', 'registration', 'bootstrap', 'publication']) assert.ok(timings[0].spans.some(span => span.phase === phase && span.milliseconds >= 0), phase); // CHANGE
+    assert.equal(timings[0].spans.some(span => span.phase === 'refresh'), false); // NEW
+    assert.equal(timings[0].counts.configuration, 1); assert.equal(timings[0].counts.bootstrap, 1); assert.equal(timings[0].counts['source:lookup'], 2); // NEW
+    assert.deepEqual(errors, ['Diagnostic observer failed']); // NEW
+}); // NEW
+
+test('creation timing reports waiting behind existing maintenance separately from creation work', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden(), timings = [], catalog = f.library.catalog; let entered, release; // NEW
+    const enteredMaintenance = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; }); // NEW
+    const service = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities, onCreationTiming: sample => timings.push(sample) }); // NEW
+    t.mock.method(f.library, 'catalog', async (...args) => { entered(); await gate; return catalog(...args); }); // NEW
+    const maintenance = service.refresh(f.identityId); await enteredMaintenance; // NEW
+    const creating = service.create({ diagramId: garden.entry.diagramId, name: 'Queued', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
+    try { await new Promise(resolve => setImmediate(resolve)); assert.equal(timings.length, 0); } finally { release(); } // NEW
+    await maintenance; assert.equal((await creating).status, 'completed'); // NEW
+    const queue = timings[0].spans.find(span => span.phase === 'queue'); assert.equal(queue.startedMs, 0); assert.ok(queue.milliseconds > 0); // NEW
+    assert.equal(timings[0].spans.some(span => span.phase === 'refresh'), false); // NEW
+}); // NEW
+
+test('focused creation publishes only its own community and immediately exposes membership and routing', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden('Anchor'), unrelated = await f.garden('Unrelated'), lookups = [], commands = []; // NEW
+    const lookup = f.library.communitySource, command = f.daemon.communities.command, pending = f.library.accessNotices.pending; // NEW
+    t.mock.method(f.library, 'communitySource', (...args) => { lookups.push(args[1]); assert.notEqual(args[1], unrelated.entry.diagramId); return lookup(...args); }); // NEW
+    t.mock.method(f.daemon.communities, 'command', input => { commands.push(input); return command(input); }); // NEW
+    t.mock.method(f.library.accessNotices, 'pending', () => { throw new Error('Creation processed unrelated access notices'); }); // NEW
+    const result = await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Focused', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
+    assert.equal(result.status, 'completed'); assert.deepEqual([...new Set(lookups)], [garden.entry.diagramId]); // NEW
+    assert.deepEqual(commands.map(command => command.kind), ['bind', 'bootstrap']); // NEW
+    const listed = (await f.communities.list()).communities.find(community => community.id === result.communityId); // NEW
+    assert.equal(listed.canAdminister, true); assert.equal(listed.gardens[0].joined, true); // NEW
+    const routing = await f.communities.exchangeDirectory({ communityId: result.communityId }); // NEW
+    assert.equal(routing.endpoints.length, 1); assert.equal(routing.endpoints[0].payload.deviceId, (await f.daemon.communities.endpoint()).payload.deviceId); // NEW
+    assert.ok(f.configs.get(f.identityId)().folders.some(folder => folder.id === 'trellis-community-' + result.communityId && !folder.paused)); // NEW
+    t.mock.method(f.library.accessNotices, 'pending', pending); // NEW
+}); // NEW
+
+for (const size of [1, 5]) test('community maintenance reads one catalog at library size ' + size, async t => { // NEW
+    const f = await fixture(t), garden = await f.garden(); // NEW
+    for (let i = 1; i < size; i++) await f.garden('Unrelated ' + i); // NEW
+    await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Catalog work', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
+    const opendir = fs.opendir, lookup = f.library.communitySource; let scans = 0, lookups = 0; // NEW
+    t.mock.method(fs, 'opendir', (filename, ...args) => { if (path.resolve(String(filename)) === path.join(f.identities.metadataRoot(f.identityId), 'catalog')) scans++; return opendir(filename, ...args); }); // NEW
+    t.mock.method(f.library, 'communitySource', (...args) => { lookups++; assert.equal(args[2]?.length, size); return lookup(...args); }); // NEW
+    await f.communities.refresh(f.identityId); // NEW
+    assert.equal(scans, 1); assert.ok(lookups >= size); // NEW
+}); // NEW
+
+for (const failure of ['configuration', 'identity']) test('focused creation retains original intent after ' + failure + ' interruption and resumes on restart', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden(), configure = f.daemon.configureMetadataChannel, command = f.daemon.communities.command, commands = []; let fail = true; // NEW
+    t.mock.method(f.daemon.communities, 'command', input => { commands.push(structuredClone(input)); return command(input); }); // NEW
+    t.mock.method(f.daemon, 'configureMetadataChannel', async input => { // NEW
+        if (fail && input.kind === 'community') { fail = false; if (failure === 'configuration') throw new Error('Injected configuration failure'); await f.identities.lock(); } // NEW
+        return configure(input); // NEW
+    }); // NEW
+    await assert.rejects(f.communities.create({ diagramId: garden.entry.diagramId, name: 'Retained', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }), failure === 'configuration' ? /Injected configuration failure/ : /active identity changed/); // NEW
+    if (failure === 'identity') await f.identities.unlock({ identityId: f.identityId, password: 'community-password' }); // NEW
+    const local = path.join(f.identities.identityRoot(f.identityId), 'community-local'), pending = path.join(local, 'pending-operations', f.identities.session().deviceId), filenames = await fs.readdir(pending); // NEW
+    assert.equal(filenames.length, 1); const operation = JSON.parse(await fs.readFile(path.join(pending, filenames[0]), 'utf8')).payload.operation; // NEW
+    await assert.rejects(fs.stat(path.join(local, operation.id + '-done.json')), { code: 'ENOENT' }); // NEW
+    const restarted = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities }); // NEW
+    await restarted.refresh(f.identityId); // NEW
+    assert.equal((await restarted.list()).communities.filter(community => community.id === operation.communityId).length, 1); // NEW
+    assert.deepEqual(await fs.readdir(pending), []); assert.ok(await fs.stat(path.join(local, operation.id + '-done.json'))); // NEW
+    const bootstraps = commands.filter(command => command.id === operation.id + '-bootstrap'); // NEW
+    assert.equal(bootstraps.length, 2); assert.deepEqual(bootstraps[1], bootstraps[0]); // NEW
+}); // NEW
+
+test('focused creation returns waiting for a pending binding and existing maintenance completes the same intent', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden(), command = f.daemon.communities.command; let wait = true; // NEW
+    t.mock.method(f.daemon.communities, 'command', input => wait && input.kind === 'bind' ? { ok: true, queued: true } : command(input)); // NEW
+    const result = await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Waiting', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
+    assert.equal(result.status, 'waiting'); assert.equal((await f.communities.list()).communities.length, 0); // NEW
+    wait = false; await f.communities.refresh(f.identityId); // NEW
+    assert.equal((await f.communities.list()).communities[0].id, result.communityId); // NEW
+}); // NEW
+
 test('the production Exchange adapter publishes through real authenticated accepted state, resolves exact IDs, and stays closed for unfinished workflows', async t => { // NEW
     const f = await fixture(t, 'Alice', [], { capabilities: { ...testCapabilities, backup: true } }); // CHANGE
     const references = referenceCore.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }); // NEW
@@ -29,7 +112,7 @@ test('the production Exchange adapter publishes through real authenticated accep
         const pointer = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references); // NEW
         module.setAttribute(referenceCore.ATTR, JSON.stringify(pointer)); // CHANGE
     }); // NEW
-    const community = await f.communities.create({ diagramId: source.entry.diagramId, name: 'Exchange community' }); // NEW
+    const community = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: source.entry.diagramId, name: 'Exchange community' }); // NEW
     await f.communities.refresh(f.identityId); // NEW
     for (let attempt = 0; attempt < 4; attempt++) await f.daemon.poll(); // CHANGE: initial automatic backup enrollment and verified readiness precede publication.
     const inventories = createInventoryService({ identities: f.identities, library: f.library }), coordinator = createExchangeCoordinator({ identities: f.identities, communities: f.communities, inventories }); // NEW
@@ -86,7 +169,7 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
             return { ok: true, text: async () => JSON.stringify(result) }; // NEW
         } }); services.set(identityId, service); return service; // NEW
     } // NEW
-    const identities = createIdentityService({ root: path.join(root, 'identities'), transportFactory: makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(root, 'identities'), transportFactory: makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const library = createGardenLibraryService({ identities, listCities: async () => cities, legacyService: () => makeTransport('legacy', path.join(root, 'legacy')) }), communities = createGardenCommunityService({ identities, library, capabilities, onDiagnostic: error => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.error(error.stack); } }); // CHANGE
     profile.mark('files-and-services'); // CHANGE
     t.after(async () => { // CHANGE
@@ -94,7 +177,7 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
         try { for (const service of services.values()) await service.stop(); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-')); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } // CHANGE
         finally { profile.mark('cleanup'); profile.finish(); } // CHANGE
     }); // CHANGE
-    await identities.create({ username, password: 'community-password' }); // NEW
+    await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username, password: 'community-password' }); // NEW
     const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
     profile.mark('identity-and-transport'); // CHANGE
     async function garden(name = 'First garden', initializeModule) { // CHANGE
@@ -181,7 +264,7 @@ async function submitWithDelivery(operation, author, coordinator, id) { // NEW
 } // NEW
 
 test('discovery reads current verified state on every explicit call without retaining a service snapshot', async t => { // NEW
-    const f = await fixture(t), garden = await f.garden(), created = await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Snapshot community' }); // NEW
+    const f = await fixture(t), garden = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Snapshot community' }); // NEW
     const verify = f.library.verifiedRecords; let registrationReads = 0; t.mock.method(f.library, 'verifiedRecords', (...args) => { if (String(args[1]).endsWith('community-registrations')) registrationReads++; return verify(...args); }); // NEW
     const [first, concurrent] = await Promise.all([f.communities.list({ scope: 'discovery' }), f.communities.list({ scope: 'discovery' })]); assert.equal(registrationReads, 2); assert.deepEqual(first, concurrent); // NEW
     assert.ok(first.communities[0].gardens[0].joined); first.communities[0].name = 'Client mutation'; // NEW
@@ -193,7 +276,7 @@ test('discovery reads current verified state on every explicit call without reta
 }); // NEW
 
 test('a failed first discovery read is retryable and browsing does not wait for background maintenance', async t => { // NEW
-    const f = await fixture(t), garden = await f.garden(); await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Read while syncing' }); // NEW
+    const f = await fixture(t), garden = await f.garden(); await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Read while syncing' }); // NEW
     const verify = f.library.verifiedRecords; let fail = true; t.mock.method(f.library, 'verifiedRecords', (...args) => { if (fail && String(args[1]).endsWith('community-registrations')) { fail = false; throw new Error('Discovery unavailable'); } return verify(...args); }); // NEW
     await assert.rejects(f.communities.list({ scope: 'discovery' }), /unavailable/); assert.equal((await f.communities.list({ scope: 'discovery' })).communities.length, 1); // NEW
     let release, entered; const waiting = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; }), configure = f.daemon.configureMetadataChannel; // NEW
@@ -206,22 +289,24 @@ test('a failed first discovery read is retryable and browsing does not wait for 
 
 test('signed city summaries support directory distances and unchanged polls retain their evidence revision', async t => { // NEW
     const city = { cityId: 'origin', name: 'Origin', region: 'Region', country: 'Country', latitude: 0, longitude: 0 }; // NEW
-    const f = await fixture(t, 'Alice', [city]), garden = await f.garden(); await f.edit(garden, state => state.cells.find(cell => cell.id === 'scope').node.setAttribute('city_id', city.cityId)); // CHANGE
-    await f.library.setReferenceCity({ cityId: city.cityId }); const created = await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Located gardens' }); // NEW
+    const f = await fixture(t, 'Alice', [city]), garden = await f.garden(); // CHANGE
+    function setCity(state, city) { const row = { city_id: city.cityId, city_name: city.name, region_name: city.region, country_name: city.country, latitude: city.latitude, longitude: city.longitude }, metadata = state.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node, previous = metadata.getAttribute('trellis_project_location_json'); const definitions = referenceCore.capture({ schema: { Cities: { columns: Object.keys(row).map(name => ({ name, type: 'TEXT', pk: name === 'city_id' ? 1 : 0 })), pk: ['city_id'], foreignKeys: [] } }, tables: { Cities: [row] } }); metadata.setAttribute('trellis_project_location_json', JSON.stringify(globalThis.TrellisProjectLocation.record(globalThis.TrellisProjectLocation.capture(city.cityId, definitions), previous ? JSON.parse(previous) : null))); } // CHANGE
+    await f.edit(garden, state => setCity(state, city)); // CHANGE
+    await f.library.setReferenceCity({ cityId: city.cityId }); const created = await f.communities.create({ homeLocation: { kind: 'city', cityId: city.cityId, name: city.name, region: city.region, country: city.country }, diagramId: garden.entry.diagramId, name: 'Located gardens' }); // NEW
     const first = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.equal(first.payload.moduleCities[0].cityId, city.cityId); assert.equal(first.payload.locationsComplete, true); // NEW
     await f.daemon.poll(); const second = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.deepEqual(second, first); // NEW
-    const listing = (await f.communities.list()).communities.find(community => community.id === created.communityId).gardens[0]; assert.equal(listing.distanceKm, 0); assert.equal(listing.people.userCount, 1); assert.equal(listing.people.onlineCount, 1); // NEW
+    const community = (await f.communities.list()).communities.find(community => community.id === created.communityId); assert.equal(community.homeCity.cityId, city.cityId); assert.equal(community.distanceKm, 0); const listing = community.gardens[0]; // CHANGE assert.equal(listing.distanceKm, 0); assert.equal(listing.people.userCount, 1); assert.equal(listing.people.onlineCount, 1); // NEW
     const library = (await f.library.list()).gardens[0]; assert.equal(listing.people.memberKeys[0], library.people.memberKeys[0]); assert.equal(library.summary.members, undefined); // NEW
     const anchor = { shareId: garden.entry.shareId, diagramId: garden.entry.diagramId, genesisCoordinatorPublicKey: first.payload.descriptor.genesisCoordinatorPublicKey }; // CHANGE
     const invalid = await f.daemon.communities.sign({ ...first.payload, moduleCities: [{ ...city, latitude: 91 }] }); assert.throws(() => verifyGardenEvidence(invalid, anchor), /location/i); // CHANGE
     const { moduleCities, gardenModuleCount, locationsComplete, userCount, ...legacyFields } = first.payload; const legacy = await f.daemon.communities.sign(legacyFields); assert.doesNotThrow(() => verifyGardenEvidence(legacy, anchor)); // NEW
-    await f.edit(garden, state => state.cells.find(cell => cell.id === 'scope').node.setAttribute('city_id', 'missing')); const changed = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.ok(changed.payload.revision > first.payload.revision); assert.equal(changed.payload.locationsComplete, false); // CHANGE
+    await f.edit(garden, state => setCity(state, { ...city, cityId: 'changed-city', name: 'Changed city', longitude: 1 })); const changed = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.ok(changed.payload.revision > first.payload.revision); assert.equal(changed.payload.locationsComplete, true); assert.equal(changed.payload.moduleCities[0].cityId, 'changed-city'); // CHANGE // CHANGE
 }); // NEW
 
 test('create, admit, describe, detach, archive, and restart preserve existing gardens', async t => { // NEW
     const f = await fixture(t), first = await f.garden(), second = await f.garden('Second garden'), original = first.entry.diagramId; // NEW
     let retried = false; const rename = fs.rename; if (process.platform === 'win32') t.mock.method(fs, 'rename', async (from, to) => { if (!retried && String(to).includes(path.join('collaboration-v5', 'heads'))) { retried = true; throw Object.assign(new Error('Transient destination lock'), { code: 'EPERM' }); } return rename(from, to); }); // CHANGE: inject the lock on the accepted head that publishes the binding.
-    const created = await f.communities.create({ diagramId: original, name: 'Our neighborhood', description: 'Grow together', gardenDescription: 'The first plot' }); // NEW
+    const created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: original, name: 'Our neighborhood', description: 'Grow together', gardenDescription: 'The first plot' }); // NEW
     assert.equal(created.status, 'completed'); let listing = await f.communities.list(); assert.deepEqual(listing.errors, []); assert.equal(listing.communities.length, 1); // NEW
     if (process.platform === 'win32') assert.equal(retried, true); // NEW
     assert.equal(listing.communities[0].gardens[0].description, 'The first plot'); assert.equal(listing.communities[0].gardens[0].joined, true); // NEW
@@ -236,13 +321,13 @@ test('create, admit, describe, detach, archive, and restart preserve existing ga
 }); // NEW
 
 test('community evidence rejects forged coordinator and forged administrator changes', async t => { // NEW
-    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Protected community' }); // NEW
+    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Protected community' }); // NEW
     const genesis = (await registration(f, created.communityId)).genesis, changes = [genesis]; // CHANGE: registration pins genesis; ordinary communities no longer publish a replay journal.
     assert.throws(() => verifyGardenEvidence({ ...genesis.payload.data.evidence, signature: 'forged' }, genesis.payload.data.anchor), /coordinator/); // NEW
-    const forged = await f.daemon.communities.sign({ schema: 2, id: 'forged', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: 'somebody-else', data: { name: 'Taken over', description: '' } }); // CHANGE
+    const forged = await f.daemon.communities.sign({ schema: 2, id: 'forged', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: 'somebody-else', data: { name: 'Taken over', description: '', homeLocation: genesis.payload.data.homeLocation } }); // CHANGE
     const reduced = reduceCommunity([...changes, forged], communityHash(genesis)); assert.equal(reduced.community.name, 'Protected community'); assert.equal(reduced.rejected.length, 1); // NEW
     await assert.rejects(f.communities.setAdministrators({ communityId: created.communityId, identityIds: ['outsider'] }), /current community members/); // NEW
-    const left = await f.daemon.communities.sign({ schema: 2, id: 'concurrent-a', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: f.identityId, data: { name: 'A', description: '' } }), right = await f.daemon.communities.sign({ ...left.payload, id: 'concurrent-z', data: { name: 'Z', description: '' } }); // CHANGE
+    const left = await f.daemon.communities.sign({ schema: 2, id: 'concurrent-a', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: f.identityId, data: { name: 'A', description: '', homeLocation: genesis.payload.data.homeLocation } }), right = await f.daemon.communities.sign({ ...left.payload, id: 'concurrent-z', data: { ...left.payload.data, name: 'Z' } }); // CHANGE
     assert.equal(reduceCommunity([...changes, left, right], communityHash(genesis)).community.name, 'Z'); assert.equal(reduceCommunity([right, left, ...changes], communityHash(genesis)).community.name, 'Z'); // NEW
     const changedGeneration = await f.daemon.communities.sign({ ...genesis.payload.data.evidence.payload, revision: 100, binding: { communityId: created.communityId, generation: 'new-association' } }); // NEW
     const stale = reduceCommunity(changes, communityHash(genesis), [changedGeneration]); assert.equal(stale.archived, true); assert.equal(stale.members.size, 0); // NEW
@@ -254,7 +339,7 @@ test('community evidence rejects forged coordinator and forged administrator cha
 
 test('a garden cannot be admitted to two communities and cancelled admission keeps garden access', async t => { // NEW
     const f = await fixture(t), a = await f.garden('A'), b = await f.garden('B'); // NEW
-    const ca = await f.communities.create({ diagramId: a.entry.diagramId, name: 'A community' }), cb = await f.communities.create({ diagramId: b.entry.diagramId, name: 'B community' }); // NEW
+    const ca = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: a.entry.diagramId, name: 'A community' }), cb = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: b.entry.diagramId, name: 'B community' }); // NEW
     await assert.rejects(f.communities.addGarden({ communityId: cb.communityId, diagramId: a.entry.diagramId }), /Detach|current community/); // NEW
     await f.communities.detachGarden({ communityId: ca.communityId, diagramId: a.entry.diagramId }); // NEW
     await f.communities.addGarden({ communityId: cb.communityId, diagramId: a.entry.diagramId }); // NEW
@@ -270,7 +355,7 @@ test('private envelopes authenticate channel context and exclude unrelated devic
 }); // NEW
 
 test('metadata channels survive pause/resume and daemon restart without sharing identity catalogs', async t => { // NEW
-    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Persistent community' }); // NEW
+    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Persistent community' }); // NEW
     const config = () => f.configs.get(f.identityId)(); assert.ok(config().folders.some(c => c.id === 'trellis-community-' + created.communityId)); // NEW
     const folder = config().folders.find(c => c.id === 'trellis-community-' + created.communityId); assert.match(folder.path, /community-data/); assert.doesNotMatch(folder.path, /metadata/); // NEW
     await f.daemon.setPaused({ paused: true }); assert.equal(config().folders.find(c => c.id === folder.id).paused, true); // NEW
@@ -284,7 +369,7 @@ test('metadata channels survive pause/resume and daemon restart without sharing 
 
 test('a member discovers another garden and receives approved scoped access without an invite or automatic download', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('Shared entry'), second = await alice.garden('Other garden'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Neighborhood' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId, description: 'Discover me' }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Neighborhood' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId, description: 'Discover me' }); // NEW
     await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); // NEW
     await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const listing = await bob.communities.list(); assert.deepEqual(listing.errors, []); assert.equal(listing.communities.length, 1); // NEW
@@ -324,7 +409,7 @@ test('a member discovers another garden and receives approved scoped access with
 
 test('device-only garden revocation retains community membership and requires a new invitation on that device', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), garden = await alice.garden('Device access'); // NEW
-    const created = await alice.communities.create({ diagramId: garden.entry.diagramId, name: 'Community' }); await shareWith(alice, bob, garden); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Community' }); await shareWith(alice, bob, garden); // NEW
     await alice.communities.refresh(alice.identityId); await deliver(alice, bob, garden); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); await bob.communities.list(); // NEW
     const device = bob.daemon.libraryDevice(garden.entry.shareId), endpoint = (await bob.daemon.communities.endpoint()).payload; assert.equal(device.publicKey, endpoint.publicKey); assert.equal(device.registered, true); assert.equal(device.revoked, false); // NEW
     const removal = await alice.daemon.requestMembership('fixture', { shareId: garden.entry.shareId, operation: 'remove', targetDeviceId: device.deviceId }); assert.equal(removal.status, 'applied'); await alice.daemon.poll(); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, garden); await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE
@@ -336,7 +421,7 @@ test('device-only garden revocation retains community membership and requires a 
 
 test('pending requests survive last-garden removal and a private approval restores membership', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('Entry'), second = await alice.garden('Destination'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
     const member = await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const sent = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, note: 'Keep this request' }); // NEW
     await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); await deliverChannel(bob, alice, 'request', sent.id); // NEW
@@ -357,7 +442,7 @@ test('pending requests survive last-garden removal and a private approval restor
 
 test('dual approval admits another administrator’s garden and succession rejects new records from a removed admin', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('Entry'), bobGarden = await bob.garden('Bob garden'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Community' }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Community' }); // NEW
     await shareWith(alice, bob, first, true); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     await submitWithDelivery(() => bob.communities.addGarden({ communityId: created.communityId, diagramId: bobGarden.entry.diagramId }), bob, alice, created.communityId); assert.equal((await bob.communities.list()).communities[0].gardens.length, 1); // CHANGE
     await deliverChannel(bob, alice, 'community', created.communityId); const pending = (await alice.communities.list()).communities[0].admissions; assert.equal(pending.length, 1); // NEW
@@ -366,15 +451,15 @@ test('dual approval admits another administrator’s garden and succession rejec
     const genesis = (await registration(alice, created.communityId)).genesis; // CHANGE
     await alice.edit(first, state => { state.store.users.find(u => u.portableIdentityId === alice.identityId).disabled = true; }); await alice.communities.refresh(alice.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     let listing = await bob.communities.list(); assert.equal(listing.communities[0].automaticSuccessor, bob.identityId); // NEW
-    await alice.identities.lock(); assert.equal(alice.identities.session(), null); await assert.rejects(alice.communities.update({ communityId: created.communityId, name: 'Logged out', description: '' }), /Log in|logged in/i); // NEW: device acceptance continues after personal credentials are erased.
-    await submitWithDelivery(() => bob.communities.update({ communityId: created.communityId, name: 'Bob manages it', description: '' }), bob, alice, created.communityId); // CHANGE
+    await alice.identities.lock(); assert.equal(alice.identities.session(), null); await assert.rejects(alice.communities.update({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, communityId: created.communityId, name: 'Logged out', description: '' }), /Log in|logged in/i); // NEW: device acceptance continues after personal credentials are erased.
+    await submitWithDelivery(() => bob.communities.update({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, communityId: created.communityId, name: 'Bob manages it', description: '' }), bob, alice, created.communityId); // CHANGE
     const forged = await alice.daemon.communities.sign({ schema: 1, id: 'after-removal', clock: 100, parents: [genesis.payload.id], kind: 'details', communityId: created.communityId, actorIdentityId: alice.identityId, data: { name: 'Stolen', description: '' } }); // NEW
     const archive = path.join(bob.identities.identityRoot(bob.identityId), 'community-data', created.communityId, 'records'); await fs.mkdir(archive, { recursive: true }); await fs.writeFile(path.join(archive, 'after-removal.json'), JSON.stringify(forged)); // CHANGE
     listing = await bob.communities.list(); assert.equal(listing.communities[0].name, 'Bob manages it'); // NEW
 }); // NEW
 
 test('deleting the last garden archives its community without recreating the project', async t => { // NEW
-    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Community' }); // NEW
+    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Community' }); // NEW
     await f.library.trash({ diagramId: first.entry.diagramId, confirm: true }); await f.communities.refresh(f.identityId); // CHANGE
     assert.equal((await f.communities.list()).communities.length, 0); assert.equal((await f.library.list()).gardens.length, 0); // NEW
     const trash = await f.library.listTrash(); assert.equal(trash.gardens.length, 1); assert.ok(await fs.stat(path.join(f.identities.identityRoot(f.identityId), 'community-data', created.communityId))); // NEW
@@ -382,7 +467,7 @@ test('deleting the last garden archives its community without recreating the pro
 
 test('joining a later garden bootstraps the complete directory without downloading its other gardens', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('First'), second = await alice.garden('Second'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
     await shareWith(alice, bob, second); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, second); await bob.communities.refresh(bob.identityId); // NEW
     assert.equal(bob.configs.get(bob.identityId)().folders.find(f => f.id === 'trellis-community-' + created.communityId).paused, false); // NEW
     await deliverChannel(alice, bob, 'community', created.communityId); // NEW
@@ -391,10 +476,10 @@ test('joining a later garden bootstraps the complete directory without downloadi
 
 test('paired devices read private pending-request history through the identity vault and revoked devices cannot reopen it', async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('Entry'), second = await alice.garden('Other'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); // NEW
     await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const sent = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, note: 'Private pairing history' }); // NEW
-    const peer = createIdentityService({ root: path.join(bob.root, 'paired'), transportFactory: (id, profileRoot) => bob.makeTransport('peer-' + id, profileRoot), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(bob.root, 'paired'), transportFactory: (id, profileRoot) => bob.makeTransport('peer-' + id, profileRoot), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Paired reader' }), setup = await bob.identities.approvePairRequest({ request: request.request }); await peer.importSetup({ setup: setup.setup, password: 'community-password' }); await peer.unlock({ identityId: bob.identityId, password: 'community-password' }); // NEW
     await fs.cp(bob.identities.metadataRoot(bob.identityId), peer.metadataRoot(bob.identityId), { recursive: true }); // NEW
     const peerLibrary = createGardenLibraryService({ identities: peer, legacyService: async () => bob.daemon }), peerCommunities = createGardenCommunityService({ identities: peer, library: peerLibrary, capabilities: testCapabilities }); // CHANGE
@@ -406,7 +491,7 @@ test('paired devices read private pending-request history through the identity v
 
 for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests remain deliverable when the target is ' + outcome, async t => { // NEW
     const alice = await fixture(t), bob = await fixture(t, 'Bob'), first = await alice.garden('Entry'), target = await alice.garden('Target'); // NEW
-    const created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Original community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); // NEW
+    const created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Original community' }); await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); // NEW
     await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const sent = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: target.entry.diagramId, note: 'Durable request' }); // NEW
     assert.equal((await bob.communities.requestAccess({ communityId: created.communityId, diagramId: target.entry.diagramId })).id, sent.id); // NEW
@@ -419,7 +504,7 @@ for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests rem
     } // NEW
     if (outcome === 'moved') { // NEW
         await alice.communities.detachGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); // NEW
-        destination = await alice.communities.create({ diagramId: target.entry.diagramId, name: 'Destination community' }); // NEW
+        destination = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: target.entry.diagramId, name: 'Destination community' }); // NEW
     } else if (outcome === 'deleted') await alice.library.trash({ diagramId: target.entry.diagramId, confirm: true }); // NEW
     const restarted = createGardenCommunityService({ identities: alice.identities, library: alice.library, capabilities: testCapabilities }); await restarted.refresh(alice.identityId); // CHANGE
     if (outcome !== 'deleted') { // NEW
@@ -444,7 +529,7 @@ for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests rem
 }); // NEW
 
 test('checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals', async t => { // CHANGE
-    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Benchmark' }); // NEW
+    const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Benchmark' }); // NEW
     const base = path.join(f.identities.identityRoot(f.identityId), 'community-data', created.communityId), entry = await registration(f, created.communityId), genesis = entry.genesis, template = genesis.payload.data.evidence.payload, all = [genesis], proofs = [genesis.payload.data.evidence]; // CHANGE
     let previous = genesis.payload.id; // NEW
     for (let i = 1; i < 100; i++) { // NEW
@@ -475,10 +560,10 @@ test('checkpoint directory browsing remains bounded for 100 gardens and 300 iden
 
 test('incremental community service creates, updates, admits and detaches without processing retained journals', async t => { // NEW
     const capabilities = { communities: true, peerProposals: true }, f = await fixture(t, 'Alice', [], { capabilities }); // NEW
-    const first = await f.garden('First'), second = await f.garden('Second'), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Incremental community' }); // NEW
+    const first = await f.garden('First'), second = await f.garden('Second'), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Incremental community' }); // NEW
     assert.equal(created.status, 'completed'); const base = path.join(f.identities.identityRoot(f.identityId), 'community-data', created.communityId); // NEW
     await fs.mkdir(path.join(base, 'records'), { recursive: true }); await fs.writeFile(path.join(base, 'records', 'retained-invalid.json'), '{'); // NEW
-    await f.communities.update({ communityId: created.communityId, name: 'Updated current state', description: 'Bounded decisions' }); // NEW
+    await f.communities.update({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, communityId: created.communityId, name: 'Updated current state', description: 'Bounded decisions' }); // NEW
     const command = f.daemon.communities.command, scan = f.library.verifiedRecords; // CHANGE
     t.mock.method(f.library, 'verifiedRecords', async (identityId, directory, ...args) => { // CHANGE
         assert.notEqual(path.basename(directory), 'community-operations', 'Refresh must use local pending operations once indexed.'); // CHANGE
@@ -529,7 +614,7 @@ test('a remote approved device cannot borrow another roster administrator for me
 }); // NEW
 test('automatic community backup provisions a device-only replica, takes over and loses authority on departure', async t => { // CHANGE
     let clock = 0; const connections = {}, capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, options = { capabilities, monotonic: () => clock, connections: () => connections }, alice = await fixture(t, 'Alice', [], options), bob = await fixture(t, 'Bob', [], options); // CHANGE
-    const first = await alice.garden('Entry'), target = await alice.garden('Backup target'), created = await alice.communities.create({ diagramId: first.entry.diagramId, name: 'Backup community' }); // CHANGE
+    const first = await alice.garden('Entry'), target = await alice.garden('Backup target'), created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Backup community' }); // CHANGE
     const revokedKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }), revoked = { deviceId: 'revoked-before-backup', publicKey: revokedKey, revocationId: 'accepted-identity-removal' }; // NEW
     assert.equal((await alice.daemon.retireLibraryDevices({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: alice.identityId, revocations: [revoked] })).ok, true); // NEW
     await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE
@@ -618,7 +703,7 @@ test('an offline follower verifies the handoff before applying a successor-signe
 
 test('remote garden administrators submit backup approval through accepted streams and detachment retires the replica', async t => { // CHANGE
     const capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, alice = await fixture(t, 'Alice', [], { capabilities }), bob = await fixture(t, 'Bob', [], { capabilities }); // CHANGE
-    const garden = await alice.garden('Remote backup'), other = await alice.garden('Directory anchor'), created = await alice.communities.create({ diagramId: garden.entry.diagramId, name: 'Remote approvals' }); // CHANGE
+    const garden = await alice.garden('Remote backup'), other = await alice.garden('Directory anchor'), created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Remote approvals' }); // CHANGE
     await alice.communities.addGarden({ communityId: created.communityId, diagramId: other.entry.diagramId }); // CHANGE
     await shareWith(alice, bob, garden, true); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, garden); await bob.communities.refresh(bob.identityId); // CHANGE
     await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE

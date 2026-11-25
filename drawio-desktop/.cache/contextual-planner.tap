@@ -1,0 +1,1121 @@
+TAP version 13
+# Subtest: the real Year Planner discards unapplied entries after losing its hold
+ok 1 - the real Year Planner discards unapplied entries after losing its hold
+  ---
+  duration_ms: 2471.7839
+  type: 'test'
+  ...
+# Subtest: Quickstart view reveals grouped fields without modifying plan values or crop selection
+ok 2 - Quickstart view reveals grouped fields without modifying plan values or crop selection
+  ---
+  duration_ms: 1481.5098
+  type: 'test'
+  ...
+# Subtest: Quickstart reveals Add package before the self-use and sales transfer pickers
+    # Subtest: self
+    ok 1 - self
+      ---
+      duration_ms: 1413.4452
+      type: 'test'
+      ...
+    # Subtest: sales
+    ok 2 - sales
+      ---
+      duration_ms: 1177.3088
+      type: 'test'
+      ...
+    1..2
+ok 3 - Quickstart reveals Add package before the self-use and sales transfer pickers
+  ---
+  duration_ms: 2592.33
+  type: 'test'
+  ...
+# Subtest: Quickstart receives committed save notifications but never draft or failed-save notifications
+    # Subtest: committed
+    ok 1 - committed
+      ---
+      duration_ms: 1001.824
+      type: 'test'
+      ...
+    # Subtest: draft
+    ok 2 - draft
+      ---
+      duration_ms: 402.5385
+      type: 'test'
+      ...
+    # Subtest: failure
+    ok 3 - failure
+      ---
+      duration_ms: 677.22
+      type: 'test'
+      ...
+    1..3
+ok 4 - Quickstart receives committed save notifications but never draft or failed-save notifications
+  ---
+  duration_ms: 2087.376
+  type: 'test'
+  ...
+# Subtest: Quickstart picker notifications follow Apply rather than staging or cancellation
+ok 5 - Quickstart picker notifications follow Apply rather than staging or cancellation
+  ---
+  duration_ms: 2090.2446
+  type: 'test'
+  ...
+# Subtest: Allocate opens its Year Plan and Save & Close returns once after cleanup with fresh plan data
+ok 6 - Allocate opens its Year Plan and Save & Close returns once after cleanup with fresh plan data
+  ---
+  duration_ms: 977.6394
+  type: 'test'
+  ...
+# Subtest: Year Plan return context applies only to committed Save & Close in its own session
+    # Subtest: ordinary Save
+    ok 1 - ordinary Save
+      ---
+      duration_ms: 566.128
+      type: 'test'
+      ...
+    # Subtest: draft Save
+    ok 2 - draft Save
+      ---
+      duration_ms: 455.6197
+      type: 'test'
+      ...
+    # Subtest: draft Save & Close
+    ok 3 - draft Save & Close
+      ---
+      duration_ms: 325.046
+      type: 'test'
+      ...
+    # Subtest: Close with dirty work
+    ok 4 - Close with dirty work
+      ---
+      duration_ms: 493.2371
+      type: 'test'
+      ...
+    # Subtest: Discard
+    ok 5 - Discard
+      ---
+      duration_ms: 638.0936
+      type: 'test'
+      ...
+    # Subtest: normal opening
+    ok 6 - normal opening
+      ---
+      duration_ms: 665.7555
+      type: 'test'
+      ...
+    # Subtest: replaced session
+    ok 7 - replaced session
+      ---
+      duration_ms: 880.6963
+      type: 'test'
+      ...
+    1..7
+ok 7 - Year Plan return context applies only to committed Save & Close in its own session
+  ---
+  duration_ms: 4030.8125
+  type: 'test'
+  ...
+# Subtest: Year Plan returns to the original year after saving a different year
+ok 8 - Year Plan returns to the original year after saving a different year
+  ---
+  duration_ms: 1243.6716
+  type: 'test'
+  ...
+# Subtest: Year Plan persistence failures do not close the modal or return to Allocate
+ok 9 - Year Plan persistence failures do not close the modal or return to Allocate
+  ---
+  duration_ms: 618.2961
+  type: 'test'
+  ...
+# Subtest: crop picker counts distinct plants and user varieties across all included stages
+ok 10 - crop picker counts distinct plants and user varieties across all included stages
+  ---
+  duration_ms: 1364.3699
+  type: 'test'
+  ...
+# Subtest: crop picker tree counts retain explicit units and full totals during search
+ok 11 - crop picker tree counts retain explicit units and full totals during search
+  ---
+  duration_ms: 781.7309
+  type: 'test'
+  ...
+# Subtest: crop picker totals follow staged entries, filtered bulk actions, undo, apply and cancel
+ok 12 - crop picker totals follow staged entries, filtered bulk actions, undo, apply and cancel
+  ---
+  duration_ms: 1778.1705
+  type: 'test'
+  ...
+# Subtest: crop picker excludes built-ins and action-only branches when all entries are included
+ok 13 - crop picker excludes built-ins and action-only branches when all entries are included
+  ---
+  duration_ms: 666.6565
+  type: 'test'
+  ...
+# Subtest: crop picker deduplicates garden and catalog entries using plant and variety identities
+ok 14 - crop picker deduplicates garden and catalog entries using plant and variety identities
+  ---
+  duration_ms: 735.7371
+  type: 'test'
+  ...
+# Subtest: crop picker classifies deleted varieties by saved name and known varieties by profile
+ok 15 - crop picker classifies deleted varieties by saved name and known varieties by profile
+  ---
+  duration_ms: 1340.9661
+  type: 'test'
+  ...
+# Subtest: modal renders four accessible section tabs with the full summary and existing crop tabs
+ok 16 - modal renders four accessible section tabs with the full summary and existing crop tabs
+  ---
+  duration_ms: 619.9452
+  type: 'test'
+  ...
+# Subtest: section tabs support keyboard navigation without changing the plan or dirty state
+ok 17 - section tabs support keyboard navigation without changing the plan or dirty state
+  ---
+  duration_ms: 734.7686
+  type: 'test'
+  ...
+# Subtest: section tab preferences restore independently per garden and year and survive planner reopening
+ok 18 - section tab preferences restore independently per garden and year and survive planner reopening
+  ---
+  duration_ms: 2119.5088
+  type: 'test'
+  ...
+# Subtest: switching section tabs preserves unsaved package inputs, crop selection, and the crop editor tab
+ok 19 - switching section tabs preserves unsaved package inputs, crop selection, and the crop editor tab
+  ---
+  duration_ms: 923.1012
+  type: 'test'
+  ...
+# Subtest: section navigation restores session scroll positions and closes transient diagnostics
+ok 20 - section navigation restores session scroll positions and closes transient diagnostics
+  ---
+  duration_ms: 1118.7079
+  type: 'test'
+  ...
+# Subtest: legacy, invalid, and unavailable local tab preferences safely expose single-section contents
+    # Subtest: legacy
+    ok 1 - legacy
+      ---
+      duration_ms: 682.3551
+      type: 'test'
+      ...
+    # Subtest: invalid
+    ok 2 - invalid
+      ---
+      duration_ms: 725.9529
+      type: 'test'
+      ...
+    # Subtest: unavailable
+    ok 3 - unavailable
+      ---
+      duration_ms: 488.5783
+      type: 'test'
+      ...
+    1..3
+ok 21 - legacy, invalid, and unavailable local tab preferences safely expose single-section contents
+  ---
+  duration_ms: 1897.8944
+  type: 'test'
+  ...
+# Subtest: Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+not ok 22 - Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+  ---
+  duration_ms: 460.5249
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:974:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /diagram harvest records/. Input:
+    
+    'Choose harvest dates estimated from the feasible sowing season, read from existing garden plantings, or entered manually.'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'Choose harvest dates estimated from the feasible sowing season, read from existing garden plantings, or entered manually.'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:993:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: crop menu is searchable and renders compact status dots
+ok 23 - crop menu is searchable and renders compact status dots
+  ---
+  duration_ms: 523.8674
+  type: 'test'
+  ...
+# Subtest: every crop dot opens a summary and keyboard activation leaves crop selection unchanged
+ok 24 - every crop dot opens a summary and keyboard activation leaves crop selection unchanged
+  ---
+  duration_ms: 450.8912
+  type: 'test'
+  ...
+# Subtest: a single crop issue previews on hover and click pins instead of navigating
+ok 25 - a single crop issue previews on hover and click pins instead of navigating
+  ---
+  duration_ms: 786.6834
+  type: 'test'
+  ...
+# Subtest: crop dot groups linked diagnostics and navigates to their existing repair controls
+ok 26 - crop dot groups linked diagnostics and navigates to their existing repair controls
+  ---
+  duration_ms: 1024.1044
+  type: 'test'
+  ...
+# Subtest: crop dots refresh after repair and remove stale popovers after filtering
+ok 27 - crop dots refresh after repair and remove stale popovers after filtering
+  ---
+  duration_ms: 654.7874
+  type: 'test'
+  ...
+# Subtest: crop dots expose missing prices and navigate to the exact package row
+ok 28 - crop dots expose missing prices and navigate to the exact package row
+  ---
+  duration_ms: 475.8972
+  type: 'test'
+  ...
+# Subtest: Basics crop timeline renders diagram-backed harvest, demand, and inventory bars
+ok 29 - Basics crop timeline renders diagram-backed harvest, demand, and inventory bars
+  ---
+  duration_ms: 387.6911
+  type: 'test'
+  ...
+# Subtest: Basics crop timeline includes CSA demand and keeps carryover inventory visible
+ok 30 - Basics crop timeline includes CSA demand and keeps carryover inventory visible
+  ---
+  duration_ms: 547.6776
+  type: 'test'
+  ...
+# Subtest: Sowing window defaults on per crop when no actual harvest exists
+ok 31 - Sowing window defaults on per crop when no actual harvest exists
+  ---
+  duration_ms: 393.5141
+  type: 'test'
+  ...
+# Subtest: Unavailable sowing window is disabled and reports the scheduler reason
+ok 32 - Unavailable sowing window is disabled and reports the scheduler reason
+  ---
+  duration_ms: 425.9619
+  type: 'test'
+  ...
+# Subtest: Harvest date source selector switches markers without replacing actual harvest bars
+ok 33 - Harvest date source selector switches markers without replacing actual harvest bars
+  ---
+  duration_ms: 1088.2704
+  type: 'test'
+  ...
+# Subtest: Packages render labeled compact package rows
+ok 34 - Packages render labeled compact package rows
+  ---
+  duration_ms: 846.4479
+  type: 'test'
+  ...
+# Subtest: Edit packages and Add package scroll to the package section
+ok 35 - Edit packages and Add package scroll to the package section
+  ---
+  duration_ms: 1820.4442
+  type: 'test'
+  ...
+# Subtest: empty plans show Demand and Crop Plan guidance
+ok 36 - empty plans show Demand and Crop Plan guidance
+  ---
+  duration_ms: 686.8351
+  type: 'test'
+  ...
+# Subtest: empty year plans save as drafts until a crop exists
+ok 37 - empty year plans save as drafts until a crop exists
+  ---
+  duration_ms: 1258.8846
+  type: 'test'
+  ...
+# Subtest: hero stays overview-only for clean and unsaved clean plans
+ok 38 - hero stays overview-only for clean and unsaved clean plans
+  ---
+  duration_ms: 592.4609
+  type: 'test'
+  ...
+# Subtest: Needs attention surfaces problems while the hero remains simple
+ok 39 - Needs attention surfaces problems while the hero remains simple
+  ---
+  duration_ms: 3476.1539
+  type: 'test'
+  ...
+# Subtest: Demand invalid badge shows count, tooltip, and navigates to the first invalid demand line
+ok 40 - Demand invalid badge shows count, tooltip, and navigates to the first invalid demand line
+  ---
+  duration_ms: 382.9668
+  type: 'test'
+  ...
+# Subtest: Demand invalid unit diagnostics use crop and unit instead of demand ids
+ok 41 - Demand invalid unit diagnostics use crop and unit instead of demand ids
+  ---
+  duration_ms: 222.0366
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency invalid badge shows count, tooltip, and navigates to the first invalid line
+ok 42 - Self Sufficiency invalid badge shows count, tooltip, and navigates to the first invalid line
+  ---
+  duration_ms: 383.4214
+  type: 'test'
+  ...
+# Subtest: CSA setup badge shows count, tooltip, and navigates to the first invalid field
+ok 43 - CSA setup badge shows count, tooltip, and navigates to the first invalid field
+  ---
+  duration_ms: 197.2778
+  type: 'test'
+  ...
+# Subtest: crop metric warning badge selects crop, opens editor, and scrolls to Plan Check row
+ok 44 - crop metric warning badge selects crop, opens editor, and scrolls to Plan Check row
+  ---
+  duration_ms: 223.3345
+  type: 'test'
+  ...
+# Subtest: Expired attention badge opens Plan Check and highlights the expired summary chip
+ok 45 - Expired attention badge opens Plan Check and highlights the expired summary chip
+  ---
+  duration_ms: 567.5118
+  type: 'test'
+  ...
+# Subtest: Plan Check diagnostics badge opens and highlights diagnostics
+ok 46 - Plan Check diagnostics badge opens and highlights diagnostics
+  ---
+  duration_ms: 191.7523
+  type: 'test'
+  ...
+# Subtest: crop diagnostics popover navigates to invalid basics and package fields
+ok 47 - crop diagnostics popover navigates to invalid basics and package fields
+  ---
+  duration_ms: 210.3712
+  type: 'test'
+  ...
+# Subtest: multi-item crop row warning badge opens a chooser before row navigation
+ok 48 - multi-item crop row warning badge opens a chooser before row navigation
+  ---
+  duration_ms: 201.4901
+  type: 'test'
+  ...
+# Subtest: diagnostics popovers render in the modal layer and clamp inside the card
+ok 49 - diagnostics popovers render in the modal layer and clamp inside the card
+  ---
+  duration_ms: 179.817
+  type: 'test'
+  ...
+# Subtest: duplicate crop identity diagnostics attach to the second crop and focus variety
+ok 50 - duplicate crop identity diagnostics attach to the second crop and focus variety
+  ---
+  duration_ms: 301.9566
+  type: 'test'
+  ...
+# Subtest: missing plant diagnostics fall back to the trigger instead of disabled Plant
+ok 51 - missing plant diagnostics fall back to the trigger instead of disabled Plant
+  ---
+  duration_ms: 159.9713
+  type: 'test'
+  ...
+# Subtest: CSA diagnostics popover navigates to global and component fields
+ok 52 - CSA diagnostics popover navigates to global and component fields
+  ---
+  duration_ms: 655.1287
+  type: 'test'
+  ...
+# Subtest: save failure focuses visible diagnostics and unavailable actual harvest is disabled
+ok 53 - save failure focuses visible diagnostics and unavailable actual harvest is disabled
+  ---
+  duration_ms: 303.0155
+  type: 'test'
+  ...
+# Subtest: strip expansion preferences are year scoped and survive template application and clearing
+ok 54 - strip expansion preferences are year scoped and survive template application and clearing
+  ---
+  duration_ms: 783.6371
+  type: 'test'
+  ...
+# Subtest: debounced Demand typing preserves the focused control
+ok 55 - debounced Demand typing preserves the focused control
+  ---
+  duration_ms: 371.2992
+  type: 'test'
+  ...
+# Subtest: Demand channels support editing, collapse state, safe removal, and labeled line controls
+ok 56 - Demand channels support editing, collapse state, safe removal, and labeled line controls
+  ---
+  duration_ms: 939.648
+  type: 'test'
+  ...
+# Subtest: Demand lines collapse to operational summaries without losing edits
+ok 57 - Demand lines collapse to operational summaries without losing edits
+  ---
+  duration_ms: 862.8637
+  type: 'test'
+  ...
+# Subtest: Year Planner collapse preferences persist by garden and year
+ok 58 - Year Planner collapse preferences persist by garden and year
+  ---
+  duration_ms: 915.5687
+  type: 'test'
+  ...
+# Subtest: Demand validation auto-expands saved-collapsed demand lines
+ok 59 - Demand validation auto-expands saved-collapsed demand lines
+  ---
+  duration_ms: 211.8734
+  type: 'test'
+  ...
+# Subtest: Demand line warning chips expand the line and highlight relevant fields
+ok 60 - Demand line warning chips expand the line and highlight relevant fields
+  ---
+  duration_ms: 289.6982
+  type: 'test'
+  ...
+# Subtest: quantity unit dropdowns show crop packages only and open Packages from the add option
+ok 61 - quantity unit dropdowns show crop packages only and open Packages from the add option
+  ---
+  duration_ms: 1040.6442
+  type: 'test'
+  ...
+# Subtest: Add package fills missing standard weight packages before a custom blank row
+ok 62 - Add package fills missing standard weight packages before a custom blank row
+  ---
+  duration_ms: 613.3527
+  type: 'test'
+  ...
+# Subtest: unused package removal deletes without confirmation
+ok 63 - unused package removal deletes without confirmation
+  ---
+  duration_ms: 276.7477
+  type: 'test'
+  ...
+# Subtest: package removal confirms and deletes linked demand self-use and CSA rows
+ok 64 - package removal confirms and deletes linked demand self-use and CSA rows
+  ---
+  duration_ms: 615.9757
+  type: 'test'
+  ...
+# Subtest: canceling linked package removal preserves package and rows
+ok 65 - canceling linked package removal preserves package and rows
+  ---
+  duration_ms: 290.761
+  type: 'test'
+  ...
+# Subtest: new crops without saved package defaults start with no demand unit choices
+ok 66 - new crops without saved package defaults start with no demand unit choices
+  ---
+  duration_ms: 906.5396
+  type: 'test'
+  ...
+# Subtest: planned crop selector shows package counts and a clickable needs-packages badge
+ok 67 - planned crop selector shows package counts and a clickable needs-packages badge
+  ---
+  duration_ms: 749.4402
+  type: 'test'
+  ...
+# Subtest: Demand package transfer manages included and available packages with staged apply
+ok 68 - Demand package transfer manages included and available packages with staged apply
+  ---
+  duration_ms: 480.2521
+  type: 'test'
+  ...
+# Subtest: Complete demand destinations can still open package management for removal
+ok 69 - Complete demand destinations can still open package management for removal
+  ---
+  duration_ms: 233.3508
+  type: 'test'
+  ...
+# Subtest: Demand row package controls hide units used by other rows and auto-pick the next missing package on crop change
+ok 70 - Demand row package controls hide units used by other rows and auto-pick the next missing package on crop change
+  ---
+  duration_ms: 509.4815
+  type: 'test'
+  ...
+# Subtest: no-package crop dropdown choices open package unit repair without changing rows
+ok 71 - no-package crop dropdown choices open package unit repair without changing rows
+  ---
+  duration_ms: 1517.2946
+  type: 'test'
+  ...
+# Subtest: disabled demand sections show disabled headers and grey inactive controls
+ok 72 - disabled demand sections show disabled headers and grey inactive controls
+  ---
+  duration_ms: 1740.4291
+  type: 'test'
+  ...
+# Subtest: Tree picker dirty close guard covers cancel, escape, outside click, and close
+ok 73 - Tree picker dirty close guard covers cancel, escape, outside click, and close
+  ---
+  duration_ms: 606.2602
+  type: 'test'
+  ...
+# Subtest: Package transfer search filters rows without persisting between opens
+ok 74 - Package transfer search filters rows without persisting between opens
+  ---
+  duration_ms: 294.2258
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency lines collapse, persist, expand, and prune on remove
+ok 75 - Self Sufficiency lines collapse, persist, expand, and prune on remove
+  ---
+  duration_ms: 548.9585
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency validation auto-expands saved-collapsed self-use lines
+ok 76 - Self Sufficiency validation auto-expands saved-collapsed self-use lines
+  ---
+  duration_ms: 450.0988
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency line warning chips expand the line and highlight relevant fields
+ok 77 - Self Sufficiency line warning chips expand the line and highlight relevant fields
+  ---
+  duration_ms: 474.6036
+  type: 'test'
+  ...
+# Subtest: Demand price is read-only and follows matching package price edits
+ok 78 - Demand price is read-only and follows matching package price edits
+  ---
+  duration_ms: 427.5092
+  type: 'test'
+  ...
+# Subtest: Demand with missing package price keeps the line listed and surfaces a warning
+ok 79 - Demand with missing package price keeps the line listed and surfaces a warning
+  ---
+  duration_ms: 163.8247
+  type: 'test'
+  ...
+# Subtest: Missing package price badge targets self-use before demand and CSA prices
+ok 80 - Missing package price badge targets self-use before demand and CSA prices
+  ---
+  duration_ms: 251.2265
+  type: 'test'
+  ...
+# Subtest: warning badge popovers bridge hover gaps and sticky close paths
+ok 81 - warning badge popovers bridge hover gaps and sticky close paths
+  ---
+  duration_ms: 598.2014
+  type: 'test'
+  ...
+# Subtest: Demand quantity edits update visible sales and total revenue
+ok 82 - Demand quantity edits update visible sales and total revenue
+  ---
+  duration_ms: 484.83
+  type: 'test'
+  ...
+# Subtest: CSA box pricing updates component value, sale value, reset, and total revenue
+ok 83 - CSA box pricing updates component value, sale value, reset, and total revenue
+  ---
+  duration_ms: 1902.1076
+  type: 'test'
+  ...
+# Subtest: Add crop tree ignores legacy expansion and preserves other saved preferences
+ok 84 - Add crop tree ignores legacy expansion and preserves other saved preferences
+  ---
+  duration_ms: 503.8404
+  type: 'test'
+  ...
+# Subtest: Add crop tree remembers expansion and collapse across picker and planner opens
+ok 85 - Add crop tree remembers expansion and collapse across picker and planner opens
+  ---
+  duration_ms: 752.8913
+  type: 'test'
+  ...
+# Subtest: Add crop tree session expansion follows the active year
+ok 86 - Add crop tree session expansion follows the active year
+  ---
+  duration_ms: 916.0284
+  type: 'test'
+  ...
+# Subtest: Add crop tree session expansion is isolated by garden
+ok 87 - Add crop tree session expansion is isolated by garden
+  ---
+  duration_ms: 1023.4158
+  type: 'test'
+  ...
+# Subtest: Add crop tree resets in a fresh window with the same persistent preferences
+ok 88 - Add crop tree resets in a fresh window with the same persistent preferences
+  ---
+  duration_ms: 1422.7059
+  type: 'test'
+  ...
+# Subtest: Add crop tree search reveals matches without remembering automatic expansion
+ok 89 - Add crop tree search reveals matches without remembering automatic expansion
+  ---
+  duration_ms: 535.2036
+  type: 'test'
+  ...
+# Subtest: Add crop prioritizes garden crops and groups remaining plants by lifecycle
+ok 90 - Add crop prioritizes garden crops and groups remaining plants by lifecycle
+  ---
+  duration_ms: 342.6623
+  type: 'test'
+  ...
+# Subtest: Add crop picker groups Trellis defaults and user varieties per plant
+ok 91 - Add crop picker groups Trellis defaults and user varieties per plant
+  ---
+  duration_ms: 343.0323
+  type: 'test'
+  ...
+# Subtest: Add crop picker shows user-only varieties flat and defaults-only add row
+ok 92 - Add crop picker shows user-only varieties flat and defaults-only add row
+  ---
+  duration_ms: 264.5254
+  type: 'test'
+  ...
+# Subtest: Add crop picker Add variety row requests the variety editor and is not counted
+ok 93 - Add crop picker Add variety row requests the variety editor and is not counted
+  ---
+  duration_ms: 316.3924
+  type: 'test'
+  ...
+# Subtest: Crop editor variety action opens add mode when no variety is selected
+ok 94 - Crop editor variety action opens add mode when no variety is selected
+  ---
+  duration_ms: 262.2419
+  type: 'test'
+  ...
+# Subtest: Crop editor variety action shows an edit icon and edits selected variety
+ok 95 - Crop editor variety action shows an edit icon and edits selected variety
+  ---
+  duration_ms: 265.6133
+  type: 'test'
+  ...
+# Subtest: Garden variety resolution preserves identity, applies yield override, and refreshes after add and remove
+ok 96 - Garden variety resolution preserves identity, applies yield override, and refreshes after add and remove
+  ---
+  duration_ms: 546.3203
+  type: 'test'
+  ...
+# Subtest: Add crops transfer stages additions and removals before applying
+ok 97 - Add crops transfer stages additions and removals before applying
+  ---
+  duration_ms: 967.6624
+  type: 'test'
+  ...
+# Subtest: Crop change labels distinguish pending actions and remember the latest applied action
+ok 98 - Crop change labels distinguish pending actions and remember the latest applied action
+  ---
+  duration_ms: 1506.8872
+  type: 'test'
+  ...
+# Subtest: Crop change history ignores canceled staging and declined deletion confirmations
+ok 99 - Crop change history ignores canceled staging and declined deletion confirmations
+  ---
+  duration_ms: 956.4138
+  type: 'test'
+  ...
+# Subtest: Added follows identity edits and individual deletion records the updated Removed identity
+ok 100 - Added follows identity edits and individual deletion records the updated Removed identity
+  ---
+  duration_ms: 1440.0893
+  type: 'test'
+  ...
+# Subtest: Unmarked crop edits and automatic metadata refreshes do not create change labels
+ok 101 - Unmarked crop edits and automatic metadata refreshes do not create change labels
+  ---
+  duration_ms: 1001.7298
+  type: 'test'
+  ...
+# Subtest: Crop labels survive Save and planner reopening but never enter persistence or a fresh window
+ok 102 - Crop labels survive Save and planner reopening but never enter persistence or a fresh window
+  ---
+  duration_ms: 2250.0776
+  type: 'test'
+  ...
+# Subtest: Crop change history is isolated by year and garden object even when cell IDs match
+not ok 103 - Crop change history is isolated by year and garden object even when cell IDs match
+  ---
+  duration_ms: 2163.4844
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:3624:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:3669:43)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: Template replacement and draft reset clear only the affected crop history
+ok 104 - Template replacement and draft reset clear only the affected crop history
+  ---
+  duration_ms: 1680.738
+  type: 'test'
+  ...
+# Subtest: Add crops transfer add and remove actions reset both pane scroll positions
+ok 105 - Add crops transfer add and remove actions reset both pane scroll positions
+  ---
+  duration_ms: 240.9205
+  type: 'test'
+  ...
+# Subtest: Add crops removal confirmation cancel keeps staged changes and linked rows intact
+ok 106 - Add crops removal confirmation cancel keeps staged changes and linked rows intact
+  ---
+  duration_ms: 462.737
+  type: 'test'
+  ...
+# Subtest: direct crop removal confirmation groups linked rows by crop variety
+ok 107 - direct crop removal confirmation groups linked rows by crop variety
+  ---
+  duration_ms: 431.6578
+  type: 'test'
+  ...
+# Subtest: canceling direct crop removal preserves linked rows
+ok 108 - canceling direct crop removal preserves linked rows
+  ---
+  duration_ms: 448.7752
+  type: 'test'
+  ...
+# Subtest: direct crop removal without linked rows does not ask for confirmation
+ok 109 - direct crop removal without linked rows does not ask for confirmation
+  ---
+  duration_ms: 378.4091
+  type: 'test'
+  ...
+# Subtest: Centralized Demand remains visible and removes lines with their crop
+ok 110 - Centralized Demand remains visible and removes lines with their crop
+  ---
+  duration_ms: 374.1087
+  type: 'test'
+  ...
+# Subtest: crop selection syncs Crop Plan and Plan Check while preserving all-crop filter selection
+ok 111 - crop selection syncs Crop Plan and Plan Check while preserving all-crop filter selection
+  ---
+  duration_ms: 251.9856
+  type: 'test'
+  ...
+# Subtest: Needs attention crop clicks expand related strips and sync Plan Check
+ok 112 - Needs attention crop clicks expand related strips and sync Plan Check
+  ---
+  duration_ms: 217.4795
+  type: 'test'
+  ...
+# Subtest: crop add and remove paths keep Plan Check filter aligned with valid crop selection
+ok 113 - crop add and remove paths keep Plan Check filter aligned with valid crop selection
+  ---
+  duration_ms: 306.4557
+  type: 'test'
+  ...
+# Subtest: adding a crop selects it and syncs Plan Check filter
+ok 114 - adding a crop selects it and syncs Plan Check filter
+  ---
+  duration_ms: 281.4626
+  type: 'test'
+  ...
+# Subtest: Add crop stores planting method category from defaults and blank defaults use direct sow field
+ok 115 - Add crop stores planting method category from defaults and blank defaults use direct sow field
+  ---
+  duration_ms: 826.8751
+  type: 'test'
+  ...
+# Subtest: Unavailable garden records are skipped while deleted persisted varieties remain selectable
+ok 116 - Unavailable garden records are skipped while deleted persisted varieties remain selectable
+  ---
+  duration_ms: 521.3483
+  type: 'test'
+  ...
+# Subtest: Add crop options refresh after year changes, template application, and reset
+ok 117 - Add crop options refresh after year changes, template application, and reset
+  ---
+  duration_ms: 647.0382
+  type: 'test'
+  ...
+# Subtest: Footer and reset action follow the currently loaded year
+ok 118 - Footer and reset action follow the currently loaded year
+  ---
+  duration_ms: 546.4097
+  type: 'test'
+  ...
+# Subtest: Stale Add crop loads cannot replace newer grouped options
+ok 119 - Stale Add crop loads cannot replace newer grouped options
+  ---
+  duration_ms: 310.3021
+  type: 'test'
+  ...
+# Subtest: Plan Check summary follows the crop filter and chart hover shows inventory details
+ok 120 - Plan Check summary follows the crop filter and chart hover shows inventory details
+  ---
+  duration_ms: 424.2285
+  type: 'test'
+  ...
+# Subtest: Plan Check status badges group crops by coverage thresholds and navigate to crop timeline
+ok 121 - Plan Check status badges group crops by coverage thresholds and navigate to crop timeline
+  ---
+  duration_ms: 482.597
+  type: 'test'
+  ...
+# Subtest: Plan Check chart summary revenue follows crop filter and CSA value attribution
+ok 122 - Plan Check chart summary revenue follows crop filter and CSA value attribution
+  ---
+  duration_ms: 457.3153
+  type: 'test'
+  ...
+# Subtest: interactive chart legend controls drawing and hover details without changing Plan Check
+ok 123 - interactive chart legend controls drawing and hover details without changing Plan Check
+  ---
+  duration_ms: 3913.3492
+  type: 'test'
+  ...
+# Subtest: question mark diagnostics badge sections collapse for the dialog session
+ok 124 - question mark diagnostics badge sections collapse for the dialog session
+  ---
+  duration_ms: 1608.9937
+  type: 'test'
+  ...
+# Subtest: template input controls save state and saves without a native prompt
+ok 125 - template input controls save state and saves without a native prompt
+  ---
+  duration_ms: 642.5727
+  type: 'test'
+  ...
+# Subtest: invalid enabled CSA auto-expands CSA and Plan Check
+ok 126 - invalid enabled CSA auto-expands CSA and Plan Check
+  ---
+  duration_ms: 424.3831
+  type: 'test'
+  ...
+# Subtest: CSA summary updates as controls and components change
+ok 127 - CSA summary updates as controls and components change
+  ---
+  duration_ms: 1520.2191
+  type: 'test'
+  ...
+# Subtest: Demand date controls reject reversed ranges and expose reciprocal picker constraints
+ok 128 - Demand date controls reject reversed ranges and expose reciprocal picker constraints
+  ---
+  duration_ms: 2300.9413
+  type: 'test'
+  ...
+# Subtest: CSA date controls reject reversed ranges and retain harvest-window clamping
+ok 129 - CSA date controls reject reversed ranges and retain harvest-window clamping
+  ---
+  duration_ms: 2080.1955
+  type: 'test'
+  ...
+# Subtest: Harvest date controls reject reversed ranges and allow same-day windows
+ok 130 - Harvest date controls reject reversed ranges and allow same-day windows
+  ---
+  duration_ms: 1186.8036
+  type: 'test'
+  ...
+# Subtest: Existing reversed persisted dates remain visible, save as draft, and can be corrected
+ok 131 - Existing reversed persisted dates remain visible, save as draft, and can be corrected
+  ---
+  duration_ms: 871.6004
+  type: 'test'
+  ...
+# Subtest: Sync and harvest date changes keep expanded CSA and reopened Demand dates current
+ok 132 - Sync and harvest date changes keep expanded CSA and reopened Demand dates current
+  ---
+  duration_ms: 1132.3019
+  type: 'test'
+  ...
+# Subtest: Harvest-window suggestions synchronize visible Demand and CSA date controls
+ok 133 - Harvest-window suggestions synchronize visible Demand and CSA date controls
+  ---
+  duration_ms: 863.2202
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency strip edits household fields, lines, package repair flow, and nutrition warnings
+ok 134 - Self Sufficiency strip edits household fields, lines, package repair flow, and nutrition warnings
+  ---
+  duration_ms: 1624.0596
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency nutrition coverage rerenders when nutrition-affecting line fields change
+ok 135 - Self Sufficiency nutrition coverage rerenders when nutrition-affecting line fields change
+  ---
+  duration_ms: 3838.8092
+  type: 'test'
+  ...
+# Subtest: Plan Check scope selector filters combined, self, and sales demand
+ok 136 - Plan Check scope selector filters combined, self, and sales demand
+  ---
+  duration_ms: 2194.2926
+  type: 'test'
+  ...
+# Subtest: dirty close auto-saves a draft that can be discarded
+ok 137 - dirty close auto-saves a draft that can be discarded
+  ---
+  duration_ms: 3470.9529
+  type: 'test'
+  ...
+# Subtest: year changes auto-save dirty work as a draft without blocking
+ok 138 - year changes auto-save dirty work as a draft without blocking
+  ---
+  duration_ms: 2471.4705
+  type: 'test'
+  ...
+# Subtest: crop timeline details popover rows navigate to demand rows and planting cells
+ok 139 - crop timeline details popover rows navigate to demand rows and planting cells
+  ---
+  duration_ms: 1779.9486
+  type: 'test'
+  ...
+# Subtest: crop timeline details popover includes grouped demand action rows and supports keyboard close behavior
+ok 140 - crop timeline details popover includes grouped demand action rows and supports keyboard close behavior
+  ---
+  duration_ms: 1283.4033
+  type: 'test'
+  ...
+# Subtest: public plan request event opens one modal and replaces the active session
+ok 141 - public plan request event opens one modal and replaces the active session
+  ---
+  duration_ms: 833.9706
+  type: 'test'
+  ...
+# Subtest: Year Plan adds pinned stages, rejects duplicate edits and retains their accepted defaults
+ok 142 - Year Plan adds pinned stages, rejects duplicate edits and retains their accepted defaults
+  ---
+  duration_ms: 2355.9908
+  type: 'test'
+  ...
+# Subtest: Year Plan reload refreshes stage-scaled plant defaults while preserving manual yield
+ok 143 - Year Plan reload refreshes stage-scaled plant defaults while preserving manual yield
+  ---
+  duration_ms: 2274.9892
+  type: 'test'
+  ...
+# Subtest: Year Plan rejects growth-stage queries that finish after newer defaults are saved
+ok 144 - Year Plan rejects growth-stage queries that finish after newer defaults are saved
+  ---
+  duration_ms: 2135.5185
+  type: 'test'
+  ...
+# Subtest: Year Plan ignores stale harvest suggestions after switching growth stage
+ok 145 - Year Plan ignores stale harvest suggestions after switching growth stage
+  ---
+  duration_ms: 1406.6353
+  type: 'test'
+  ...
+# Subtest: year planner registers one garden target, views without claiming, and requests access on a real edit
+ok 146 - year planner registers one garden target, views without claiming, and requests access on a real edit
+  ---
+  duration_ms: 2277.1456
+  type: 'test'
+  ...
+# Subtest: frozen planner stays mounted but Save and Close cannot persist its old draft
+not ok 147 - frozen planner stays mounted but Save and Close cannot persist its old draft
+  ---
+  duration_ms: 405.9935
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:18:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + HTMLDivElement {
+    +   [Symbol(SameObject caches)]: [Object: null prototype] {
+    +     style: CSSStyleDeclaration {
+    +       '0': 'position',
+    +       '1': 'inset',
+    +       '2': 'z-index',
+    +       '3': 'background',
+    +       '4': 'display',
+    +       '5': 'align-items',
+    +       '6': 'justify-content'
+    +     }
+    +   }
+    + }
+    - null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  actual:
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:21:167)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+ok 148 - forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+  ---
+  duration_ms: 428.7913
+  type: 'test'
+  ...
+# Subtest: handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+ok 149 - handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+  ---
+  duration_ms: 965.268
+  type: 'test'
+  ...
+# Subtest: crop transfers stay within one dirty draft and select added or surviving crops
+    # Subtest: local
+    ok 1 - local
+      ---
+      duration_ms: 2670.7903
+      type: 'test'
+      ...
+    # Subtest: managed
+    ok 2 - managed
+      ---
+      duration_ms: 2395.1721
+      type: 'test'
+      ...
+    1..2
+ok 150 - crop transfers stay within one dirty draft and select added or surviving crops
+  ---
+  duration_ms: 5067.3922
+  type: 'test'
+  ...
+# Subtest: crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+ok 151 - crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+  ---
+  duration_ms: 1873.3193
+  type: 'test'
+  ...
+# Subtest: managed Save completes without a stale access notification and coalesces rapid submissions
+ok 152 - managed Save completes without a stale access notification and coalesces rapid submissions
+  ---
+  duration_ms: 1277.6026
+  type: 'test'
+  ...
+# Subtest: invalid saves keep validation and draft behavior while failed navigation commits retain edits
+ok 153 - invalid saves keep validation and draft behavior while failed navigation commits retain edits
+  ---
+  duration_ms: 1435.2134
+  type: 'test'
+  ...
+# Subtest: denied claims and frozen planners cannot save retained edits
+    # Subtest: denied
+    ok 1 - denied
+      ---
+      duration_ms: 754.6889
+      type: 'test'
+      ...
+    # Subtest: frozen
+    ok 2 - frozen
+      ---
+      duration_ms: 792.5061
+      type: 'test'
+      ...
+    1..2
+ok 154 - denied claims and frozen planners cannot save retained edits
+  ---
+  duration_ms: 1548.3148
+  type: 'test'
+  ...
+# Subtest: managed close and year switching preserve unfinished drafts without navigation prompts
+ok 155 - managed close and year switching preserve unfinished drafts without navigation prompts
+  ---
+  duration_ms: 2040.0243
+  type: 'test'
+  ...
+# Subtest: direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+ok 156 - direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+  ---
+  duration_ms: 1170.8783
+  type: 'test'
+  ...
+1..156
+# tests 175
+# suites 0
+# pass 172
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 142823.93

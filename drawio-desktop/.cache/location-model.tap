@@ -1,0 +1,424 @@
+TAP version 13
+# Subtest: PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+ok 1 - PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+  ---
+  duration_ms: 196.8797
+  type: 'test'
+  ...
+# Subtest: PlanningCore assigns CSA components the plan channel level
+ok 2 - PlanningCore assigns CSA components the plan channel level
+  ---
+  duration_ms: 44.2275
+  type: 'test'
+  ...
+# Subtest: PlanningCore coverage week summaries expose canonical week start dates
+ok 3 - PlanningCore coverage week summaries expose canonical week start dates
+  ---
+  duration_ms: 24.7477
+  type: 'test'
+  ...
+# Subtest: PlanningCore recommends the smallest whole plant count for reachable shortage
+ok 4 - PlanningCore recommends the smallest whole plant count for reachable shortage
+  ---
+  duration_ms: 65.2586
+  type: 'test'
+  ...
+# Subtest: PlanSchema normalizes weekStartDow to an integer from zero through six
+ok 5 - PlanSchema normalizes weekStartDow to an integer from zero through six
+  ---
+  duration_ms: 47.1534
+  type: 'test'
+  ...
+# Subtest: PlanSchema adds default demand channels only when the collection is absent
+ok 6 - PlanSchema adds default demand channels only when the collection is absent
+  ---
+  duration_ms: 4.0885
+  type: 'test'
+  ...
+# Subtest: Planting-method SQL starts directly with SQL text
+ok 7 - Planting-method SQL starts directly with SQL text
+  ---
+  duration_ms: 0.765
+  type: 'test'
+  ...
+# Subtest: PlanSchema detects duplicate crop identities and validates invalid units
+ok 8 - PlanSchema detects duplicate crop identities and validates invalid units
+  ---
+  duration_ms: 14.098
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects duplicate crop package units
+ok 9 - PlanSchema rejects duplicate crop package units
+  ---
+  duration_ms: 18.5991
+  type: 'test'
+  ...
+# Subtest: PlanSchema clears demand-like units that are not crop packages
+ok 10 - PlanSchema clears demand-like units that are not crop packages
+  ---
+  duration_ms: 12.6068
+  type: 'test'
+  ...
+# Subtest: PlanSchema strips legacy demand prices from persisted plans
+ok 11 - PlanSchema strips legacy demand prices from persisted plans
+  ---
+  duration_ms: 15.1794
+  type: 'test'
+  ...
+# Subtest: PlanSchema exposes CSA validation independently from the full plan
+ok 12 - PlanSchema exposes CSA validation independently from the full plan
+  ---
+  duration_ms: 8.8275
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects reversed demand and effective CSA date ranges
+ok 13 - PlanSchema rejects reversed demand and effective CSA date ranges
+  ---
+  duration_ms: 6.563
+  type: 'test'
+  ...
+# Subtest: PlanMath preserves valid component demand in legacy plans with a reversed season range
+ok 14 - PlanMath preserves valid component demand in legacy plans with a reversed season range
+  ---
+  duration_ms: 59.8542
+  type: 'test'
+  ...
+# Subtest: PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+ok 15 - PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+  ---
+  duration_ms: 34.8015
+  type: 'test'
+  ...
+# Subtest: PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+ok 16 - PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+  ---
+  duration_ms: 108.9646
+  type: 'test'
+  ...
+# Subtest: PlanRepository migrates legacy root maps on the first diagram-level write
+ok 17 - PlanRepository migrates legacy root maps on the first diagram-level write
+  ---
+  duration_ms: 7.4059
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+ok 18 - DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+  ---
+  duration_ms: 6.4018
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+ok 19 - DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+  ---
+  duration_ms: 11.9551
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader reports ambiguous planned legacy variety matches
+ok 20 - DiagramPlanReader reports ambiguous planned legacy variety matches
+  ---
+  duration_ms: 5.1025
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+ok 21 - DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+  ---
+  duration_ms: 68.1219
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+ok 22 - PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+  ---
+  duration_ms: 41.8614
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService derives actual harvest windows and returns calculation warnings
+ok 23 - PlanRuntimeService derives actual harvest windows and returns calculation warnings
+  ---
+  duration_ms: 14.8453
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+ok 24 - PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+  ---
+  duration_ms: 85.821
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+ok 25 - PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+  ---
+  duration_ms: 14.7717
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService keeps harvest windows independent from actual-only supply
+ok 26 - PlanRuntimeService keeps harvest windows independent from actual-only supply
+  ---
+  duration_ms: 107.4011
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+ok 27 - PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+  ---
+  duration_ms: 14.5897
+  type: 'test'
+  ...
+# Subtest: PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+ok 28 - PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+  ---
+  duration_ms: 180.0938
+  type: 'test'
+  ...
+# Subtest: PlanMath tracks planting source provenance through FIFO inventory
+ok 29 - PlanMath tracks planting source provenance through FIFO inventory
+  ---
+  duration_ms: 12.8984
+  type: 'test'
+  ...
+# Subtest: PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+ok 30 - PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+  ---
+  duration_ms: 160.0945
+  type: 'test'
+  ...
+# Subtest: PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+ok 31 - PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+  ---
+  duration_ms: 8.2853
+  type: 'test'
+  ...
+# Subtest: PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+ok 32 - PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+  ---
+  duration_ms: 56.2845
+  type: 'test'
+  ...
+# Subtest: PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+ok 33 - PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+  ---
+  duration_ms: 40.0598
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing CSA component prices as zero with a non-blocking warning
+ok 34 - PlanMath counts missing CSA component prices as zero with a non-blocking warning
+  ---
+  duration_ms: 41.1943
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+ok 35 - PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+  ---
+  duration_ms: 23.2135
+  type: 'test'
+  ...
+# Subtest: PlanMath requires explicit packages for built-in unit names
+ok 36 - PlanMath requires explicit packages for built-in unit names
+  ---
+  duration_ms: 11.2066
+  type: 'test'
+  ...
+# Subtest: PlanMath resolves standard package weight bases to kg
+ok 37 - PlanMath resolves standard package weight bases to kg
+  ---
+  duration_ms: 83.6143
+  type: 'test'
+  ...
+# Subtest: PlanMath still blocks demand-like rows when package quantity conversion is invalid
+ok 38 - PlanMath still blocks demand-like rows when package quantity conversion is invalid
+  ---
+  duration_ms: 19.6255
+  type: 'test'
+  ...
+# Subtest: PlanMath prices demand from package unit matches only
+ok 39 - PlanMath prices demand from package unit matches only
+  ---
+  duration_ms: 19.3341
+  type: 'test'
+  ...
+# Subtest: PlanMath splits equal-priority shortages equally despite channel order
+ok 40 - PlanMath splits equal-priority shortages equally despite channel order
+  ---
+  duration_ms: 37.7583
+  type: 'test'
+  ...
+# Subtest: PlanMath keeps raw harvest stable and never pools inventory across crops
+ok 41 - PlanMath keeps raw harvest stable and never pools inventory across crops
+  ---
+  duration_ms: 39.3024
+  type: 'test'
+  ...
+# Subtest: PlanMath builds filtered and aggregate chart models with additive flow summaries
+ok 42 - PlanMath builds filtered and aggregate chart models with additive flow summaries
+  ---
+  duration_ms: 35.1409
+  type: 'test'
+  ...
+# Subtest: CropTimeline orders solid bars by value and keeps raw harvest in front
+ok 43 - CropTimeline orders solid bars by value and keeps raw harvest in front
+  ---
+  duration_ms: 14.4876
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+ok 44 - PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+  ---
+  duration_ms: 21.6791
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard aggregates shortage and surplus without netting crops
+ok 45 - YearPlanDashboard aggregates shortage and surplus without netting crops
+  ---
+  duration_ms: 9.9117
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+ok 46 - YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+  ---
+  duration_ms: 19.7938
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+ok 47 - YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+  ---
+  duration_ms: 59.6605
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+ok 48 - YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+  ---
+  duration_ms: 5.4986
+  type: 'test'
+  ...
+# Subtest: crop dots attribute linked validation to exact rows and keep shared setup global
+ok 49 - crop dots attribute linked validation to exact rows and keep shared setup global
+  ---
+  duration_ms: 7.7784
+  type: 'test'
+  ...
+# Subtest: crop dot issues deduplicate validations but retain distinct repair destinations
+ok 50 - crop dot issues deduplicate validations but retain distinct repair destinations
+  ---
+  duration_ms: 8.29
+  type: 'test'
+  ...
+# Subtest: crop dots collect active price and nutrition warnings by identity without persisting them
+ok 51 - crop dots collect active price and nutrition warnings by identity without persisting them
+  ---
+  duration_ms: 53.3645
+  type: 'test'
+  ...
+# Subtest: disabled demand sections contribute no linked validation or price warnings to crop dots
+ok 52 - disabled demand sections contribute no linked validation or price warnings to crop dots
+  ---
+  duration_ms: 18.1764
+  type: 'test'
+  ...
+# Subtest: crop stage and package warnings override no demand and disappear when repaired
+ok 53 - crop stage and package warnings override no demand and disappear when repaired
+  ---
+  duration_ms: 51.1395
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+ok 54 - YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+  ---
+  duration_ms: 14.3821
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+ok 55 - YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+  ---
+  duration_ms: 8.4811
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard expands checks only when blocking errors first appear
+ok 56 - YearPlanDashboard expands checks only when blocking errors first appear
+  ---
+  duration_ms: 4.7625
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+ok 57 - YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+  ---
+  duration_ms: 4.0839
+  type: 'test'
+  ...
+# Subtest: PlanSchema infers method category for legacy dotted crop methods
+ok 58 - PlanSchema infers method category for legacy dotted crop methods
+  ---
+  duration_ms: 6.5322
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency demand expands separately from sales demand
+ok 59 - Self Sufficiency demand expands separately from sales demand
+  ---
+  duration_ms: 43.1621
+  type: 'test'
+  ...
+# Subtest: disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+ok 60 - disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+  ---
+  duration_ms: 23.5674
+  type: 'test'
+  ...
+# Subtest: Harvest allocation satisfies Self Sufficiency before CSA and sales
+ok 61 - Harvest allocation satisfies Self Sufficiency before CSA and sales
+  ---
+  duration_ms: 50.4434
+  type: 'test'
+  ...
+# Subtest: Required plants and Plan Check default to combined demand
+ok 62 - Required plants and Plan Check default to combined demand
+  ---
+  duration_ms: 15.6796
+  type: 'test'
+  ...
+# Subtest: NutritionPlanner calculates requested and fulfilled self-use nutrition
+ok 63 - NutritionPlanner calculates requested and fulfilled self-use nutrition
+  ---
+  duration_ms: 10.8355
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+ok 64 - YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+  ---
+  duration_ms: 62.6641
+  type: 'test'
+  ...
+# Subtest: growth stages allow the same variety while rejecting duplicate stage identities
+ok 65 - growth stages allow the same variety while rejecting duplicate stage identities
+  ---
+  duration_ms: 10.4299
+  type: 'test'
+  ...
+# Subtest: stage-specific diagram supply cannot cover another stage's demand
+ok 66 - stage-specific diagram supply cannot cover another stage's demand
+  ---
+  duration_ms: 37.0857
+  type: 'test'
+  ...
+# Subtest: companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+ok 67 - companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+  ---
+  duration_ms: 101.695
+  type: 'test'
+  ...
+# Subtest: configured channel levels override household-first order and proportionally split lines across tied channels
+ok 68 - configured channel levels override household-first order and proportionally split lines across tied channels
+  ---
+  duration_ms: 35.0171
+  type: 'test'
+  ...
+# Subtest: version-three saves remove obsolete line priorities without mutating the live legacy draft
+ok 69 - version-three saves remove obsolete line priorities without mutating the live legacy draft
+  ---
+  duration_ms: 31.0939
+  type: 'test'
+  ...
+1..69
+# tests 69
+# suites 0
+# pass 69
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3933.1254

@@ -1,0 +1,92 @@
+TAP version 13
+# Subtest: optional creation diagnostics preserve durable completion even when the observer fails
+ok 1 - optional creation diagnostics preserve durable completion even when the observer fails
+  ---
+  duration_ms: 10450.8469
+  type: 'test'
+  ...
+# Subtest: creation timing reports waiting behind existing maintenance separately from creation work
+ok 2 - creation timing reports waiting behind existing maintenance separately from creation work
+  ---
+  duration_ms: 9279.7919
+  type: 'test'
+  ...
+# Subtest: focused creation publishes only its own community and immediately exposes membership and routing
+ok 3 - focused creation publishes only its own community and immediately exposes membership and routing
+  ---
+  duration_ms: 15476.6142
+  type: 'test'
+  ...
+# Subtest: community maintenance reads one catalog at library size 1
+ok 4 - community maintenance reads one catalog at library size 1
+  ---
+  duration_ms: 17970.9342
+  type: 'test'
+  ...
+# Subtest: community maintenance reads one catalog at library size 5
+ok 5 - community maintenance reads one catalog at library size 5
+  ---
+  duration_ms: 34686.4057
+  type: 'test'
+  ...
+# Subtest: focused creation retains original intent after configuration interruption and resumes on restart
+ok 6 - focused creation retains original intent after configuration interruption and resumes on restart
+  ---
+  duration_ms: 7266.9081
+  type: 'test'
+  ...
+# Subtest: focused creation retains original intent after identity interruption and resumes on restart
+ok 7 - focused creation retains original intent after identity interruption and resumes on restart
+  ---
+  duration_ms: 7944.0121
+  type: 'test'
+  ...
+# Subtest: focused creation returns waiting for a pending binding and existing maintenance completes the same intent
+ok 8 - focused creation returns waiting for a pending binding and existing maintenance completes the same intent
+  ---
+  duration_ms: 3727.5161
+  type: 'test'
+  ...
+# Subtest: the production Exchange adapter publishes through real authenticated accepted state, resolves exact IDs, and stays closed for unfinished workflows
+ok 9 - the production Exchange adapter publishes through real authenticated accepted state, resolves exact IDs, and stays closed for unfinished workflows
+  ---
+  duration_ms: 38242.9623
+  type: 'test'
+  ...
+# Subtest: manual protocol delivery continues after a transient record disappears
+ok 10 - manual protocol delivery continues after a transient record disappears
+  ---
+  duration_ms: 327.9545
+  type: 'test'
+  ...
+# Subtest: discovery reads current verified state on every explicit call without retaining a service snapshot
+ok 11 - discovery reads current verified state on every explicit call without retaining a service snapshot
+  ---
+  duration_ms: 36964.986
+  type: 'test'
+  ...
+# Subtest: a failed first discovery read is retryable and browsing does not wait for background maintenance
+ok 12 - a failed first discovery read is retryable and browsing does not wait for background maintenance
+  ---
+  duration_ms: 18168.9254
+  type: 'test'
+  ...
+# Subtest: signed city summaries support directory distances and unchanged polls retain their evidence revision
+not ok 13 - signed city summaries support directory distances and unchanged polls retain their evidence revision
+  ---
+  duration_ms: 6353.8544
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-communities.test.mjs:290:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'cityId')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-communities.test.mjs:294:140)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: create, admit, describe, detach, archive, and restart preserve existing gardens
+ok 14 - create, admit, describe, detach, archive, and restart preserve existing gardens
+  ---
+  durati

@@ -37,26 +37,28 @@
         const style = owner.createElement('style');
         style.id = 'trellis-shared-button-styles';
         style.textContent = [
-            '.trellis-button{box-sizing:border-box;border-radius:6px;cursor:pointer;font:12px Arial,sans-serif;padding:6px 10px;background:#fff;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}',
-            '.trellis-button-open{border:1px solid #2563eb;color:#1d4ed8}',
-            '.trellis-button-open:hover{background:#eff6ff}',
-            '.trellis-button-open.trellis-button-active{background:#eff6ff;color:#1e3a8a;font-weight:700}', // CHANGE: share the light-blue active treatment with open-style buttons
-            '.trellis-button-open.trellis-button-active:hover{background:#eff6ff}', // CHANGE: keep active open buttons visually stable on hover
-            '.trellis-button-add{border:1px solid #188038;color:#166534}',
-            '.trellis-button-add:hover{background:#f0fdf4}',
+            '.trellis-button{box-sizing:border-box;border-radius:6px;cursor:pointer;font:12px Arial,sans-serif;padding:6px 10px;background:var(--trellis-button-background,var(--trellis-surface-base,#fff));transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}', // CHANGE: class-based consumers retain theme support when a component replaces layout styles.
+            '.trellis-button-open{border:1px solid var(--trellis-button-border,var(--trellis-blue-border,#2563eb));color:var(--trellis-button-ink,var(--trellis-blue,#1d4ed8))}', // CHANGE
+            '.trellis-button-open:hover{--trellis-button-background:var(--trellis-blue-soft,#eff6ff);background:var(--trellis-button-background,#eff6ff)}', // CHANGE: inline semantic backgrounds consume the hover token in every host.
+            '.trellis-button-open.trellis-button-active{background:var(--trellis-button-background,var(--trellis-blue-soft,#eff6ff));color:var(--trellis-button-ink,var(--trellis-blue,#1e3a8a));font-weight:700}', // CHANGE: active class-based consumers also retain the owning palette.
+            '.trellis-button-open.trellis-button-active:hover{background:var(--trellis-button-background,var(--trellis-blue-soft,#eff6ff))}', // CHANGE
+            '.trellis-button-add{border:1px solid var(--trellis-button-border,var(--trellis-green-border,#188038));color:var(--trellis-button-ink,var(--trellis-green,#166534))}', // CHANGE
+            '.trellis-button-add:hover{--trellis-button-background:var(--trellis-green-soft,#f0fdf4);background:var(--trellis-button-background,#f0fdf4)}', // CHANGE
             '.trellis-button-add.trellis-button-filled{background:#188038;color:#fff}',
-            '.trellis-button-add.trellis-button-filled:hover{background:#166534}',
-            '.trellis-button-close{border:1px solid #b91c1c;color:#b91c1c}', // NEW
-            '.trellis-button-close:hover{background:#fef2f2}', // NEW
-            '.trellis-button-danger{border:1px solid #b91c1c;background:#b91c1c;color:#fff}', // CHANGE
-            '.trellis-button-danger:hover{background:#991b1b;border-color:#991b1b}', // CHANGE
-            '.trellis-button-neutral{border:1px solid #6b7280;color:#111827}',
-            '.trellis-button-neutral:hover{background:#f9fafb}',
+            '.trellis-button-add.trellis-button-filled:hover{--trellis-button-background:#166534;background:var(--trellis-button-background,#166534)}', // CHANGE
+            '.trellis-button-close{border:1px solid var(--trellis-button-border,var(--trellis-red-border,#b91c1c));color:var(--trellis-button-ink,var(--trellis-red,#b91c1c))}', // CHANGE
+            '.trellis-button-close:hover{--trellis-button-background:var(--trellis-red-soft,#fef2f2);background:var(--trellis-button-background,#fef2f2)}', // CHANGE
+            '.trellis-button-danger{border:1px solid var(--trellis-button-border,#b91c1c);background:var(--trellis-button-background,#b91c1c);color:var(--trellis-button-ink,#fff)}', // CHANGE
+            '.trellis-button-danger:hover{--trellis-button-background:#991b1b;--trellis-button-border:#991b1b;background:var(--trellis-button-background,#991b1b)}', // CHANGE
+            '.trellis-button-neutral{border:1px solid var(--trellis-button-border,var(--trellis-control-border,#6b7280));color:var(--trellis-button-ink,var(--trellis-surface-ink,#111827))}', // CHANGE
+            '.trellis-button-neutral:hover{--trellis-button-background:var(--trellis-surface-inset,#f9fafb);background:var(--trellis-button-background,#f9fafb)}', // CHANGE
             '.trellis-button-compact{padding:3px 6px;font-size:12px}',
             '.trellis-button:disabled,.trellis-button[aria-disabled="true"]{opacity:.55;cursor:not-allowed}',
             '.trellis-button:focus-visible{outline:2px solid #2563eb;outline-offset:2px;box-shadow:0 0 0 3px rgba(37,99,235,.28)}', // CHANGE: mode selectors override the external focus ring below.
-            '.trellis-button-mode{border:0;border-radius:0;color:#374151;white-space:nowrap}', // CHANGE: the containing selector owns the rounded border.
-            '.trellis-button-mode.trellis-button-active{background:#ecfeff;color:#155e75;font-weight:700}', // CHANGE: match the irrigation analysis selector.
+            '.trellis-mode-toggle{display:inline-flex;align-items:stretch;gap:0;max-width:100%;min-width:0;flex-shrink:0;overflow-x:auto;border:1px solid var(--trellis-control-border,#c7c7cc);border-radius:4px;box-sizing:border-box}', // CHANGE: shared Planting Group selector geometry; long groups scroll without clipping segments.
+            '.trellis-mode-toggle>.trellis-button-mode{flex:0 0 auto}', // CHANGE
+            '.trellis-button-mode{border:0;border-radius:0;color:var(--trellis-button-ink,var(--trellis-surface-ink,#374151));white-space:nowrap}', // CHANGE: the containing selector owns the rounded border.
+            '.trellis-button-mode.trellis-button-active{background:var(--trellis-button-background,var(--trellis-teal-soft,#ecfeff));color:var(--trellis-button-ink,var(--trellis-teal,#155e75));font-weight:700}', // CHANGE
             '.trellis-button-mode:focus-visible{outline:2px solid #155e75;outline-offset:-2px;box-shadow:none}' // CHANGE: keep keyboard focus visible inside the selector's clipped border.
         ].join('\n');
         (owner.head || owner.documentElement || owner.body).appendChild(style);
@@ -86,7 +88,7 @@
         button.style.borderRadius = normalized === 'mode' ? '0' : opts.radius || '6px'; // CHANGE: keep segment edges joined.
         button.style.background = 'var(--trellis-button-background,' + (active ? tokens.hoverBackground : (opts.filled && normalized === 'add' ? tokens.border : tokens.background)) + ')'; // CHANGE: CSS owns theme and hover colors without rebuilding controls.
         button.style.color = 'var(--trellis-button-ink,' + (active ? tokens.activeColor || '#1e3a8a' : (opts.filled && normalized === 'add' ? '#fff' : tokens.color)) + ')'; // CHANGE
-        button.style.cursor = button.disabled ? 'not-allowed' : 'pointer';
+        button.style.removeProperty('cursor'); // CHANGE: CSS tracks later disabled-state changes without restyling.
         button.style.font = opts.font || '12px Arial, sans-serif';
         button.style.fontWeight = active ? '700' : (opts.fontWeight || ''); // CHANGE: emphasize the selected view.
         button.style.padding = opts.compact ? '3px 6px' : (opts.padding || '6px 10px');
@@ -165,7 +167,7 @@
     } // NEW
     installDialogTheme(); // NEW: restore before installing the first dialog styles.
 
-    /** Shared, opt-in surfaces own colors only; roles never own layout or stacking. */ // CHANGE
+    /** Surface roles own colors; opt-in dialog tab classes own tab geometry and reuse native selection attributes. */ // CHANGE
     function ensureSurfaceStyles(doc) { // NEW
         const owner = doc || window.document; // NEW
         if (!owner) return; // CHANGE
@@ -185,6 +187,12 @@
             .trellis-surfaces ::placeholder{color:var(--trellis-surface-muted);opacity:1} /* NEW */
             .trellis-surfaces :is(input,select,textarea,button,a,[tabindex]):focus-visible{outline:2px solid var(--trellis-focus);outline-offset:2px} /* NEW */
             .trellis-surfaces a{color:var(--trellis-blue)} /* NEW */
+            .trellis-dialog-tabs{box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex-shrink:0;min-width:0;padding:10px 0 8px;border-bottom:1px solid var(--trellis-surface-border,#d7cbba);background:var(--trellis-surface-base,#fffdfa)} /* NEW: opt in only dialog navigation; actions in the same row retain their own styling. */
+            .trellis-dialog-tabs > .trellis-dialog-tab{box-sizing:border-box;flex:0 1 auto;min-width:0!important;max-width:100%;height:auto!important;padding:8px 12px!important;border:1px solid transparent!important;border-radius:6px 6px 0 0!important;background:transparent!important;color:var(--trellis-surface-muted,#6b6054)!important;font:12px Arial,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere;cursor:pointer;box-shadow:none!important} /* NEW: override semantic button inline paint without changing its handlers or selection state. */
+            .trellis-dialog-tabs > .trellis-dialog-tab:hover{background:var(--trellis-surface-inset,#f2ece2)!important} /* NEW */
+            .trellis-dialog-tabs > .trellis-dialog-tab:is([aria-selected=true],[aria-current=page],[aria-pressed=true],[data-active=true]){border-bottom:3px solid var(--trellis-blue,#1d4ed8)!important;background:var(--trellis-blue-soft,#eff6ff)!important;color:var(--trellis-surface-ink,#3d352c)!important;font-weight:700!important} /* NEW: each dialog retains its existing source of selection state. */
+            .trellis-dialog-tabs > .trellis-dialog-tab:focus-visible{outline:2px solid var(--trellis-blue,#1d4ed8)!important;outline-offset:-2px;box-shadow:none!important} /* NEW: keep the Year Planner focus color when semantic button rules also match. */
+            .trellis-dialog-tabs > .trellis-dialog-tab:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:not-allowed} /* NEW */
             .trellis-surfaces [data-trellis-button-variant]{--trellis-button-background:var(--trellis-surface-base);--trellis-button-ink:var(--trellis-surface-ink);--trellis-button-border:var(--trellis-control-border)} /* NEW */
             .trellis-surfaces [data-trellis-button-variant="open"]{--trellis-button-ink:var(--trellis-blue);--trellis-button-border:var(--trellis-blue-border)} /* NEW */
             .trellis-surfaces [data-trellis-button-variant="add"]{--trellis-button-ink:var(--trellis-green);--trellis-button-border:var(--trellis-green-border)} /* NEW */
@@ -199,6 +207,7 @@
             .trellis-surfaces [data-trellis-button-variant="danger"]{--trellis-button-background:#b91c1c;--trellis-button-ink:#fff;--trellis-button-border:#b91c1c} /* NEW */
             .trellis-surfaces [data-trellis-button-variant="danger"]:hover{--trellis-button-background:#991b1b;--trellis-button-border:#991b1b} /* NEW */
             .trellis-surfaces .trellis-button:focus-visible{outline-color:var(--trellis-focus);box-shadow:none} /* NEW */
+            .trellis-surfaces .trellis-button-mode:focus-visible{outline-color:var(--trellis-teal);outline-offset:-2px;box-shadow:none} /* CHANGE: joined segments retain their inset ring despite generic surface focus rules. */
             .trellis-surfaces[data-trellis-surface="canvas"],.trellis-surfaces [data-trellis-surface="canvas"]{background:var(--trellis-surface-canvas)} /* NEW */
             .trellis-surfaces[data-trellis-surface="section"],.trellis-surfaces [data-trellis-surface="section"]{box-sizing:border-box;background:var(--trellis-surface-base);border:1px solid var(--trellis-surface-border);border-radius:8px;box-shadow:var(--trellis-surface-shadow)} /* NEW */
             .trellis-surfaces[data-trellis-surface="header"],.trellis-surfaces [data-trellis-surface="header"]{background:var(--trellis-surface-header)} /* NEW */
@@ -378,6 +387,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     ui.__trellisUiCleanupInstalled = true;
+    ui.hoverIcons?.visitNodes?.(node => { node.style.zIndex = '10010'; }); // CHANGE: native connection arrows sit above authorship/status badges and below floating controls.
     window.Trellis.ui.installOverlayVisibility(ui.editor && ui.editor.graph); // NEW
 
     /** Rebind replaced labels so native stopEditing restores the live node without restarting the draft. */ // NEW
@@ -885,19 +895,40 @@ Draw.loadPlugin(function (ui) {
         return menu.addItem(label, null, null, parent || null);
     }
 
-    function addActionItem(menu, parent, actionKey, labelOverride) {
-        const action = getAction(actionKey);
-        if (!action || !menu || typeof menu.addItem !== 'function') {
-            return false;
-        }
+    /** Explain facts we can establish; native actions without a reason retain an honest fallback. */ // CHANGE
+    function unavailableActionReason(actionKey) { // CHANGE
+        if (actionKey === 'undo' && ui.canUndo && !ui.canUndo()) return 'There are no changes to undo.'; // CHANGE
+        if (actionKey === 'redo' && ui.canRedo && !ui.canRedo()) return 'There are no changes to redo.'; // CHANGE
+        const graph = ui.editor && ui.editor.graph; // CHANGE
+        if (graph?.isEnabled && !graph.isEnabled()) return 'Editing is disabled in this editor.'; // CHANGE
+        const selectionActions = ['cut', 'copy', 'delete', 'duplicate', 'edit', 'editData', 'editStyle', 'editGeometry', 'toFront', 'toBack']; // CHANGE
+        if (graph?.isSelectionEmpty?.() && selectionActions.includes(actionKey)) return 'Select an appropriate object first.'; // CHANGE
+        return 'Unavailable in the current editor state.'; // CHANGE
+    } // CHANGE
 
-        menu.addItem(labelOverride || getActionLabel(actionKey), null, function () {
-            if (typeof action.funct === 'function') {
-                action.funct();
-            }
-        }, parent || null);
-        return true;
-    }
+    /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
+    function addActionItem(menu, parent, actionKey, labelOverride) { // CHANGE
+        const action = getAction(actionKey); // CHANGE
+        if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
+        const enabled = typeof action.isEnabled === 'function' ? !!action.isEnabled() : action.enabled !== false; // CHANGE
+        const row = menu.addItem(labelOverride || getActionLabel(actionKey), null, function (event) { // CHANGE
+            const current = getAction(actionKey); // CHANGE
+            if (!current || current.visible === false || (typeof current.isEnabled === 'function' ? !current.isEnabled() : current.enabled === false)) return; // CHANGE
+            if (typeof current.funct === 'function') current.funct(null, event); // CHANGE
+        }, parent || null, null, enabled); // CHANGE
+        if (row) { // CHANGE
+            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
+            if (!enabled) { // CHANGE
+                const reason = unavailableActionReason(actionKey); // CHANGE
+                const description = row.ownerDocument.createElement('span'); // CHANGE
+                description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;font-weight:normal;white-space:normal;max-width:260px;'; // CHANGE
+                (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-description', reason); // CHANGE
+            } // CHANGE
+            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE
+            if (action.toggleAction && action.isSelected && action.isSelected() && menu.addCheckmark && typeof Editor !== 'undefined') menu.addCheckmark(row, Editor.checkmarkImage); // CHANGE
+        } // CHANGE
+        return true; // CHANGE
+    } // CHANGE
 
     function addActionGroup(menu, parent, actionKeys) {
         let added = false;
@@ -933,6 +964,7 @@ Draw.loadPlugin(function (ui) {
         if (submenu && typeof buildItems === 'function') {
             buildItems(submenu);
             cleanSeparators(menu, submenu);
+            if (!submenu.tbody || !getRows(menu, submenu).some(row => row.style.display !== 'none' && !isSeparator(row))) submenu.remove(); // CHANGE
         }
         return submenu;
     }

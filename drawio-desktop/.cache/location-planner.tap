@@ -1,0 +1,2510 @@
+TAP version 13
+# Subtest: the real Year Planner discards unapplied entries after losing its hold
+not ok 1 - the real Year Planner discards unapplied entries after losing its hold
+  ---
+  duration_ms: 1678.5151
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:16:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:22:29)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: Quickstart view reveals grouped fields without modifying plan values or crop selection
+not ok 2 - Quickstart view reveals grouped fields without modifying plan values or crop selection
+  ---
+  duration_ms: 319.1538
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:41:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:44:29)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Quickstart reveals Add package before the self-use and sales transfer pickers
+    # Subtest: self
+    not ok 1 - self
+      ---
+      duration_ms: 149.31
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:57:52'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:62:34)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    # Subtest: sales
+    not ok 2 - sales
+      ---
+      duration_ms: 203.2495
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:57:52'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:62:34)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    1..2
+not ok 3 - Quickstart reveals Add package before the self-use and sales transfer pickers
+  ---
+  duration_ms: 353.9728
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:56:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: Quickstart receives committed save notifications but never draft or failed-save notifications
+    # Subtest: committed
+    not ok 1 - committed
+      ---
+      duration_ms: 191.5081
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:80:71'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:84:17)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    # Subtest: draft
+    ok 2 - draft
+      ---
+      duration_ms: 1001.7151
+      type: 'test'
+      ...
+    # Subtest: failure
+    not ok 3 - failure
+      ---
+      duration_ms: 130.3883
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:80:71'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:84:17)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    1..3
+not ok 4 - Quickstart receives committed save notifications but never draft or failed-save notifications
+  ---
+  duration_ms: 1346.0665
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:79:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Error: Uncaught [ReferenceError: exactRange is not defined]
+#     at reportException (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\runtime-script-errors.js:66:24)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:353:9)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+#     at HTMLButtonElementImpl.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\nodes\\HTMLElement-impl.js:85:5)
+#     at HTMLButtonElement.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\HTMLElement.js:108:34)
+#     at TestContext.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:99:142)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7) ReferenceError: exactRange is not defined
+#     at Object.recalculate (evalmachine.<anonymous>:2212:47)
+#     at refreshDerived (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:5799:46)
+#     at renderAll (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7131:17)
+#     at applyAddCropTransferChanges (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7673:17)
+#     at HTMLButtonElement.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:8067:21)
+#     at HTMLButtonElement.callTheUserObjectsOperation (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\EventListener.js:26:30)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:350:25)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+# Subtest: Quickstart picker notifications follow Apply rather than staging or cancellation
+not ok 5 - Quickstart picker notifications follow Apply rather than staging or cancellation
+  ---
+  duration_ms: 785.2606
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:94:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   'crops-applied'
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: 'crops-applied'
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:99:176)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: Allocate opens its Year Plan and Save & Close returns once after cleanup with fresh plan data
+not ok 6 - Allocate opens its Year Plan and Save & Close returns once after cleanup with fresh plan data
+  ---
+  duration_ms: 241.6301
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:106:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    Object.computeYearCoverage (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:1056:83)
+    loadState (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Allocate_Planner.js:1549:39)
+    async Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Allocate_Planner.js:1498:13)
+    async TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:114:24)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: Year Plan return context applies only to committed Save & Close in its own session
+    # Subtest: ordinary Save
+    not ok 1 - ordinary Save
+      ---
+      duration_ms: 110.0166
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:147:16'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:151:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:147:16)
+      ...
+    # Subtest: draft Save
+    ok 2 - draft Save
+      ---
+      duration_ms: 513.3984
+      type: 'test'
+      ...
+    # Subtest: draft Save & Close
+    ok 3 - draft Save & Close
+      ---
+      duration_ms: 935.0361
+      type: 'test'
+      ...
+    # Subtest: Close with dirty work
+    not ok 4 - Close with dirty work
+      ---
+      duration_ms: 124.6953
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:147:16'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:151:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:147:16)
+      ...
+    # Subtest: Discard
+    not ok 5 - Discard
+      ---
+      duration_ms: 155.6817
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:147:16'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:151:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:147:16)
+      ...
+    # Subtest: normal opening
+    not ok 6 - normal opening
+      ---
+      duration_ms: 138.411
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:147:16'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:151:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:147:16)
+      ...
+    # Subtest: replaced session
+    not ok 7 - replaced session
+      ---
+      duration_ms: 147.3672
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:147:16'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:151:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:147:16)
+      ...
+    1..7
+not ok 7 - Year Plan return context applies only to committed Save & Close in its own session
+  ---
+  duration_ms: 2127.1419
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:138:1'
+  failureType: 'subtestsFailed'
+  error: '5 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: Year Plan returns to the original year after saving a different year
+not ok 8 - Year Plan returns to the original year after saving a different year
+  ---
+  duration_ms: 104.14
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:160:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:163:35)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+  ...
+# Subtest: Year Plan persistence failures do not close the modal or return to Allocate
+not ok 9 - Year Plan persistence failures do not close the modal or return to Allocate
+  ---
+  duration_ms: 188.4723
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:175:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:177:70)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+  ...
+# Subtest: crop picker counts distinct plants and user varieties across all included stages
+not ok 10 - crop picker counts distinct plants and user varieties across all included stages
+  ---
+  duration_ms: 165.8212
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:357:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:370:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: crop picker tree counts retain explicit units and full totals during search
+ok 11 - crop picker tree counts retain explicit units and full totals during search
+  ---
+  duration_ms: 853.5996
+  type: 'test'
+  ...
+# Error: Uncaught [ReferenceError: exactRange is not defined]
+#     at reportException (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\runtime-script-errors.js:66:24)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:353:9)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+#     at HTMLButtonElementImpl.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\nodes\\HTMLElement-impl.js:85:5)
+#     at HTMLButtonElement.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\HTMLElement.js:108:34)
+#     at TestContext.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:427:41)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7) ReferenceError: exactRange is not defined
+#     at Object.recalculate (evalmachine.<anonymous>:2212:47)
+#     at refreshDerived (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:5799:46)
+#     at renderAll (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7131:17)
+#     at applyAddCropTransferChanges (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7673:17)
+#     at HTMLButtonElement.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:8067:21)
+#     at HTMLButtonElement.callTheUserObjectsOperation (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\EventListener.js:26:30)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:350:25)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+# Subtest: crop picker totals follow staged entries, filtered bulk actions, undo, apply and cancel
+ok 12 - crop picker totals follow staged entries, filtered bulk actions, undo, apply and cancel
+  ---
+  duration_ms: 1476.448
+  type: 'test'
+  ...
+# Subtest: crop picker excludes built-ins and action-only branches when all entries are included
+ok 13 - crop picker excludes built-ins and action-only branches when all entries are included
+  ---
+  duration_ms: 797.1212
+  type: 'test'
+  ...
+# Subtest: crop picker deduplicates garden and catalog entries using plant and variety identities
+ok 14 - crop picker deduplicates garden and catalog entries using plant and variety identities
+  ---
+  duration_ms: 479.7545
+  type: 'test'
+  ...
+# Subtest: crop picker classifies deleted varieties by saved name and known varieties by profile
+not ok 15 - crop picker classifies deleted varieties by saved name and known varieties by profile
+  ---
+  duration_ms: 158.1377
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:505:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:520:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: modal renders four accessible section tabs with the full summary and existing crop tabs
+not ok 16 - modal renders four accessible section tabs with the full summary and existing crop tabs
+  ---
+  duration_ms: 130.1178
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:839:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:844:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: section tabs support keyboard navigation without changing the plan or dirty state
+not ok 17 - section tabs support keyboard navigation without changing the plan or dirty state
+  ---
+  duration_ms: 200.1106
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:896:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:898:29)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: section tab preferences restore independently per garden and year and survive planner reopening
+not ok 18 - section tab preferences restore independently per garden and year and survive planner reopening
+  ---
+  duration_ms: 164.1102
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:912:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:916:13)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: switching section tabs preserves unsaved package inputs, crop selection, and the crop editor tab
+not ok 19 - switching section tabs preserves unsaved package inputs, crop selection, and the crop editor tab
+  ---
+  duration_ms: 154.7006
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:926:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:928:29)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: section navigation restores session scroll positions and closes transient diagnostics
+not ok 20 - section navigation restores session scroll positions and closes transient diagnostics
+  ---
+  duration_ms: 110.8365
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:945:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:947:13)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: legacy, invalid, and unavailable local tab preferences safely expose single-section contents
+    # Subtest: legacy
+    not ok 1 - legacy
+      ---
+      duration_ms: 153.9991
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:960:74'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:964:33)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    # Subtest: invalid
+    not ok 2 - invalid
+      ---
+      duration_ms: 103.4687
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:960:74'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:964:33)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    # Subtest: unavailable
+    not ok 3 - unavailable
+      ---
+      duration_ms: 118.4408
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:960:74'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:964:33)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        TestContext.test (node:internal/test_runner/test:373:20)
+      ...
+    1..3
+not ok 21 - legacy, invalid, and unavailable local tab preferences safely expose single-section contents
+  ---
+  duration_ms: 376.7792
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:959:1'
+  failureType: 'subtestsFailed'
+  error: '3 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+not ok 22 - Crop Plan Basics separates editable controls, derived totals, tooltips, and yield reset
+  ---
+  duration_ms: 100.6325
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:974:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:983:35)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: crop menu is searchable and renders compact status dots
+not ok 23 - crop menu is searchable and renders compact status dots
+  ---
+  duration_ms: 148.3158
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1043:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1055:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: every crop dot opens a summary and keyboard activation leaves crop selection unchanged
+not ok 24 - every crop dot opens a summary and keyboard activation leaves crop selection unchanged
+  ---
+  duration_ms: 214.2403
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1080:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1084:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: a single crop issue previews on hover and click pins instead of navigating
+not ok 25 - a single crop issue previews on hover and click pins instead of navigating
+  ---
+  duration_ms: 171.6462
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1115:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1119:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: crop dot groups linked diagnostics and navigates to their existing repair controls
+not ok 26 - crop dot groups linked diagnostics and navigates to their existing repair controls
+  ---
+  duration_ms: 114.5703
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1142:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1150:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: crop dots refresh after repair and remove stale popovers after filtering
+not ok 27 - crop dots refresh after repair and remove stale popovers after filtering
+  ---
+  duration_ms: 77.8519
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1168:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1175:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: crop dots expose missing prices and navigate to the exact package row
+not ok 28 - crop dots expose missing prices and navigate to the exact package row
+  ---
+  duration_ms: 94.5908
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1200:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1204:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Basics crop timeline renders diagram-backed harvest, demand, and inventory bars
+not ok 29 - Basics crop timeline renders diagram-backed harvest, demand, and inventory bars
+  ---
+  duration_ms: 109.2476
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1213:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1221:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Basics crop timeline includes CSA demand and keeps carryover inventory visible
+not ok 30 - Basics crop timeline includes CSA demand and keeps carryover inventory visible
+  ---
+  duration_ms: 147.5386
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1254:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1273:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Sowing window defaults on per crop when no actual harvest exists
+not ok 31 - Sowing window defaults on per crop when no actual harvest exists
+  ---
+  duration_ms: 151.8866
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1291:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1308:35)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Unavailable sowing window is disabled and reports the scheduler reason
+not ok 32 - Unavailable sowing window is disabled and reports the scheduler reason
+  ---
+  duration_ms: 124.7871
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1323:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1337:35)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Harvest date source selector switches markers without replacing actual harvest bars
+not ok 33 - Harvest date source selector switches markers without replacing actual harvest bars
+  ---
+  duration_ms: 288.2476
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1347:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1366:35)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Packages render labeled compact package rows
+not ok 34 - Packages render labeled compact package rows
+  ---
+  duration_ms: 131.4745
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1396:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1400:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: Edit packages and Add package scroll to the package section
+not ok 35 - Edit packages and Add package scroll to the package section
+  ---
+  duration_ms: 295.8892
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1410:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1418:19)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+  ...
+# Subtest: empty plans show Demand and Crop Plan guidance
+ok 36 - empty plans show Demand and Crop Plan guidance
+  ---
+  duration_ms: 834.6115
+  type: 'test'
+  ...
+# Error: Uncaught [ReferenceError: exactRange is not defined]
+#     at reportException (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\runtime-script-errors.js:66:24)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:353:9)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+#     at HTMLButtonElementImpl.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\nodes\\HTMLElement-impl.js:85:5)
+#     at HTMLButtonElement.click (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\HTMLElement.js:108:34)
+#     at addCropFromPicker (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:321:41)
+#     at async TestContext.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1469:5)
+#     at async Test.run (node:internal/test_runner/test:1054:7) ReferenceError: exactRange is not defined
+#     at Object.recalculate (evalmachine.<anonymous>:2212:47)
+#     at refreshDerived (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:5799:46)
+#     at renderAll (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7131:17)
+#     at applyAddCropTransferChanges (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:7673:17)
+#     at HTMLButtonElement.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Year_Planner.js:8067:21)
+#     at HTMLButtonElement.callTheUserObjectsOperation (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\generated\\EventListener.js:26:30)
+#     at innerInvokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:350:25)
+#     at invokeEventListeners (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:286:3)
+#     at HTMLButtonElementImpl._dispatch (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\events\\EventTarget-impl.js:233:9)
+#     at fireAnEvent (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\node_modules\\jsdom\\lib\\jsdom\\living\\helpers\\events.js:18:36)
+# Subtest: empty year plans save as drafts until a crop exists
+not ok 37 - empty year plans save as drafts until a crop exists
+  ---
+  duration_ms: 855.764
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:1455:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:1471:31)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: hero stays overview-only for clean and unsaved clean plans
+ok 38 - hero stays overview-only for clean and unsaved clean plans
+  ---
+  duration_ms: 1000.4501
+  type: 'test'
+  ...
+# Subtest: Needs attention surfaces problems while the hero remains simple
+ok 39 - Needs attention surfaces problems while the hero remains simple
+  ---
+  duration_ms: 4008.678
+  type: 'test'
+  ...
+# Subtest: Demand invalid badge shows count, tooltip, and navigates to the first invalid demand line
+ok 40 - Demand invalid badge shows count, tooltip, and navigates to the first invalid demand line
+  ---
+  duration_ms: 2100.4744
+  type: 'test'
+  ...
+# Subtest: Demand invalid unit diagnostics use crop and unit instead of demand ids
+ok 41 - Demand invalid unit diagnostics use crop and unit instead of demand ids
+  ---
+  duration_ms: 698.0339
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency invalid badge shows count, tooltip, and navigates to the first invalid line
+ok 42 - Self Sufficiency invalid badge shows count, tooltip, and navigates to the first invalid line
+  ---
+  duration_ms: 1118.2612
+  type: 'test'
+  ...
+# Subtest: CSA setup badge shows count, tooltip, and navigates to the first invalid field
+ok 43 - CSA setup badge shows count, tooltip, and navigates to the first invalid field
+  ---
+  duration_ms: 835.0098
+  type: 'test'
+  ...
+# Subtest: crop metric warning badge selects crop, opens editor, and scrolls to Plan Check row
+ok 44 - crop metric warning badge selects crop, opens editor, and scrolls to Plan Check row
+  ---
+  duration_ms: 852.9622
+  type: 'test'
+  ...
+# Subtest: Expired attention badge opens Plan Check and highlights the expired summary chip
+ok 45 - Expired attention badge opens Plan Check and highlights the expired summary chip
+  ---
+  duration_ms: 654.3971
+  type: 'test'
+  ...
+# Subtest: Plan Check diagnostics badge opens and highlights diagnostics
+ok 46 - Plan Check diagnostics badge opens and highlights diagnostics
+  ---
+  duration_ms: 543.8349
+  type: 'test'
+  ...
+# Subtest: crop diagnostics popover navigates to invalid basics and package fields
+ok 47 - crop diagnostics popover navigates to invalid basics and package fields
+  ---
+  duration_ms: 837.0567
+  type: 'test'
+  ...
+# Subtest: multi-item crop row warning badge opens a chooser before row navigation
+ok 48 - multi-item crop row warning badge opens a chooser before row navigation
+  ---
+  duration_ms: 713.2483
+  type: 'test'
+  ...
+# Subtest: diagnostics popovers render in the modal layer and clamp inside the card
+ok 49 - diagnostics popovers render in the modal layer and clamp inside the card
+  ---
+  duration_ms: 528.9657
+  type: 'test'
+  ...
+# Subtest: duplicate crop identity diagnostics attach to the second crop and focus variety
+ok 50 - duplicate crop identity diagnostics attach to the second crop and focus variety
+  ---
+  duration_ms: 719.9625
+  type: 'test'
+  ...
+# Subtest: missing plant diagnostics fall back to the trigger instead of disabled Plant
+ok 51 - missing plant diagnostics fall back to the trigger instead of disabled Plant
+  ---
+  duration_ms: 523.1078
+  type: 'test'
+  ...
+# Subtest: CSA diagnostics popover navigates to global and component fields
+ok 52 - CSA diagnostics popover navigates to global and component fields
+  ---
+  duration_ms: 2286.1027
+  type: 'test'
+  ...
+# Subtest: save failure focuses visible diagnostics and unavailable actual harvest is disabled
+ok 53 - save failure focuses visible diagnostics and unavailable actual harvest is disabled
+  ---
+  duration_ms: 536.7341
+  type: 'test'
+  ...
+# Subtest: strip expansion preferences are year scoped and survive template application and clearing
+ok 54 - strip expansion preferences are year scoped and survive template application and clearing
+  ---
+  duration_ms: 1185.1691
+  type: 'test'
+  ...
+# Subtest: debounced Demand typing preserves the focused control
+ok 55 - debounced Demand typing preserves the focused control
+  ---
+  duration_ms: 466.5361
+  type: 'test'
+  ...
+# Subtest: Demand channels support editing, collapse state, safe removal, and labeled line controls
+ok 56 - Demand channels support editing, collapse state, safe removal, and labeled line controls
+  ---
+  duration_ms: 962.0775
+  type: 'test'
+  ...
+# Subtest: Demand lines collapse to operational summaries without losing edits
+ok 57 - Demand lines collapse to operational summaries without losing edits
+  ---
+  duration_ms: 570.278
+  type: 'test'
+  ...
+# Subtest: Year Planner collapse preferences persist by garden and year
+ok 58 - Year Planner collapse preferences persist by garden and year
+  ---
+  duration_ms: 866.8962
+  type: 'test'
+  ...
+# Subtest: Demand validation auto-expands saved-collapsed demand lines
+ok 59 - Demand validation auto-expands saved-collapsed demand lines
+  ---
+  duration_ms: 441.1937
+  type: 'test'
+  ...
+# Subtest: Demand line warning chips expand the line and highlight relevant fields
+ok 60 - Demand line warning chips expand the line and highlight relevant fields
+  ---
+  duration_ms: 575.3018
+  type: 'test'
+  ...
+# Subtest: quantity unit dropdowns show crop packages only and open Packages from the add option
+ok 61 - quantity unit dropdowns show crop packages only and open Packages from the add option
+  ---
+  duration_ms: 2142.0334
+  type: 'test'
+  ...
+# Subtest: Add package fills missing standard weight packages before a custom blank row
+ok 62 - Add package fills missing standard weight packages before a custom blank row
+  ---
+  duration_ms: 1245.9267
+  type: 'test'
+  ...
+# Subtest: unused package removal deletes without confirmation
+ok 63 - unused package removal deletes without confirmation
+  ---
+  duration_ms: 955.151
+  type: 'test'
+  ...
+# Subtest: package removal confirms and deletes linked demand self-use and CSA rows
+ok 64 - package removal confirms and deletes linked demand self-use and CSA rows
+  ---
+  duration_ms: 1485.4285
+  type: 'test'
+  ...
+# Subtest: canceling linked package removal preserves package and rows
+ok 65 - canceling linked package removal preserves package and rows
+  ---
+  duration_ms: 460.9573
+  type: 'test'
+  ...
+# Subtest: new crops without saved package defaults start with no demand unit choices
+ok 66 - new crops without saved package defaults start with no demand unit choices
+  ---
+  duration_ms: 483.9118
+  type: 'test'
+  ...
+# Subtest: planned crop selector shows package counts and a clickable needs-packages badge
+ok 67 - planned crop selector shows package counts and a clickable needs-packages badge
+  ---
+  duration_ms: 626.4696
+  type: 'test'
+  ...
+# Subtest: Demand package transfer manages included and available packages with staged apply
+ok 68 - Demand package transfer manages included and available packages with staged apply
+  ---
+  duration_ms: 979.4351
+  type: 'test'
+  ...
+# Subtest: Complete demand destinations can still open package management for removal
+ok 69 - Complete demand destinations can still open package management for removal
+  ---
+  duration_ms: 832.8281
+  type: 'test'
+  ...
+# Subtest: Demand row package controls hide units used by other rows and auto-pick the next missing package on crop change
+ok 70 - Demand row package controls hide units used by other rows and auto-pick the next missing package on crop change
+  ---
+  duration_ms: 1185.0706
+  type: 'test'
+  ...
+# Subtest: no-package crop dropdown choices open package unit repair without changing rows
+ok 71 - no-package crop dropdown choices open package unit repair without changing rows
+  ---
+  duration_ms: 3232.6437
+  type: 'test'
+  ...
+# Subtest: disabled demand sections show disabled headers and grey inactive controls
+ok 72 - disabled demand sections show disabled headers and grey inactive controls
+  ---
+  duration_ms: 2850.7379
+  type: 'test'
+  ...
+# Subtest: Tree picker dirty close guard covers cancel, escape, outside click, and close
+ok 73 - Tree picker dirty close guard covers cancel, escape, outside click, and close
+  ---
+  duration_ms: 1293.3134
+  type: 'test'
+  ...
+# Subtest: Package transfer search filters rows without persisting between opens
+ok 74 - Package transfer search filters rows without persisting between opens
+  ---
+  duration_ms: 1244.563
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency lines collapse, persist, expand, and prune on remove
+ok 75 - Self Sufficiency lines collapse, persist, expand, and prune on remove
+  ---
+  duration_ms: 965.4031
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency validation auto-expands saved-collapsed self-use lines
+ok 76 - Self Sufficiency validation auto-expands saved-collapsed self-use lines
+  ---
+  duration_ms: 748.1617
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency line warning chips expand the line and highlight relevant fields
+ok 77 - Self Sufficiency line warning chips expand the line and highlight relevant fields
+  ---
+  duration_ms: 1387.5524
+  type: 'test'
+  ...
+# Subtest: Demand price is read-only and follows matching package price edits
+ok 78 - Demand price is read-only and follows matching package price edits
+  ---
+  duration_ms: 929.3584
+  type: 'test'
+  ...
+# Subtest: Demand with missing package price keeps the line listed and surfaces a warning
+ok 79 - Demand with missing package price keeps the line listed and surfaces a warning
+  ---
+  duration_ms: 508.395
+  type: 'test'
+  ...
+# Subtest: Missing package price badge targets self-use before demand and CSA prices
+ok 80 - Missing package price badge targets self-use before demand and CSA prices
+  ---
+  duration_ms: 933.0893
+  type: 'test'
+  ...
+# Subtest: warning badge popovers bridge hover gaps and sticky close paths
+ok 81 - warning badge popovers bridge hover gaps and sticky close paths
+  ---
+  duration_ms: 1491.7532
+  type: 'test'
+  ...
+# Subtest: Demand quantity edits update visible sales and total revenue
+ok 82 - Demand quantity edits update visible sales and total revenue
+  ---
+  duration_ms: 805.6637
+  type: 'test'
+  ...
+# Subtest: CSA box pricing updates component value, sale value, reset, and total revenue
+ok 83 - CSA box pricing updates component value, sale value, reset, and total revenue
+  ---
+  duration_ms: 2792.5794
+  type: 'test'
+  ...
+# Subtest: Add crop tree ignores legacy expansion and preserves other saved preferences
+ok 84 - Add crop tree ignores legacy expansion and preserves other saved preferences
+  ---
+  duration_ms: 739.7699
+  type: 'test'
+  ...
+# Subtest: Add crop tree remembers expansion and collapse across picker and planner opens
+ok 85 - Add crop tree remembers expansion and collapse across picker and planner opens
+  ---
+  duration_ms: 1584.2292
+  type: 'test'
+  ...
+# Subtest: Add crop tree session expansion follows the active year
+ok 86 - Add crop tree session expansion follows the active year
+  ---
+  duration_ms: 1986.0723
+  type: 'test'
+  ...
+# Subtest: Add crop tree session expansion is isolated by garden
+ok 87 - Add crop tree session expansion is isolated by garden
+  ---
+  duration_ms: 1324.8888
+  type: 'test'
+  ...
+# Subtest: Add crop tree resets in a fresh window with the same persistent preferences
+ok 88 - Add crop tree resets in a fresh window with the same persistent preferences
+  ---
+  duration_ms: 969.8951
+  type: 'test'
+  ...
+# Subtest: Add crop tree search reveals matches without remembering automatic expansion
+ok 89 - Add crop tree search reveals matches without remembering automatic expansion
+  ---
+  duration_ms: 482.016
+  type: 'test'
+  ...
+# Subtest: Add crop prioritizes garden crops and groups remaining plants by lifecycle
+ok 90 - Add crop prioritizes garden crops and groups remaining plants by lifecycle
+  ---
+  duration_ms: 430.3916
+  type: 'test'
+  ...
+# Subtest: Add crop picker groups Trellis defaults and user varieties per plant
+ok 91 - Add crop picker groups Trellis defaults and user varieties per plant
+  ---
+  duration_ms: 404.4026
+  type: 'test'
+  ...
+# Subtest: Add crop picker shows user-only varieties flat and defaults-only add row
+ok 92 - Add crop picker shows user-only varieties flat and defaults-only add row
+  ---
+  duration_ms: 470.7427
+  type: 'test'
+  ...
+# Subtest: Add crop picker Add variety row requests the variety editor and is not counted
+ok 93 - Add crop picker Add variety row requests the variety editor and is not counted
+  ---
+  duration_ms: 380.1835
+  type: 'test'
+  ...
+# Subtest: Crop editor variety action opens add mode when no variety is selected
+ok 94 - Crop editor variety action opens add mode when no variety is selected
+  ---
+  duration_ms: 351.9495
+  type: 'test'
+  ...
+# Subtest: Crop editor variety action shows an edit icon and edits selected variety
+ok 95 - Crop editor variety action shows an edit icon and edits selected variety
+  ---
+  duration_ms: 345.6414
+  type: 'test'
+  ...
+# Subtest: Garden variety resolution preserves identity, applies yield override, and refreshes after add and remove
+ok 96 - Garden variety resolution preserves identity, applies yield override, and refreshes after add and remove
+  ---
+  duration_ms: 1466.6788
+  type: 'test'
+  ...
+# Subtest: Add crops transfer stages additions and removals before applying
+ok 97 - Add crops transfer stages additions and removals before applying
+  ---
+  duration_ms: 1616.7077
+  type: 'test'
+  ...
+# Subtest: Crop change labels distinguish pending actions and remember the latest applied action
+ok 98 - Crop change labels distinguish pending actions and remember the latest applied action
+  ---
+  duration_ms: 2430.6051
+  type: 'test'
+  ...
+# Subtest: Crop change history ignores canceled staging and declined deletion confirmations
+ok 99 - Crop change history ignores canceled staging and declined deletion confirmations
+  ---
+  duration_ms: 1022.7124
+  type: 'test'
+  ...
+# Subtest: Added follows identity edits and individual deletion records the updated Removed identity
+ok 100 - Added follows identity edits and individual deletion records the updated Removed identity
+  ---
+  duration_ms: 2527.6239
+  type: 'test'
+  ...
+# Subtest: Unmarked crop edits and automatic metadata refreshes do not create change labels
+ok 101 - Unmarked crop edits and automatic metadata refreshes do not create change labels
+  ---
+  duration_ms: 942.8957
+  type: 'test'
+  ...
+# Subtest: Crop labels survive Save and planner reopening but never enter persistence or a fresh window
+ok 102 - Crop labels survive Save and planner reopening but never enter persistence or a fresh window
+  ---
+  duration_ms: 4582.203
+  type: 'test'
+  ...
+# Subtest: Crop change history is isolated by year and garden object even when cell IDs match
+ok 103 - Crop change history is isolated by year and garden object even when cell IDs match
+  ---
+  duration_ms: 4229.5623
+  type: 'test'
+  ...
+# Subtest: Template replacement and draft reset clear only the affected crop history
+ok 104 - Template replacement and draft reset clear only the affected crop history
+  ---
+  duration_ms: 3242.8101
+  type: 'test'
+  ...
+# Subtest: Add crops transfer add and remove actions reset both pane scroll positions
+ok 105 - Add crops transfer add and remove actions reset both pane scroll positions
+  ---
+  duration_ms: 659.9334
+  type: 'test'
+  ...
+# Subtest: Add crops removal confirmation cancel keeps staged changes and linked rows intact
+ok 106 - Add crops removal confirmation cancel keeps staged changes and linked rows intact
+  ---
+  duration_ms: 1153.7087
+  type: 'test'
+  ...
+# Subtest: direct crop removal confirmation groups linked rows by crop variety
+ok 107 - direct crop removal confirmation groups linked rows by crop variety
+  ---
+  duration_ms: 1097.9014
+  type: 'test'
+  ...
+# Subtest: canceling direct crop removal preserves linked rows
+ok 108 - canceling direct crop removal preserves linked rows
+  ---
+  duration_ms: 845.3334
+  type: 'test'
+  ...
+# Subtest: direct crop removal without linked rows does not ask for confirmation
+ok 109 - direct crop removal without linked rows does not ask for confirmation
+  ---
+  duration_ms: 714.5958
+  type: 'test'
+  ...
+# Subtest: Centralized Demand remains visible and removes lines with their crop
+ok 110 - Centralized Demand remains visible and removes lines with their crop
+  ---
+  duration_ms: 1473.3117
+  type: 'test'
+  ...
+# Subtest: crop selection syncs Crop Plan and Plan Check while preserving all-crop filter selection
+ok 111 - crop selection syncs Crop Plan and Plan Check while preserving all-crop filter selection
+  ---
+  duration_ms: 1000.8976
+  type: 'test'
+  ...
+# Subtest: Needs attention crop clicks expand related strips and sync Plan Check
+ok 112 - Needs attention crop clicks expand related strips and sync Plan Check
+  ---
+  duration_ms: 1244.1647
+  type: 'test'
+  ...
+# Subtest: crop add and remove paths keep Plan Check filter aligned with valid crop selection
+ok 113 - crop add and remove paths keep Plan Check filter aligned with valid crop selection
+  ---
+  duration_ms: 957.8952
+  type: 'test'
+  ...
+# Subtest: adding a crop selects it and syncs Plan Check filter
+not ok 114 - adding a crop selects it and syncs Plan Check filter
+  ---
+  duration_ms: 916.5164
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-dom.test.cjs:3956:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'Sowing window estimate'
+    - 'Sowing window'
+                    ^
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'Sowing window'
+  actual: 'Sowing window estimate'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-dom.test.cjs:3968:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: Add crop stores planting method category from defaults and blank defaults use direct sow field
+ok 115 - Add crop stores planting method category from defaults and blank defaults use direct sow field
+  ---
+  duration_ms: 2156.8602
+  type: 'test'
+  ...
+# Subtest: Unavailable garden records are skipped while deleted persisted varieties remain selectable
+ok 116 - Unavailable garden records are skipped while deleted persisted varieties remain selectable
+  ---
+  duration_ms: 1056.6857
+  type: 'test'
+  ...
+# Subtest: Add crop options refresh after year changes, template application, and reset
+ok 117 - Add crop options refresh after year changes, template application, and reset
+  ---
+  duration_ms: 1707.6764
+  type: 'test'
+  ...
+# Subtest: Footer and reset action follow the currently loaded year
+ok 118 - Footer and reset action follow the currently loaded year
+  ---
+  duration_ms: 1504.5354
+  type: 'test'
+  ...
+# Subtest: Stale Add crop loads cannot replace newer grouped options
+ok 119 - Stale Add crop loads cannot replace newer grouped options
+  ---
+  duration_ms: 1156.3854
+  type: 'test'
+  ...
+# Subtest: Plan Check summary follows the crop filter and chart hover shows inventory details
+ok 120 - Plan Check summary follows the crop filter and chart hover shows inventory details
+  ---
+  duration_ms: 1156.3237
+  type: 'test'
+  ...
+# Subtest: Plan Check status badges group crops by coverage thresholds and navigate to crop timeline
+ok 121 - Plan Check status badges group crops by coverage thresholds and navigate to crop timeline
+  ---
+  duration_ms: 1337.9525
+  type: 'test'
+  ...
+# Subtest: Plan Check chart summary revenue follows crop filter and CSA value attribution
+ok 122 - Plan Check chart summary revenue follows crop filter and CSA value attribution
+  ---
+  duration_ms: 1033.1158
+  type: 'test'
+  ...
+# Subtest: interactive chart legend controls drawing and hover details without changing Plan Check
+ok 123 - interactive chart legend controls drawing and hover details without changing Plan Check
+  ---
+  duration_ms: 3162.242
+  type: 'test'
+  ...
+# Subtest: question mark diagnostics badge sections collapse for the dialog session
+ok 124 - question mark diagnostics badge sections collapse for the dialog session
+  ---
+  duration_ms: 1930.2513
+  type: 'test'
+  ...
+# Subtest: template input controls save state and saves without a native prompt
+ok 125 - template input controls save state and saves without a native prompt
+  ---
+  duration_ms: 350.6876
+  type: 'test'
+  ...
+# Subtest: invalid enabled CSA auto-expands CSA and Plan Check
+ok 126 - invalid enabled CSA auto-expands CSA and Plan Check
+  ---
+  duration_ms: 503.9794
+  type: 'test'
+  ...
+# Subtest: CSA summary updates as controls and components change
+ok 127 - CSA summary updates as controls and components change
+  ---
+  duration_ms: 1452.7885
+  type: 'test'
+  ...
+# Subtest: Demand date controls reject reversed ranges and expose reciprocal picker constraints
+ok 128 - Demand date controls reject reversed ranges and expose reciprocal picker constraints
+  ---
+  duration_ms: 1199.9888
+  type: 'test'
+  ...
+# Subtest: CSA date controls reject reversed ranges and retain harvest-window clamping
+ok 129 - CSA date controls reject reversed ranges and retain harvest-window clamping
+  ---
+  duration_ms: 1503.4406
+  type: 'test'
+  ...
+# Subtest: Harvest date controls reject reversed ranges and allow same-day windows
+ok 130 - Harvest date controls reject reversed ranges and allow same-day windows
+  ---
+  duration_ms: 771.2152
+  type: 'test'
+  ...
+# Subtest: Existing reversed persisted dates remain visible, save as draft, and can be corrected
+ok 131 - Existing reversed persisted dates remain visible, save as draft, and can be corrected
+  ---
+  duration_ms: 913.0007
+  type: 'test'
+  ...
+# Subtest: Sync and harvest date changes keep expanded CSA and reopened Demand dates current
+ok 132 - Sync and harvest date changes keep expanded CSA and reopened Demand dates current
+  ---
+  duration_ms: 2010.5183
+  type: 'test'
+  ...
+# Subtest: Harvest-window suggestions synchronize visible Demand and CSA date controls
+ok 133 - Harvest-window suggestions synchronize visible Demand and CSA date controls
+  ---
+  duration_ms: 869.8368
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency strip edits household fields, lines, package repair flow, and nutrition warnings
+ok 134 - Self Sufficiency strip edits household fields, lines, package repair flow, and nutrition warnings
+  ---
+  duration_ms: 1679.2955
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency nutrition coverage rerenders when nutrition-affecting line fields change
+ok 135 - Self Sufficiency nutrition coverage rerenders when nutrition-affecting line fields change
+  ---
+  duration_ms: 4459.65
+  type: 'test'
+  ...
+# Subtest: Plan Check scope selector filters combined, self, and sales demand
+ok 136 - Plan Check scope selector filters combined, self, and sales demand
+  ---
+  duration_ms: 888.2244
+  type: 'test'
+  ...
+# Subtest: dirty close auto-saves a draft that can be discarded
+ok 137 - dirty close auto-saves a draft that can be discarded
+  ---
+  duration_ms: 1789.1156
+  type: 'test'
+  ...
+# Subtest: year changes auto-save dirty work as a draft without blocking
+ok 138 - year changes auto-save dirty work as a draft without blocking
+  ---
+  duration_ms: 1217.4632
+  type: 'test'
+  ...
+# Subtest: crop timeline details popover rows navigate to demand rows and planting cells
+ok 139 - crop timeline details popover rows navigate to demand rows and planting cells
+  ---
+  duration_ms: 1096.8522
+  type: 'test'
+  ...
+# Subtest: crop timeline details popover includes grouped demand action rows and supports keyboard close behavior
+ok 140 - crop timeline details popover includes grouped demand action rows and supports keyboard close behavior
+  ---
+  duration_ms: 1278.3246
+  type: 'test'
+  ...
+# Subtest: public plan request event opens one modal and replaces the active session
+ok 141 - public plan request event opens one modal and replaces the active session
+  ---
+  duration_ms: 603.338
+  type: 'test'
+  ...
+# Subtest: Year Plan adds pinned stages, rejects duplicate edits and retains their accepted defaults
+ok 142 - Year Plan adds pinned stages, rejects duplicate edits and retains their accepted defaults
+  ---
+  duration_ms: 5361.047
+  type: 'test'
+  ...
+# Subtest: Year Plan reload refreshes stage-scaled plant defaults while preserving manual yield
+ok 143 - Year Plan reload refreshes stage-scaled plant defaults while preserving manual yield
+  ---
+  duration_ms: 2026.7086
+  type: 'test'
+  ...
+# Subtest: Year Plan rejects growth-stage queries that finish after newer defaults are saved
+ok 144 - Year Plan rejects growth-stage queries that finish after newer defaults are saved
+  ---
+  duration_ms: 2243.5471
+  type: 'test'
+  ...
+# Subtest: Year Plan ignores stale harvest suggestions after switching growth stage
+ok 145 - Year Plan ignores stale harvest suggestions after switching growth stage
+  ---
+  duration_ms: 1824.23
+  type: 'test'
+  ...
+# Subtest: year planner registers one garden target, views without claiming, and requests access on a real edit
+not ok 146 - year planner registers one garden target, views without claiming, and requests access on a real edit
+  ---
+  duration_ms: 1003.7818
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:10:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:12:13)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: frozen planner stays mounted but Save and Close cannot persist its old draft
+ok 147 - frozen planner stays mounted but Save and Close cannot persist its old draft
+  ---
+  duration_ms: 1358.8953
+  type: 'test'
+  ...
+# Subtest: forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+ok 148 - forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+  ---
+  duration_ms: 724.3464
+  type: 'test'
+  ...
+# Subtest: handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+ok 149 - handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+  ---
+  duration_ms: 1825.8059
+  type: 'test'
+  ...
+# Subtest: crop transfers stay within one dirty draft and select added or surviving crops
+    # Subtest: local
+    not ok 1 - local
+      ---
+      duration_ms: 188.5873
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:64:50'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:65:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+      ...
+    # Subtest: managed
+    not ok 2 - managed
+      ---
+      duration_ms: 140.014
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:64:50'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:65:55)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+      ...
+    1..2
+not ok 150 - crop transfers stay within one dirty draft and select added or surviving crops
+  ---
+  duration_ms: 329.6497
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:63:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+not ok 151 - crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+  ---
+  duration_ms: 111.5032
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:86:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:87:66)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+# Subtest: managed Save completes without a stale access notification and coalesces rapid submissions
+not ok 152 - managed Save completes without a stale access notification and coalesces rapid submissions
+  ---
+  duration_ms: 117.2797
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:117:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:119:50)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+# Subtest: invalid saves keep validation and draft behavior while failed navigation commits retain edits
+not ok 153 - invalid saves keep validation and draft behavior while failed navigation commits retain edits
+  ---
+  duration_ms: 88.2217
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:133:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:134:61)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+# Subtest: denied claims and frozen planners cannot save retained edits
+    # Subtest: denied
+    not ok 1 - denied
+      ---
+      duration_ms: 137.2314
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:148:49'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:149:56)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+      ...
+    # Subtest: frozen
+    not ok 2 - frozen
+      ---
+      duration_ms: 183.9445
+      type: 'test'
+      location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:148:49'
+      failureType: 'testCodeFailure'
+      error: 'exactRange is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        Object.recalculate (evalmachine.<anonymous>:2212:47)
+        refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+        renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+        Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+        Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+        integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+        TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:149:56)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+      ...
+    1..2
+not ok 154 - denied claims and frozen planners cannot save retained edits
+  ---
+  duration_ms: 321.8824
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:147:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: managed close and year switching preserve unfinished drafts without navigation prompts
+not ok 155 - managed close and year switching preserve unfinished drafts without navigation prompts
+  ---
+  duration_ms: 191.8024
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:160:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:161:34)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+# Subtest: direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+not ok 156 - direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+  ---
+  duration_ms: 171.7564
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner-holds.test.cjs:175:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    refreshDerived (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:5799:46)
+    renderAll (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:7131:17)
+    Object.open (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:8290:13)
+    Object.openModal (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\year-planner-harness.cjs:283:53)
+    integratedFixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:50:29)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner-holds.test.cjs:176:42)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+  ...
+# Subtest: PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+ok 157 - PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+  ---
+  duration_ms: 58.5767
+  type: 'test'
+  ...
+# Subtest: PlanningCore assigns CSA components the plan channel level
+ok 158 - PlanningCore assigns CSA components the plan channel level
+  ---
+  duration_ms: 35.2023
+  type: 'test'
+  ...
+# Subtest: PlanningCore coverage week summaries expose canonical week start dates
+ok 159 - PlanningCore coverage week summaries expose canonical week start dates
+  ---
+  duration_ms: 13.4351
+  type: 'test'
+  ...
+# Subtest: PlanningCore recommends the smallest whole plant count for reachable shortage
+ok 160 - PlanningCore recommends the smallest whole plant count for reachable shortage
+  ---
+  duration_ms: 59.0379
+  type: 'test'
+  ...
+# Subtest: PlanSchema normalizes weekStartDow to an integer from zero through six
+ok 161 - PlanSchema normalizes weekStartDow to an integer from zero through six
+  ---
+  duration_ms: 14.5642
+  type: 'test'
+  ...
+# Subtest: PlanSchema adds default demand channels only when the collection is absent
+ok 162 - PlanSchema adds default demand channels only when the collection is absent
+  ---
+  duration_ms: 4.2659
+  type: 'test'
+  ...
+# Subtest: Planting-method SQL starts directly with SQL text
+ok 163 - Planting-method SQL starts directly with SQL text
+  ---
+  duration_ms: 0.7671
+  type: 'test'
+  ...
+# Subtest: PlanSchema detects duplicate crop identities and validates invalid units
+ok 164 - PlanSchema detects duplicate crop identities and validates invalid units
+  ---
+  duration_ms: 38.4539
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects duplicate crop package units
+ok 165 - PlanSchema rejects duplicate crop package units
+  ---
+  duration_ms: 5.8314
+  type: 'test'
+  ...
+# Subtest: PlanSchema clears demand-like units that are not crop packages
+ok 166 - PlanSchema clears demand-like units that are not crop packages
+  ---
+  duration_ms: 8.9106
+  type: 'test'
+  ...
+# Subtest: PlanSchema strips legacy demand prices from persisted plans
+ok 167 - PlanSchema strips legacy demand prices from persisted plans
+  ---
+  duration_ms: 42.153
+  type: 'test'
+  ...
+# Subtest: PlanSchema exposes CSA validation independently from the full plan
+ok 168 - PlanSchema exposes CSA validation independently from the full plan
+  ---
+  duration_ms: 33.675
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects reversed demand and effective CSA date ranges
+ok 169 - PlanSchema rejects reversed demand and effective CSA date ranges
+  ---
+  duration_ms: 220.3919
+  type: 'test'
+  ...
+# Subtest: PlanMath preserves valid component demand in legacy plans with a reversed season range
+ok 170 - PlanMath preserves valid component demand in legacy plans with a reversed season range
+  ---
+  duration_ms: 10.6551
+  type: 'test'
+  ...
+# Subtest: PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+ok 171 - PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+  ---
+  duration_ms: 9.1104
+  type: 'test'
+  ...
+# Subtest: PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+ok 172 - PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+  ---
+  duration_ms: 56.0885
+  type: 'test'
+  ...
+# Subtest: PlanRepository migrates legacy root maps on the first diagram-level write
+ok 173 - PlanRepository migrates legacy root maps on the first diagram-level write
+  ---
+  duration_ms: 6.2782
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+ok 174 - DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+  ---
+  duration_ms: 9.9636
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+ok 175 - DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+  ---
+  duration_ms: 9.3526
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader reports ambiguous planned legacy variety matches
+ok 176 - DiagramPlanReader reports ambiguous planned legacy variety matches
+  ---
+  duration_ms: 6.7189
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+ok 177 - DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+  ---
+  duration_ms: 80.5759
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+not ok 178 - PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+  ---
+  duration_ms: 47.8419
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:663:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:683:42)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanRuntimeService derives actual harvest windows and returns calculation warnings
+not ok 179 - PlanRuntimeService derives actual harvest windows and returns calculation warnings
+  ---
+  duration_ms: 20.3162
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:695:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:714:44)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+not ok 180 - PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+  ---
+  duration_ms: 46.7593
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:723:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:740:44)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+not ok 181 - PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+  ---
+  duration_ms: 34.7544
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:749:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:768:28)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanRuntimeService keeps harvest windows independent from actual-only supply
+not ok 182 - PlanRuntimeService keeps harvest windows independent from actual-only supply
+  ---
+  duration_ms: 20.0063
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:774:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:787:79)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+not ok 183 - PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+  ---
+  duration_ms: 47.8214
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:810:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:826:44)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+ok 184 - PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+  ---
+  duration_ms: 7.0846
+  type: 'test'
+  ...
+# Subtest: PlanMath tracks planting source provenance through FIFO inventory
+ok 185 - PlanMath tracks planting source provenance through FIFO inventory
+  ---
+  duration_ms: 11.4384
+  type: 'test'
+  ...
+# Subtest: PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+not ok 186 - PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+  ---
+  duration_ms: 64.1791
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:893:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    Object.computeYearCoverage (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:1056:83)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:910:39)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+ok 187 - PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+  ---
+  duration_ms: 14.8471
+  type: 'test'
+  ...
+# Subtest: PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+ok 188 - PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+  ---
+  duration_ms: 72.2206
+  type: 'test'
+  ...
+# Subtest: PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+ok 189 - PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+  ---
+  duration_ms: 54.9477
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing CSA component prices as zero with a non-blocking warning
+ok 190 - PlanMath counts missing CSA component prices as zero with a non-blocking warning
+  ---
+  duration_ms: 62.1054
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+ok 191 - PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+  ---
+  duration_ms: 14.9025
+  type: 'test'
+  ...
+# Subtest: PlanMath requires explicit packages for built-in unit names
+ok 192 - PlanMath requires explicit packages for built-in unit names
+  ---
+  duration_ms: 10.168
+  type: 'test'
+  ...
+# Subtest: PlanMath resolves standard package weight bases to kg
+ok 193 - PlanMath resolves standard package weight bases to kg
+  ---
+  duration_ms: 7.6645
+  type: 'test'
+  ...
+# Subtest: PlanMath still blocks demand-like rows when package quantity conversion is invalid
+ok 194 - PlanMath still blocks demand-like rows when package quantity conversion is invalid
+  ---
+  duration_ms: 46.3129
+  type: 'test'
+  ...
+# Subtest: PlanMath prices demand from package unit matches only
+ok 195 - PlanMath prices demand from package unit matches only
+  ---
+  duration_ms: 24.6459
+  type: 'test'
+  ...
+# Subtest: PlanMath splits equal-priority shortages equally despite channel order
+ok 196 - PlanMath splits equal-priority shortages equally despite channel order
+  ---
+  duration_ms: 48.2343
+  type: 'test'
+  ...
+# Subtest: PlanMath keeps raw harvest stable and never pools inventory across crops
+ok 197 - PlanMath keeps raw harvest stable and never pools inventory across crops
+  ---
+  duration_ms: 44.886
+  type: 'test'
+  ...
+# Subtest: PlanMath builds filtered and aggregate chart models with additive flow summaries
+ok 198 - PlanMath builds filtered and aggregate chart models with additive flow summaries
+  ---
+  duration_ms: 4.785
+  type: 'test'
+  ...
+# Subtest: CropTimeline orders solid bars by value and keeps raw harvest in front
+ok 199 - CropTimeline orders solid bars by value and keeps raw harvest in front
+  ---
+  duration_ms: 16.9573
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+ok 200 - PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+  ---
+  duration_ms: 5.9434
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard aggregates shortage and surplus without netting crops
+ok 201 - YearPlanDashboard aggregates shortage and surplus without netting crops
+  ---
+  duration_ms: 7.178
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+ok 202 - YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+  ---
+  duration_ms: 8.0065
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+ok 203 - YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+  ---
+  duration_ms: 10.2882
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+ok 204 - YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+  ---
+  duration_ms: 43.2728
+  type: 'test'
+  ...
+# Subtest: crop dots attribute linked validation to exact rows and keep shared setup global
+ok 205 - crop dots attribute linked validation to exact rows and keep shared setup global
+  ---
+  duration_ms: 7.2186
+  type: 'test'
+  ...
+# Subtest: crop dot issues deduplicate validations but retain distinct repair destinations
+ok 206 - crop dot issues deduplicate validations but retain distinct repair destinations
+  ---
+  duration_ms: 7.8154
+  type: 'test'
+  ...
+# Subtest: crop dots collect active price and nutrition warnings by identity without persisting them
+ok 207 - crop dots collect active price and nutrition warnings by identity without persisting them
+  ---
+  duration_ms: 50.0829
+  type: 'test'
+  ...
+# Subtest: disabled demand sections contribute no linked validation or price warnings to crop dots
+ok 208 - disabled demand sections contribute no linked validation or price warnings to crop dots
+  ---
+  duration_ms: 15.7499
+  type: 'test'
+  ...
+# Subtest: crop stage and package warnings override no demand and disappear when repaired
+ok 209 - crop stage and package warnings override no demand and disappear when repaired
+  ---
+  duration_ms: 9.8849
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+ok 210 - YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+  ---
+  duration_ms: 36.4551
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+ok 211 - YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+  ---
+  duration_ms: 27.4231
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard expands checks only when blocking errors first appear
+ok 212 - YearPlanDashboard expands checks only when blocking errors first appear
+  ---
+  duration_ms: 4.9576
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+ok 213 - YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+  ---
+  duration_ms: 4.781
+  type: 'test'
+  ...
+# Subtest: PlanSchema infers method category for legacy dotted crop methods
+ok 214 - PlanSchema infers method category for legacy dotted crop methods
+  ---
+  duration_ms: 4.7469
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency demand expands separately from sales demand
+ok 215 - Self Sufficiency demand expands separately from sales demand
+  ---
+  duration_ms: 30.9757
+  type: 'test'
+  ...
+# Subtest: disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+ok 216 - disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+  ---
+  duration_ms: 48.2101
+  type: 'test'
+  ...
+# Subtest: Harvest allocation satisfies Self Sufficiency before CSA and sales
+ok 217 - Harvest allocation satisfies Self Sufficiency before CSA and sales
+  ---
+  duration_ms: 40.6075
+  type: 'test'
+  ...
+# Subtest: Required plants and Plan Check default to combined demand
+ok 218 - Required plants and Plan Check default to combined demand
+  ---
+  duration_ms: 18.3879
+  type: 'test'
+  ...
+# Subtest: NutritionPlanner calculates requested and fulfilled self-use nutrition
+ok 219 - NutritionPlanner calculates requested and fulfilled self-use nutrition
+  ---
+  duration_ms: 21.2204
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+ok 220 - YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+  ---
+  duration_ms: 7.2503
+  type: 'test'
+  ...
+# Subtest: growth stages allow the same variety while rejecting duplicate stage identities
+ok 221 - growth stages allow the same variety while rejecting duplicate stage identities
+  ---
+  duration_ms: 19.8742
+  type: 'test'
+  ...
+# Subtest: stage-specific diagram supply cannot cover another stage's demand
+not ok 222 - stage-specific diagram supply cannot cover another stage's demand
+  ---
+  duration_ms: 13.0811
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:1748:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:1755:44)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+not ok 223 - companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+  ---
+  duration_ms: 9.5816
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\year-planner.test.cjs:1764:1'
+  failureType: 'testCodeFailure'
+  error: 'exactRange is not defined'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ReferenceError'
+  stack: |-
+    Object.recalculate (evalmachine.<anonymous>:2212:47)
+    computeYearCoverage (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:1056:83)
+    Object.simulateCandidatePlanting (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js:1081:26)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\year-planner.test.cjs:1772:37)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: configured channel levels override household-first order and proportionally split lines across tied channels
+ok 224 - configured channel levels override household-first order and proportionally split lines across tied channels
+  ---
+  duration_ms: 32.6565
+  type: 'test'
+  ...
+# Subtest: version-three saves remove obsolete line priorities without mutating the live legacy draft
+ok 225 - version-three saves remove obsolete line priorities without mutating the live legacy draft
+  ---
+  duration_ms: 9.8319
+  type: 'test'
+  ...
+1..225
+# tests 244
+# suites 0
+# pass 178
+# fail 66
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 174692.3057

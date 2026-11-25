@@ -8,9 +8,9 @@
         const pageId = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '';
         const mark = node => graph.__trellisOverlayVisibility?.mark(node);
         const note = (parent, text) => { const element = document.createElement('div'); element.textContent = text; parent.appendChild(element); return element; };
-        function button(parent, label, action) {
+        function button(parent, label, action, variant = 'neutral') {
             const element = document.createElement('button'); element.type = 'button'; element.textContent = label;
-            root.Trellis?.ui?.applyButtonStyle?.(element, 'neutral');
+            root.Trellis?.ui?.applyButtonStyle?.(element, variant);
             element.addEventListener('click', event => { event.stopPropagation(); Promise.resolve(action(event)).catch(error => { if (panel) renderReview(error.message); else options.status(error.message); }); }); // CHANGE
             parent.appendChild(element); return element;
         }
@@ -49,17 +49,17 @@
                 if (group.authors.length) note(section, 'Changed by ' + group.authors.join(', '));
                 if (group.structural) { note(section, 'Refresh affects the entire project, including all pages.'); appendDetails(section, review?.details.find(item => item.key === '*')); } // NEW
                 for (const object of group.objects) {
-                    button(section, object.label + ' · ' + object.operation, () => navigate(object.key));
+                    button(section, object.label + ' · ' + object.operation, () => navigate(object.key), 'open'); // CHANGE: explicit action semantics.
                     const detail = review?.details.find(item => item.key === object.key);
                     appendDetails(section, detail); // CHANGE
                 }
                 panel.appendChild(section);
             }
             if (!visible.length) note(panel, 'No incoming differences.');
-            const apply = button(panel, selection ? 'Refresh related changes' : 'Refresh All', refresh);
+            const apply = button(panel, selection ? 'Refresh related changes' : 'Refresh All', refresh, 'open'); // CHANGE: explicit action semantics.
             apply.disabled = busy || !review || !visible.length;
-            if (continuation) { const next = button(panel, continuation.label || 'Open fresh editor', async () => { const action = continuation; if (!action.isCurrent()) throw new Error('The editor or author changed.'); await action.run(); close(true); }); next.disabled = busy || !review || !!visible.length || !continuation.isCurrent(); } // CHANGE
-            button(panel, 'Close', () => close()); // CHANGE
+            if (continuation) { const next = button(panel, continuation.label || 'Open fresh editor', async () => { const action = continuation; if (!action.isCurrent()) throw new Error('The editor or author changed.'); await action.run(); close(true); }, 'open'); next.disabled = busy || !review || !!visible.length || !continuation.isCurrent(); } // CHANGE // CHANGE: explicit action semantics.
+            button(panel, 'Close', () => close(), 'close'); // CHANGE // CHANGE: explicit action semantics.
         }
         async function show(anchor, ids = null, pin = false, next = null) { // CHANGE
             if (busy) return; // NEW: keep the submitted review stable until acknowledgement or rollback.
@@ -97,14 +97,14 @@
             }
             toolbar.hidden = !groups.length; // CHANGE
             const total = new Set(groups.flatMap(group => group.objects.map(object => object.key))).size;
-            const all = toolbar.firstElementChild || button(toolbar, '', event => show(event.currentTarget, null, true)); // CHANGE
+            const all = toolbar.firstElementChild || button(toolbar, '', event => show(event.currentTarget, null, true), 'open'); // CHANGE // CHANGE: explicit action semantics.
             const label = total + (total === 1 ? ' changed object' : ' changed objects') + (groups.some(group => group.structural) ? ' · structural changes' : ''); // CHANGE
             if (all.textContent !== label) all.textContent = label; all.setAttribute('aria-label', 'Review all incoming changes: ' + label); // CHANGE
             if (!layer) { layer = document.createElement('div'); layer.dataset.incomingBadges = ''; layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:21;'; graph.container.appendChild(layer); mark(layer); }
             const wanted = new Set(); // CHANGE
             function badgeFor(key, text, ids, left, top, label) { // NEW
                 wanted.add(key); let badge = badges.get(key);
-                if (!badge) { badge = button(layer, text, event => show(event.currentTarget, event.currentTarget.__incomingGroups, true)); badge.style.cssText += 'position:absolute;pointer-events:auto;border:1px solid #b56a00;background:var(--trellis-surface-inset,#fff4df);color:#8a5000;border-radius:7px;padding:3px 7px;font:12px Arial;'; bindBadge(badge, ids); badges.set(key, badge); } // CHANGE
+                if (!badge) { badge = button(layer, text, event => show(event.currentTarget, event.currentTarget.__incomingGroups, true), 'open'); badge.style.cssText += 'position:absolute;pointer-events:auto;border:1px solid #b56a00;background:var(--trellis-surface-inset,#fff4df);color:#8a5000;border-radius:7px;padding:3px 7px;font:12px Arial;'; bindBadge(badge, ids); badges.set(key, badge); } // CHANGE // CHANGE: explicit action semantics.
                 badge.__incomingGroups = ids; if (badge.textContent !== text) badge.textContent = text;
                 badge.setAttribute('aria-label', label);
                 if (badge.style.left !== left + 'px') badge.style.left = left + 'px'; if (badge.style.top !== top + 'px') badge.style.top = top + 'px';

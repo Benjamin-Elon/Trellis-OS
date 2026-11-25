@@ -2066,6 +2066,7 @@ Draw.loadPlugin(function (ui) {
             let node = state.overlayHost.querySelector('[data-bed-id="' + cellId(bed) + '"]');
             if (!node) {
                 node = document.createElement("button");
+                node.dataset.trellisButtonException = 'status'; // CHANGE: preserve the documented status control geometry.
                 node.type = "button";
                 node.setAttribute("data-bed-id", cellId(bed));
                 node.style.cssText = "position:absolute;pointer-events:auto;white-space:pre-line;text-align:left;border-radius:4px;padding:4px 6px;font:11px Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.16);cursor:pointer;";

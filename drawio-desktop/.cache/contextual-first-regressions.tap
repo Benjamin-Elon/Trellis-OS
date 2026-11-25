@@ -1,0 +1,80 @@
+TAP version 13
+# Subtest: garden dashboard toolbar exposes share only for eligible selected scopes
+ok 1 - garden dashboard toolbar exposes share only for eligible selected scopes
+  ---
+  duration_ms: 91.7319
+  type: 'test'
+  ...
+# Subtest: garden dashboard hides garden tools outside Garden workspace
+ok 2 - garden dashboard hides garden tools outside Garden workspace
+  ---
+  duration_ms: 4.9297
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: Duplicate tracks creation permission and cannot create an unusable read-only copy
+not ok 3 - Duplicate tracks creation permission and cannot create an unusable read-only copy
+  ---
+  duration_ms: 767.2577
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\task-recipe-methods.test.cjs:158:1'
+  failureType: 'testCodeFailure'
+  error: 'f.window.Event is not a constructor'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\task-recipe-methods.test.cjs:161:69)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: context actions retain disabled explanations and reject stale activation without empty groups
+ok 4 - context actions retain disabled explanations and reject stale activation without empty groups
+  ---
+  duration_ms: 539.9002
+  type: 'test'
+  ...
+# Subtest: project Duplicate waits for download and refresh restores availability
+ok 5 - project Duplicate waits for download and refresh restores availability
+  ---
+  duration_ms: 724.5758
+  type: 'test'
+  ...
+# Subtest: top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards
+not ok 6 - top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards
+  ---
+  duration_ms: 272.4293
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-ui-cleanup.test.cjs:517:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + [
+    +   'More editor edit options'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'More editor edit options'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-ui-cleanup.test.cjs:525:85)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 4
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6067.5305

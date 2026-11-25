@@ -64,13 +64,16 @@ Draw.loadPlugin(function (ui) {
             const legend = document.createElement('legend'); legend.textContent = label; group.appendChild(legend);
             const status = document.createElement('span'); status.textContent = 'Loading…'; group.appendChild(status);
             const input = document.createElement('input'); input.type = 'password'; input.autocomplete = 'new-password'; input.spellcheck = false; input.setAttribute('aria-label', label + ' API key'); input.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:8px 0;'; group.appendChild(input); inputs.push(input);
-            const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save / replace'; save.className = 'geBtn gePrimaryBtn'; save.addEventListener('click', () => change('save', provider, input)); group.appendChild(save);
-            const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.className = 'geBtn'; remove.addEventListener('click', () => { if (!busy && snapshot) ui.confirm('Remove the ' + label + ' key for this profile on this device?', () => change('remove', provider, input)); }); group.appendChild(remove);
+            const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save / replace'; window.Trellis?.ui?.applyButtonStyle?.(save, 'add'); // CHANGE: shared button contract.
+            save.addEventListener('click', () => change('save', provider, input)); group.appendChild(save);
+            const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; window.Trellis?.ui?.applyButtonStyle?.(remove, 'danger'); // CHANGE: shared button contract.
+            remove.addEventListener('click', () => { if (!busy && snapshot) ui.confirm('Remove the ' + label + ' key for this profile on this device?', () => change('remove', provider, input)); }); group.appendChild(remove);
             controls.push(input, save, remove); rows[provider] = { status, input, save };
             window.TrellisQuickstartCatalog?.bindControls({ 'keys-provider': legend, 'keys-value': input, 'keys-save': [save, remove], 'keys-status': status }); // NEW: semantic guide targets retain native behavior.
             input.addEventListener('input', enable); root.appendChild(group);
         }
-        const done = document.createElement('button'); done.type = 'button'; done.className = 'geBtn'; done.textContent = 'Close'; done.addEventListener('click', close); root.appendChild(done);
+        const done = document.createElement('button'); done.type = 'button'; window.Trellis?.ui?.applyButtonStyle?.(done, 'close'); // CHANGE: shared button contract.
+        done.textContent = 'Close'; done.addEventListener('click', close); root.appendChild(done);
         enable();
         ui.showDialog(root, 500, 455, true, true, () => { view.clear(); if (current === view) current = null; });
         try { render(await bridge.status()); }

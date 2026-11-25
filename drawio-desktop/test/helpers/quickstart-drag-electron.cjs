@@ -38,6 +38,39 @@ async function verifyContextualHelp(win, run, settle, mouse) {
     const after = await run('snapshot()'); assert.equal(after.xml, before.xml); assert.deepEqual(after.selection, before.selection);
     const output = path.resolve(__dirname, '../../.test-artifacts'); fs.mkdirSync(output, { recursive: true });
     fs.writeFileSync(path.join(output, 'contextual-quickstart-desktop.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
+    const clickGuide = async selector => { // NEW
+        const point = await run(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.scrollIntoView({block:'nearest'});const box=node.getBoundingClientRect(),x=Math.round(box.left+box.width/2),y=Math.round(box.top+box.height/2);return {x,y,hit:node.contains(document.elementFromPoint(x,y))}})()`); // NEW
+        assert.equal(point.hit, true, selector); mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
+    }; // NEW
+    const guideProgress = await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.sections)'); // NEW
+    await clickGuide('[data-quickstart-focus="button:Browse help"]'); // NEW
+    assert.equal(await run('contextBlurs'), 0); // NEW
+    assert.equal(await run("document.querySelector('[data-quickstart-category][open]').dataset.quickstartCategory"), 'Tools'); // NEW
+    assert.equal(await run("document.querySelector('[data-quickstart-topic=equipment]').getAttribute('aria-current')"), 'true'); // NEW
+    assert.equal(await run("document.querySelector('.trellis-quickstart-card [aria-live=polite]')===null"), true); // NEW
+    fs.writeFileSync(path.join(output, 'quickstart-browser-desktop.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    await clickGuide('[data-quickstart-category=Garden] summary'); // NEW
+    assert.equal(await run("document.querySelectorAll('[data-quickstart-category][open]').length"), 1); // NEW
+    await clickGuide('[data-quickstart-category=Tools] summary'); // NEW
+    await clickGuide('[data-quickstart-topic=equipment]'); // NEW
+    assert.equal(await run('contextBlurs'), 0); assert.equal(await run('contextDraft.value'), 'Native unsaved text'); // NEW
+    assert.equal(await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.sections)'), guideProgress); // NEW
+    assert.equal(await run("document.querySelector('.trellis-quickstart-card').textContent.includes('Step 2 of 3')"), true); // NEW
+    await clickGuide('[data-quickstart-focus="button:Browse help"]'); // NEW
+    await run("window.categoryKeys=[];const summary=document.querySelector('[data-quickstart-category=Garden] summary');for(const type of ['keydown','keyup','click'])summary.addEventListener(type,event=>categoryKeys.push({type,key:event.key,canceled:event.defaultPrevented}));summary.focus();void 0"); // NEW
+    await run('graph.__trellisQuickstart.refresh()'); await settle(); // NEW
+    assert.equal(await run("document.activeElement.matches('[data-quickstart-category=Garden] summary')"), true); // NEW
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await settle(); // NEW: include the native keypress that activates a summary on Enter.
+    assert.equal(await run("document.querySelector('[data-quickstart-category=Garden]').open"), true, JSON.stringify(await run('categoryKeys'))); // NEW
+    await clickGuide('[data-quickstart-category=Projects] summary'); // NEW
+    win.setSize(460, 480); await settle(); // NEW: a short viewport must scroll even when all topics fit on a taller screen.
+    const browserBox = await run("(()=>{const card=document.querySelector('.trellis-quickstart-card'),box=card.getBoundingClientRect(),list=card.querySelector('.trellis-quickstart-topics');return {x:box.x,right:box.right,bottom:box.bottom,width:innerWidth,height:innerHeight,overflow:card.scrollWidth>card.clientWidth+1,scrolls:list.scrollHeight>list.clientHeight}})()"); // NEW
+    assert.ok(browserBox.x >= 8 && browserBox.right <= browserBox.width - 8 && browserBox.bottom <= browserBox.height - 8 && !browserBox.overflow, JSON.stringify(browserBox)); // NEW
+    assert.equal(browserBox.scrolls, true); // NEW
+    await run("window.browserList=document.querySelector('.trellis-quickstart-topics');browserList.scrollTop=60;graph.__trellisQuickstart.refresh();void 0"); await settle(); // NEW
+    assert.equal(await run('browserList===document.querySelector(".trellis-quickstart-topics")&&browserList.scrollTop===60'), true); // NEW
+    fs.writeFileSync(path.join(output, 'quickstart-browser-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    await clickGuide('[data-quickstart-focus="button:Back to current step"]'); // NEW
     win.setSize(460, 760); await settle();
     const narrow = await run('snapshot()'); assert.ok(narrow.x >= 8 && narrow.right <= narrow.width - 8, JSON.stringify(narrow));
     fs.writeFileSync(path.join(output, 'contextual-quickstart-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
@@ -89,6 +122,36 @@ async function verifyContextualHelp(win, run, settle, mouse) {
     assert.equal((await run('snapshot()')).xml, before.xml); assert.deepEqual((await run('snapshot()')).selection, before.selection); // NEW
     assert.deepEqual(await run('errors'), []);
 }
+
+/** Reproduce contextual dismissal through the real Modules overlay and native canvas/keyboard input. */ // NEW
+async function verifyOwnerLifecycle(win, run, settle, mouse) { // NEW
+    await run('graph.__trellisQuickstart.close();graph.getCompositeParent=cell=>cell;void 0'); // NEW
+    await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8')); await settle(); // NEW
+    for (const dismissal of ['canvas toggle', 'Escape']) { // NEW
+        console.log('Contextual owner lifecycle: ' + dismissal); // NEW
+        mouse('mouseDown', 180, 450); mouse('mouseUp', 180, 450); await settle(); // NEW
+        assert.equal(await run("getComputedStyle(document.querySelector('.trellis-root-module-overlay')).display"), 'flex'); // NEW
+        assert.equal(await run("!!document.querySelector('.trellis-quickstart-card')"), false, 'reopening the overlay must not reopen help'); // NEW
+        const before = await run('({xml:mxUtils.getXml(new mxCodec().encode(graph.model)),selection:graph.getSelectionCells().map(cell=>cell.id)})'); // NEW
+        const help = await run(`(()=>{const overlay=document.querySelector('.trellis-root-module-overlay'),box=overlay.querySelector('[data-trellis-quickstart-help]').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`); // NEW
+        mouse('mouseDown', help.x, help.y); mouse('mouseUp', help.x, help.y); await settle(); // NEW
+        assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'module'); // NEW
+        await run(` // NEW
+            window.closedOwnerMeasurements=0; // NEW
+            const overlay=document.querySelector('.trellis-root-module-overlay'),measure=overlay.getBoundingClientRect.bind(overlay); // NEW
+            overlay.getBoundingClientRect=()=>{if(getComputedStyle(overlay).display==='none')closedOwnerMeasurements++;return measure()};void 0; // NEW
+        `); // NEW
+        if (dismissal === 'Escape') { // NEW
+            win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // NEW
+        } else { mouse('mouseDown', 80, 700); mouse('mouseUp', 80, 700); } // NEW
+        await settle(); // NEW
+        assert.equal(await run("getComputedStyle(document.querySelector('.trellis-root-module-overlay')).display"), 'none'); // NEW
+        assert.equal(await run("!!document.querySelector('.trellis-quickstart-card')"), false); assert.equal(await run('closedOwnerMeasurements'), 0); // NEW
+        assert.equal(await run('graph.__trellisQuickstart.getState().active'), false); // NEW
+        const after = await run('({xml:mxUtils.getXml(new mxCodec().encode(graph.model)),selection:graph.getSelectionCells().map(cell=>cell.id)})'); assert.deepEqual(after, before); // NEW
+    } // NEW
+    assert.deepEqual(await run('errors'), []); console.log('Native contextual owner lifecycle checks passed'); // NEW
+} // NEW
 
 /** Exercise real shared handles created after Quickstart, including occupied-bed move units. */ // NEW
 async function verifyWorkspaceHandleLayering(win, run, settle, mouse) { // NEW
@@ -182,6 +245,7 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
     async function press(key) { // NEW
         const point = await run(`(()=>{ // NEW
             window.pressedControl=document.querySelector(${control(key)}); // NEW
+            pressedControl.scrollIntoView({block:'nearest'}); // NEW: compact walkthrough rows can be below the fold after expanding details.
             const box=pressedControl.getBoundingClientRect(),x=Math.round(box.left+box.width/2),y=Math.round(box.top+box.height/2); // NEW
             return {x,y,hit:document.elementFromPoint(x,y)?.closest('button,select')===pressedControl}; // NEW
         })()`); // NEW
@@ -230,6 +294,7 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
     await run("ui.editor.fireEvent(new mxEventObject('fileLoaded'))"); await settleTimers(); // NEW
     await clickThroughRefresh('button:Start / Resume'); // NEW
     assert.equal(await run('graph.__trellisQuickstart.getState().active'), true); // NEW
+    await run("document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;void 0"); await settleTimers(); // NEW
     await selectThroughRefresh('Journey'); // CHANGE
     assert.equal(await run('graph.__trellisQuickstart.getState().preferences.journey'), 'invitee'); // NEW
     await input('Up'); // NEW
@@ -240,6 +305,7 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
     await collapseAndExpand(); // CHANGE
     await closeGuide(); // NEW
     await run('graph.__trellisQuickstart.show()'); await settleTimers(); // NEW
+    await run("document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;void 0"); await settleTimers(); // NEW
     await clickThroughRefresh('plan'); // NEW: resuming returns to the first unfinished stage.
     await run(` // NEW
         window.planDialog=document.createElement('section');planDialog.dataset.quickstartSurface='plan'; // NEW
@@ -348,6 +414,7 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
 
     const firstFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===document.querySelector('.trellis-quickstart-card [aria-live=polite]').textContent)?.file"); // CHANGE
     assert.ok(firstFile); // NEW
+    await run("document.querySelector('[data-quickstart-disclosure=more-options]').open=true;document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;void 0"); // NEW
     const first = await completed(0, 'read-aloud'); // NEW
     assert.ok(first.endsWith('/' + firstFile), first); // CHANGE
     assert.equal(await completed(1, 'button:Read again'), first); // NEW
@@ -378,7 +445,7 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
 } // NEW
 
 app.whenReady().then(async () => { // NEW
-    const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: process.argv.includes('--field-groups') || process.argv.includes('--contextual-help') } }); // CHANGE: hidden native form fixtures need a live frame clock at both viewport sizes.
+    const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: !process.argv.includes('--refresh-input') && !narrationMode } }); // CHANGE: hidden drag/context fixtures need a live frame clock; native dropdown and media checks retain their window-backed behavior.
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Quickstart renderer: ' + event.message); }); // NEW: expose failures in the real workspace plugins.
     const run = async expression => { // CHANGE: bounded contextual probes identify stalled native interactions.
         let timeout; // NEW
@@ -415,7 +482,9 @@ app.whenReady().then(async () => { // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         if (!process.argv.includes('--refresh-input')) await run('graph.__trellisQuickstart.show()'); // CHANGE: the input regression starts on the actual offer.
         await settle(); // CHANGE
-        if (process.argv.includes('--contextual-help')) { // NEW
+        if (process.argv.includes('--owner-lifecycle')) { // NEW
+            await verifyOwnerLifecycle(win, run, settle, mouse); // NEW
+        } else if (process.argv.includes('--contextual-help')) { // CHANGE
             await verifyContextualHelp(win, run, settle, mouse); console.log('Native contextual Quickstart checks passed');
         } else if (narrationMode) { // CHANGE
             try { await verifyNarration(run, mouse, mediaDecisions); } // NEW
@@ -528,6 +597,6 @@ app.whenReady().then(async () => { // NEW
         console.log('Native Quickstart drag checks passed'); // NEW
         } // NEW
     } finally { win.destroy(); } // NEW
-    if (process.argv.includes('--field-groups')) app.exit(0); // NEW: this isolated fixture owns no background services after its window is destroyed.
+    if (process.argv.includes('--field-groups') || process.argv.includes('--owner-lifecycle')) app.exit(0); // CHANGE: these isolated fixtures own no background services after their window is destroyed.
     else app.quit(); // CHANGE
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW

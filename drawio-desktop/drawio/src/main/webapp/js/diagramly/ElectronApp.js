@@ -436,9 +436,9 @@ mxStencilRegistry.allowEval = false;
                     const saving = snapshot.file; // CHANGE
                     await window.Trellis?.sharing?.commitOpenEditors?.(); // CHANGE
                     if (ui.getCurrentFile() !== saving) throw new Error('The open garden changed during Save.'); // CHANGE
-                    if (saving.isModified()) await new Promise((resolve, reject) => saving.save(false, resolve, error => reject(new Error(error?.message || 'Save failed.')))); // CHANGE
+                    if (saving.isModified()) await new Promise((resolve, reject) => saving.save(false, resolve, error => reject(new Error(error?.message || 'Save failed.')), undefined, undefined, resolve)); // CHANGE: canceled first-save dialogs return a modified snapshot and cancel logout quietly.
                     snapshot = { ...capture(), id: String(++sequence) }; // CHANGE
-                    reply.isModified = snapshot.modified; reply.snapshotId = snapshot.id; reply.garden = true; // CHANGE
+                    reply.isModified = snapshot.modified; reply.snapshotId = snapshot.id; reply.garden = !!saving.__trellisDisableDrafts; // CHANGE
                 } else if (payload.phase === 'seal' || payload.phase === 'discard') { // NEW
 					reply.snapshotValid = matches(payload.snapshotId); // NEW
 					if (reply.snapshotValid) { // CHANGE
@@ -976,6 +976,7 @@ mxStencilRegistry.allowEval = false;
 	
 	App.prototype.loadArgs = function(argsObj)
 	{
+		if (window.TrellisIdentityGate?.enabled()) { window.TrellisGardenHome.install(this); if (!window.TrellisIdentityGate.isReady(this)) return window.TrellisIdentityGate.openRequested(this, { path: argsObj.args?.[0], create: argsObj.create != null }, () => this.loadArgs(argsObj)); } // NEW: even blank/create/native startup waits for login and licensing.
 		var paths = argsObj.args;
 		if (paths?.[0] && paths[0].indexOf('-') !== 0 && /\.drawio$/i.test(paths[0]) && argsObj.create == null && window.TrellisGardenHome) { // CHANGE: existing gardens share the guarded loading lifecycle, including recent files.
 			return window.TrellisGardenHome.openRequested(this, { path: paths[0] }).catch(error => this.handleError(error)); // CHANGE
@@ -1496,6 +1497,7 @@ mxStencilRegistry.allowEval = false;
 	/** Prepare native Browse, recent-file and tray opening before choosing the projection path or its drafts. */ // NEW
 	var readVerifiedGraphFile = App.prototype.readGraphFile; // NEW
 	App.prototype.readGraphFile = function(fn, fnErr, path, noDraftCheck, opening) { // CHANGE
+		if (window.TrellisIdentityGate?.enabled() && !window.TrellisIdentityGate.isReady(this)) return window.TrellisIdentityGate.openRequested(this, { path }, () => this.readGraphFile(fn, fnErr, path, noDraftCheck, opening)); // NEW
 		if (opening?.prepared) return readVerifiedGraphFile.call(this, fn, fnErr, path, noDraftCheck); // CHANGE: shared opening has already verified this projection.
 		if (!/\.drawio$/i.test(path) || !window.trellisGardenLibrary?.prepareOpen) return readVerifiedGraphFile.apply(this, arguments); // NEW
 		var previousFile = this.getCurrentFile(), previousStatus = this.editor.status; this.editor.setStatus('Checking garden…'); // NEW

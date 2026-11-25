@@ -19,6 +19,7 @@ import { applyCommunityAccess } from './trellis-community-access.js'; // CHANGE
 import { applyBackupPolicy } from './trellis-backup-policy.js'; // CHANGE
 import { applyInventoryCommand, applyInventoryMaintenance } from './trellis-inventory-commands.js'; // CHANGE
 import { applyExchangeRecord } from './trellis-exchange-records.js'; // NEW
+import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState, memberProjectGroup } from './trellis-member-messages.js'; // NEW
 import { seedRequestApprovalId, seedRequestDeliveryId } from './trellis-seed-request.js'; // CHANGE
 import { applyExchangeSubmission, completeExchangeSubmission, validateExchangeSubmissionWire, withdrawExchangeSubmission } from './trellis-exchange-submissions.js'; // NEW
 import { validateWorkspaceIntent, validateOwnerBindings, applyWorkspaceEffects } from './trellis-owner-workspace.js'; // CHANGE
@@ -169,6 +170,7 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     if (saved.kind !== 'checkpoint' || saved.deviceId !== canvas.coordinatorDeviceId || value?.sequence !== incoming.checkpointSequence || value.epoch !== incoming.epoch || value.snapshotHash !== genesisHash || !hash(value.headHash) || !Number.isSafeInteger(saved.membershipVersion) || saved.membershipVersion < 0 || !Array.isArray(saved.members) || new Set(saved.members.map(member => member?.deviceId)).size !== saved.members.length) throw new Error('Invalid checkpoint position or membership.'); // NEW
     if (value.sequence === incoming.sequence && value.headHash !== incoming.hash) throw new Error('Invalid checkpoint head hash.'); // NEW
     if (['ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
+    validateMemberMessageState(value); // CHANGE
     if (value.exchangeArchiveRoot !== undefined && (value.exchangeProtocol !== 1 || !hash(value.exchangeArchiveRoot))) throw new Error('Invalid encrypted Exchange archive root.'); // NEW
     if (value.sequence === 0 && digest(value.xml) !== genesisHash) throw new Error('Invalid checkpoint initial content.'); // NEW
     const index = objects(value.xml), map = candidate => candidate && typeof candidate === 'object' && !Array.isArray(candidate); // NEW
@@ -253,7 +255,7 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
         const signedProposal = verify(decision.proposal, key), proposal = signedProposal.kind === 'reconciliation' ? reconciliationProposal(signedProposal, canvas) : signedProposal; // CHANGE
         if (proposal.kind === 'community-command' && !verifyRecord(proposal.command, key)) throw new Error('Invalid original garden association signature.'); // CHANGE
         if (proposal.changes) await hydrate(applyChanges(next.xml, proposal.changes)); // NEW
-        const base = proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE
+        const base = proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'member-message-record' ? applyMemberMessageRecord(next, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(next, canvas, 'project'), decision.acceptedAt) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE
         const changed = applyWorkspaceEffects(next, base, proposal, decision.workspaceEffects, canvas, decision.acceptedAt); // CHANGE: replay the coordinator-attested private effects in the same accepted decision.
         if (digest(changed.xml) !== decision.contentHash) throw new Error('Accepted content hash mismatch.'); // NEW
         next = { ...changed, sequence, headHash: digest(canonical(envelope)) }; // NEW
@@ -371,7 +373,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     } // NEW
     /** Reuse the exact original author signature when an unaccepted save is retried. */ // NEW
     async function prepareProposal(request) { // NEW
-        if (!['save', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
+        if (!['save', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'member-message-record', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
         const pending = await readJson(pendingFile(request.id), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
         if (pending) { // NEW
             const previous = verify(pending, keys.publicKey); // NEW
@@ -392,6 +394,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     /** Validate time-sensitive rules at the coordinator's accepted time, retaining signed author attribution. */ // NEW
     function applyDecision(previous, proposal, acceptedAt) { // NEW
         if (!Number.isFinite(acceptedAt)) throw new Error('Invalid coordinator acceptance time.'); // NEW
+        if (proposal.kind === 'member-message-record') return applyMemberMessageRecord(previous, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(previous, canvas, 'project'), acceptedAt); // NEW
         if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-maintenance') throw new Error('Use private owner-workspace maintenance.'); // CHANGE
         if (proposal.kind === 'inventory-maintenance') return applyInventoryMaintenance(previous, { ...proposal, at: acceptedAt }, canvas); // NEW
         if (proposal.kind === 'exchange-record') return applyExchangeRecord(previous, proposal, canvas); // NEW
@@ -643,6 +646,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const candidate = coordinatorCandidates(canvas, state.xml, canvas.backupConsents || []).find(candidate => candidate.deviceId === deviceId); // CHANGE
         if (!candidate) throw new Error('This device is not eligible to coordinate the project.'); // NEW
         if (Object.entries(requiredCoordinatorExtensions(state, canvas)).some(([name, version]) => !Object.hasOwn(SYNC_PROTOCOL.coordinatorExtensions, name) || SYNC_PROTOCOL.coordinatorExtensions[name] !== version)) throw new Error('This coordinator does not implement the project’s required domain extensions.'); // CHANGE
+        if (state.memberMessagingProtocol) await createMemberMessageArchive({ directory: path.join(canvas.folderPath, '.trellis', 'member-messages'), writeImmutable }).assertRoot(state.memberMessagesRoot); // NEW
         if (state.exchangeProtocol) { // NEW: a version claim cannot replace possession of the accepted private keys.
             if (typeof beforeCoordinatorReady !== 'function') throw new Error('Private Exchange coordinator key readiness is unavailable.'); // NEW
             await beforeCoordinatorReady({ exchangeProtocol: state.exchangeProtocol, seedRequestProtocol: state.seedRequestProtocol, exchangeSubmissions: structuredClone(state.exchangeSubmissions || {}), exchangeVault: structuredClone(state.exchangeVault), exchangeRecords: structuredClone(state.exchangeRecords || {}), exchangeArchiveRoot: state.exchangeArchiveRoot, exchangeKeyIds: [...new Set(Object.values(state.exchangeRecords || {}).map(head => head.vaultKeyId).filter(Boolean))] }); // CHANGE

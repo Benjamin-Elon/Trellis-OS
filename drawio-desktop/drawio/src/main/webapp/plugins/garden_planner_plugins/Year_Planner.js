@@ -25,6 +25,12 @@ Draw.loadPlugin(function (ui) {
     const TRELLIS_DIALOG_Z = 2000000000;
     const EMPTY_PLAN_SAVE_MESSAGE = "Add at least one crop to the year plan before publishing."; // CHANGE: empty plans persist as drafts but cannot become committed plans.
     const DISABLED_CHIP = "Disabled"; // CHANGE: disabled demand sections present one consistent header status.
+    const YEAR_PLAN_SECTION_TABS = [ // CHANGE: section navigation is separate from the selected crop's Basics/Packages tabs.
+        { id: "crop-plan", label: "Crop Plan" }, // CHANGE
+        { id: "self-sufficiency", label: "Self Sufficiency" }, // CHANGE
+        { id: "sales-planning", label: "Sales Planning" }, // CHANGE
+        { id: "plan-check", label: "Plan Check" } // CHANGE
+    ]; // CHANGE
     const STANDARD_WEIGHT_PACKAGE_UNITS = ["g", "kg", "ounce", "pound"]; // CHANGE: package setup cycles through common weight bases before custom labels.
     const PACKAGE_BASE_OPTIONS = STANDARD_WEIGHT_PACKAGE_UNITS.concat(["plant"]).map(value => ({ value, label: value })); // CHANGE
     const __YP_GLOBAL = window.__uslYearPlannerGlobal || (window.__uslYearPlannerGlobal = {});
@@ -297,6 +303,7 @@ Draw.loadPlugin(function (ui) {
             const source = record && typeof record === "object" ? record : {};
             const top = source.top && typeof source.top === "object" ? source.top : {};
             return {
+                activeSectionTab: YEAR_PLAN_SECTION_TABS.some(tab => tab.id === source.activeSectionTab) ? source.activeSectionTab : "crop-plan", // CHANGE: old or invalid local preferences start on crop setup.
                 top: {
                     cropPlanExpanded: top.cropPlanExpanded === false ? false : true,
                     selfSufficiencyExpanded: top.selfSufficiencyExpanded === true,
@@ -321,6 +328,7 @@ Draw.loadPlugin(function (ui) {
             const store = storage();
             if (!store || !state) return;
             const record = normalize({
+                activeSectionTab: state.activeSectionTab, // CHANGE: navigation preferences never enter saved plan JSON.
                 top: {
                     cropPlanExpanded: state.cropPlanExpanded,
                     selfSufficiencyExpanded: state.selfSufficiencyExpanded,
@@ -715,7 +723,25 @@ Draw.loadPlugin(function (ui) {
                 : null;
         }
 
+        /** Private annual plans follow owner-workspace authority; legacy diagram plans follow canvas policy. */ // CHANGE
+        function assertWritable(moduleCell) { // CHANGE
+            const workspace = Env.graph.__trellisOwnerWorkspace; // CHANGE
+            if (workspace) { // CHANGE
+                workspace.assertCurrent?.(); // CHANGE
+                if (workspace.snapshot?.canEdit !== true) throw new Error('This owner workspace is read only.'); // CHANGE
+                const users = Env.graph.__trellisUsers || window.Trellis?.users; // CHANGE
+                if (workspace.managed && users?.getManagementSummary) { // CHANGE: a captured snapshot cannot outlive accepted owner authority.
+                    const summary = users.getManagementSummary(), key = workspace.cellKey(moduleCell); // CHANGE
+                    if (!summary.complete || !summary.ownedGardens.some(garden => garden.key === key)) throw new Error('Owner-workspace authority changed. Reopen the current plan.'); // CHANGE
+                } // CHANGE
+            } else { // CHANGE
+                const users = Env.graph.__trellisUsers || window.Trellis?.users; // CHANGE
+                if (Env.graph.isEnabled && !Env.graph.isEnabled() || Env.graph.isCellLocked?.(moduleCell) || users?.canEditCell && !users.canEditCell(moduleCell)) throw new Error('You do not have permission to edit this year plan.'); // CHANGE
+            } // CHANGE
+        } // CHANGE
+
         function savePlanForYear(moduleCell, year, plan) {
+            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.publish', year, plan: PlanSchema.serializeForPersistence(plan) }); // CHANGE
             const plans = readJsonMap(moduleCell, Env.ATTRS.PLAN_YEARS_ATTR);
             plans[String(year)] = PlanSchema.serializeForPersistence(plan);
@@ -723,6 +749,7 @@ Draw.loadPlugin(function (ui) {
         }
 
         function deletePlanForYear(moduleCell, year) {
+            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.remove', year }); // CHANGE
             const plans = readJsonMap(moduleCell, Env.ATTRS.PLAN_YEARS_ATTR);
             delete plans[String(year)];
@@ -744,6 +771,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         function saveDraftForYear(moduleCell, year, plan) {
+            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.draft', year, plan: PlanSchema.serializeForPersistence(plan) }).then(snapshot => snapshot.drafts[String(year)]); // CHANGE
             const drafts = readJsonMap(moduleCell, Env.ATTRS.PLAN_DRAFTS_ATTR);
             const record = {
@@ -756,6 +784,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         function deleteDraftForYear(moduleCell, year) {
+            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.snapshot.drafts?.[String(year)] ? Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.discard', year }) : null; // CHANGE
             const drafts = readJsonMap(moduleCell, Env.ATTRS.PLAN_DRAFTS_ATTR);
             delete drafts[String(year)];
@@ -862,6 +891,7 @@ Draw.loadPlugin(function (ui) {
             }
             if (idMap.has(rekeyed.cropFilterId)) rekeyed.cropFilterId = idMap.get(rekeyed.cropFilterId);
             else delete rekeyed.cropFilterId;
+            for (const crop of rekeyed.crops || []) crop.calculationLocation = window.TrellisProjectLocation?.read(ui); // NEW
             delete rekeyed.templateBaseYear;
             return PlanSchema.normalizeForRuntime(rekeyed, targetYear);
         }
@@ -881,7 +911,7 @@ Draw.loadPlugin(function (ui) {
 
         return {
             loadPlanForYear,
-            savePlanForYear,
+            savePlanForYear, assertWritable, // CHANGE: the modal consumes the same authority as persistence.
             deletePlanForYear,
             loadDraftForYear, // CHANGE
             saveDraftForYear, // CHANGE
@@ -1264,11 +1294,12 @@ Draw.loadPlugin(function (ui) {
         function applyCollapsePreferences(state, preferences) {
             const prefs = preferences && typeof preferences === "object" ? preferences : {};
             const top = prefs.top && typeof prefs.top === "object" ? prefs.top : {};
+            state.activeSectionTab = YEAR_PLAN_SECTION_TABS.some(tab => tab.id === prefs.activeSectionTab) ? prefs.activeSectionTab : "crop-plan"; // CHANGE
             state.csaExpanded = top.csaExpanded === true;
-            state.selfSufficiencyExpanded = top.selfSufficiencyExpanded === true; // NEW: preserve the self-use strip state.
+            state.selfSufficiencyExpanded = true; // CHANGE: single-section tabs always expose their contents, including legacy collapsed plans.
             state.demandExpanded = top.demandExpanded === false ? false : true;
-            state.cropPlanExpanded = top.cropPlanExpanded === false ? false : true;
-            state.planCheckExpanded = top.planCheckExpanded === true;
+            state.cropPlanExpanded = true; // CHANGE
+            state.planCheckExpanded = true; // CHANGE
             state.collapsedDemandChannelIds = new Set(Array.isArray(prefs.collapsedDemandChannelIds) ? prefs.collapsedDemandChannelIds.map(String).filter(Boolean) : []);
             state.collapsedDemandLineIds = new Set(Array.isArray(prefs.collapsedDemandLineIds) ? prefs.collapsedDemandLineIds.map(String).filter(Boolean) : []);
             state.collapsedSelfSufficiencyLineIds = new Set(Array.isArray(prefs.collapsedSelfSufficiencyLineIds) ? prefs.collapsedSelfSufficiencyLineIds.map(String).filter(Boolean) : []);
@@ -1912,6 +1943,7 @@ Draw.loadPlugin(function (ui) {
     function appendCropTimelineActionRow(section, sourceRow, kind, row, hostEl, options, label) { // CHANGE
         const actionable = cropTimelineSourceIsActionable(sourceRow, kind, options);
         const item = document.createElement(actionable ? "button" : "div");
+        if (actionable) item.dataset.trellisButtonException = 'chart'; // CHANGE: timeline rows retain their compact chart geometry.
         item.className = `yp-crop-timeline-details-row${actionable ? " yp-crop-timeline-details-action" : ""}`;
         item.dataset.sourceKind = kind;
         if (actionable) item.type = "button";
@@ -2184,6 +2216,7 @@ Draw.loadPlugin(function (ui) {
             if (initialReturnContext && (plan.crops || []).some(crop => String(crop && crop.id || "") === String(initialReturnContext.cropId || ""))) { // CHANGE
                 state.selectedCropId = String(initialReturnContext.cropId || "");
                 state.activeTab = String(initialReturnContext.activeTab || "basics");
+                state.activeSectionTab = "crop-plan"; // CHANGE: returning from a planting source must reveal the restored crop timeline.
                 state.pendingTimelineWeekIndex = Number(initialReturnContext.weekIndex);
             } // CHANGE
             state.lastDraftSavedAt = parseStoredDate(initialWorkingYear.draftUpdatedAt); // CHANGE
@@ -2203,6 +2236,19 @@ Draw.loadPlugin(function (ui) {
             let refreshTimer = null;
             let pendingRefreshOptions = null;
             let editorRefs = {};
+            const plannerWorkspace = graph.__trellisOwnerWorkspace, plannerRoot = model.getRoot(), plannerFile = ui.getCurrentFile?.(), plannerActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
+            const accessDisabledControls = new Map(); let accessWasEditable = false, accessLost = false; // CHANGE
+            /** A different account/document must never receive the previous owner's mounted private draft. */ // CHANGE
+            function plannerIdentityIsCurrent() { // CHANGE
+                return model.getRoot() === plannerRoot && ui.getCurrentFile?.() === plannerFile && (graph.__trellisUsers?.getCurrentUser?.()?.id || '') === plannerActor; // CHANGE
+            } // CHANGE
+            function plannerContextIsCurrent() { // CHANGE
+                return plannerIdentityIsCurrent() && graph.__trellisOwnerWorkspace === plannerWorkspace && model.getCell(moduleCell.id) === moduleCell; // CHANGE
+            } // CHANGE
+            function plannerCanEdit() { // CHANGE
+                if (accessLost || session.holdLost || !plannerContextIsCurrent()) return false; // CHANGE
+                try { PlanRepository.assertWritable(moduleCell); return true; } catch (_) { return false; } // CHANGE
+            } // CHANGE
             session.holdLost = false; // NEW
             const plannerPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             const plannerHold = window.Trellis?.sharing?.registerEditor?.({ // NEW
@@ -2220,9 +2266,9 @@ Draw.loadPlugin(function (ui) {
             session.disposers.push(() => plannerHold?.dispose(!session.holdLost)); // NEW
             /** Only shared editors need an asynchronous claim; standalone planner behavior stays synchronous. */ // NEW
             function withPlannerHold(operation) { // NEW
-                if (session.holdLost || !SessionController.isActive(session)) return false; // NEW
+                if (!plannerCanEdit() || !SessionController.isActive(session)) { syncPlannerAccess(); return false; } // CHANGE
                 if (!plannerHold || !window.Trellis?.sharing?.getInfo?.()?.managed) { const result = operation(); return result?.then ? result.catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }) : result; } // CHANGE: asynchronous persistence failures retain the mounted draft. // NEW
-                return plannerHold.acquire().then(() => { if (!session.holdLost && SessionController.isActive(session)) return operation(); return false; }).catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }); // NEW
+                return plannerHold.acquire().then(() => { if (plannerCanEdit() && SessionController.isActive(session)) return operation(); return false; }).catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }); // NEW
             } // NEW
             let demandRefs = {};
             let csaRefs = {};
@@ -2264,17 +2310,19 @@ Draw.loadPlugin(function (ui) {
                 showFields(group, route, lineId) { // NEW
                     if (!SessionController.isActive(session)) return; // NEW
                     if (['year-crops', 'growing', 'harvest', 'crop-packages'].includes(group)) { // NEW
+                        activateSectionTab('crop-plan'); // CHANGE: guidance reveals the panel before looking up its fields.
                         state.cropPlanExpanded = true; // NEW
                         if (group !== 'year-crops') { state.activeTab = group === 'crop-packages' ? 'packages' : 'basics'; renderSelectedEditor(); } // NEW
                         renderCropPlan(true); // NEW
                     } else if (['demand-setup', 'demand-values'].includes(group)) { // NEW
                         if (route === 'sales') { // NEW
+                            activateSectionTab('sales-planning'); // CHANGE
                             state.demandExpanded = true; // NEW
                             const line = (plan.demands || []).find(item => String(item.id) === String(lineId)); // NEW
                             const channelId = line?.channelId || plan.demandChannels?.[0]?.id; // NEW
                             state.collapsedDemandChannelIds.delete(String(channelId || '')); state.collapsedDemandLineIds.delete(String(lineId || '')); renderDemandStrip(true); // NEW
-                        } else { state.selfSufficiencyExpanded = true; state.collapsedSelfSufficiencyLineIds.delete(String(lineId || '')); renderSelfSufficiencyStrip(true); } // NEW
-                    } else if (group === 'review') { state.planCheckExpanded = true; renderPlanCheck(); } // NEW
+                        } else { activateSectionTab('self-sufficiency'); state.selfSufficiencyExpanded = true; state.collapsedSelfSufficiencyLineIds.delete(String(lineId || '')); renderSelfSufficiencyStrip(true); } // CHANGE
+                    } else if (group === 'review') { activateSectionTab('plan-check'); renderPlanCheck(); } // CHANGE
                     saveCollapsePreferences(); // NEW
                 } // NEW
             }; // NEW
@@ -2284,6 +2332,11 @@ Draw.loadPlugin(function (ui) {
                 .yp-modal-card{--yp-primary:var(--trellis-blue,${YP_COLORS.primary});--yp-primary-bg:var(--trellis-blue-soft,${YP_COLORS.primaryBg});--yp-primary-soft:var(--trellis-blue-soft,${YP_COLORS.primarySoft});--yp-primary-dark:var(--trellis-blue,${YP_COLORS.primaryDark});--yp-success:var(--trellis-green,${YP_COLORS.success});--yp-success-bg:var(--trellis-green-soft,${YP_COLORS.successBg});--yp-danger:var(--trellis-red,${YP_COLORS.danger});--yp-danger-bg:var(--trellis-red-soft,${YP_COLORS.dangerBg});--yp-warning:var(--trellis-warning,${YP_COLORS.warning});--yp-warning-bg:var(--trellis-warning-soft,${YP_COLORS.warningBg});--yp-neutral-900:var(--trellis-surface-ink,${YP_COLORS.neutral900});--yp-neutral-700:var(--trellis-surface-muted,${YP_COLORS.neutral700});--yp-neutral-500:var(--trellis-surface-muted,${YP_COLORS.neutral500});--yp-neutral-300:var(--trellis-surface-border,${YP_COLORS.neutral300});--yp-neutral-100:var(--trellis-surface-inset,${YP_COLORS.neutral100})}
                 .yp-dashboard-grid{display:grid;grid-template-columns:minmax(340px,32%) minmax(0,1fr);gap:12px;align-items:start}
                 .yp-scroll-body > * + *{margin-top:10px}
+                .yp-section-tabs{position:sticky;top:-12px;z-index:3} /* CHANGE: shared dialog tabs wrap; only section navigation stays above the workspace. */
+                .yp-section-panel[hidden]{display:none} /* CHANGE: hidden mounted panels cannot receive keyboard focus. */
+                .yp-section-panel > * + *{margin-top:10px} /* CHANGE */
+                .yp-section-panel :where(input,select,textarea,button,[tabindex],.yp-strip-box,[data-plan-check-row-kind],[data-plan-check-crop-id]){scroll-margin-top:var(--yp-section-tabs-height,62px);scroll-margin-bottom:12px} /* CHANGE: revealed targets stay below every wrapped row of sticky tabs. */
+                .yp-strip-header.yp-strip-static{cursor:default} /* CHANGE */
                 .yp-strip-box{box-sizing:border-box;border:1px solid var(--yp-neutral-300);border-radius:8px;background:var(--trellis-surface-base,#fff);overflow:hidden}
                 .yp-strip-header{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px 9px 10px;border:0;background:var(--yp-neutral-100);cursor:pointer;text-align:left;font:12px Arial,sans-serif}
                 .yp-strip-title{flex:0 0 auto;font-weight:700;font-size:13px}
@@ -2499,6 +2552,7 @@ Draw.loadPlugin(function (ui) {
             titleEl.style.cssText = "font-weight:700;font-size:15px;white-space:nowrap;";
             const headerStatus = document.createElement("div");
             headerStatus.className = "yp-header-status";
+            const accessNotice = document.createElement('div'); accessNotice.setAttribute('role', 'status'); accessNotice.dataset.yearPlanAccess = ''; accessNotice.style.cssText = 'padding:6px 12px;font-size:12px;'; accessNotice.hidden = true; // CHANGE
             const headerActions = document.createElement("div");
             headerActions.className = "yp-row";
             const secondaryToolbar = document.createElement("div");
@@ -2562,11 +2616,36 @@ Draw.loadPlugin(function (ui) {
             dashboardGrid.appendChild(sidebar);
             dashboardGrid.appendChild(mainColumn);
             body.appendChild(summaryBox);
-            body.appendChild(cropPlanBox);
-            body.appendChild(selfSufficiencyBox);
-            body.appendChild(demandBox);
-            body.appendChild(csaBox);
-            body.appendChild(planCheckBox);
+            const sectionTabBar = document.createElement("div"); // CHANGE
+            sectionTabBar.className = "yp-section-tabs trellis-dialog-tabs"; // CHANGE: opt in only dialog navigation.
+            sectionTabBar.setAttribute("role", "tablist"); // CHANGE
+            sectionTabBar.setAttribute("aria-label", "Year plan sections"); // CHANGE
+            body.appendChild(sectionTabBar); // CHANGE
+            const sectionTabs = new Map(); // CHANGE
+            const sectionScrollPositions = new Map(); // CHANGE: scroll positions live only for this open planner, keyed by year and tab.
+            let visibleSectionKey = ""; // CHANGE
+            const sectionPrefix = Env.uid("yp-section"); // CHANGE
+            for (const section of YEAR_PLAN_SECTION_TABS) { // CHANGE
+                const tab = document.createElement("button"), panel = document.createElement("section");
+                tab.dataset.trellisButtonException = 'tab'; // CHANGE: preserve the documented tab control geometry. // CHANGE
+                tab.type = "button"; tab.textContent = section.label; tab.dataset.yearPlanTab = section.id; tab.className = "trellis-dialog-tab"; // CHANGE
+                tab.id = `${sectionPrefix}-tab-${section.id}`; panel.id = `${sectionPrefix}-panel-${section.id}`; // CHANGE
+                tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", panel.id); // CHANGE
+                panel.className = "yp-section-panel"; panel.dataset.yearPlanPanel = section.id; panel.hidden = true; // CHANGE
+                panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", tab.id); panel.tabIndex = 0; // CHANGE
+                const boxes = section.id === "sales-planning" ? [demandBox, csaBox] : [{ "crop-plan": cropPlanBox, "self-sufficiency": selfSufficiencyBox, "plan-check": planCheckBox }[section.id]]; // CHANGE
+                boxes.forEach(box => panel.appendChild(box)); // CHANGE
+                sectionTabs.set(section.id, { tab, panel }); sectionTabBar.appendChild(tab); body.appendChild(panel); // CHANGE
+                tab.addEventListener("click", () => activateSectionTab(section.id)); // CHANGE
+            } // CHANGE
+            sectionTabBar.addEventListener("keydown", event => { // CHANGE
+                const index = YEAR_PLAN_SECTION_TABS.findIndex(section => sectionTabs.get(section.id).tab === event.target); // CHANGE
+                if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return; // CHANGE
+                event.preventDefault(); // CHANGE
+                const count = YEAR_PLAN_SECTION_TABS.length; // CHANGE
+                const next = event.key === "Home" ? 0 : event.key === "End" ? count - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + count) % count; // CHANGE
+                activateSectionTab(YEAR_PLAN_SECTION_TABS[next].id, { focus: true }); // CHANGE
+            }); // CHANGE
 
             const planCheckGrid = document.createElement("div");
             planCheckGrid.className = "yp-plan-check-grid";
@@ -2644,6 +2723,16 @@ Draw.loadPlugin(function (ui) {
             card.appendChild(diagnosticsLayer); // CHANGE: popovers render above scrollable content without inheriting clipped overflow.
             wrap.appendChild(card);
             document.body.appendChild(wrap);
+            /** Keep native field reveals below the complete sticky bar as rows, fonts, or viewport size change. */ // NEW
+            function measureSectionTabs() { // NEW
+                const height = sectionTabBar.getBoundingClientRect().height; // NEW
+                if (height > 0) body.style.setProperty("--yp-section-tabs-height", `${Math.ceil(height) + 12}px`); // NEW
+            } // NEW
+            measureSectionTabs(); // NEW
+            if (window.ResizeObserver) { // NEW
+                const tabResizeObserver = new window.ResizeObserver(measureSectionTabs); tabResizeObserver.observe(sectionTabBar); // NEW
+                session.disposers.push(() => tabResizeObserver.disconnect()); // NEW: closing or replacing a planner releases its observer.
+            } else SessionController.addWindowListener(session, "resize", measureSectionTabs); // NEW
             card.dataset.trellisCollaborativeEditor = 'year-planner'; plannerHold?.checkpoint?.(); // CHANGE: capture the mounted editor's in-memory discard baseline without persisting a garden draft.
             session.ui.modalEl = wrap;
             SessionController.addWindowListener(session, "keydown", event => { if (event.key === "Escape") closeDiagnosticsPopovers(null); });
@@ -2652,6 +2741,34 @@ Draw.loadPlugin(function (ui) {
             const closeDiagnosticsOnScroll = () => closeDiagnosticsPopovers(null); // CHANGE
             body.addEventListener("scroll", closeDiagnosticsOnScroll); // CHANGE: close instead of letting detached popovers drift while content scrolls.
             session.disposers.push(() => body.removeEventListener("scroll", closeDiagnosticsOnScroll)); // CHANGE
+
+            /** Switch mounted workspaces without touching the plan, retaining scroll per year and moving focus out of hidden panels. */ // CHANGE
+            function activateSectionTab(tabId, options = {}) { // CHANGE
+                if (!SessionController.isActive(session)) return false; // CHANGE
+                const selected = sectionTabs.get(tabId); // CHANGE
+                if (!selected) return false; // CHANGE
+                const key = `${currentYear}:${tabId}`, changed = visibleSectionKey !== key; // CHANGE
+                const moveFocus = options.focus || Array.from(sectionTabs.values()).some(entry => entry !== selected && entry.panel.contains(document.activeElement)); // CHANGE
+                const previousScroll = body.scrollTop; // CHANGE
+                if (changed && visibleSectionKey) sectionScrollPositions.set(visibleSectionKey, previousScroll); // CHANGE
+                closeDiagnosticsPopovers(null); // CHANGE
+                card.querySelectorAll('.yp-crop-timeline').forEach(host => closeCropTimelinePopover(host)); // CHANGE
+                chartTooltip.style.display = "none"; // CHANGE
+                sectionTabs.forEach((entry, id) => { // CHANGE
+                    const active = id === tabId; // CHANGE
+                    entry.panel.hidden = !active; entry.tab.setAttribute("aria-selected", String(active)); entry.tab.tabIndex = active ? 0 : -1; // CHANGE
+                }); // CHANGE
+                state.activeSectionTab = tabId; visibleSectionKey = key; // CHANGE
+                if (changed && runtime && tabId === "plan-check") { // CHANGE: redraw the visible canvas without replacing mounted controls or navigation targets.
+                    const chartModel = PlanMath.buildPlanChartModel(runtime.weekly, String(plan.cropFilterId || ""), { scope: state.planCheckScope }); // CHANGE
+                    chartHitModel = drawPlanChart(canvas, chartModel, visibleChartSeriesIds); // CHANGE
+                } // CHANGE
+                if (changed) body.scrollTop = sectionScrollPositions.get(key) ?? Math.min(previousScroll, summaryBox.offsetHeight + 22); // CHANGE
+                if (moveFocus) selected.tab.focus({ preventScroll: true }); // CHANGE
+                measureSectionTabs(); // CHANGE: active text weight may change the number of wrapped rows before revealing a field.
+                if (options.persist !== false) saveCollapsePreferences(); // CHANGE
+                return true; // CHANGE
+            } // CHANGE
 
             function getWheelDeltaY(event) {
                 if (!event) return 0;
@@ -2929,6 +3046,7 @@ Draw.loadPlugin(function (ui) {
                     row.dataset.disabled = node.disabled ? "true" : "false";
                     row.style.paddingLeft = `${5 + Math.max(0, depth) * 18}px`;
                     const toggle = hasChildren ? document.createElement("button") : document.createElement("span");
+                    if (toggle.tagName === 'BUTTON') toggle.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry.
                     toggle.className = hasChildren ? "yp-picker-toggle" : "yp-picker-spacer";
                     if (hasChildren) {
                         toggle.type = "button";
@@ -3069,6 +3187,7 @@ Draw.loadPlugin(function (ui) {
              */
             function renderStripBox(box, config) {
                 const settings = config || {};
+                const collapsible = settings.collapsible !== false; // CHANGE: single-section tabs retain their summaries without a second reveal action.
                 let shell = box.__yearPlanStrip;
                 if (!shell) {
                     box.className = "yp-strip-box";
@@ -3105,6 +3224,8 @@ Draw.loadPlugin(function (ui) {
                     box.__yearPlanStrip = shell;
                 }
                 shell.onToggle = settings.onToggle || null;
+                shell.header.classList.toggle("yp-strip-static", !collapsible); // CHANGE
+                if (!collapsible) { shell.header.removeAttribute("role"); shell.header.tabIndex = -1; shell.header.removeAttribute("aria-controls"); shell.onToggle = null; } // CHANGE
                 shell.title.textContent = String(settings.title || "");
                 shell.controls.innerHTML = ""; // CHANGE
                 if (typeof settings.renderHeaderControls === "function") settings.renderHeaderControls(shell.controls); // CHANGE
@@ -3113,8 +3234,9 @@ Draw.loadPlugin(function (ui) {
                 if (Array.isArray(settings.summaryChips)) setChipRow(shell.summary, settings.summaryChips);
                 else shell.summary.textContent = String(settings.summaryText || "");
                 shell.toggle.textContent = settings.expanded ? "Collapse" : "Expand";
+                shell.toggle.hidden = !collapsible; // CHANGE
                 shell.header.setAttribute("aria-expanded", settings.expanded ? "true" : "false");
-                shell.header.title = (settings.expanded ? "Collapse " : "Expand ") + settings.title; // CHANGE
+                shell.header.title = collapsible ? (settings.expanded ? "Collapse " : "Expand ") + settings.title : settings.title; // CHANGE
                 shell.details.style.display = settings.expanded ? "block" : "none";
                 const shouldBuild = !!settings.rebuildDetails || (!shell.detailsBuilt && (settings.expanded || settings.mountWhenCollapsed));
                 if (shouldBuild && settings.renderDetails) {
@@ -3155,6 +3277,7 @@ Draw.loadPlugin(function (ui) {
             function createChip(label, value, tone, onClick, options) {
                 const action = onClick || (options && (options.targets || options.primaryTarget || options.highlightOnlyTarget) ? event => activateYearPlanTarget(options.primaryTarget || options.targets || options.highlightOnlyTarget, options.fallback, event && event.currentTarget) : null); // CHANGE
                 const chip = document.createElement(action ? "button" : "span"); // CHANGE
+                if (action) chip.dataset.trellisButtonException = 'status'; // CHANGE: diagnostic chips retain domain status colors and pill geometry.
                 if (action) chip.type = "button"; // CHANGE
                 chip.className = "yp-chip";
                 chip.dataset.tone = tone || "neutral";
@@ -3357,6 +3480,7 @@ Draw.loadPlugin(function (ui) {
                 section.className = "yp-diagnostics-section";
                 section.dataset.sectionId = String(sectionId || "");
                 const button = document.createElement("button");
+                button.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry.
                 button.type = "button";
                 button.className = "yp-diagnostics-section-toggle";
                 const panelId = Env.uid("yp-diagnostics-section");
@@ -3504,17 +3628,21 @@ Draw.loadPlugin(function (ui) {
 
             function focusAndHighlight(element, relatedElements) {
                 const related = (relatedElements || []).filter(Boolean);
+                const panel = element && element.closest && element.closest("[data-year-plan-panel]"); // CHANGE
+                if (panel) activateSectionTab(panel.dataset.yearPlanPanel); // CHANGE: focus cannot land in a hidden section, including fallback controls.
                 if (!element || element.disabled) {
                     highlightElements(related.length ? related : element, "yp-field-highlight"); // CHANGE
                     return false;
                 }
-                if (typeof element.focus === "function") element.focus();
+                if (typeof element.focus === "function") element.focus({ preventScroll: true }); // CHANGE: scrolling below the tab bar is handled after focus.
                 highlightElements([element].concat(related), "yp-field-highlight"); // CHANGE
                 if (typeof element.scrollIntoView === "function") element.scrollIntoView({ block: "center", inline: "nearest" });
                 return true;
             }
 
             function scrollToElement(element, block) {
+                const panel = element && element.closest && element.closest("[data-year-plan-panel]"); // CHANGE
+                if (panel) activateSectionTab(panel.dataset.yearPlanPanel); // CHANGE: direct metric/package links also reveal their destination.
                 if (element && typeof element.scrollIntoView === "function") element.scrollIntoView({ block: block || "start", inline: "nearest" });
             } // CHANGE: command buttons should move the modal viewport to the section they reveal.
 
@@ -3635,6 +3763,8 @@ Draw.loadPlugin(function (ui) {
 
             function revealYearPlanTarget(target) {
                 if (!target || typeof target !== "object") return;
+                const sectionId = { crop: "crop-plan", "crop-list": "crop-plan", csa: "sales-planning", demand: "sales-planning", "self-sufficiency": "self-sufficiency", "plan-check": "plan-check" }[target.area]; // CHANGE
+                if (sectionId) activateSectionTab(sectionId); // CHANGE: activate before rendering or focusing the target control.
                 if (target.area === "crop") {
                     const targetTab = target.tab || "basics";
                     const needsCropRender = String(state.selectedCropId || "") !== String(target.cropId || "") || state.activeTab !== targetTab;
@@ -3750,6 +3880,7 @@ Draw.loadPlugin(function (ui) {
                 if (!message) return;
                 const actionable = diagnosticItemIsActionable(item);
                 const row = document.createElement(actionable ? "button" : "div");
+                if (actionable) row.dataset.trellisButtonException = 'status'; // CHANGE: diagnostic rows retain their status presentation.
                 if (actionable) row.type = "button";
                 row.className = actionable ? "yp-diagnostics-item" : "yp-diagnostics-message";
                 row.textContent = message;
@@ -3801,6 +3932,7 @@ Draw.loadPlugin(function (ui) {
                 const wrapControl = document.createElement("span");
                 wrapControl.className = "yp-diagnostics-wrap";
                 const trigger = document.createElement("button");
+                trigger.dataset.trellisButtonException = 'help'; // CHANGE: preserve the documented help control geometry.
                 trigger.type = "button";
                 trigger.className = "yp-diagnostics-trigger";
                 trigger.textContent = "?";
@@ -4801,7 +4933,7 @@ Draw.loadPlugin(function (ui) {
 
             function hasActualHarvestForCrop(crop) {
                 const derived = runtime && runtime.derivedByCropId && runtime.derivedByCropId.get(String(crop && crop.id || ""));
-                return !!derived && Array.isArray(derived.actualHarvestWeeklyKg) && derived.actualHarvestWeeklyKg.some(value => Number(value) > 0);
+                return !!derived && PlanMath.hasYmd(derived.existingHarvestStart) && PlanMath.hasYmd(derived.existingHarvestEnd); // CHANGE: planting-date availability is independent of yield.
             }
 
             function hasSowingWindowEstimateForCrop(crop) {
@@ -4811,8 +4943,8 @@ Draw.loadPlugin(function (ui) {
             function harvestWindowSourceOptions() {
                 return [
                     { value: "manual", label: "Manual dates" },
-                    { value: "actual_harvest", label: "Actual harvest" },
-                    { value: "sowing_window_estimate", label: "Sowing window" }
+                    { value: "actual_harvest", label: "Existing planting dates" }, // CHANGE
+                    { value: "sowing_window_estimate", label: "Sowing window estimate" } // CHANGE
                 ];
             } // CHANGE: expose the mutually exclusive harvest-date sources as one editor control.
 
@@ -4821,6 +4953,7 @@ Draw.loadPlugin(function (ui) {
                 const source = String(crop.harvestWindowSource || "manual");
                 control.value = source;
                 for (const option of Array.from(control.options || [])) {
+                    option.title = option.value === "manual" ? "Enter harvest dates yourself." : option.value === "actual_harvest" ? (actualAvailable ? "Harvest dates from matching garden plantings for this year." : existingPlantingDateReason(crop)) : (estimateAvailable ? "Possible harvest dates across the feasible sowing season." : crop.__harvestWindowPending ? "Calculating the sowing window estimate…" : crop.estimatedHarvestUnavailableReason || "A sowing window estimate has not been calculated."); // NEW
                     option.disabled = (option.value === "actual_harvest" && !actualAvailable)
                         || (option.value === "sowing_window_estimate" && !estimateAvailable && source !== "sowing_window_estimate");
                 }
@@ -4828,6 +4961,24 @@ Draw.loadPlugin(function (ui) {
                     control.value = source === "sowing_window_estimate" && !crop.estimatedHarvestUnavailableReason ? "sowing_window_estimate" : "manual";
                 }
             } // CHANGE: pending sowing-window crops stay selected until a failed result falls back to manual.
+
+            /** The visible explanation is accessible even when native disabled options cannot be hovered. */ // NEW
+            function existingPlantingDateReason(crop) { // NEW
+                return Number(crop.actualPlants) > 0 ? "Matching plantings have missing, reversed, or out-of-year harvest dates." : "No matching plantings with usable harvest dates exist for this year."; // NEW
+            } // NEW
+
+            function harvestSourceExplanation(crop) { // NEW
+                const parts = [], count = Math.max(0, Math.trunc(Number(crop.actualPlants) || 0)), city = crop.calculationLocation?.city?.city_name; // NEW
+                if (count) parts.push(`Already in garden · ${count} plants`); // NEW
+                if (city) parts.push(`Calculation city: ${city}`); // NEW
+                if (crop.__harvestWindowPending) parts.push("Calculating sowing window estimate…"); // NEW
+                else if (hasSowingWindowEstimateForCrop(crop)) parts.push(`Sowing window estimate: ${crop.estimatedHarvestStart} to ${crop.estimatedHarvestEnd}.`); // NEW
+                else { const reason = crop.estimatedHarvestUnavailableReason || "An estimate has not been calculated."; parts.push(`Sowing window estimate unavailable: ${reason}`); if (crop.harvestWindowSource === "manual" && crop.preferredHarvestWindowSource === "sowing_window_estimate") parts.push("Manual dates selected because the estimate is unavailable."); } // NEW
+                if (crop.harvestWindowSource === "manual" && crop.preferredHarvestWindowSource === "actual_harvest") parts.push("Manual dates selected because existing planting dates are unavailable."); // NEW
+                if (!hasActualHarvestForCrop(crop)) parts.push(`Existing planting dates unavailable: ${existingPlantingDateReason(crop)}`); // NEW
+                else parts.push("Existing planting dates use scheduled harvest dates from garden plantings."); // NEW
+                return parts.join(" "); // NEW
+            } // NEW
 
             function selectedCrop() {
                 return (plan.crops || []).find(crop => String(crop.id) === String(state.selectedCropId)) || null;
@@ -5081,6 +5232,8 @@ Draw.loadPlugin(function (ui) {
             } // NEW: Plan Check can scope chart and totals without changing persisted demand.
 
             function replacePlan(nextPlan, nextYear, loadedExisting, loadedDraft, draftUpdatedAt) {
+                if (visibleSectionKey) sectionScrollPositions.set(visibleSectionKey, body.scrollTop); // CHANGE: capture before a shorter destination year's content can clamp the current scroll position.
+                visibleSectionKey = ""; // CHANGE: renderAll restores the destination without overwriting the captured source position.
                 closeDiagnosticsPopovers(null); // CHANGE
                 Object.keys(plan).forEach(key => delete plan[key]);
                 Object.assign(plan, PlanSchema.normalizeForRuntime(nextPlan, nextYear));
@@ -5222,7 +5375,8 @@ Draw.loadPlugin(function (ui) {
                 const description = `${label}: ${statusDescription}; ${issueCount}`; // CHANGE
                 const wrapControl = document.createElement("span"); // CHANGE
                 wrapControl.className = "yp-diagnostics-wrap"; // CHANGE
-                const trigger = document.createElement("button"); // CHANGE
+                const trigger = document.createElement("button");
+                trigger.dataset.trellisButtonException = 'status'; // CHANGE: preserve the documented status control geometry. // CHANGE
                 trigger.type = "button"; // CHANGE
                 trigger.className = "yp-crop-status-dot"; // CHANGE
                 trigger.dataset.status = indicatorState; // CHANGE
@@ -5397,9 +5551,8 @@ Draw.loadPlugin(function (ui) {
                 const estimateAvailable = hasSowingWindowEstimateForCrop(crop);
                 syncHarvestWindowSourceControl(editorRefs.harvestSource, crop, actualAvailable, estimateAvailable); // CHANGE: one selector replaces the old paired checkboxes.
                 if (editorRefs.estimateMessage) {
-                    editorRefs.estimateMessage.textContent = estimateAvailable
-                        ? `Sowing window ${crop.estimatedHarvestStart} to ${crop.estimatedHarvestEnd}`
-                        : (crop.estimatedHarvestUnavailableReason ? `Sowing window unavailable: ${crop.estimatedHarvestUnavailableReason}` : "Sowing window unavailable");
+                    editorRefs.estimateMessage.textContent = harvestSourceExplanation(crop); // CHANGE
+                    if (editorRefs.retryEstimate) editorRefs.retryEstimate.disabled = !!crop.__harvestWindowPending; // NEW
                 }
                 if (editorRefs.harvestStart && editorRefs.harvestEnd) editorRefs.harvestStart.disabled = editorRefs.harvestEnd.disabled = source !== "manual";
                 if (editorRefs.harvestStart && editorRefs.harvestStart.__syncPairedDateState) editorRefs.harvestStart.__syncPairedDateState();
@@ -5454,6 +5607,7 @@ Draw.loadPlugin(function (ui) {
                 chartLegend.innerHTML = "";
                 for (const series of PLAN_CHART_SERIES) {
                     const button = document.createElement("button");
+                    button.dataset.trellisButtonException = 'chart'; // CHANGE: preserve the documented chart control geometry.
                     button.type = "button";
                     button.className = "yp-chart-legend-item";
                     button.dataset.seriesId = series.id;
@@ -5547,11 +5701,10 @@ Draw.loadPlugin(function (ui) {
                 const firstWarningTarget = planWarnings.find(warning => warning && warning.target); // CHANGE
                 renderStripBox(planCheckBox, {
                     title: "Plan Check",
-                    expanded: state.planCheckExpanded,
+                    expanded: true, collapsible: false, // CHANGE: selecting the tab is the only outer reveal action.
                     summaryChips: planWarnings.length ? [
                         createWarningChipWithDetails("Warnings", String(planWarnings.length), "warning", null, { primaryTarget: firstWarningTarget && firstWarningTarget.target || { area: "plan-check", section: "diagnostics" }, diagnosticsLabel: "All warnings" })
                     ] : [], // CHANGE
-                    onToggle: () => { state.planCheckExpanded = !state.planCheckExpanded; saveCollapsePreferences(); renderPlanCheck(); },
                     mountWhenCollapsed: true,
                     renderDetails: details => { details.appendChild(planCheckGrid); details.appendChild(diagnosticsBox); }
                 });
@@ -5621,6 +5774,28 @@ Draw.loadPlugin(function (ui) {
                     : `<div style="color:var(--trellis-green,${YP_COLORS.success});font-weight:700;">Plan Check passed.</div>`;
             }
 
+            /** View controls never change the plan; keep the same allowlist for rendering and event guards. */ // CHANGE
+            function isPlannerViewControl(control) { // CHANGE
+                return [yearInput, cropFilterSel, cropSearchInput, planCheckScopeSel, close, exportButton, promptDiscard, promptCancel].includes(control) || control.matches('[data-year-plan-tab],button[aria-expanded]'); // CHANGE
+            } // CHANGE
+
+            /** Freeze mutation controls, retain the current draft, and leave inspection controls usable. */ // CHANGE
+            function syncPlannerAccess() { // CHANGE
+                if (!SessionController.isActive(session)) return; // CHANGE
+                if (!plannerIdentityIsCurrent()) { accessLost = true; SessionController.close(); return; } // CHANGE
+                const editable = plannerCanEdit(); // CHANGE
+                if (accessWasEditable && !editable) { accessLost = true; addCropOptionsLoadVersion++; growthStageCacheVersion++; session.expiredHarvestRequestVersion = harvestRequestVersion++; } // CHANGE
+                accessWasEditable ||= editable; // CHANGE
+                accessNotice.hidden = editable; // CHANGE
+                const notice = editable ? '' : 'Read only. ' + (accessLost ? 'Access changed; unsaved work is retained here. Export it before discarding or reopening.' : 'You may inspect and export this plan, but cannot change this owner workspace.'); if (accessNotice.textContent !== notice) accessNotice.textContent = notice; // CHANGE
+                if (editable && !accessDisabledControls.size) return; // CHANGE: ordinary rendering must not traverse and rewrite editable controls.
+                for (const control of card.querySelectorAll('button,input,select,textarea')) { // CHANGE
+                    if (isPlannerViewControl(control)) continue; // CHANGE
+                    if (!editable) { if (!accessDisabledControls.has(control)) accessDisabledControls.set(control, control.disabled); if (!control.disabled) control.disabled = true; } // CHANGE
+                    else if (accessDisabledControls.has(control)) { control.disabled = accessDisabledControls.get(control); accessDisabledControls.delete(control); } // CHANGE
+                } // CHANGE
+            } // CHANGE
+
             function renderFooter() {
                 const dirty = YearPlanDashboard.isDirty(state, plan);
                 const commitReady = isCommitReady(); // CHANGE
@@ -5646,6 +5821,7 @@ Draw.loadPlugin(function (ui) {
                 footerActions.style.display = state.closePromptOpen ? "none" : "flex";
                 headerActions.style.display = state.closePromptOpen ? "none" : "flex";
                 if (dashboard) renderSummary();
+                syncPlannerAccess(); // CHANGE
             }
 
             function captureDateRangeSnapshot() {
@@ -5988,7 +6164,7 @@ Draw.loadPlugin(function (ui) {
                 methodHost.appendChild(method); methodHost.appendChild(methodDiagnostic);
                 const harvestSource = mkSelect(harvestWindowSourceOptions(), crop.harvestWindowSource || "manual");
                 harvestSource.style.width = "100%";
-                harvestSource.title = "Choose whether harvest dates are edited manually, read from diagram harvest records, or derived from feasible sowing dates.";
+                harvestSource.title = "Choose harvest dates estimated from the feasible sowing season, read from existing garden plantings, or entered manually.";
                 setYearPlanField(harvestSource, "harvestWindowSource", { cropId: crop.id }); // CHANGE: one source selector replaces two mutually exclusive toggles.
                 const syncAvailability = document.createElement("input");
                 syncAvailability.type = "checkbox"; syncAvailability.checked = !!crop.syncharvest;
@@ -6004,9 +6180,12 @@ Draw.loadPlugin(function (ui) {
                 const estimateAvailable = hasSowingWindowEstimateForCrop(crop);
                 syncHarvestWindowSourceControl(harvestSource, crop, actualAvailable, estimateAvailable); // CHANGE: disable only unavailable source choices.
                 harvestStart.disabled = harvestEnd.disabled = crop.harvestWindowSource !== "manual";
-                estimateMessage.textContent = estimateAvailable
-                    ? `Sowing window ${crop.estimatedHarvestStart} to ${crop.estimatedHarvestEnd}`
-                    : (crop.estimatedHarvestUnavailableReason ? `Sowing window unavailable: ${crop.estimatedHarvestUnavailableReason}` : "Sowing window unavailable");
+                estimateMessage.textContent = harvestSourceExplanation(crop); // CHANGE
+                estimateMessage.setAttribute("role", "status"); // NEW
+                const retryEstimate = mkBtn("Retry estimate", "open", "Recalculate the sowing window using this crop's captured city and definitions."); // NEW
+                retryEstimate.dataset.yearPlanRetryEstimate = crop.id; retryEstimate.disabled = !!crop.__harvestWindowPending; // NEW
+                retryEstimate.addEventListener("click", () => emitHarvestWindowsNeeded(crop)); // NEW
+
                 addField(grid, "Plant", plant);
                 addField(grid, "Variety", varietyRow);
                 const growthStage = document.createElement("select"); // CHANGE
@@ -6021,7 +6200,7 @@ Draw.loadPlugin(function (ui) {
                 addField(grid, "Shelf life (days)", shelf); // CHANGE: shelf life now appears before harvest end.
                 addField(grid, "Harvest end", harvestEnd); // CHANGE: harvest end is swapped after shelf life.
                 addField(grid, "Harvest dates", harvestSource); // CHANGE: source selector follows the harvest date block.
-                grid.appendChild(estimateMessage);
+                grid.appendChild(estimateMessage); grid.appendChild(retryEstimate); // CHANGE
                 grid.appendChild(syncLabel);
                 content.appendChild(grid);
                 const totals = document.createElement("div");
@@ -6057,7 +6236,7 @@ Draw.loadPlugin(function (ui) {
                 timelineHead.appendChild(timelineTitle); timelineHead.appendChild(timelineLegend);
                 timelineSection.appendChild(timelineHead); timelineSection.appendChild(timeline);
                 content.appendChild(timelineSection);
-                editorRefs = { ...editorRefs, growthStage, variety, actual: actualTile.valueEl, required: requiredTile.valueEl, seeds: seedsTile.valueEl, harvestStart, harvestEnd, method, harvestSource, estimateMessage, yieldHint, resetYield, harvestTimeline: timeline }; // CHANGE: editor refs track the single harvest-source selector.
+                editorRefs = { ...editorRefs, growthStage, variety, actual: actualTile.valueEl, required: requiredTile.valueEl, seeds: seedsTile.valueEl, harvestStart, harvestEnd, method, harvestSource, estimateMessage, retryEstimate, yieldHint, resetYield, harvestTimeline: timeline }; // CHANGE: editor refs track the single harvest-source selector.
                 loadGrowthStageControl(crop, growthStage, growthStageNote); // CHANGE
                 growthStage.addEventListener("change", () => { // CHANGE
                     const key = PlanSchema.normalizeGrowthStageKey(growthStage.value); // CHANGE
@@ -6140,8 +6319,8 @@ Draw.loadPlugin(function (ui) {
                 });
                 bindPairedDateControls(harvestStart, harvestEnd, {
                     diagnostic: `Harvest start date cannot be after end date for "${crop.plant || crop.id}".`,
-                    setStart: value => { crop.harvestStart = value; },
-                    setEnd: value => { crop.harvestEnd = value; },
+                    setStart: value => { crop.harvestStart = value; if (crop.harvestWindowSource === "manual") crop.preferredHarvestWindowSource = "manual"; }, // CHANGE: editing fallback dates is an explicit manual choice.
+                    setEnd: value => { crop.harvestEnd = value; if (crop.harvestWindowSource === "manual") crop.preferredHarvestWindowSource = "manual"; }, // CHANGE
                     afterCommit: (beforeDateRanges, previousPair) => {
                         PlanRuntimeService.syncCropDatesIfEnabled(plan, crop, {
                             hs: previousPair.start,
@@ -6705,7 +6884,7 @@ Draw.loadPlugin(function (ui) {
                 const errors = PlanSchema.validateSelfSufficiency(plan);
                 renderStripBox(selfSufficiencyBox, {
                     title: "Self Sufficiency",
-                    expanded: state.selfSufficiencyExpanded,
+                    expanded: true, collapsible: false, // CHANGE
                     renderHeaderControls: host => host.appendChild(createEnabledToggle("Enabled", enabled, checked => { plan.selfSufficiency.enabled = checked; refreshDerived(null, { rebuildSelfSufficiency: true }); })), // CHANGE
                     summaryChips: !enabled ? [createDisabledChip()] : [ // CHANGE
                         createChip("Adults", String(Math.max(0, Math.trunc(Number(self.adults) || 0))), "neutral"),
@@ -6720,11 +6899,6 @@ Draw.loadPlugin(function (ui) {
                             : createWarningChipWithDetails("Nutrition", nutrition && nutrition.available ? "Partial" : "Unavailable", "warning", null, { primaryTarget: { area: "self-sufficiency", section: "nutrition" }, diagnosticsLabel: "All warnings" }) // CHANGE
                     ],
                     rebuildDetails: !!rebuildDetails,
-                    onToggle: () => {
-                        state.selfSufficiencyExpanded = !state.selfSufficiencyExpanded;
-                        saveCollapsePreferences();
-                        renderSelfSufficiencyStrip(state.selfSufficiencyExpanded);
-                    },
                     renderDetails: details => { renderSelfSufficiency(details); applyDisabledAreaState(details, !enabled); } // CHANGE
                 });
             } // NEW
@@ -6736,7 +6910,7 @@ Draw.loadPlugin(function (ui) {
                 const shortKg = (dashboard && dashboard.channelMetrics || []).reduce((sum, metric) => sum + metric.shortKg, 0);
                 const demandErrors = PlanSchema.validateDemand(plan); // CHANGE
                 renderStripBox(demandBox, {
-                    title: "Demand",
+                    title: "Sales Channels", // CHANGE: commercial channel demand lives beside CSA within Sales Planning.
                     expanded: state.demandExpanded,
                     summaryChips: [
                         createChip("Channels", String(channelCount), "neutral"),
@@ -6762,13 +6936,12 @@ Draw.loadPlugin(function (ui) {
                 const cropCount = Array.isArray(plan.crops) ? plan.crops.length : 0;
                 renderStripBox(cropPlanBox, {
                     title: "Crop Plan",
-                    expanded: state.cropPlanExpanded,
+                    expanded: true, collapsible: false, // CHANGE
                     summaryChips: [
                         createChip("Crops", String(cropCount), "neutral"),
                         createChip("Selected", crop ? cropLabel(crop) : "No crop selected", crop ? "primary" : "neutral")
                     ],
                     rebuildDetails: !!rebuildDetails,
-                    onToggle: () => { state.cropPlanExpanded = !state.cropPlanExpanded; saveCollapsePreferences(); renderCropPlan(false); },
                     renderDetails: details => { details.appendChild(addRow); details.appendChild(dashboardGrid); }
                 });
             }
@@ -6851,12 +7024,12 @@ Draw.loadPlugin(function (ui) {
                 title.textContent = cropLabel(crop);
                 const remove = mkBtn("Remove crop", "danger", "Remove this crop and its linked demand, self-use, and CSA rows from the year plan."); // CHANGE: explicit action tooltip.
                 head.appendChild(title); head.appendChild(remove);
-                const tabs = document.createElement("div");
-                tabs.style.cssText = "display:flex;gap:4px;padding:8px 10px 0;flex-wrap:wrap;";
+                const tabs = document.createElement("div"); // CHANGE
+                tabs.className = "trellis-dialog-tabs"; // CHANGE: nested crop tabs share the main dialog appearance.
                 const content = document.createElement("div");
                 content.style.padding = "12px";
                 for (const tab of [{ id: "basics", label: "Basics" }, { id: "packages", label: "Packages" }]) {
-                    const button = mkBtn(tab.label, "neutral");
+                    const button = mkBtn(tab.label, "neutral"); button.classList.add("trellis-dialog-tab"); button.setAttribute("aria-pressed", String(state.activeTab === tab.id)); // CHANGE: expose the existing crop editor selection.
                     button.setAttribute('data-trellis-quickstart', tab.id === 'basics' ? 'plan-basics' : 'plan-packages-tab'); // CHANGE
                     button.addEventListener("click", () => { state.activeTab = tab.id; renderSelectedEditor(); syncEditorDerived(); }); // CHANGE: internal navigation preserves the dirty draft and discard/recovery baselines.
                     tabs.appendChild(button);
@@ -6905,7 +7078,8 @@ Draw.loadPlugin(function (ui) {
             function renderCsaDetails(details) {
                 appendChannelLevel(details, "csa"); // NEW
                 const exchange = document.createElement('button'); exchange.textContent = 'Publish CSA in The Grand Exchange'; exchange.title = 'Publish the saved year plan as a CSA season.'; // NEW
-                exchange.addEventListener('click', () => window.TrellisInventories?.openExchange({ ui, garden: moduleCell, year: plan.year, publishCsa: true })); details.appendChild(exchange); // NEW
+                window.Trellis?.ui?.applyButtonStyle?.(exchange, 'open'); // CHANGE: opens the CSA publishing workflow.
+            exchange.addEventListener('click', () => window.TrellisInventories?.openExchange({ ui, garden: moduleCell, year: plan.year, publishCsa: true })); details.appendChild(exchange); // NEW
                 const controls = document.createElement("div");
                 controls.className = "yp-row";
                 const pricingControls = document.createElement("div");
@@ -7014,6 +7188,7 @@ Draw.loadPlugin(function (ui) {
                 renderSelectedEditor();
                 renderCropPlan(true);
                 refreshDerived(null, { rebuildSelfSufficiency: true, rebuildCsa: true, rebuildDemand: true });
+                activateSectionTab(state.activeSectionTab, { persist: false }); // CHANGE: loading a year restores only local navigation, never a plan edit.
                 emitHarvestWindowsNeeded(plan.crops || []); // CHANGE: loaded crops can receive sowing-window estimates, not only newly added crops.
                 loadAddCropOptions(false);
             }
@@ -7056,7 +7231,7 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
 
             function saveDraft(validationErrors) { // CHANGE
-                if (session.holdLost) return null; // NEW: forced-close disposers cannot publish a recovered draft.
+                if (!plannerCanEdit()) return null; // CHANGE: denied or stale sessions cannot persist recovered drafts.
                 const context = ui.editor.graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
                 const submitted = PlanSchema.clonePlain(plan), writeDraft = () => PlanRepository.saveDraftForYear(moduleCell, currentYear, submitted); // CHANGE // CHANGE
                 const record = graph.__trellisOwnerWorkspace ? writeDraft() : context?.apply ? context.apply({ cells: [moduleCell], manualSources: [moduleCell], includeAncestors: false, editor: plannerHold }, writeDraft) : writeDraft(); // CHANGE
@@ -7066,7 +7241,7 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
 
             function saveDraftIfDirty() {
-                if (session.holdLost) return false; // NEW
+                if (!plannerCanEdit()) return false; // CHANGE
                 if (!YearPlanDashboard.isDirty(state, plan)) return false;
                 const saved = saveDraft(commitValidationErrors()); saved?.catch?.(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } }); // CHANGE: background draft failures remain visible without an unhandled rejection.
                 return true;
@@ -7075,14 +7250,16 @@ Draw.loadPlugin(function (ui) {
             session.disposers.push(() => { if (SessionController.isActive(session)) saveDraftIfDirty(); }); // CHANGE: replaced dialogs also preserve dirty work as drafts.
 
             function focusSaveValidationFailure() {
-                const firstDiagnostics = card.querySelector(".yp-diagnostics-trigger");
+                activateSectionTab("plan-check"); // CHANGE: draft validation must not focus a control in a hidden workspace.
+                const firstDiagnostics = planCheckBox.querySelector(".yp-diagnostics-trigger, .yp-diagnostics-item, .yp-chip[data-clickable='true']"); // CHANGE: focus a visible diagnostic or its details button, rather than a hidden crop badge.
                 const planCheckHeader = card.querySelector('[data-year-plan-strip="plan-check"] .yp-strip-header');
                 if (firstDiagnostics) focusAndHighlight(firstDiagnostics);
-                else if (planCheckHeader) focusAndHighlight(planCheckHeader); // CHANGE: empty-plan save failures have only the Plan Check list.
+                else if (planCheckHeader) { planCheckHeader.tabIndex = -1; focusAndHighlight(planCheckHeader); } // CHANGE: empty-plan save failures have only the Plan Check list.
             }
 
             function saveCurrent(closeAfter, requireCommit = false) { const quickstartCapture = graph.__trellisQuickstart?.capture(); return plannerHold?.commit ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture }) : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture)); } // CHANGE: capture before asynchronous hold acquisition.
             function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) { // CHANGE
+                if (!plannerCanEdit()) { syncPlannerAccess(); return false; } // CHANGE
                 state.saveValidationErrors = validateSaveReadiness(); // CHANGE: save-only rule runs for Save/commit readiness and draft diagnostics.
                 refreshDerived(null, { notifyEdit: false }); // CHANGE: do not start another access check just before completing this edit.
                 const validationErrors = commitValidationErrors(); // CHANGE
@@ -7128,6 +7305,7 @@ Draw.loadPlugin(function (ui) {
 
             function requestClose() {
                 if (session.holdLost) { SessionController.close(); DbClient.release()?.catch(() => {}); return; } // CHANGE: closing a frozen editor must neither save nor reacquire its old hold.
+                if (!plannerCanEdit()) { if (plannerIdentityIsCurrent() && YearPlanDashboard.isDirty(state, plan)) { state.closePromptOpen = true; renderFooter(); } else SessionController.close(); return; } // CHANGE: read-only closure never autosaves or discards a dirty draft implicitly.
                 const finishClose = () => { SessionController.close(); DbClient.release()?.catch(() => {}); }; // CHANGE
                 const close = () => { refreshDerived(); if (graph.__trellisOwnerWorkspace && YearPlanDashboard.isDirty(state, plan)) return Promise.resolve(saveDraft(commitValidationErrors())).then(finishClose); saveDraftIfDirty(); finishClose(); }; // CHANGE: failed draft persistence never destroys the dialog.
                 return YearPlanDashboard.isDirty(state, plan) ? withPlannerHold(close) : close(); // NEW
@@ -7155,6 +7333,7 @@ Draw.loadPlugin(function (ui) {
             headerControls.appendChild(headerStatus);
             headerActions.appendChild(save); headerActions.appendChild(saveClose); headerActions.appendChild(close);
             header.appendChild(titleEl); header.appendChild(headerControls); header.appendChild(headerActions);
+            card.appendChild(accessNotice); // CHANGE
             secondaryToolbar.appendChild(document.createTextNode("Year")); secondaryToolbar.appendChild(yearInput); secondaryToolbar.appendChild(document.createTextNode("Template")); secondaryToolbar.appendChild(templateSel); secondaryToolbar.appendChild(templateNameInput); secondaryToolbar.appendChild(applyTemplate); secondaryToolbar.appendChild(saveTemplate); secondaryToolbar.appendChild(deleteTemplate);
             yearInput.setAttribute('data-trellis-quickstart', 'plan-year'); save.setAttribute('data-trellis-quickstart', 'plan-save'); // NEW
             fillTemplateDropdown();
@@ -7438,6 +7617,8 @@ Draw.loadPlugin(function (ui) {
                 const cropYield = Number.isFinite(overrideYield) ? overrideYield : baseYield;
                 const numericVarietyId = selectedOption.varietyId == null ? NaN : Number(selectedOption.varietyId);
                 const crop = {
+                    calculationLocation: window.TrellisProjectLocation?.read(ui), preferredHarvestWindowSource: "sowing_window_estimate", // NEW
+                    referenceGardenKey: graph.__trellisOwnerWorkspace?.cellKey(moduleCell) || "", // NEW
                     referenceManifestId: DbClient.referenceContext?.manifestId || '', // NEW: existing plan consumers retain their reference versions.
                     id: Env.uid("crop"), plantId, plant: selectedOption.plantName, method: String(item.default_planting_method || "").trim() || "direct_sow.field",
                     methodCategoryId: String(item.default_planting_method_category || PlanSchema.inferMethodCategoryFromMethodId(item.default_planting_method) || "direct_sow").trim(),
@@ -7447,6 +7628,7 @@ Draw.loadPlugin(function (ui) {
                     kgPerPlantMode: "auto", actualPlants: 0, germRate: 1,
                     packages: defaults && defaults.length ? PlanSchema.clonePlain(defaults) : [] // CHANGE: demand units are user-defined packages only.
                 };
+                if (window.TrellisSeedsCore && DbClient.referenceContext?.store) Object.assign(crop, window.TrellisSeedsCore.portable(crop, DbClient.referenceContext.store)); // NEW
                 crop.__harvestWindowSourceMissing = false; // CHANGE: new rows already default to the sowing-window source.
                 return crop;
             } // CHANGE
@@ -7773,7 +7955,8 @@ Draw.loadPlugin(function (ui) {
                     row.dataset.pickerNodeId = String(node.id || ""); // CHANGE
                     row.dataset.disabled = node.disabled ? "true" : "false"; // CHANGE
                     row.style.paddingLeft = `${5 + Math.max(0, depth) * 18}px`; // CHANGE
-                    const toggle = hasChildren ? document.createElement("button") : document.createElement("span"); // CHANGE
+                    const toggle = hasChildren ? document.createElement("button") : document.createElement("span");
+                    if (toggle.tagName === 'BUTTON') toggle.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry. // CHANGE
                     toggle.className = hasChildren ? "yp-picker-toggle" : "yp-picker-spacer"; // CHANGE
                     if (hasChildren) { // CHANGE
                         toggle.type = "button"; // CHANGE
@@ -7962,6 +8145,8 @@ Draw.loadPlugin(function (ui) {
                 const nextYear = Number(yearInput.value);
                 if (!Number.isFinite(nextYear) || nextYear < 1900 || nextYear > 3000) { yearInput.value = String(currentYear); return; }
                 if (nextYear === currentYear) return;
+                if (!plannerContextIsCurrent()) { yearInput.value = String(currentYear); syncPlannerAccess(); return; } // CHANGE: a frozen draft cannot read a replacement workspace.
+                if (!plannerCanEdit() && YearPlanDashboard.isDirty(state, plan)) { yearInput.value = String(currentYear); state.closePromptOpen = true; renderFooter(); return; } // CHANGE
                 if (YearPlanDashboard.isDirty(state, plan) && plannerHold && window.Trellis?.sharing?.getInfo?.()?.managed && await withPlannerHold(() => true) !== true) { yearInput.value = String(currentYear); return; } // CHANGE
                 if (session.holdLost || !SessionController.isActive(session)) return; // NEW
                 saveDraftIfDirty(); // CHANGE: year changes preserve unfinished work without blocking.
@@ -8058,6 +8243,7 @@ Draw.loadPlugin(function (ui) {
                 downloadJson(`${safeName}_${currentYear}_${suffix}.json`, PlanSchema.serializeForPersistence(plan)); // CHANGE
             });
             reset.addEventListener("click", () => {
+                if (!plannerCanEdit()) { syncPlannerAccess(); return; } // CHANGE
                 if (loadedDraftForCurrentYear) {
                     if (!confirm(`Discard the saved draft for ${currentYear}?`)) return;
                     PlanRepository.deleteDraftForYear(moduleCell, currentYear); // CHANGE
@@ -8080,12 +8266,13 @@ Draw.loadPlugin(function (ui) {
                 const requestedCrops = (Array.isArray(crops) ? crops : [crops]).filter(Boolean);
                 if (!requestedCrops.length) return;
                 const requestVersion = ++harvestRequestVersion; // CHANGE
-                requestedCrops.forEach(crop => { crop.__harvestRequestVersion = requestVersion; }); // CHANGE
+                requestedCrops.forEach(crop => { crop.__harvestRequestVersion = requestVersion; crop.__harvestWindowPending = true; crop.estimatedHarvestUnavailableReason = ""; }); // CHANGE
+                syncEditorDerived(); // NEW: show pending state before synchronous or asynchronous replies.
                 window.dispatchEvent(new CustomEvent("usl:harvestWindowsNeeded", { detail: {
                     moduleCellId: moduleCell.getId ? moduleCell.getId() : moduleCell.id,
                     year: currentYear,
                     crops: requestedCrops.map(crop => ({
-                        cropId: crop.id,
+                        cropId: crop.id, cropRef: crop.cropRef, varietyRef: crop.varietyRef, calculationLocation: crop.calculationLocation, referenceManifestId: crop.referenceManifestId, referenceGardenKey: crop.referenceGardenKey, // CHANGE
                         requestVersion, growthStageKey: crop.growthStageKey || "mature", // CHANGE
                         plantId: crop.plantId,
                         varietyId: crop.varietyId ?? null,
@@ -8108,19 +8295,20 @@ Draw.loadPlugin(function (ui) {
                     if (!crop) continue;
                     if (session.expiredHarvestRequestVersion != null && (result.requestVersion == null || result.requestVersion <= session.expiredHarvestRequestVersion)) continue; // CHANGE: late replies cannot enter a resumed plan.
                     if (result.requestVersion != null && result.requestVersion !== crop.__harvestRequestVersion || result.growthStageKey != null && PlanSchema.normalizeGrowthStageKey(result.growthStageKey) !== crop.growthStageKey) continue; // CHANGE
+                    crop.__harvestWindowPending = false; // NEW
                     if (PlanMath.hasYmd(result.harvestStart) && PlanMath.hasYmd(result.harvestEnd) && result.harvestStart <= result.harvestEnd) {
                         crop.estimatedHarvestStart = result.harvestStart;
                         crop.estimatedHarvestEnd = result.harvestEnd;
                         crop.estimatedHarvestUnavailableReason = "";
                         const manualBlankWindow = crop.harvestWindowSource === "manual" && !PlanMath.hasYmd(crop.harvestStart) && !PlanMath.hasYmd(crop.harvestEnd);
-                        if (!hasActualHarvestForCrop(crop) && (crop.__harvestWindowSourceMissing || !crop.harvestWindowSource || manualBlankWindow)) {
+                        if (!crop.preferredHarvestWindowSource && !hasActualHarvestForCrop(crop) && (crop.__harvestWindowSourceMissing || !crop.harvestWindowSource || manualBlankWindow)) {
                             PlanSchema.setCropHarvestWindowSource(crop, "sowing_window_estimate"); // CHANGE: default estimates only when this crop has no actual harvest records.
                         }
                     } else {
                         crop.estimatedHarvestStart = "";
                         crop.estimatedHarvestEnd = "";
                         crop.estimatedHarvestUnavailableReason = String(result.reason || "No feasible sowing window");
-                        if (crop.harvestWindowSource === "sowing_window_estimate") PlanSchema.setCropHarvestWindowSource(crop, "manual");
+                        if (crop.harvestWindowSource === "sowing_window_estimate") PlanSchema.setCropHarvestWindowSource(crop, "manual", true); // CHANGE: retain the preferred source for retry recovery.
                     }
                     if (!(Number(crop.shelfLifeDays) > 0) && Number(result.shelfLifeDays) > 0) crop.shelfLifeDays = Math.trunc(Number(result.shelfLifeDays));
                 }
@@ -8163,6 +8351,17 @@ Draw.loadPlugin(function (ui) {
                 growthStageCache.delete(String(event.detail && event.detail.plantId || "")); growthStageCacheVersion += 1; loadAddCropOptions(false); // CHANGE
             }); // CHANGE
             SessionController.addWindowListener(session, "trellis:database-restored", () => { growthStageCache.clear(); varietyCache.clear(); loadAddCropOptions(true); }); // CHANGE
+            if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, "change", () => { if (!session.holdLost && SessionController.isActive(session)) debounceRefresh(); }); // NEW: mxGraph's model change event refreshes planting additions, edits and deletions.
+            const accessObserver = new window.MutationObserver(() => { if (accessDisabledControls.size || accessLost || session.holdLost || !plannerContextIsCurrent() || plannerWorkspace?.snapshot?.canEdit === false || !plannerWorkspace && graph.isEnabled && !graph.isEnabled()) syncPlannerAccess(); }); // CHANGE
+            accessObserver.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] }); // CHANGE
+            session.disposers.push(() => accessObserver.disconnect()); // CHANGE
+            SessionController.addWindowListener(session, 'trellisUsersSessionChanged', syncPlannerAccess); // CHANGE
+            SessionController.addWindowListener(session, 'trellisUsersStoreChanged', syncPlannerAccess); // CHANGE: accepted policy can change before the canvas projection.
+            if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, 'change', syncPlannerAccess); // CHANGE
+            const guardPlannerMutation = event => { // CHANGE
+                const target = event.target.closest?.('button,input,select,textarea'); // CHANGE
+                if (!plannerCanEdit() && target && !isPlannerViewControl(target)) { event.preventDefault(); event.stopImmediatePropagation(); syncPlannerAccess(); } // CHANGE
+            }; ['click', 'input', 'change', 'beforeinput'].forEach(type => card.addEventListener(type, guardPlannerMutation, true)); // CHANGE
             renderChartLegend();
             renderAll();
             YearPlanDashboard.markBaseline(state, plan, null);
@@ -8189,7 +8388,7 @@ Draw.loadPlugin(function (ui) {
             CropTimeline: { buildCropTimelineModel }, // CHANGE: expose the render model for focused timeline tests.
             YearPlanCollapsePreferences,
             YearPlanDashboard,
-            YearPlanModalController,
+            YearPlanModalController, openPlanModal, // CHANGE: exercise the public hydration path in tests.
             SessionController
         };
     }
@@ -8202,7 +8401,9 @@ Draw.loadPlugin(function (ui) {
             const activeMode = window.Trellis.interactionModes.getActive && window.Trellis.interactionModes.getActive();
             if (activeMode && activeMode.mode === "allocate") window.Trellis.interactionModes.closeActive("year-planner-opened");
         }
+        const openingRoot = model.getRoot(), openingFile = ui.getCurrentFile?.(), openingActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
         if (window.TrellisOwnerWorkspace) await window.TrellisOwnerWorkspace.open(ui, moduleCell); // CHANGE: hydrate owner-only data before synchronous planner readers run.
+        if (model.getRoot() !== openingRoot || ui.getCurrentFile?.() !== openingFile || (graph.__trellisUsers?.getCurrentUser?.()?.id || '') !== openingActor || model.getCell(moduleCell.id) !== moduleCell) throw new Error('The garden or account changed while opening the year plan.'); // CHANGE
         return YearPlanModalController.open(moduleCell, year, options); // CHANGE
     }
 

@@ -1,3 +1,4 @@
+import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Managed-library orchestration against the real file service and isolated REST transport.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,11 +36,11 @@ async function fixture(t, options = {}) { // CHANGE
         } });
         services.set(identityId, service); return service;
     }
-    const identities = createIdentityService({ root: path.join(root, 'identities'), transportFactory: makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text });
+    const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(root, 'identities'), transportFactory: makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // CHANGE: identities require a catalog home city.
     const legacyService = () => makeTransport('legacy', path.join(root, 'legacy'));
     const library = createGardenLibraryService({ identities, legacyService, ...options }); // CHANGE
     t.after(async () => { for (const service of services.values()) await service.stop(); await fs.rm(root, { recursive: true, force: true }); });
-    await identities.create({ username: 'Alice', password: 'library-password' });
+    await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'library-password' }); // CHANGE: identities require a catalog home city.
     return { root, identities, library, logs, services, legacyService, makeTransport }; // CHANGE
 }
 
@@ -105,7 +106,7 @@ for (const version of [undefined, 1, 2]) test('old library protocol ' + version 
     const created = []; for (const name of ['New private', 'New shared', 'New community']) { const project = await f.library.create({ name }); assert.equal(project.entry.protocolVersion, 5); created.push(project.entry.diagramId); } // CHANGE
     assert.deepEqual((await f.library.list()).gardens.map(garden => garden.diagramId).sort(), created.sort()); // CHANGE
     await (await f.identities.transport(identityId)).stop(); f.services.delete(identityId); // CHANGE: recreate identity, transport and library services against the same on-disk profile.
-    const restartedIdentities = createIdentityService({ root: path.join(f.root, 'identities'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // CHANGE
+    const restartedIdentities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'identities'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // CHANGE
     await restartedIdentities.unlock({ identityId, password: 'library-password' }); // CHANGE
     const restartedLibrary = createGardenLibraryService({ identities: restartedIdentities, legacyService: f.legacyService }); // CHANGE
     const restarted = (await restartedLibrary.list()).gardens; assert.deepEqual(restarted.map(garden => garden.diagramId).sort(), created); assert.ok(restarted.every(garden => garden.available)); // CHANGE
@@ -141,6 +142,16 @@ test('a current catalog descriptor cannot expose an old local registration', asy
 
 /** Seed definitions through the format adapter, then save through the production signed coordinator. */ // CHANGE
 async function saveProject(f, created, xml) { // NEW
+    const parsed = inspectDiagram(xml); // CHANGE: fabricated gardens still use native reference definitions and the single project city.
+    for (const cell of parsed.cells.filter(cell => cell.node.getAttribute('garden_module') === '1')) if (!cell.node.hasAttribute(references.ATTR)) cell.node.setAttribute(references.ATTR, JSON.stringify(references.newStore({}))); // CHANGE
+    const cityId = parsed.cells.find(cell => cell.node.getAttribute('city_id'))?.node.getAttribute('city_id'), city = cityId ? (await f.library.cities()).cities.find(city => city.cityId === cityId) : null; // CHANGE
+    if (city && !parsed.cells.some(cell => cell.node.hasAttribute('trellis_project_location_json'))) { // CHANGE
+        const row = { city_id: city.cityId, city_name: city.name, region_name: city.region, country_name: city.country, latitude: city.latitude, longitude: city.longitude }; // CHANGE
+        const store = references.capture({ schema: { Cities: { columns: Object.keys(row).map(name => ({ name, type: 'TEXT', pk: name === 'city_id' ? 1 : 0 })), pk: ['city_id'], foreignKeys: [] } }, tables: { Cities: [row] } }); // CHANGE
+        parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_project_location_json', JSON.stringify(globalThis.TrellisProjectLocation.record(globalThis.TrellisProjectLocation.capture(cityId, store)))); // CHANGE
+    } // CHANGE
+    xml = parsed.document.serialize(); // CHANGE
+
     if (created.entry.protocolVersion === 5 && xml.includes('trellis_references_json')) xml = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).compact(xml); // NEW: new-format fixtures publish dependencies before proposing their pointers.
     const service = await f.identities.transport(f.identities.session().identityId); // NEW
     service.setContext('fixture-save', { diagramPath: created.path, diagramId: created.entry.diagramId, userId: created.entry.workerId }); // NEW
@@ -252,13 +263,13 @@ test('suffix metadata is signed, identity-isolated, and survives Trash and resto
     await f.library.trash({ diagramId: created.entry.diagramId, confirm: true }); const trash = (await f.library.listTrash()).gardens[0]; // NEW
     await f.library.restore({ diagramId: created.entry.diagramId, trashId: trash.trashId }); const restored = (await f.library.list()).gardens[0]; // NEW
     assert.equal(restored.path, result.path); assert.equal(restored.suffix, 'My role'); // NEW
-    await f.identities.lock(); await f.identities.create({ username: 'Other identity', password: 'other-identity-password' }); const other = await f.library.create({ name: 'Identity garden' }); // NEW
+    await f.identities.lock(); await f.identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Other identity', password: 'other-identity-password' }); const other = await f.library.create({ name: 'Identity garden' }); // NEW
     assert.equal((await f.library.list()).gardens[0].suffix, ''); assert.notEqual(other.path, restored.path); // NEW
 }); // NEW
 test('paired identity metadata carries suffix changes between controllers without changing the shared name', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Paired garden' }); // NEW
     await f.library.setSuffix({ diagramId: created.entry.diagramId, suffix: 'My role' }); // NEW
-    const peer = createIdentityService({ root: path.join(f.root, 'naming-peer'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'naming-peer'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Naming peer' }), approved = await f.identities.approvePairRequest({ request: request.request }); // NEW
     await peer.importSetup({ setup: approved.setup, password: 'library-password' }); const identityId = f.identities.session().identityId; // NEW
     await peer.unlock({ identityId, password: 'library-password' }); await fs.cp(f.identities.metadataRoot(identityId), peer.metadataRoot(identityId), { recursive: true }); // NEW
@@ -272,7 +283,7 @@ test('paired identity metadata carries suffix changes between controllers withou
 test('accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Device removal garden' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), sharingPublicKey = pair.publicKey.export({ type: 'spki', format: 'pem' }), sharingDeviceId = Array(8).fill('BBBBBBB').join('-'); // NEW
-    const peer = createIdentityService({ root: path.join(f.root, 'device-removal-peer'), transportFactory: async () => ({ getTransportIdentity: async () => ({ deviceId: sharingDeviceId, publicKey: sharingPublicKey }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'device-removal-peer'), transportFactory: async () => ({ getTransportIdentity: async () => ({ deviceId: sharingDeviceId, publicKey: sharingPublicKey }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Device to retire' }); await f.identities.approvePairRequest({ request: request.request }); // NEW
     await daemon.approveLibraryDevice({ shareId: created.entry.shareId, userId: created.entry.workerId, deviceId: sharingDeviceId, publicKey: sharingPublicKey }); // NEW
     assert.ok((await daemon.libraryDescriptor(created.entry.shareId)).members.some(member => member.deviceId === sharingDeviceId)); // NEW
@@ -359,15 +370,15 @@ test('summaries reclassify joined users, persist locations, and retain details a
     document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
     await f.library.setReferenceCity({ cityId: 'city' }); // NEW
     let project = (await f.library.list()).gardens[0]; assert.equal(project.classification, 'shared'); assert.equal(project.userCount, 2); assert.equal(project.distanceKm, 0); // NEW
-    await fs.unlink(created.path); project = (await f.library.list()).gardens[0]; // NEW
+    const acceptedXml = await fs.readFile(created.path, 'utf8'); await fs.unlink(created.path); project = (await f.library.list()).gardens[0]; // CHANGE // NEW
     assert.equal(project.classification, 'shared'); assert.equal(project.userCount, 2); assert.equal(project.metadataStale, true); assert.equal(project.moduleCities.length, 1); // NEW
-    parsed.store.users[1].disabled = true; document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
+    const current = inspectDiagram(acceptedXml); current.store.users[1].disabled = true; current.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(current.store)); await saveProject(f, created, current.document.serialize()); // CHANGE: retain the already accepted immutable reference and city snapshots. // NEW
     project = (await f.library.list()).gardens[0]; assert.equal(project.classification, 'private'); assert.equal(project.path, created.path); // NEW
 }); // NEW
 test('reference cities are signed, persist across controller recreation, and reach a paired identity through metadata', async t => { // NEW
     const city = { city_id: 'city', city_name: 'Origin', latitude: 0, longitude: 0 }; // NEW
     const f = await fixture(t, { listCities: async () => [city] }); await f.library.setReferenceCity({ cityId: 'city' }); // NEW
-    const peer = createIdentityService({ root: path.join(f.root, 'peer'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'peer'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Peer' }), approved = await f.identities.approvePairRequest({ request: request.request }); // NEW
     await peer.importSetup({ setup: approved.setup, password: 'library-password' }); const identityId = f.identities.session().identityId; // NEW
     await peer.unlock({ identityId, password: 'library-password' }); // NEW
@@ -375,7 +386,7 @@ test('reference cities are signed, persist across controller recreation, and rea
     const peerLibrary = createGardenLibraryService({ identities: peer, legacyService: f.legacyService, listCities: async () => [city] }); // NEW
     assert.equal((await peerLibrary.getReferenceCity()).city.cityId, 'city'); // NEW
     await assert.rejects(peerLibrary.setReferenceCity({ cityId: 'missing' }), /usable coordinates/); // NEW
-    await peerLibrary.setReferenceCity({ cityId: null }); assert.equal((await peerLibrary.getReferenceCity()).city, null); // NEW
+    await assert.rejects(peerLibrary.setReferenceCity({ cityId: null }), /home city/); assert.equal((await peerLibrary.getReferenceCity()).city.cityId, 'city'); // CHANGE // NEW
 }); // NEW
 
 test('signed project descriptors with unsupported protocols are isolated from valid library entries', async t => { // CHANGE
@@ -515,7 +526,7 @@ test('standalone Trash is signed-out, preserves neighboring assets, and never ov
 
 test('paired lifecycle metadata converges and keeps late catalog updates out of the active list', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Paired deletion' }); // NEW
-    const peer = createIdentityService({ root: path.join(f.root, 'peer-trash'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
+    const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'peer-trash'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Peer' }), approved = await f.identities.approvePairRequest({ request: request.request }); // NEW
     await peer.importSetup({ setup: approved.setup, password: 'library-password' }); const identityId = f.identities.session().identityId; await peer.unlock({ identityId, password: 'library-password' }); // NEW
     await f.library.trash({ diagramId: created.entry.diagramId, confirm: true }); // NEW

@@ -158,7 +158,7 @@ function loadSplashDialog(options = {}) {
         vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js', name), 'utf8'), context); // NEW
     } // NEW
     const sourcePath = options.bundled ? bundledPath : dialogsPath, source = fs.readFileSync(sourcePath, 'utf8'); // CHANGE
-    const dialogCode = options.bundled ? 'var SplashDialog = ' + source.match(/SplashDialog\s*=\s*(function\(editorUi\)[\s\S]*?this\.container = div;\s*\})/)[1] + ';' : source; // CHANGE: execute the shipped splash constructor without unrelated bundle startup.
+    const dialogCode = options.bundled ? 'var SplashDialog = ' + source.match(/SplashDialog\s*=\s*(function\(editorUi(?:, trellisOptions)?\)[\s\S]*?this\.container = div;\s*\})/)[1] + ';' : source; // CHANGE: execute the shipped identity-aware splash constructor without unrelated bundle startup.
     vm.runInNewContext(dialogCode, context, { filename: sourcePath }); // CHANGE
     const editorUi = {
         mode: context.App.MODE_DEVICE,
@@ -179,7 +179,7 @@ function loadSplashDialog(options = {}) {
     };
     vm.runInNewContext(fs.readFileSync(enhancementPath, "utf8"), context, { filename: enhancementPath });
     context.window.TrellisSplashEnhancements.install();
-    const dialog = new context.SplashDialog(editorUi);
+    const dialog = new context.SplashDialog(editorUi, options.identityOptions); // CHANGE: test the same wizard in identity onboarding.
     return { dom, dialog, timers, context, editorUi, getHelpCalls: () => helpCalls, getAlerts: () => alerts };
 }
 
@@ -379,6 +379,13 @@ function completeVisibleOath(dom, dialog) {
 
     findButton(dialog.container, "I Affirm the Oath").click();
 }
+
+for (const bundled of [false, true]) test('identity oath stages acceptance without changing the device license in ' + (bundled ? 'bundle' : 'source'), async () => { // NEW
+    let accepted, attempts = 0; const saved = makeSavedRecord(), f = loadSplashDialog({ bundled, savedRecord: saved, identityOptions: { license: null, prefill: saved, onComplete: async record => { attempts++; if (attempts === 1) throw new Error('License storage unavailable'); accepted = record; } } }); // NEW
+    f.dom.window.document.body.append(f.dialog.container); assert.equal(f.dialog.isTrellisLicenseWizardComplete(), false); openOath(f.dialog); completeVisibleOath(f.dom, f.dialog); await new Promise(resolve => setImmediate(resolve)); // NEW
+    assert.match(f.dialog.container.textContent, /License storage unavailable/); assert.equal(f.dialog.isTrellisLicenseWizardComplete(), false); assert.equal(f.dialog.container.querySelector('.trellis-splash-actions').style.display, 'none'); // NEW
+    findButton(f.dialog.container, 'I Affirm the Oath').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(attempts, 2); assert.equal(accepted.name, 'Test User'); assert.deepEqual(JSON.parse(f.dom.window.localStorage.getItem(wizardStorageKey)), saved); f.dom.window.close(); // NEW
+}); // NEW
 
 test("SplashDialog renders the personal project intro before license selection", () => {
     const { dialog, timers } = loadSplashDialog();

@@ -67,7 +67,7 @@ app.whenReady().then(async () => { // NEW
     await until(() => run('!!window.clusterInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: plugin installation precedes asynchronous startup; do not request a garden while the editor is busy.
     await run(`localStorage.setItem('trellis.licenseWizard.v2',JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:new Date().toISOString(),name:'Cluster Test',signature:'Cluster Test',email:'test@example.test'}));smokeUi.hideDialog();`); // NEW
     stage='test identity';console.log('PRODUCTION_STAGE:',stage); // NEW
-    await run(`trellisIdentity.create({username:'Cluster benchmark',password:'local-test-password'})`); // NEW
+    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Cluster benchmark',password:'local-test-password'}))`); // NEW
     if (responsiveness) { await responsiveness.run({ win, run, profile, until }); finish(0); return; } // CHANGE
     stage='test garden creation';console.log('PRODUCTION_STAGE:',stage); // NEW
     await run(`(async()=>{window.sample=await trellisGardenLibrary.create({name:'Cluster benchmark'});})()`); // NEW

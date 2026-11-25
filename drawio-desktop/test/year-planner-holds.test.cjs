@@ -85,7 +85,12 @@ test('crop transfers stay within one dirty draft and select added or surviving c
 
 test('crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline', async t => { // CHANGE
     const { h, session, handle, manager, config, calls } = await integratedFixture(t); // CHANGE
+    for (const id of ['self-sufficiency', 'sales-planning', 'plan-check', 'crop-plan']) h.document.querySelector(`[data-year-plan-tab="${id}"]`).click(); // CHANGE
+    assert.equal(handle.dirty(), false); assert.equal(calls.filter(call => call.kind === 'claim').length, 0); // CHANGE: clean tab navigation never acquires a collaborative editing hold.
     h.setControlValue(h.document.querySelector('[data-year-plan-field="kgPerPlant"]'), 2); await h.settle(110); // CHANGE
+    const claimsBeforeNavigation = calls.filter(call => call.kind === 'claim').length; // CHANGE
+    for (const id of ['sales-planning', 'plan-check', 'self-sufficiency', 'crop-plan']) h.document.querySelector(`[data-year-plan-tab="${id}"]`).click(); // CHANGE
+    assert.equal(calls.filter(call => call.kind === 'claim').length, claimsBeforeNavigation); // CHANGE: unsaved edits stay in the same editing generation while switching sections.
     h.findButton('Packages').click(); // CHANGE
     h.document.querySelector('.yp-crop-card[data-crop-id="crop_2"]').click(); // CHANGE
     const filter = [...h.document.querySelectorAll('select')].find(node => [...node.options].some(option => option.textContent === '-- All crops --')); // CHANGE
@@ -94,8 +99,10 @@ test('crop, tab, filter and diagnostic navigation preserve edits and the origina
     h.setControlValue(h.document.querySelector('[data-year-plan-field="baseQty"]'), 0); await h.settle(110); // CHANGE
     h.findButton('Basics').click(); // CHANGE
     const diagnostic = [...h.document.querySelectorAll('.yp-diagnostics-item')].find(node => /Enter package quantity greater than 0/.test(node.textContent)); // CHANGE
+    h.document.querySelector('[data-year-plan-tab="plan-check"]').click(); // CHANGE: the repair link crosses from review into the hidden crop editor.
     assert.ok(diagnostic); diagnostic.click(); // CHANGE
     assert.equal(h.document.activeElement.dataset.yearPlanField, 'baseQty'); // CHANGE
+    assert.equal(h.document.activeElement.closest('[data-year-plan-panel]').hidden, false); // CHANGE
     assert.equal(h.document.querySelector('[data-trellis-edit-decision]'), null); // CHANGE
     assert.equal(session.plan.crops[0].kgPerPlant, 2); assert.equal(session.plan.crops[0].packages[0].baseQty, 0); assert.equal(handle.dirty(), true); // CHANGE
     assert.equal(calls.filter(call => call.kind === 'release').length, 0); // CHANGE
@@ -177,4 +184,57 @@ test('direct removal selects the surviving crop and deletes its linked rows befo
     h.findButton('Remove crop').click(); // CHANGE
     assert.equal(session.plan.crops.length, 0); assert.equal(handle.dirty(), true); // CHANGE
     assert.equal(h.document.querySelector('[data-trellis-edit-decision]'), null); // CHANGE
+}); // CHANGE
+
+/** The public entrypoint must hydrate authority before modal readers and persistence run. */ // CHANGE
+function ownerFixture(t, canEdit = true) { // CHANGE
+    const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); // CHANGE
+    const plan = h.api.PlanSchema.createEmptyPlan(2026); plan.crops.push(makePlanCrop()); // CHANGE
+    const snapshot = { canEdit, plans: { 2026: plan }, drafts: {} }, writes = []; let opened = 0, stale = false; // CHANGE
+    const workspace = { snapshot, gardens: () => [h.moduleCell], cellKey: cell => cell.id, assertCurrent() { if (stale) throw new Error('The account changed.'); }, // CHANGE
+        readAttribute(_cell, name) { return JSON.stringify(name === h.api.Env.ATTRS.PLAN_YEARS_ATTR ? snapshot.plans : snapshot.drafts); }, // CHANGE
+        async save(command) { workspace.assertCurrent(); if (!snapshot.canEdit) throw new Error('Read only'); writes.push(command); if (command.kind === 'plan.publish') snapshot.plans[command.year] = command.plan; if (command.kind === 'plan.draft') snapshot.drafts[command.year] = { plan: command.plan, updatedAt: new Date().toISOString() }; return snapshot; } }; // CHANGE
+    h.window.TrellisOwnerWorkspace = { async open() { opened++; workspace.assertCurrent(); h.graph.__trellisOwnerWorkspace = workspace; return workspace; } }; // CHANGE
+    return { h, snapshot, workspace, writes, opens: () => opened, stale() { stale = true; } }; // CHANGE
+} // CHANGE
+test('public annual-plan opening uses owner authority independently of canvas read-only status', async t => { // CHANGE
+    const f = ownerFixture(t); f.h.graph.isEnabled = () => false; // CHANGE
+    const session = await f.h.api.openPlanModal(f.h.moduleCell, 2026); await f.h.settle(); assert.equal(f.opens(), 1); assert.equal(f.h.findButton('Save').disabled, false); // CHANGE
+    session.plan.selfSufficiency.adults = 3; f.h.findButton('Save').click(); await f.h.settle(40); assert.ok(f.writes.some(command => command.kind === 'plan.publish')); assert.equal(f.snapshot.plans[2026].selfSufficiency.adults, 3); // CHANGE
+}); // CHANGE
+test('denied workspace permits inspection but blocks editing, save, reset, and direct persistence', async t => { // CHANGE
+    const f = ownerFixture(t, false); await f.h.api.openPlanModal(f.h.moduleCell, 2026); await f.h.settle(); // CHANGE
+    assert.equal(f.h.findButton('Save').disabled, true); assert.equal(f.h.findButton('Export').disabled, false); assert.equal(f.h.findButton('Close').disabled, false); // CHANGE
+    assert.equal(f.h.document.querySelector('[data-year-plan-field="kgPerPlant"]').disabled, true); assert.equal(f.h.document.querySelector('[data-year-plan-tab="crop-plan"]').disabled, false); // CHANGE
+    assert.match(f.h.document.querySelector('[data-year-plan-access]').textContent, /Read only/); // CHANGE
+    assert.throws(() => f.h.api.PlanRepository.savePlanForYear(f.h.moduleCell, 2026, f.snapshot.plans[2026]), /read only/); assert.throws(() => f.h.api.PlanRepository.deletePlanForYear(f.h.moduleCell, 2026), /read only/); assert.equal(f.writes.length, 0); // CHANGE
+}); // CHANGE
+test('access loss retains dirty owner draft and closing requires explicit discard without autosave', async t => { // CHANGE
+    const f = ownerFixture(t), session = await f.h.api.openPlanModal(f.h.moduleCell, 2026); await f.h.settle(); session.plan.selfSufficiency.adults = 7; // CHANGE
+    f.snapshot.canEdit = false; f.h.window.dispatchEvent(new f.h.window.Event('trellisUsersSessionChanged')); await f.h.settle(); // CHANGE
+    assert.equal(session.plan.selfSufficiency.adults, 7); assert.equal(f.h.findButton('Save').disabled, true); assert.equal(f.h.findButton('Export').disabled, false); // CHANGE
+    f.h.findButton('Close').click(); await f.h.settle(); assert.ok(session.ui.modalEl); assert.equal(f.h.findButton('Save and Close').disabled, true); assert.equal(f.writes.length, 0); // CHANGE
+    f.h.findButton('Discard').click(); await f.h.settle(); assert.equal(session.ui.modalEl, null); assert.equal(f.writes.length, 0); // CHANGE
+}); // CHANGE
+test('public opening rejects denied hydration and late account changes without exposing a modal', async t => { // CHANGE
+    const denied = ownerFixture(t); denied.stale(); await assert.rejects(denied.h.api.openPlanModal(denied.h.moduleCell, 2026), /account changed/); assert.equal(denied.h.document.querySelector('.yp-header-main'), null); // CHANGE
+    const f = ownerFixture(t); let actor = 'alice', release; f.h.graph.__trellisUsers = { getCurrentUser: () => ({ id: actor }) }; // CHANGE
+    f.h.window.TrellisOwnerWorkspace.open = () => new Promise(resolve => { release = resolve; }); const opening = f.h.api.openPlanModal(f.h.moduleCell, 2026); actor = 'bob'; release(); // CHANGE
+    await assert.rejects(opening, /account changed/); assert.equal(f.h.document.querySelector('.yp-header-main'), null); // CHANGE
+}); // CHANGE
+
+test('accepted ownership loss freezes a managed plan even while its captured snapshot is editable', async t => { // CHANGE
+    const f = ownerFixture(t); let owner = true; f.workspace.managed = true; // CHANGE
+    f.h.graph.__trellisUsers = { getCurrentUser: () => ({ id: 'owner' }), getManagementSummary: () => ({ complete: true, ownedGardens: owner ? [{ key: f.h.moduleCell.id }] : [] }) }; // CHANGE
+    const session = await f.h.api.openPlanModal(f.h.moduleCell, 2026); await f.h.settle(); session.plan.selfSufficiency.adults = 8; owner = false; // CHANGE
+    f.h.window.dispatchEvent(new f.h.window.Event('trellisUsersStoreChanged')); await f.h.settle(); assert.equal(f.snapshot.canEdit, true); assert.equal(f.h.findButton('Save').disabled, true); assert.equal(session.plan.selfSufficiency.adults, 8); // CHANGE
+    assert.throws(() => f.h.api.PlanRepository.savePlanForYear(f.h.moduleCell, 2026, session.plan), /authority changed/); assert.equal(f.writes.length, 0); // CHANGE
+}); // CHANGE
+
+test('replacement targets freeze the same-account private draft instead of silently discarding it', async t => { // CHANGE
+    const f = ownerFixture(t), session = await f.h.api.openPlanModal(f.h.moduleCell, 2026); await f.h.settle(); session.plan.selfSufficiency.adults = 9; // CHANGE
+    f.h.graph.__trellisOwnerWorkspace = { ...f.workspace }; f.h.window.dispatchEvent(new f.h.window.Event('trellisUsersStoreChanged')); await f.h.settle(); // CHANGE
+    assert.ok(session.ui.modalEl); assert.equal(session.plan.selfSufficiency.adults, 9); assert.equal(f.h.findButton('Save').disabled, true); assert.equal(f.h.findButton('Export').disabled, false); // CHANGE
+    const year = f.h.document.querySelector('[data-trellis-quickstart="plan-year"]'); f.h.setControlValue(year, 2027, 'change'); await f.h.settle(); assert.equal(year.value, '2026'); // CHANGE
+    f.h.findButton('Close').click(); assert.ok(session.ui.modalEl); f.h.findButton('Discard').click(); await f.h.settle(); assert.equal(session.ui.modalEl, null); assert.equal(f.writes.length, 0); // CHANGE
 }); // CHANGE

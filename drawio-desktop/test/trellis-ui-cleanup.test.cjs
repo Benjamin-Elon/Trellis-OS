@@ -155,7 +155,7 @@ function makeSubmenuEntry(label, childLabels = []) {
     };
 }
 
-function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"]) { // CHANGE
+function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"], withHoverIcons = false) { // CHANGE
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
     const document = dom.window.document;
     const calls = [];
@@ -277,6 +277,9 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         }
     };
 
+    const arrows = withHoverIcons ? Array.from({ length: 4 }, () => document.createElement('img')) : []; // NEW
+    if (withHoverIcons) ui.hoverIcons = { visitNodes(visitor) { calls.push(['visitArrows']); arrows.forEach(visitor); } }; // NEW
+    arrows.forEach(arrow => { arrow.style.cssText = 'position:absolute;left:12px;top:24px;opacity:.15;cursor:copy;'; }); // NEW
     const context = {
         window: dom.window,
         document,
@@ -292,8 +295,24 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
     };
 
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
-    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons }; // CHANGE
+    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons, arrows, context }; // CHANGE
 }
+
+test('connection arrows keep native styling above badges and install only once', () => { // NEW
+    const { arrows, context, calls } = createHarness(false, undefined, true); // NEW
+    for (const arrow of arrows) { // NEW
+        assert.equal(arrow.style.zIndex, '10010'); // NEW
+        assert.equal(arrow.style.left, '12px'); assert.equal(arrow.style.top, '24px'); // NEW
+        assert.equal(arrow.style.opacity, '0.15'); assert.equal(arrow.style.cursor, 'copy'); // NEW
+    } // NEW
+    vm.runInNewContext(fs.readFileSync(pluginPath, 'utf8'), context, { filename: pluginPath }); // NEW
+    assert.equal(calls.filter(call => call[0] === 'visitArrows').length, 1); // NEW
+}); // NEW
+
+test('startup tolerates hosts without hover icons', () => { // NEW
+    const { ui } = createHarness(); // NEW
+    assert.equal(ui.hoverIcons, undefined); assert.equal(ui.__trellisUiCleanupInstalled, true); // NEW
+}); // NEW
 
 test("startup collapses header row, sidebars, and prunes toolbar controls", () => {
     const { calls, mainToolbar, toolbarEnd } = createHarness();
@@ -494,3 +513,14 @@ test("plugin install guard prevents duplicate wrapping", () => {
 
     assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
 });
+
+test('top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); let enabled = false, calls = 0, marks = 0, shortcuts = 0; // CHANGE
+    const action = { label: 'Cut', visible: true, toggleAction: true, isSelected: () => true, isEnabled: () => enabled, funct() { calls++; } }; // CHANGE
+    h.ui.actions.get = key => key === 'cut' ? action : { visible: false }; h.ui.menus.addShortcut = () => { shortcuts++; }; // CHANGE
+    const menu = new TestMenu(h.document), items = [], add = menu.addItem.bind(menu); menu.addCheckmark = () => { marks++; }; // CHANGE
+    menu.addItem = (...args) => { const row = add(...args); items.push({ args, row }); return row; }; h.menuEntries.edit.funct(menu); // CHANGE
+    const cut = items.find(item => item.args[0] === 'Cut'); assert.ok(cut); assert.equal(cut.args[5], false); assert.ok(cut.row.querySelector('.mxDisabled')); assert.ok(cut.row.getAttribute('aria-description')); // CHANGE
+    assert.equal(shortcuts, 1); assert.equal(marks, 1); cut.args[2](); assert.equal(calls, 0); enabled = true; cut.args[2](); assert.equal(calls, 1); action.visible = false; cut.args[2](); assert.equal(calls, 1); // CHANGE
+    const empty = new TestMenu(h.document); h.menuEntries.edit.funct(empty); assert.deepEqual(empty.getVisibleLabels(), []); // CHANGE
+}); // CHANGE

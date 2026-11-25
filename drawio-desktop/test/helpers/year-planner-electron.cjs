@@ -29,6 +29,7 @@ app.whenReady().then(async () => { // CHANGE
             addEventListener('error',event=>nativeErrors.push(event.message)); // CHANGE
         `); // CHANGE
         await load('js/trellis-editing-holds.js'); // CHANGE
+        await run('const tabStyleLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=tabStyleLoader;void 0;'); // NEW: exercise the same shared dialog styles as the shipped application.
         await load('plugins/garden_planner_plugins/Trellis_Allocation_Core.js'); // CHANGE
         await load('plugins/garden_planner_plugins/Trellis_Planner_Core.js'); // CHANGE: standalone native fixtures load the same extracted planner dependency as the shipped plugin loader.
         await load('plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
@@ -40,7 +41,9 @@ app.whenReady().then(async () => { // CHANGE
         `); // CHANGE
         /** Dispatch mouse events through Chromium to cover focus/blur behavior before button handlers. */ // CHANGE
         async function click(expression) { // CHANGE
-            const point = await run(`(()=>{const node=${expression};if(!node)throw Error('Missing native control');node.scrollIntoView({block:'center'});const box=node.getBoundingClientRect();return{x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)}})()`); // CHANGE
+            await run(`(()=>{const node=${expression};if(!node)throw Error('Missing native control');node.scrollIntoView({block:'center'})})()`); // CHANGE
+            await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE: sticky tab coordinates settle after scroll anchoring before native pointer input.
+            const point = await run(`(()=>{const box=(${expression}).getBoundingClientRect();return{x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)}})()`); // CHANGE
             for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 }); // CHANGE
             await run('new Promise(resolve=>setTimeout(resolve,40))'); // CHANGE
         } // CHANGE
@@ -57,7 +60,7 @@ app.whenReady().then(async () => { // CHANGE
                 window.manager=TrellisEditingHolds.create(ui,{isCollaborative:()=>nativeManaged,status:message=>statuses.push(message),validate(){}, // CHANGE
                     claim:async targets=>{claims.push('claim');manager.update(targets.map(key=>({key,sessionId:'local',claimId:key,expiresAt:null})),'local');return{ok:true}}, // CHANGE
                     release:async()=>{claims.push('release');manager.update([],'local')},lose:async(targets,reason)=>manager.freeze(targets,reason)}); // CHANGE
-                window.Trellis={sharing:{getInfo:()=>({managed:nativeManaged}),registerEditor(config){window.planEditor=manager.register(config);return planEditor}}}; // CHANGE
+                window.Trellis.sharing={getInfo:()=>({managed:nativeManaged}),registerEditor(config){window.planEditor=manager.register(config);return planEditor}}; // CHANGE: retain the production shared UI and theme controller.
                 window.gardenValue=mxUtils.createXmlDocument().createElement('object');gardenValue.setAttribute('garden_module','1');gardenValue.setAttribute('label','Native Year Plan'); // CHANGE
                 window.garden=graph.insertVertex(graph.getDefaultParent(),null,gardenValue,100,100,300,300); // CHANGE
                 window.plan=api.PlanSchema.createEmptyPlan(2026);plan.crops.push(${JSON.stringify(makePlanCrop())});api.PlanRepository.savePlanForYear(garden,2026,plan); // CHANGE
@@ -65,9 +68,49 @@ app.whenReady().then(async () => { // CHANGE
             `); // CHANGE
             await until('!!document.querySelector("[data-year-plan-field=kgPerPlant]")'); // CHANGE
             await run('new Promise(resolve=>setTimeout(resolve,60))'); // CHANGE
+            await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // CHANGE: enable the hidden native compositor before pointer and keyboard checks.
+            const navigationBaseline = await run('JSON.stringify(session.plan)'); // CHANGE
+            for (const id of ['self-sufficiency', 'sales-planning', 'plan-check', 'crop-plan']) { // CHANGE
+                await click(`document.querySelector('[data-year-plan-tab="${id}"]')`); // CHANGE
+                assert.equal(await run(`document.querySelector('[data-year-plan-panel="${id}"]').hidden`), false, await run(`(()=>{const node=document.querySelector('[data-year-plan-tab="${id}"]'),box=node.getBoundingClientRect();return JSON.stringify({tab:'${id}',selected:document.querySelector('[data-year-plan-tab][aria-selected=true]')?.dataset.yearPlanTab,box:{x:box.x,y:box.y,width:box.width,height:box.height},hit:document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.outerHTML})})()`)); // CHANGE
+                assert.equal(await run('document.querySelectorAll("[data-year-plan-panel]:not([hidden])").length'), 1); // CHANGE
+                assert.equal(await run('JSON.stringify(session.plan)'), navigationBaseline); // CHANGE
+            } // CHANGE
+            assert.deepEqual(await run('claims'), []); assert.equal(await run('planEditor.dirty()'), false); // CHANGE
+            win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'End' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End' }); // CHANGE
+            await until('document.activeElement.dataset.yearPlanTab === "plan-check"'); // CHANGE
+            win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Home' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Home' }); // CHANGE
+            await until('document.activeElement.dataset.yearPlanTab === "crop-plan"'); // CHANGE
+            const sourceScroll = await run(`(()=>{const body=document.querySelector('.yp-scroll-body');body.scrollTop=250;return body.scrollTop})()`); // CHANGE
+            assert.ok(sourceScroll > 0, 'The populated crop tab can scroll'); // CHANGE
+            for (const year of [2027, 2026]) { // CHANGE
+                await run(`(()=>{const input=document.querySelector('[data-trellis-quickstart=plan-year]');input.value='${year}';input.dispatchEvent(new Event('change',{bubbles:true}))})()`); // CHANGE
+                await until(`document.querySelector('[data-quickstart-surface=plan]').dataset.quickstartYear === '${year}'`); // CHANGE
+            } // CHANGE
+            assert.ok(Math.abs(await run('document.querySelector(".yp-scroll-body").scrollTop') - sourceScroll) <= 1, 'Returning from a shorter empty year restores the source tab scroll position'); // CHANGE
+            if (!managed && process.env.TRELLIS_YEAR_PLAN_SCREENSHOTS) { // CHANGE: optional native render artifacts support visual QA without changing ordinary test output.
+                const screenshots = path.resolve(process.env.TRELLIS_YEAR_PLAN_SCREENSHOTS); fs.mkdirSync(screenshots, { recursive: true }); // CHANGE
+                await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // CHANGE: warm the hidden compositor before the verified renders.
+                for (const id of ['crop-plan', 'self-sufficiency', 'sales-planning', 'plan-check']) { // CHANGE
+                    await click(`document.querySelector('[data-year-plan-tab="${id}"]')`); // CHANGE
+                    await run('document.querySelector(".yp-scroll-body").scrollTop=0;void 0;'); // CHANGE
+                    await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+                    fs.writeFileSync(path.join(screenshots, id + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // CHANGE
+                } // CHANGE
+                win.setSize(720, 720); // CHANGE
+                await click('document.querySelector("[data-year-plan-tab=sales-planning]")'); // CHANGE
+                await run('document.querySelector(".yp-scroll-body").scrollTop=350;void 0;'); // CHANGE
+                const bounds = await run(`(()=>{const body=document.querySelector('.yp-scroll-body').getBoundingClientRect(),tabs=document.querySelector('.yp-section-tabs').getBoundingClientRect();return{bodyTop:body.top,tabsTop:tabs.top}})()`); // CHANGE
+                assert.ok(Math.abs(bounds.tabsTop - bounds.bodyTop) <= 1, 'Tabs stay pinned while the summary scrolls away'); // CHANGE
+                await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+                fs.writeFileSync(path.join(screenshots, 'sales-planning-narrow-scrolled.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // CHANGE
+                win.setSize(1500, 1050); await click('document.querySelector("[data-year-plan-tab=crop-plan]")'); // CHANGE
+            } // CHANGE
             await click('document.querySelector("[data-year-plan-field=kgPerPlant]")'); // CHANGE
             await run('document.querySelector("[data-year-plan-field=kgPerPlant]").select();void 0;'); // CHANGE
             await win.webContents.insertText('2'); // CHANGE
+            for (const id of ['sales-planning', 'plan-check', 'self-sufficiency', 'crop-plan']) await click(`document.querySelector('[data-year-plan-tab="${id}"]')`); // CHANGE
+            assert.equal(await run('session.plan.crops[0].kgPerPlant'), 2); // CHANGE
             await click('button("Packages")'); // CHANGE
             assert.equal(await run('!!document.querySelector("[data-trellis-edit-decision]")'), false); // CHANGE
             await until('!!button("Add/Remove crops") && !button("Add/Remove crops").disabled'); await click('button("Add/Remove crops")'); // CHANGE: wait for the native catalog query before opening choices.

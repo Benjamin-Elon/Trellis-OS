@@ -1,0 +1,854 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: a
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: b
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# (node:20400) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: production estimate bridge calculates multiple crops through captured garden and climate SQL views
+ok 1 - production estimate bridge calculates multiple crops through captured garden and climate SQL views
+  ---
+  duration_ms: 2909.6383
+  type: 'test'
+  ...
+# Subtest: project city changes only affect later crop captures across modules and saved graph reload
+ok 2 - project city changes only affect later crop captures across modules and saved graph reload
+  ---
+  duration_ms: 916.9251
+  type: 'test'
+  ...
+# Subtest: community home locations require a city or region without restricting project cities
+ok 3 - community home locations require a city or region without restricting project cities
+  ---
+  duration_ms: 2.2149
+  type: 'test'
+  ...
+# Subtest: new template crops use the destination project city and lifecycle patches retain their captured city
+ok 4 - new template crops use the destination project city and lifecycle patches retain their captured city
+  ---
+  duration_ms: 760.4055
+  type: 'test'
+  ...
+# Subtest: Garden Settings inherits the project city and keeps it read-only for nonadministrators
+ok 5 - Garden Settings inherits the project city and keeps it read-only for nonadministrators
+  ---
+  duration_ms: 517.4396
+  type: 'test'
+  ...
+# Subtest: an administrator saves the project city once without creating module overrides
+ok 6 - an administrator saves the project city once without creating module overrides
+  ---
+  duration_ms: 404.7704
+  type: 'test'
+  ...
+# Subtest: accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+ok 7 - accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+  ---
+  duration_ms: 13645.1484
+  type: 'test'
+  ...
+# Subtest: community administrators cannot publish another origin reference and private reference fields fail before acceptance
+ok 8 - community administrators cannot publish another origin reference and private reference fields fail before acceptance
+  ---
+  duration_ms: 1319.0329
+  type: 'test'
+  ...
+# Subtest: a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+ok 9 - a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+  ---
+  duration_ms: 983.4817
+  type: 'test'
+  ...
+# Subtest: remote community decisions survive restart and retry through device streams without personal credentials
+ok 10 - remote community decisions survive restart and retry through device streams without personal credentials
+  ---
+  duration_ms: 779.2773
+  type: 'test'
+  ...
+# Subtest: community health and accepted publication reuse exact-file transport announcements without publishing private positions
+ok 11 - community health and accepted publication reuse exact-file transport announcements without publishing private positions
+  ---
+  duration_ms: 788.546
+  type: 'test'
+  ...
+# Subtest: remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+ok 12 - remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+  ---
+  duration_ms: 1677.4773
+  type: 'test'
+  ...
+# Subtest: community registration remains pinned and ordinary device refresh never reads retained journal files
+ok 13 - community registration remains pinned and ordinary device refresh never reads retained journal files
+  ---
+  duration_ms: 622.8595
+  type: 'test'
+  ...
+# Subtest: device evidence refresh continues after the creator loses personal community membership
+ok 14 - device evidence refresh continues after the creator loses personal community membership
+  ---
+  duration_ms: 1743.0598
+  type: 'test'
+  ...
+# Subtest: accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+ok 15 - accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+  ---
+  duration_ms: 10631.6595
+  type: 'test'
+  ...
+# Subtest: an eligible community administrator may take over only after sixty seconds of verified silence
+ok 16 - an eligible community administrator may take over only after sixty seconds of verified silence
+  ---
+  duration_ms: 1950.5136
+  type: 'test'
+  ...
+# Subtest: competing directory takeovers preserve the losing signed directory and select the stable device ID
+ok 17 - competing directory takeovers preserve the losing signed directory and select the stable device ID
+  ---
+  duration_ms: 14950.3738
+  type: 'test'
+  ...
+# Subtest: accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+ok 18 - accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+  ---
+  duration_ms: 1711.3651
+  type: 'test'
+  ...
+# Subtest: accepted unbind retires backup authority and stale consent cannot revive reattachment
+ok 19 - accepted unbind retires backup authority and stale consent cannot revive reattachment
+  ---
+  duration_ms: 1729.6919
+  type: 'test'
+  ...
+# Subtest: directory reconciliation routes losing descendant commands into shared review before and after restart
+ok 20 - directory reconciliation routes losing descendant commands into shared review before and after restart
+  ---
+  duration_ms: 7074.3198
+  type: 'test'
+  ...
+# Subtest: garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+ok 21 - garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+  ---
+  duration_ms: 2149.2564
+  type: 'test'
+  ...
+# Subtest: authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+ok 22 - authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+  ---
+  duration_ms: 951.7453
+  type: 'test'
+  ...
+# Subtest: community administration and another garden scope cannot publish or withdraw seed advertisements
+ok 23 - community administration and another garden scope cannot publish or withdraw seed advertisements
+  ---
+  duration_ms: 786.7012
+  type: 'test'
+  ...
+# Subtest: public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+ok 24 - public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+  ---
+  duration_ms: 567.01
+  type: 'test'
+  ...
+# Subtest: CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+ok 25 - CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+  ---
+  duration_ms: 507.6227
+  type: 'test'
+  ...
+# Subtest: current discovery removes advertisements when the source loses trading authority or leaves the community
+ok 26 - current discovery removes advertisements when the source loses trading authority or leaves the community
+  ---
+  duration_ms: 429.9189
+  type: 'test'
+  ...
+# Subtest: incremental community decisions match legacy domain semantics without retaining the accepted journal
+ok 27 - incremental community decisions match legacy domain semantics without retaining the accepted journal
+  ---
+  duration_ms: 131.9757
+  type: 'test'
+  ...
+# Subtest: restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+ok 28 - restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+  ---
+  duration_ms: 1169.8347
+  type: 'test'
+  ...
+# Subtest: invalid author and stale community bases cannot borrow checkpoint authority
+ok 29 - invalid author and stale community bases cannot borrow checkpoint authority
+  ---
+  duration_ms: 129.1787
+  type: 'test'
+  ...
+# Subtest: an interrupted head publication repairs the next exact decision and does not duplicate it
+ok 30 - an interrupted head publication repairs the next exact decision and does not duplicate it
+  ---
+  duration_ms: 298.9974
+  type: 'test'
+  ...
+# Subtest: signed rollback and caller mutations cannot replace accepted community state
+ok 31 - signed rollback and caller mutations cannot replace accepted community state
+  ---
+  duration_ms: 127.3753
+  type: 'test'
+  ...
+# Subtest: portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+ok 32 - portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+  ---
+  duration_ms: 116.5247
+  type: 'test'
+  ...
+# Subtest: cancellation after an immutable decision stops publication and restart recovers the preserved intent
+ok 33 - cancellation after an immutable decision stops publication and restart recovers the preserved intent
+  ---
+  duration_ms: 105.5095
+  type: 'test'
+  ...
+# Subtest: authoritative evidence can remove its relaying member without admitting future personal commands
+ok 34 - authoritative evidence can remove its relaying member without admitting future personal commands
+  ---
+  duration_ms: 74.1994
+  type: 'test'
+  ...
+# Subtest: minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+ok 35 - minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+  ---
+  duration_ms: 77.7071
+  type: 'test'
+  ...
+# Subtest: scoped private source authority cannot replace public community membership or initialize public discovery
+ok 36 - scoped private source authority cannot replace public community membership or initialize public discovery
+  ---
+  duration_ms: 34.5852
+  type: 'test'
+  ...
+# Subtest: community city and region updates survive checkpoint evidence and restart while missing locations are rejected
+ok 37 - community city and region updates survive checkpoint evidence and restart while missing locations are rejected
+  ---
+  duration_ms: 411.6349
+  type: 'test'
+  ...
+# Subtest: display text, validation and portable filenames have deterministic Unicode-safe rules
+ok 38 - display text, validation and portable filenames have deterministic Unicode-safe rules
+  ---
+  duration_ms: 4.0447
+  type: 'test'
+  ...
+# Subtest: active admins alone may add, change, or remove shared names, including deleting metadata
+ok 39 - active admins alone may add, change, or remove shared names, including deleting metadata
+  ---
+  duration_ms: 32.4699
+  type: 'test'
+  ...
+# Subtest: remote replay rejects a non-admin naming edit even on an editable metadata object
+ok 40 - remote replay rejects a non-admin naming edit even on an editable metadata object
+  ---
+  duration_ms: 55.6249
+  type: 'test'
+  ...
+# Subtest: concurrent administrator names converge through ordinary collaboration arbitration
+ok 41 - concurrent administrator names converge through ordinary collaboration arbitration
+  ---
+  duration_ms: 70.9623
+  type: 'test'
+  ...
+# Subtest: projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+ok 42 - projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+  ---
+  duration_ms: 87.1109
+  type: 'test'
+  ...
+# Subtest: collisions and busy editors preserve files and permit retry or choosing another suffix
+ok 43 - collisions and busy editors preserve files and permit retry or choosing another suffix
+  ---
+  duration_ms: 63.8369
+  type: 'test'
+  ...
+# Subtest: distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+ok 44 - distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+  ---
+  duration_ms: 51.8232
+  type: 'test'
+  ...
+# Subtest: a locked original rolls back our new link before a subsequent save changes the source
+ok 45 - a locked original rolls back our new link before a subsequent save changes the source
+  ---
+  duration_ms: 44.9055
+  type: 'test'
+  ...
+# Subtest: an unremovable partial link blocks projection writes until its recovery journal can finish
+ok 46 - an unremovable partial link blocks projection writes until its recovery journal can finish
+  ---
+  duration_ms: 45.6362
+  type: 'test'
+  ...
+# Subtest: restart completes a journaled case rename after its old directory entry disappeared
+ok 47 - restart completes a journaled case rename after its old directory entry disappeared
+  ---
+  duration_ms: 52.0103
+  type: 'test'
+  ...
+# Subtest: external filenames are recovered by identity without becoming naming metadata
+ok 48 - external filenames are recovered by identity without becoming naming metadata
+  ---
+  duration_ms: 61.2593
+  type: 'test'
+  ...
+# Subtest: a failed post-move handle or draft update retries with its persisted previous filenames
+ok 49 - a failed post-move handle or draft update retries with its persisted previous filenames
+  ---
+  duration_ms: 71.6
+  type: 'test'
+  ...
+# Subtest: project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+ok 50 - project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+  ---
+  duration_ms: 23.8106
+  type: 'test'
+  ...
+# Subtest: nearest distance handles multiple cities, zero, missing data and the date line
+ok 51 - nearest distance handles multiple cities, zero, missing data and the date line
+  ---
+  duration_ms: 18.7703
+  type: 'test'
+  ...
+# Subtest: people counts deduplicate devices and portable identities without disclosing identities
+ok 52 - people counts deduplicate devices and portable identities without disclosing identities
+  ---
+  duration_ms: 4.8063
+  type: 'test'
+  ...
+# Subtest: classification requires configured sharing and distinct enabled joined users with access
+ok 53 - classification requires configured sharing and distinct enabled joined users with access
+  ---
+  duration_ms: 22.9515
+  type: 'test'
+  ...
+# Subtest: all modules inherit the project city independently of module attributes and ambient catalog rows
+ok 54 - all modules inherit the project city independently of module attributes and ambient catalog rows
+  ---
+  duration_ms: 1.9865
+  type: 'test'
+  ...
+# Subtest: great-circle distance handles the date line, poles, and valid zero coordinates
+ok 55 - great-circle distance handles the date line, poles, and valid zero coordinates
+  ---
+  duration_ms: 0.5221
+  type: 'test'
+  ...
+# Subtest: seeds count serving devices independently, excluding offline, paused, partial, and unshared peers
+ok 56 - seeds count serving devices independently, excluding offline, paused, partial, and unshared peers
+  ---
+  duration_ms: 18.3608
+  type: 'test'
+  ...
+# Subtest: missing completion telemetry remains Unknown while known absence yields zero seeds
+ok 57 - missing completion telemetry remains Unknown while known absence yields zero seeds
+  ---
+  duration_ms: 0.7871
+  type: 'test'
+  ...
+# Subtest: failed sowing estimates explain Manual fallback and retry restores the preferred source
+ok 58 - failed sowing estimates explain Manual fallback and retry restores the preferred source
+  ---
+  duration_ms: 1891.6416
+  type: 'test'
+  ...
+# Subtest: explicit Manual dates survive a later successful estimate
+ok 59 - explicit Manual dates survive a later successful estimate
+  ---
+  duration_ms: 1102.5225
+  type: 'test'
+  ...
+# Subtest: planting dates remain available without yield and refresh on add, date edit, and removal
+ok 60 - planting dates remain available without yield and refresh on add, date edit, and removal
+  ---
+  duration_ms: 1403.2309
+  type: 'test'
+  ...
+# Subtest: PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+ok 61 - PlanSchema normalizes legacy yield fields and strips runtime-only persistence fields
+  ---
+  duration_ms: 51.1239
+  type: 'test'
+  ...
+# Subtest: PlanningCore assigns CSA components the plan channel level
+ok 62 - PlanningCore assigns CSA components the plan channel level
+  ---
+  duration_ms: 16.2809
+  type: 'test'
+  ...
+# Subtest: PlanningCore coverage week summaries expose canonical week start dates
+ok 63 - PlanningCore coverage week summaries expose canonical week start dates
+  ---
+  duration_ms: 19.1415
+  type: 'test'
+  ...
+# Subtest: PlanningCore recommends the smallest whole plant count for reachable shortage
+ok 64 - PlanningCore recommends the smallest whole plant count for reachable shortage
+  ---
+  duration_ms: 26.683
+  type: 'test'
+  ...
+# Subtest: PlanSchema normalizes weekStartDow to an integer from zero through six
+ok 65 - PlanSchema normalizes weekStartDow to an integer from zero through six
+  ---
+  duration_ms: 22.8154
+  type: 'test'
+  ...
+# Subtest: PlanSchema adds default demand channels only when the collection is absent
+ok 66 - PlanSchema adds default demand channels only when the collection is absent
+  ---
+  duration_ms: 9.0603
+  type: 'test'
+  ...
+# Subtest: Planting-method SQL starts directly with SQL text
+ok 67 - Planting-method SQL starts directly with SQL text
+  ---
+  duration_ms: 0.6795
+  type: 'test'
+  ...
+# Subtest: PlanSchema detects duplicate crop identities and validates invalid units
+ok 68 - PlanSchema detects duplicate crop identities and validates invalid units
+  ---
+  duration_ms: 7.6615
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects duplicate crop package units
+ok 69 - PlanSchema rejects duplicate crop package units
+  ---
+  duration_ms: 4.8048
+  type: 'test'
+  ...
+# Subtest: PlanSchema clears demand-like units that are not crop packages
+ok 70 - PlanSchema clears demand-like units that are not crop packages
+  ---
+  duration_ms: 4.7411
+  type: 'test'
+  ...
+# Subtest: PlanSchema strips legacy demand prices from persisted plans
+ok 71 - PlanSchema strips legacy demand prices from persisted plans
+  ---
+  duration_ms: 4.7878
+  type: 'test'
+  ...
+# Subtest: PlanSchema exposes CSA validation independently from the full plan
+ok 72 - PlanSchema exposes CSA validation independently from the full plan
+  ---
+  duration_ms: 21.778
+  type: 'test'
+  ...
+# Subtest: PlanSchema rejects reversed demand and effective CSA date ranges
+ok 73 - PlanSchema rejects reversed demand and effective CSA date ranges
+  ---
+  duration_ms: 9.1045
+  type: 'test'
+  ...
+# Subtest: PlanMath preserves valid component demand in legacy plans with a reversed season range
+ok 74 - PlanMath preserves valid component demand in legacy plans with a reversed season range
+  ---
+  duration_ms: 12.871
+  type: 'test'
+  ...
+# Subtest: PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+ok 75 - PlanMath ignores manual harvest windows for supply and validation still rejects reversed dates
+  ---
+  duration_ms: 10.4375
+  type: 'test'
+  ...
+# Subtest: PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+ok 76 - PlanRepository round-trips plans, templates, defaults, and leap-day shifts
+  ---
+  duration_ms: 20.3433
+  type: 'test'
+  ...
+# Subtest: PlanRepository migrates legacy root maps on the first diagram-level write
+ok 77 - PlanRepository migrates legacy root maps on the first diagram-level write
+  ---
+  duration_ms: 7.1038
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+ok 78 - DiagramPlanReader aggregates perennial and cross-year tiler facts with one crop key
+  ---
+  duration_ms: 7.8223
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+ok 79 - DiagramPlanReader resolves legacy variety names and rejects malformed harvest ranges
+  ---
+  duration_ms: 6.5341
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader reports ambiguous planned legacy variety matches
+ok 80 - DiagramPlanReader reports ambiguous planned legacy variety matches
+  ---
+  duration_ms: 8.5945
+  type: 'test'
+  ...
+# Subtest: DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+ok 81 - DiagramPlanReader returns normalized garden crop candidates and ignores groups without plant identity
+  ---
+  duration_ms: 5.1082
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+ok 82 - PlanRuntimeService recalculation is idempotent and preserves manual harvest dates
+  ---
+  duration_ms: 33.2104
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService derives actual harvest windows and returns calculation warnings
+ok 83 - PlanRuntimeService derives actual harvest windows and returns calculation warnings
+  ---
+  duration_ms: 13.5845
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+ok 84 - PlanRuntimeService defaults legacy crops to sowing-window estimate only without actual harvest records
+  ---
+  duration_ms: 12.964
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+ok 85 - PlanRuntimeService does not default sowing-window estimate when actual harvest records exist
+  ---
+  duration_ms: 10.859
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService keeps harvest windows independent from actual-only supply
+ok 86 - PlanRuntimeService keeps harvest windows independent from actual-only supply
+  ---
+  duration_ms: 59.554
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+ok 87 - PlanRuntimeService does not synthesize prior-year saved harvest windows as supply
+  ---
+  duration_ms: 20.0228
+  type: 'test'
+  ...
+# Subtest: PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+ok 88 - PlanMath inventory uses conservative weekly shelf-life buckets and FIFO consumption
+  ---
+  duration_ms: 5.8114
+  type: 'test'
+  ...
+# Subtest: PlanMath tracks planting source provenance through FIFO inventory
+ok 89 - PlanMath tracks planting source provenance through FIFO inventory
+  ---
+  duration_ms: 22.0079
+  type: 'test'
+  ...
+# Subtest: PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+ok 90 - PlanningCore keeps diagram planting provenance JSON-safe after allocation refresh
+  ---
+  duration_ms: 49.9461
+  type: 'test'
+  ...
+# Subtest: PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+ok 91 - PlanMath expands daily, weekly, and prorated monthly demand on calendar anchors
+  ---
+  duration_ms: 6.0324
+  type: 'test'
+  ...
+# Subtest: PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+ok 92 - PlanMath allocates CSA then splits equal sales levels proportionally, ignoring obsolete line priorities
+  ---
+  duration_ms: 20.1209
+  type: 'test'
+  ...
+# Subtest: PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+ok 93 - PlanMath derives CSA box value and prorates CSA revenue by component fulfillment
+  ---
+  duration_ms: 102.4832
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing CSA component prices as zero with a non-blocking warning
+ok 94 - PlanMath counts missing CSA component prices as zero with a non-blocking warning
+  ---
+  duration_ms: 13.7313
+  type: 'test'
+  ...
+# Subtest: PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+ok 95 - PlanMath counts missing self-use and demand prices as zero with non-blocking warnings
+  ---
+  duration_ms: 178.0445
+  type: 'test'
+  ...
+# Subtest: PlanMath requires explicit packages for built-in unit names
+ok 96 - PlanMath requires explicit packages for built-in unit names
+  ---
+  duration_ms: 18.9018
+  type: 'test'
+  ...
+# Subtest: PlanMath resolves standard package weight bases to kg
+ok 97 - PlanMath resolves standard package weight bases to kg
+  ---
+  duration_ms: 4.0199
+  type: 'test'
+  ...
+# Subtest: PlanMath still blocks demand-like rows when package quantity conversion is invalid
+ok 98 - PlanMath still blocks demand-like rows when package quantity conversion is invalid
+  ---
+  duration_ms: 8.9909
+  type: 'test'
+  ...
+# Subtest: PlanMath prices demand from package unit matches only
+ok 99 - PlanMath prices demand from package unit matches only
+  ---
+  duration_ms: 102.5528
+  type: 'test'
+  ...
+# Subtest: PlanMath splits equal-priority shortages equally despite channel order
+ok 100 - PlanMath splits equal-priority shortages equally despite channel order
+  ---
+  duration_ms: 17.0223
+  type: 'test'
+  ...
+# Subtest: PlanMath keeps raw harvest stable and never pools inventory across crops
+ok 101 - PlanMath keeps raw harvest stable and never pools inventory across crops
+  ---
+  duration_ms: 56.9986
+  type: 'test'
+  ...
+# Subtest: PlanMath builds filtered and aggregate chart models with additive flow summaries
+ok 102 - PlanMath builds filtered and aggregate chart models with additive flow summaries
+  ---
+  duration_ms: 9.8632
+  type: 'test'
+  ...
+# Subtest: CropTimeline orders solid bars by value and keeps raw harvest in front
+ok 103 - CropTimeline orders solid bars by value and keeps raw harvest in front
+  ---
+  duration_ms: 12.2573
+  type: 'test'
+  ...
+# Subtest: PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+ok 104 - PlanRuntimeService syncs demand to harvest dates and collapses legacy shelf extensions
+  ---
+  duration_ms: 9.6865
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard aggregates shortage and surplus without netting crops
+ok 105 - YearPlanDashboard aggregates shortage and surplus without netting crops
+  ---
+  duration_ms: 10.0366
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+ok 106 - YearPlanDashboard classifies weekly timing and avoids inventory snapshot surplus double-counting
+  ---
+  duration_ms: 6.5834
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+ok 107 - YearPlanDashboard treats zero supply as a full shortage and validation errors as missing data
+  ---
+  duration_ms: 30.2869
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+ok 108 - YearPlanDashboard promotes a missing harvest window to missing data when demand exists
+  ---
+  duration_ms: 8.6451
+  type: 'test'
+  ...
+# Subtest: crop dots attribute linked validation to exact rows and keep shared setup global
+ok 109 - crop dots attribute linked validation to exact rows and keep shared setup global
+  ---
+  duration_ms: 27.3098
+  type: 'test'
+  ...
+# Subtest: crop dot issues deduplicate validations but retain distinct repair destinations
+ok 110 - crop dot issues deduplicate validations but retain distinct repair destinations
+  ---
+  duration_ms: 10.2636
+  type: 'test'
+  ...
+# Subtest: crop dots collect active price and nutrition warnings by identity without persisting them
+ok 111 - crop dots collect active price and nutrition warnings by identity without persisting them
+  ---
+  duration_ms: 211.2725
+  type: 'test'
+  ...
+# Subtest: disabled demand sections contribute no linked validation or price warnings to crop dots
+ok 112 - disabled demand sections contribute no linked validation or price warnings to crop dots
+  ---
+  duration_ms: 20.9013
+  type: 'test'
+  ...
+# Subtest: crop stage and package warnings override no demand and disappear when repaired
+ok 113 - crop stage and package warnings override no demand and disappear when repaired
+  ---
+  duration_ms: 22.4956
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+ok 114 - YearPlanDashboard dirty snapshots ignore runtime fields and update after save baselines
+  ---
+  duration_ms: 14.3864
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+ok 115 - YearPlanDashboard builds compact status and CSA summaries without timezone parsing
+  ---
+  duration_ms: 7.4692
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard expands checks only when blocking errors first appear
+ok 116 - YearPlanDashboard expands checks only when blocking errors first appear
+  ---
+  duration_ms: 5.2278
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+ok 117 - YearPlanDashboard resolves selection after crop removal and preserves unknown methods
+  ---
+  duration_ms: 4.3199
+  type: 'test'
+  ...
+# Subtest: PlanSchema infers method category for legacy dotted crop methods
+ok 118 - PlanSchema infers method category for legacy dotted crop methods
+  ---
+  duration_ms: 24.6053
+  type: 'test'
+  ...
+# Subtest: Self Sufficiency demand expands separately from sales demand
+ok 119 - Self Sufficiency demand expands separately from sales demand
+  ---
+  duration_ms: 19.6584
+  type: 'test'
+  ...
+# Subtest: disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+ok 120 - disabled self-use, commercial channels, and CSA stay saved but leave demand totals
+  ---
+  duration_ms: 67.5651
+  type: 'test'
+  ...
+# Subtest: Harvest allocation satisfies Self Sufficiency before CSA and sales
+ok 121 - Harvest allocation satisfies Self Sufficiency before CSA and sales
+  ---
+  duration_ms: 32.7932
+  type: 'test'
+  ...
+# Subtest: Required plants and Plan Check default to combined demand
+ok 122 - Required plants and Plan Check default to combined demand
+  ---
+  duration_ms: 15.3724
+  type: 'test'
+  ...
+# Subtest: NutritionPlanner calculates requested and fulfilled self-use nutrition
+ok 123 - NutritionPlanner calculates requested and fulfilled self-use nutrition
+  ---
+  duration_ms: 107.0588
+  type: 'test'
+  ...
+# Subtest: YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+ok 124 - YearPlanDashboard keeps Self Sufficiency visible and can repair legacy collapsed runtime state
+  ---
+  duration_ms: 8.1897
+  type: 'test'
+  ...
+# Subtest: growth stages allow the same variety while rejecting duplicate stage identities
+ok 125 - growth stages allow the same variety while rejecting duplicate stage identities
+  ---
+  duration_ms: 8.9391
+  type: 'test'
+  ...
+# Subtest: stage-specific diagram supply cannot cover another stage's demand
+ok 126 - stage-specific diagram supply cannot cover another stage's demand
+  ---
+  duration_ms: 231.5043
+  type: 'test'
+  ...
+# Subtest: companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+ok 127 - companion count overrides include lost supply and never mutate saved groups, including same-crop additions
+  ---
+  duration_ms: 256.8372
+  type: 'test'
+  ...
+# Subtest: configured channel levels override household-first order and proportionally split lines across tied channels
+ok 128 - configured channel levels override household-first order and proportionally split lines across tied channels
+  ---
+  duration_ms: 75.7952
+  type: 'test'
+  ...
+# Subtest: version-three saves remove obsolete line priorities without mutating the live legacy draft
+ok 129 - version-three saves remove obsolete line priorities without mutating the live legacy draft
+  ---
+  duration_ms: 17.2517
+  type: 'test'
+  ...
+1..129
+# tests 129
+# suites 0
+# pass 129
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 62924.5127

@@ -1625,6 +1625,7 @@ Draw.loadPlugin(function (ui) {
     storageButton = document.createElement('button'); storageButton.type = 'button';
     storageButton.className = 'geButton trellis-history-storage-button';
     storageButton.style.cssText = 'margin:2px 4px;padding:3px 8px;cursor:pointer;white-space:nowrap;max-width:36vw;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;'; // CHANGE
+    applyChangeMapButtonStyle(storageButton, 'open', { compact: true }); // CHANGE: storage statistics opens the History panel.
     storageButton.addEventListener('click', () => { showPanel(); historyStore.refreshStatistics(); });
     const user = host.querySelector('.trellis-users-login-button');
     host.insertBefore(storageButton, user ? user.nextSibling : historyToolbarButton);
@@ -1877,8 +1878,10 @@ Draw.loadPlugin(function (ui) {
 
     const navRow = makeEl('div', { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' });
     prevBtn = makeEl('button', { padding: '4px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(prevBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     prevBtn.textContent = 'Prev';
     nextBtn = makeEl('button', { padding: '4px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(nextBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     nextBtn.textContent = 'Next';
     infoLabel = makeEl('div', { flex: '1', textAlign: 'right', color: '#444' });
     navRow.appendChild(prevBtn);
@@ -1903,8 +1906,10 @@ Draw.loadPlugin(function (ui) {
     historyStatus = makeEl('div', { color: '#666', fontSize: '11px', minHeight: '16px' });
     panel.appendChild(historyStatus);
     const historyPages = makeEl('div', {display:'flex',gap:'6px',alignItems:'center',margin:'4px 0'}); // NEW
-    historyNewerBtn = makeEl('button'); historyNewerBtn.textContent = 'Newer revisions'; // NEW
-    historyOlderBtn = makeEl('button'); historyOlderBtn.textContent = 'Older revisions'; // NEW
+    historyNewerBtn = makeEl('button'); historyNewerBtn.textContent = 'Newer revisions';
+    applyChangeMapButtonStyle(historyNewerBtn, 'open', { compact: true }); // CHANGE: shared History action semantics. // NEW
+    historyOlderBtn = makeEl('button'); historyOlderBtn.textContent = 'Older revisions';
+    applyChangeMapButtonStyle(historyOlderBtn, 'open', { compact: true }); // CHANGE: shared History action semantics. // NEW
     historyPageLabel = makeEl('span', {fontSize:'11px'}); // NEW
     historyNewerBtn.addEventListener('click', async () => { graph.__ccHistoryOffset = Math.max(0,(graph.__ccHistoryOffset || 0)-100); await refreshHistoryRevisions(); }); // NEW
     historyOlderBtn.addEventListener('click', async () => { graph.__ccHistoryOffset = (graph.__ccHistoryOffset || 0)+100; await refreshHistoryRevisions(); }); // NEW
@@ -1933,13 +1938,17 @@ Draw.loadPlugin(function (ui) {
 
     const historyActions = makeEl('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' });
     returnLatestBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(returnLatestBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     returnLatestBtn.textContent = 'Return latest';
     returnLatestBtn.title = 'Return from the revision preview to the latest diagram.'; // CHANGE
     compareBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(compareBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     compareBtn.textContent = 'Compare';
     restoreBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(restoreBtn, 'add', { compact: true }); // CHANGE: shared History action semantics.
     restoreBtn.textContent = 'Restore';
     checkpointBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
+    applyChangeMapButtonStyle(checkpointBtn, 'add', { compact: true }); // CHANGE: shared History action semantics.
     checkpointBtn.textContent = 'Checkpoint';
     checkpointBtn.title = 'Save a named checkpoint of the current diagram in history.'; // CHANGE
     historyActions.appendChild(returnLatestBtn);

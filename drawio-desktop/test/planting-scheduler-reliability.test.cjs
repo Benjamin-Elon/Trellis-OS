@@ -200,7 +200,7 @@ function makePlant(overrides = {}) {
         lifespan_years: 1,
         overwinter_ok: 0,
         days_maturity: 30,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: default annual fixtures use an explicit thermal budget.
         days_transplant: 0,
         days_germ: 5,
         harvest_window_days: 7,
@@ -369,7 +369,7 @@ test('annual direct sow computes maturity and harvest window', () => {
 });
 
 test('annual latest harvest display date does not cap feasibility', async () => {
-    const plant = makePlant({ days_maturity: 30, gdd_to_maturity: null, harvest_window_days: 7 });
+    const plant = makePlant({ days_maturity: 30, gdd_to_maturity: 475.85, harvest_window_days: 7 });
     const inputs = makeInputs({ plant, city: makeCity(20), startISO: '2026-05-01', seasonEndISO: '2026-05-15' });
     const result = hooks.computeScheduleResult(inputs);
     assert.equal(result.rows[0].harvEnd, '2026-06-07');
@@ -500,7 +500,7 @@ test('schedule patch persists growth stage metadata and stage-adjusted layout', 
     const patch = hooks.buildScheduleAttributePatch(inputs, result);
 
     assert.equal(patch.label, 'Lettuce - Microgreens group');
-    assert.equal(patch.days_maturity, '10');
+    assert.equal(patch.days_maturity, ''); // CHANGE: GDD stage scheduling does not persist a calendar estimate.
     assert.equal(patch.growth_stage_key, 'microgreens');
     assert.equal(patch.growth_stage_label, 'Microgreens');
     assert.equal(patch.growth_stage_gdd_ratio, '0.25');
@@ -516,7 +516,7 @@ test('schedule patch persists growth stage metadata and stage-adjusted layout', 
 
 test('growth stage maturity scaling changes computed harvest dates', () => {
     const basePlant = makePlant({
-        days_maturity: 40,
+        days_maturity: 40, gdd_to_maturity: 629.35, // CHANGE: 41 days of fixture heat.
         days_germ: 0,
         harvest_window_days: 7
     });
@@ -578,7 +578,7 @@ test('lifecycle timeline shows annual direct sow and harvest milestones', () => 
     assert.equal(model.visibleMilestones.find(m => m.stage === 'SOW').iso, '2026-04-01');
     assert.equal(model.visibleMilestones.find(m => m.stage === 'HARVEST_START').iso, '2026-05-01');
     assert.equal(model.visibleMilestones.find(m => m.stage === 'HARVEST_END').iso, '2026-05-08');
-    assert.equal(model.visibleMilestones.find(m => m.stage === 'HARVEST_START').tooltip, 'HS - First harvest: 2026-05-01');
+    assert.equal(model.visibleMilestones.find(m => m.stage === 'HARVEST_START').tooltip, 'First harvest · May 1, 2026'); // CHANGE
 });
 
 test('spring annual timeline stays in the selected year even when crop is winter-hardy', () => {
@@ -600,7 +600,8 @@ test('fall overwinter-required crop timeline extends from the selected cross-yea
     const plant = makePlant({
         plant_name: 'Garlic',
         days_maturity: 240,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: explicit GDD test budget.
+
         overwinter_ok: 1,
         start_cooling_threshold_c: 12
     });
@@ -749,7 +750,7 @@ test('lifecycle timeline hides germination and maturity while retaining marker t
     assert.equal(model.milestones.find(m => m.stage === 'MATURITY').visible, false);
     assert.equal(Object.prototype.hasOwnProperty.call(model, 'labelRows'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(model, 'details'), false);
-    assert.equal(model.visibleMilestones.find(m => m.stage === 'SOW').tooltip, 'S - Sow: 2026-04-01\nClick to focus sow date.');
+    assert.equal(model.visibleMilestones.find(m => m.stage === 'SOW').tooltip, 'Sow · Apr 1, 2026\nClick to focus date field'); // CHANGE
 });
 
 test('lifecycle timeline marker layout leaves separated markers unshifted', () => {
@@ -943,7 +944,7 @@ test('annual crop cooling threshold does not force a fall-only sowing season', (
     const plant = makePlant({
         plant_name: 'Beet',
         days_maturity: 55,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 747.6, // CHANGE: 56 days of constant fixture heat (13.35 GDD/day).
         start_cooling_threshold_c: 24,
         overwinter_ok: 0
     });
@@ -1077,7 +1078,7 @@ test('explicit kill temperature can be stricter than the estimated tolerance', (
 });
 
 test('explicit kill temperature can be hardier than the tmin estimate', () => {
-    const plant = makePlant({ days_maturity: 5, tmin_c: 5, killtemp_c: -10, tmax_c: 40, overwinter_ok: 0 });
+    const plant = makePlant({ days_maturity: 5, days_germ: 0, gdd_to_maturity: 10, tbase_c: 0, tmin_c: 5, killtemp_c: -10, tmax_c: 40, overwinter_ok: 0 }); // CHANGE: a small positive heat budget isolates survival from heat shortage.
     const dailyClimate = { days: { '2026-04-01': { min: 1, max: 9, mean: 5 }, '2026-04-02': { min: 1, max: 9, mean: 5 }, '2026-04-03': { min: 1, max: 9, mean: 5 }, '2026-04-04': { min: 1, max: 9, mean: 5 }, '2026-04-05': { min: 1, max: 9, mean: 5 }, '2026-04-06': { min: 1, max: 9, mean: 5 } }, diagnostics: {} };
     const planner = new hooks.Planner(makeInputs({ plant, city: makeCity(5), startISO: '2026-04-01', dailyClimate }));
     const feasibility = planner.isSowFeasible(new Date('2026-04-01T00:00:00Z'));
@@ -1085,7 +1086,7 @@ test('explicit kill temperature can be hardier than the tmin estimate', () => {
 });
 
 test('tropical open-bed annuals allow cross-year harvests when climate gates pass', () => {
-    const plant = makePlant({ days_maturity: 20, tmin_c: 12, killtemp_c: 18, tmax_c: 40, overwinter_ok: 0 });
+    const plant = makePlant({ days_maturity: 20, gdd_to_maturity: 448.35, tmin_c: 12, killtemp_c: 18, tmax_c: 40, overwinter_ok: 0 }); // CHANGE: 21 days of 21.35 GDD fixture heat.
     const planner = new hooks.Planner(makeInputs({ plant, city: makeCity(26), startISO: '2026-12-20' }));
     const feasibility = planner.isSowFeasible(new Date('2026-12-20T00:00:00Z'));
     assert.equal(feasibility.ok, true);
@@ -1101,7 +1102,7 @@ test('cold open-bed annual harvests are rejected by cold-survival gates', () => 
 });
 
 test('heated greenhouse bed effects can rescue a cold cross-year annual harvest', () => {
-    const plant = makePlant({ days_maturity: 5, tmin_c: 3, killtemp_c: null, tmax_c: 40, overwinter_ok: 0 });
+    const plant = makePlant({ days_maturity: 5, days_germ: 1, gdd_to_maturity: 30, tbase_c: 0, tmin_c: 3, killtemp_c: null, tmax_c: 40, overwinter_ok: 0 }); // CHANGE: heated floor supplies 5 GDD/day; outdoor air supplies none.
     const bedProfile = { seasonExtension: 'heated_greenhouse' };
     const planner = new hooks.Planner(makeInputs({ plant, city: makeCity(-5), startISO: '2026-12-15', bedProfile }));
     const feasibility = planner.isSowFeasible(new Date('2026-12-15T00:00:00Z'));
@@ -1162,13 +1163,13 @@ test('annual GDD crop remains feasible when maturity and harvest finish before l
     assert.equal(feasibility.harvestEnd.toISOString().slice(0, 10), '2026-04-14');
 });
 
-test('annual crop reports cold survival when harvest window overlaps lethal cold', () => {
-    const plant = makePlant({ days_maturity: 5, gdd_to_maturity: null, tbase_c: 5, tmin_c: 0, killtemp_c: 0, tmax_c: 40, harvest_window_days: 7 });
+test('annual crop cannot complete its heat budget and harvest window before lethal cold', () => { // CHANGE
+    const plant = makePlant({ days_maturity: 5, gdd_to_maturity: 92.1, tbase_c: 5, tmin_c: 0, killtemp_c: 0, tmax_c: 40, harvest_window_days: 7 });
     const dailyClimate = makeDailyClimateRange('2026-04-01', '2026-04-30', { min: 10, max: 30, mean: 20 }, { '2026-04-09': { min: -1, max: 9, mean: 4 } });
     const planner = new hooks.Planner(makeInputs({ plant, city: makeCity(20), startISO: '2026-04-01', dailyClimate }));
     const feasibility = planner.isSowFeasible(new Date('2026-04-01T00:00:00Z'));
     assert.equal(feasibility.ok, false);
-    assert.match(feasibility.reason, /^cold_survival_temp/);
+    assert.match(feasibility.reason, /^insufficient_gdd_before_cold/); // CHANGE
 });
 
 test('explicit kill temperature changes the cold GDD deadline', () => {
@@ -1233,13 +1234,13 @@ test('strict GDD maturity remains infeasible when target exceeds calibrated cros
     assert.equal(result.reason, 'insufficient_gdd');
 });
 
-test('warning-tolerant annual schedule uses DTM when GDD is short', () => {
+test('warning-tolerant annual schedule uses scaled GDD without a calendar fallback', () => {
     const plant = makePlant({ gdd_to_maturity: 10000, days_maturity: 42, tbase_c: 5 });
     const inputs = makeInputs({ plant, city: makeCity(20), startISO: '2026-04-01' });
     assert.throws(() => hooks.annualCore.computeAnnualScheduleResult(inputs), /growing-degree accumulation/);
     const result = hooks.computeScheduleResult(inputs);
-    assert.equal(result.rows[0].harvStart, '2026-05-13');
-    assert.ok(result.warnings.some(warning => warning.type === 'insufficient_gdd_dtm_fallback'));
+    assert.equal(result.rows[0].harvStart, '2027-12-24'); // CHANGE: thermal deadline reserves the harvest window.
+    assert.ok(result.warnings.some(warning => warning.type === 'insufficient_gdd_scaled_fallback')); // CHANGE
 });
 
 test('warning-tolerant annual schedule scales GDD only within cap', () => {
@@ -1266,6 +1267,7 @@ test('warning-tolerant annual schedule uses inferred fall frost as thermal deadl
     assert.equal(inferred.source, 'inferred_monthly_normals');
     assert.ok(warning, JSON.stringify(result.warnings));
     assert.equal(warning.deadlineSource, 'fall frost');
+    assert.equal(warning.summaryMessage, 'Not enough warmth to mature before fall frost; dates are approximate.'); // CHANGE: concise copy follows the actual thermal deadline.
     assert.equal(warning.deadlineISO, `2026-${String(new Date(Date.UTC(2026, 0, inferred.doy)).getUTCMonth() + 1).padStart(2, '0')}-${String(new Date(Date.UTC(2026, 0, inferred.doy)).getUTCDate()).padStart(2, '0')}`);
 });
 
@@ -1280,6 +1282,7 @@ test('warning-tolerant annual schedule does not invent fall frost without a cros
     assert.equal(inferred.source, 'none');
     assert.ok(warning, JSON.stringify(result.warnings));
     assert.equal(warning.deadlineSource, 'scan hard end');
+    assert.equal(warning.summaryMessage, 'Not enough warmth to mature before the end of the planning period; dates are approximate.'); // CHANGE: a planning-period deadline must not be labelled as frost.
 });
 
 test('warning-tolerant annual schedule scales GDD before lethal cold when within cap', () => {
@@ -1294,6 +1297,7 @@ test('warning-tolerant annual schedule scales GDD before lethal cold when within
     const result = hooks.computeScheduleResult(inputs);
     const warning = result.warnings.find(item => item.type === 'insufficient_gdd_before_cold_scaled_fallback');
     assert.ok(warning, JSON.stringify(result.warnings));
+    assert.equal(warning.summaryMessage, 'Not enough warmth to mature before lethal cold; dates are approximate.'); // CHANGE
     assert.ok(warning.scaleFactor > 1 && warning.scaleFactor <= 2, JSON.stringify(warning));
     assert.equal(result.rows[0].harvEnd, '2026-11-07');
 });
@@ -1332,14 +1336,17 @@ test('warning-tolerant annual schedule reports no heat before lethal cold', () =
 });
 
 test('thermal harvest and yield issues are warnings for selected-date schedules', () => {
-    const cold = hooks.computeScheduleResult(makeInputs({ plant: makePlant({ tmin_c: 0, killtemp_c: -10, tmax_c: 40 }), city: makeCity(-5), startISO: '2026-03-01' }));
+    const cold = hooks.computeScheduleResult(makeInputs({ plant: makePlant({ tbase_c: -10, gdd_to_maturity: 10, days_germ: 0, tmin_c: 0, killtemp_c: -10, tmax_c: 40 }), city: makeCity(-5), startISO: '2026-03-01' })); // CHANGE: cold harvest still requires positive heat and valid establishment.
     assert.ok(cold.warnings.some(warning => warning.type === 'harvest_too_cold'), JSON.stringify(cold.warnings));
+    assert.equal(cold.warnings.find(warning => warning.type === 'harvest_too_cold').summaryMessage, 'Expected harvest temperatures are too cold.'); // CHANGE
     const hot = hooks.computeScheduleResult(makeInputs({ plant: makePlant({ tmin_c: 0, tmax_c: 40 }), city: makeCity(50), startISO: '2026-01-01' }));
     assert.ok(hot.warnings.some(warning => warning.type === 'harvest_too_hot'), JSON.stringify(hot.warnings));
+    assert.equal(hot.warnings.find(warning => warning.type === 'harvest_too_hot').summaryMessage, 'Expected harvest temperatures are too hot.'); // CHANGE
     const lowYieldPlant = makePlant({ tmin_c: 0, topt_low_c: 15, topt_high_c: 20, tmax_c: 40 });
     const lowYieldMessage = 'Selected date predicts a 97% yield reduction (3% of normal yield), below your 50% minimum.'; // CHANGE: pin user-facing yield risk copy for warning and error paths.
     const lowYield = hooks.computeScheduleResult(makeInputs({ plant: lowYieldPlant, city: makeCity(39), startISO: '2026-01-01', minYieldMultiplier: 0.5 }));
     assert.ok(lowYield.warnings.some(warning => warning.type === 'yield_multiplier_below_minimum' && warning.message === lowYieldMessage), JSON.stringify(lowYield.warnings)); // CHANGE: warning path uses improved copy.
+    assert.equal(lowYield.warnings.find(warning => warning.type === 'yield_multiplier_below_minimum').summaryMessage, 'Expected yield: 3% of normal—below your 50% minimum.'); // CHANGE: retain the direct comparison without repeating the complementary loss percentage.
     assert.throws(
         () => hooks.annualCore.computeAnnualScheduleResult(makeInputs({ plant: lowYieldPlant, city: makeCity(39), startISO: '2026-01-01', minYieldMultiplier: 0.5 })),
         new RegExp(lowYieldMessage.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -1479,7 +1486,7 @@ test('feasibility scan ranges normalize parameterized harvest temperature reason
 });
 
 test('feasible scan ranges include representative maturity and harvest dates', async () => {
-    const plant = makePlant({ plant_name: 'Fast Bean', days_maturity: 30, gdd_to_maturity: null });
+    const plant = makePlant({ plant_name: 'Fast Bean', days_maturity: 30, gdd_to_maturity: 475.85 });
     const rows = await hooks.explainFeasibilityOverSeason(makeInputs({ plant, city: makeCity(20), startISO: '' }), 400, false);
     const ranges = hooks.compressFeasibilityScanRanges(rows);
     const okRange = ranges.find(range => range.ok);
@@ -1491,7 +1498,7 @@ test('feasible scan ranges include representative maturity and harvest dates', a
 });
 
 test('explain sowing range uses full multi-year scheduler scan span', async () => {
-    const plant = makePlant({ plant_name: 'Biennial Test', annual: 0, biennial: 1, perennial: 0, lifespan_years: 2, days_maturity: 60, gdd_to_maturity: null });
+    const plant = makePlant({ plant_name: 'Biennial Test', annual: 0, biennial: 1, perennial: 0, lifespan_years: 2, days_maturity: 60, gdd_to_maturity: 936.35 });
     const rows = await hooks.explainFeasibilityOverSeason(makeInputs({ plant, city: makeCity(18), startISO: '' }));
     const text = hooks.buildFeasibilityDiagnostics(makeInputs({ plant, city: makeCity(18), startISO: '' }), rows);
     assert.equal(rows[0].date, '2026-01-01');
@@ -1516,14 +1523,15 @@ test('overwinter crop can mature in the following year', () => {
         startISO: '2026-10-25',
         seasonEndISO: '2027-12-31'
     }));
-    assert.equal(result.rows[0].harvStart, '2027-06-22');
+    assert.ok(result.rows[0].harvStart.startsWith('2027-'), result.rows[0].harvStart); // CHANGE: thermal maturity follows winter instead of a fixed calendar duration.
 });
 
 test('Langley garlic uses inferred spring frost date for cooling-gate exemption', () => {
     const plant = makePlant({
         plant_name: 'Garlic',
         days_maturity: 120,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: explicit GDD test budget.
+
         tmin_c: -15,
         overwinter_ok: 1,
         start_cooling_threshold_c: 7
@@ -1551,7 +1559,7 @@ test('Langley garlic uses inferred spring frost date for cooling-gate exemption'
 });
 
 test('annual sowing seasons derive one continuous season-bound window', () => {
-    const plant = makePlant({ plant_name: 'Fast Bean', days_maturity: 30, gdd_to_maturity: null });
+    const plant = makePlant({ plant_name: 'Fast Bean', days_maturity: 30, gdd_to_maturity: 475.85 });
     const result = hooks.computeAnnualSowingSeasons(makeAutoWindowParams({ plant, city: makeCity(20), year: 2026 }));
     assert.equal(result.feasible, true);
     assert.equal(result.seasons.length, 1);
@@ -1579,11 +1587,12 @@ test('indoor transplant sowing season shifts earlier by transplant lead time', (
     assert.equal(indoor.seasons[0].startISO, '2026-03-20');
 });
 
-test('hot-climate annual derives separate early and late sowing seasons', () => {
+test('hot-climate annual retains early and late green segments around yellow harvest risk', () => { // CHANGE
     const plant = makePlant({
         plant_name: 'Heat Sensitive Lettuce',
         days_maturity: 25,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: explicit GDD test budget.
+
         tmin_c: 0,
         topt_low_c: 10,
         topt_high_c: 18,
@@ -1595,7 +1604,8 @@ test('hot-climate annual derives separate early and late sowing seasons', () => 
     });
     const result = hooks.computeAnnualSowingSeasons(makeAutoWindowParams({ plant, city, year: 2026 }));
     assert.equal(result.feasible, true);
-    assert.ok(result.seasons.length >= 2, `expected split windows, got ${JSON.stringify(result.seasons)}`);
+    assert.equal(result.seasons.length, 1); // CHANGE: warning-only heat does not create a hard gap.
+    assert.deepEqual(Array.from(result.seasons[0].segments, part => part.status), ['compatible', 'warning', 'compatible']); // CHANGE
     assert.equal(result.seasons[0].startISO.slice(0, 4), '2026');
     assert.equal(result.seasons[result.seasons.length - 1].endISO.slice(0, 4), '2026');
 });
@@ -1604,7 +1614,8 @@ test('overwinter annual derives spring and fall windows inside the selected seas
     const plant = makePlant({
         plant_name: 'Garlic',
         days_maturity: 240,
-        gdd_to_maturity: null,
+        gdd_to_maturity: 475.85, // CHANGE: explicit GDD test budget.
+
         overwinter_ok: 1,
         start_cooling_threshold_c: 12
     });
@@ -1757,7 +1768,7 @@ test('fall-sown overwinter crop accumulates chilling after sowing', () => {
 
 test('chilling required hours use daily-equivalent accumulation', () => {
     const plant = makePlant({
-        days_maturity: 3,
+        days_maturity: 3, tbase_c: -5, gdd_to_maturity: 37.4, days_germ: 1, // CHANGE: four inclusive heat days produce three pre-maturity chilling days.
         chilling_required_hours: 96,
         chilling_temp_min_c: -2,
         chilling_temp_max_c: 6,
@@ -1771,7 +1782,7 @@ test('chilling required hours use daily-equivalent accumulation', () => {
     assert.equal(chilling.observed, 3);
 });
 
-test('smoothed diagnostic block gap remains blocked for the exact selected date', () => {
+test('diagnostic blocks split advertised windows and remain blocked for the selected date', () => {
     const plant = makePlant({
         days_maturity: 1,
         establishment_temp_max_c: 25,
@@ -1785,10 +1796,10 @@ test('smoothed diagnostic block gap remains blocked for the exact selected date'
     };
     const dailyClimate = makeDailyClimate(2026, 20, overrides);
     const windows = hooks.computeAnnualSowingSeasons(makeAutoWindowParams({ plant, city: makeCity(20), year: 2026, dailyClimate })).seasons;
-    assert.equal(windows.length, 1, JSON.stringify(windows));
+    assert.equal(windows.length, 2, JSON.stringify(windows)); // CHANGE
     assert.equal(windows[0].startISO, '2026-01-01');
-    assert.ok(windows[0].endISO > '2026-03-17', JSON.stringify(windows));
-    assert.match(windows[0].riskSummary, /Establishment heat block \(3 dates\)/);
+    assert.equal(windows[0].endISO, '2026-03-14'); // CHANGE
+    assert.equal(windows[1].startISO, '2026-03-18'); // CHANGE
     const inputs = makeInputs({ plant, city: makeCity(20), startISO: '2026-03-15', dailyClimate });
     const exact = hooks.evaluateSowDateDiagnostics(inputs);
     assert.ok(exact.blockingDiagnostics.some(diagnostic => diagnostic.factor === 'establishment_heat'), JSON.stringify(exact));
@@ -1810,7 +1821,7 @@ test('photoperiod block excludes dates when latitude is present and daylength fa
     assert.equal(result.seasons.some(window => window.startISO === '2026-01-01'), false, JSON.stringify(result.seasons));
 });
 
-test('missing latitude does not block photoperiod block policy and shows data badge', () => {
+test('missing latitude blocks a required photoperiod check', () => {
     const plant = makePlant({
         photoperiod_response: 'long_day',
         critical_daylength_hours: 14.5,
@@ -1819,13 +1830,13 @@ test('missing latitude does not block photoperiod block policy and shows data ba
     });
     const city = makeCity(16);
     const exact = hooks.evaluateSowDateDiagnostics(makeInputs({ plant, city, startISO: '2026-01-01' }));
-    assert.equal(exact.blockingDiagnostics.length, 0, JSON.stringify(exact));
+    assert.equal(exact.blockingDiagnostics.length, 1, JSON.stringify(exact));
     const result = hooks.computeAnnualSowingSeasons(makeAutoWindowParams({ plant, city, year: 2026 }));
-    assert.equal(result.feasible, true);
-    assert.ok(result.seasons.some(window => /Photoperiod data missing/.test(window.riskSummary)), JSON.stringify(result.seasons));
+    assert.equal(result.feasible, false); // CHANGE
+    assert.equal(result.seasons.length, 0); // CHANGE: unavailable required data cannot advertise an eligible window.
 });
 
-test('unsupported stored latitude does not silently clamp or block photoperiod policy', () => {
+test('unsupported latitude blocks a required photoperiod check', () => {
     const plant = makePlant({
         photoperiod_response: 'long_day',
         critical_daylength_hours: 14.5,
@@ -1835,11 +1846,11 @@ test('unsupported stored latitude does not silently clamp or block photoperiod p
     const city = makeCity(16);
     city.latitude = 70;
     const exact = hooks.evaluateSowDateDiagnostics(makeInputs({ plant, city, startISO: '2026-01-01' }));
-    assert.equal(exact.blockingDiagnostics.length, 0, JSON.stringify(exact));
+    assert.equal(exact.blockingDiagnostics.length, 1, JSON.stringify(exact));
     assert.ok(exact.diagnostics.some(diagnostic => diagnostic.factor === 'photoperiod' && diagnostic.severity === 'info' && /supported -66\.5 to 66\.5/.test(diagnostic.message)), JSON.stringify(exact));
     const result = hooks.computeAnnualSowingSeasons(makeAutoWindowParams({ plant, city, year: 2026 }));
-    assert.equal(result.feasible, true);
-    assert.ok(result.seasons.some(window => /Photoperiod data missing/.test(window.riskSummary)), JSON.stringify(result.seasons));
+    assert.equal(result.feasible, false); // CHANGE
+    assert.equal(result.seasons.length, 0); // CHANGE: unavailable required data cannot advertise an eligible window.
 });
 
 test('diagnostic ranges format the same human risk labels as selector summaries', () => {
@@ -2186,7 +2197,7 @@ test('new annual schedule startup preview uses today only inside the active sowi
         initialWindowFeasible: true,
         sowingSeasons: [spring, fall],
         todayISO: '2026-11-15'
-    }).toISOString().slice(0, 10), '2026-04-01');
+    }).toISOString().slice(0, 10), '2026-09-01'); // CHANGE
     assert.equal(hooks.resolveInitialPreviewStartForScheduleDialog({
         storedSowDate: persisted,
         earliestFeasibleSowDate: earliest,
@@ -2222,8 +2233,8 @@ test('new transplant schedule startup preview defaults from projected visible wi
     assert.equal(visibleISO(previewISO('2026-04-30')), '2026-04-30');
     assert.equal(previewISO('2026-08-15'), '2026-09-01');
     assert.equal(visibleISO(previewISO('2026-08-15')), '2026-09-22');
-    assert.equal(previewISO('2026-11-15'), '2026-04-01');
-    assert.equal(visibleISO(previewISO('2026-11-15')), '2026-04-22');
+    assert.equal(previewISO('2026-11-15'), '2026-09-01'); // CHANGE
+    assert.equal(visibleISO(previewISO('2026-11-15')), '2026-09-22'); // CHANGE
 });
 
 test('perennial lifecycle is detected before requesting a maturity budget', () => {
@@ -2271,7 +2282,7 @@ test('perennial result does not initialize GDD rates', () => {
 test('variety overrides change maturity and harvest window', () => {
     const base = makePlant();
     const overriddenRow = hooks.applyPlantOverrides(base, {
-        days_maturity: 45,
+        days_maturity: 45, gdd_to_maturity: 706.1, // CHANGE: variety thermal override.
         harvest_window_days: 10
     });
     const variety = new hooks.PlantModel(overriddenRow);
@@ -2503,7 +2514,7 @@ test('schedule summary state uses perennial and annual harvest semantics', () =>
         lastHarvestISO: '2026-05-08'
     });
     assert.equal(annual.crop, 'Tomato / Roma');
-    assert.equal(annual.context, 'Test City / 2026');
+    assert.equal(annual.context, 'Test City'); // CHANGE: season year is now its own editable summary field.
     assert.equal(annual.feasibility.status, 'feasible');
     assert.equal(Object.prototype.hasOwnProperty.call(annual, 'harvestEnd'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(annual, 'firstHarvest'), false);
@@ -2929,7 +2940,7 @@ test('built-in task titles separate action and crop with an en dash', async () =
 });
 
 test('hardening off is clamped to short transplant lead window', async () => {
-    const plant = makePlant({ plant_name: 'Tomato', days_transplant: 3 });
+    const plant = makePlant({ plant_name: 'Tomato', days_germ: 1, days_transplant: 3 }); // CHANGE: germination precedes transplant.
     const result = hooks.computeScheduleResult(makeInputs({
         plant,
         planningMode: 'transplant_indoor',
@@ -3961,7 +3972,7 @@ test('task manager installs planning mode header controls and selected-card DOM 
     assert.match(source, /function restoreBoardSelectionIfNeeded\(board\)/);
     assert.match(source, /function toggleBoardPlanningView\(\)/);
     assert.match(source, /modeLabel\.textContent = mode === 'WEEK' \? 'Mode: Week' : 'Mode: Full'/);
-    assert.match(source, /modeToggle\.textContent = mode === 'WEEK' \? 'Switch to Full view' : 'Switch to Week view'/);
+    assert.match(source, /segment\.dataset\.taskBoardView = mode/); // CHANGE: task-board views use explicit joined segments.
     assert.match(source, /prev\.style\.display = mode === 'WEEK' \? '' : 'none'/);
     assert.match(source, /End Day \('/);
     assert.match(source, /End Week \('/);

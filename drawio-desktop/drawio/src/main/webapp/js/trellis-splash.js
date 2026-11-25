@@ -308,8 +308,10 @@
 	function createAvatarControl(documentRef) {
 		var wrap = documentRef.createElement('div');
 		var control = documentRef.createElement('button');
+  control.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
 		var placeholder = createIcon(documentRef, 'user');
 		var remove = documentRef.createElement('button');
+  remove.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
 
 		wrap.className = 'trellis-avatar-wrap';
 		control.className = 'trellis-license-icon trellis-avatar-control';
@@ -709,8 +711,8 @@
 		installed = true;
 
 		var BaseSplashDialog = SplashDialog;
-		SplashDialog = function(editorUi) {
-			return enhanceSplashDialog(new BaseSplashDialog(editorUi), editorUi);
+		SplashDialog = function(editorUi, options) { // CHANGE
+			return enhanceSplashDialog(new BaseSplashDialog(editorUi, options), editorUi); // CHANGE: identity onboarding uses the same license presentation.
 		};
 
 		if (typeof App != 'undefined' && App.prototype != null && App.prototype.showDialog != null) {

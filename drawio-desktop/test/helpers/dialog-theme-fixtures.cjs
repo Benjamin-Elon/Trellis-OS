@@ -3,6 +3,7 @@ const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const vm = require('node:vm'); // NEW
 const assert = require('node:assert/strict'); // NEW
+const { assertButtonContract } = require('./button-contract.cjs'); // CHANGE
 const { loadSchedulerHooks, makePlant, makeCity } = require('./garden-scheduler-harness.cjs'); // NEW
 const detailsHarness = require('./object-details-harness.cjs'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
@@ -11,7 +12,8 @@ const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 async function schedulerSnapshot(shared, output) { // NEW
     let plant, city, dialog, onClose; // NEW
     const method = { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: '{"sow":true,"prep":true}' }; // NEW
-    const api = loadSchedulerHooks({ dbBridge: { resolvePath: async () => ({ dbPath: 'theme-fixture' }), open: async () => ({ dbId: 'theme-fixture' }), close: async () => ({}), exec: async () => ({}), query: async (_id, sql) => { // NEW
+    const fixtureGraph = {}; // CHANGE: the production plugin and UI share the same graph boundary.
+    const api = loadSchedulerHooks({ graph: fixtureGraph, dbBridge: { resolvePath: async () => ({ dbPath: 'theme-fixture' }), open: async () => ({ dbId: 'theme-fixture' }), close: async () => ({}), exec: async () => ({}), query: async (_id, sql) => { // CHANGE
         let rows = []; // NEW
         if (/FROM\s+Plants\b/i.test(sql)) rows = [plant]; // NEW
         else if (/FROM\s+Cities\b/i.test(sql)) rows = [city]; // NEW
@@ -23,14 +25,16 @@ async function schedulerSnapshot(shared, output) { // NEW
     plant = makePlant(api, { plant_name: 'Lettuce', default_planting_method: method.method_id, default_planting_method_category: 'direct_sow', spacing_cm: 30 }); city = makeCity(api); city.city_id = 1; // NEW
     const w = api.__testWindow, doc = w.document; // NEW
     vm.runInNewContext(shared, { window: w, document: doc, Draw: { loadPlugin() {} } }); // NEW
-    const garden = { id: 'module', getAttribute: () => null }, bed = { id: 'bed', parent: garden, getAttribute: key => key === 'garden_bed' ? '1' : null, getGeometry: () => ({ x: 0, y: 0, width: 200, height: 100 }) }, root = { children: [] }; // NEW
-    const graph = { getModel: () => ({ getParent: cell => cell?.parent, getRoot: () => root, getCell: () => null, getChildCount: () => 0, getChildAt: () => null }), getSelectionCell: () => bed, __trellisBedSuccessionNavigator: { getSelectedClusterOccupancy: () => ({ items: [] }) } }; // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8'), { window: w }); let referenceId = 0; const references = w.TrellisReferenceCore.capture({ schema: {}, tables: {} }, null, {}, () => 'theme-reference-' + ++referenceId); // CHANGE: optional recipe catalogs live in a real native garden store.
+    const garden = { id: 'module', getAttribute: key => key === w.TrellisReferenceCore.ATTR ? JSON.stringify(references) : key === 'garden_module' ? '1' : null }, bed = { id: 'bed', parent: garden, getAttribute: key => key === 'garden_bed' ? '1' : null, getGeometry: () => ({ x: 0, y: 0, width: 200, height: 100 }) }, root = { children: [] }; // CHANGE
+    const graph = Object.assign(fixtureGraph, { getModel: () => ({ getParent: cell => cell?.parent, getRoot: () => root, getCell: () => null, getChildCount: () => 0, getChildAt: () => null }), getSelectionCell: () => bed, __trellisBedSuccessionNavigator: { getSelectedClusterOccupancy: () => ({ items: [] }) } }); // CHANGE
+    graph.__trellisReferences = { gardenFor: () => garden, activeGarden: () => garden, read: () => references, catalog: (_garden, key) => w.TrellisReferenceCore.catalog(references, key) }; // CHANGE
     const ui = { editor: { graph }, showDialog(node, _width, _height, _modal, _closable, close) { dialog = node; onClose = close; doc.body.append(node); }, hideDialog() { dialog?.remove(); onClose?.(); } }; // NEW
     const draft = { allocationYear: 2026, moduleCell: garden, bed, bedProfile: null, city, crop: { plantId: '1', varietyId: '7', label: 'Lettuce — Butterhead', method: method.method_id }, plantResolution: { ok: true, plant, plantId: '1', varietyId: '7', varietyName: 'Butterhead' }, actionStartISO: '2026-04-01', targetDemandStartISO: '2026-05-01', targetDemandEndISO: '2026-05-08' }; // NEW
     try { // NEW
         const pending = api.openAllocationScheduleDialog(ui, draft, { previewOnly: true, defaultStatus: { complete: true, missing: [] } }); // NEW
         for (let attempt = 0; !dialog && attempt < 300; attempt++) await new Promise(resolve => setTimeout(resolve, 20)); // NEW
-        assert.ok(dialog, 'production Scheduler dialog opens'); // NEW
+        assert.ok(dialog, 'production Scheduler dialog opens'); assertButtonContract(dialog); // CHANGE
         fs.writeFileSync(path.join(output, 'scheduler.html'), '<!doctype html>' + doc.documentElement.outerHTML); // NEW
         ui.hideDialog(); await pending; // NEW
     } finally { doc.defaultView.close(); } // NEW

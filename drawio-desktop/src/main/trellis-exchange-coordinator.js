@@ -313,7 +313,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
                     const previous = prior.get(reference.id); // NEW
                     try { // NEW
                         const result = await inventories.activityRow({ garden: reference.garden, route: reference.route, previous }); unchanged(session); // NEW
-                        if (result) { next.set(reference.id, { ...result, row: { ...result.row, garden: reference.name } }); return; } // NEW
+                        if (result) { next.set(reference.id, { ...result, row: { ...result.row, garden: reference.name, diagramId: reference.garden.diagramId } }); return; } // NEW
                     } catch (_) { unchanged(session); } // NEW
                     complete = false; // NEW
                     if (previous) next.set(reference.id, { ...previous, expires: 0 }); // NEW

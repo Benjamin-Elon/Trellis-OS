@@ -9,8 +9,21 @@ const {
     openDatabase,
     runDiagnostics
 } = require('../scripts/trellis_seed_sowing_season_diagnostics.cjs');
+const { compareReferenceToScheduler } = require('../scripts/trellis_seed_sowing_season_diagnostics.cjs'); // CHANGE
 
 const projectRoot = path.join(__dirname, '..');
+
+test('synthetic season comparison matches individual windows and January continuations', () => { // CHANGE
+    const { loadSchedulerHooks } = require('./helpers/garden-scheduler-harness.cjs'); // CHANGE
+    const hooks = loadSchedulerHooks(); // CHANGE
+    const date = iso => new Date(iso + 'T00:00:00Z'); // CHANGE
+    const fake = { ...hooks, annualCore: { computeAnnualSowingSeasons: () => ({ feasible: true, seasons: [{ startDate: date('2026-01-01'), endDate: date('2026-03-01') }, { startDate: date('2026-09-01'), endDate: date('2026-12-31') }] }) } }; // CHANGE: synthetic scan output isolates comparison from agronomic assumptions.
+    for (const end of ['12-31', '03-01']) { // CHANGE
+        const reference = { plant: {}, city: {}, method_id: 'direct_sow.field', method_category_id: 'direct_sow', stage: 'sow', start_doy: mmDdToDoy('09-01'), end_doy: mmDdToDoy(end) }; // CHANGE
+        const result = compareReferenceToScheduler(fake, reference, { year: 2026, toleranceDays: 0 }); // CHANGE
+        assert.equal(result.status, 'within_tolerance', result.reason); assert.equal(result.scheduler_start_mm_dd, '09-01'); assert.equal(result.scheduler_end_mm_dd, end); // CHANGE
+    } // CHANGE
+}); // CHANGE
 
 function withTempDb(fn) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-window-diagnostics-'));
@@ -136,7 +149,7 @@ function seedPlant(db, plantId, plantName) {
             tbase_c, tmin_c, topt_low_c, topt_high_c, tmax_c, yield_per_plant_kg,
             soil_temp_min_plant_c, start_cooling_threshold_c
         )
-        VALUES (?, ?, 1, 0, 0, 1, 0, 30, NULL, 0, 5, 7, 5, 0, 12, 22, 35, 0.25, NULL, NULL)
+        VALUES (?, ?, 1, 0, 0, 1, 0, 30, 475.85, 0, 5, 7, 5, 0, 12, 22, 35, 0.25, NULL, NULL) -- CHANGE: diagnostics fixtures have explicit GDD maturity.
     `).run(plantId, plantName);
 }
 

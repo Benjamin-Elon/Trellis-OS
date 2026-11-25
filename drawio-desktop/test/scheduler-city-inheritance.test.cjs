@@ -347,8 +347,8 @@ for (const scenario of [ // CHANGE
     { label: 'ambiguous', gardenAttrs: { city_id: '', city_name: 'Current City' }, duplicateName: true } // CHANGE
 ]) test(`${scenario.label} garden city blocks editing despite a valid saved crop city`, async t => { // CHANGE
     const f = cityFixture(t, scenario); const before = f.snapshot(); // CHANGE
-    await assert.rejects(f.open(), /Garden Settings/); // CHANGE
-    assert.equal(f.getDialog(), undefined); assert.equal(f.snapshot(), before); assert.equal(f.undoManager.history.length, 0); // CHANGE
+    await f.open(); assert.match(f.getDialog().textContent, /Garden Settings/); // CHANGE: loading failures retain the actionable retry panel.
+    assert.equal(f.getDialog().querySelector(".usl-scheduler-body"), null); assert.equal(f.snapshot(), before); assert.equal(f.undoManager.history.length, 0); // CHANGE
 }); // CHANGE
 
 test('unique legacy garden name resolves without backfilling the garden or crop on close', async t => { // CHANGE

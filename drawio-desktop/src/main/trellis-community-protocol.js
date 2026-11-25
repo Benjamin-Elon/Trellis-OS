@@ -1,11 +1,13 @@
 /** Signed community directories. Garden coordinators attest access; community roles never grant it. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW
 import { verifyProjectAuthority } from './trellis-coordinator-policy.js'; // CHANGE
 import { applyExchangeAdvertisement } from './trellis-exchange-discovery.js'; // NEW
 import { applyExchangeReference } from './trellis-exchange-directory.js'; // NEW
 import { requireExchangeAuthorityProgress } from './trellis-exchange-evidence.js'; // CHANGE
 
+export const communityHomeLocation = value => globalThis.TrellisProjectLocation.homeLocation(value); // NEW
 export const COMMUNITY_VERSION = SYNC_PROTOCOL.community; // NEW
 export const COMMUNITY_PRESETS = Object.freeze({ visitor: [], gardener: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details'], coordinator: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details', 'manage_scope_content', 'manage_access'] }); // NEW
 export const communityHash = record => digest(canonical(record)); // NEW
@@ -70,6 +72,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     if (seed?.exchangeDirectoryProtocol !== undefined && seed.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
     const sorted = seed ? { ordered: records, rejected: [], pending: [] } : orderedCommunityRecords(records); // NEW
     const accepted = [], rejected = [...sorted.rejected], evidence = new Map(seed?.evidence || []), gardens = new Map((seed?.gardens || []).map(garden => [garden.anchor.diagramId, structuredClone(garden)])), admissions = new Map((seed?.admissions || []).filter(admission => admission.status === 'pending').map(admission => [admission.record.payload.id, structuredClone(admission)])), proofIndex = new Map(evidenceRecords.map(r => [communityHash(r), r])); // CHANGE
+    if (seed?.community) communityHomeLocation(seed.community.homeLocation); // NEW
     let community = seed?.community ? structuredClone(seed.community) : null, administrators = [...(seed?.administrators || [])], automaticSuccessor = null; // CHANGE
     const predecessorHeads = new Set(seed?.heads || []); // NEW
     let exchangeListings = structuredClone(seed?.exchangeListings || {}); // NEW
@@ -125,7 +128,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 if (p.kind !== 'create' || p.parents.length || communityHash(record) !== genesisHash) throw new Error('Community genesis does not match its garden invitation.'); // NEW
                 const proof = verifyGardenEvidence(d.evidence, d.anchor); // NEW
                 if (proof.privateAuthority === true || proof.binding?.communityId !== p.communityId || !evidenceSigner(d.evidence, record, true)) throw new Error('Create a community with a full public proof for a garden you administer.'); // CHANGE
-                community = { id: p.communityId, name: communityText(d.name, 120, true), description: communityText(d.description || '', 1000) }; // NEW
+                community = { id: p.communityId, name: communityText(d.name, 120, true), description: communityText(d.description || '', 1000), homeLocation: communityHomeLocation(d.homeLocation) }; // CHANGE // NEW
                 administrators = [p.actorIdentityId]; installEvidence(d.evidence, d.anchor); // NEW
                 gardens.set(d.anchor.diagramId, { anchor: d.anchor, bindingGeneration: proof.binding.generation, name: typeof proof.name === 'string' ? proof.name : 'Garden project', description: d.gardenDescription || '', order: p.clock }); // CHANGE: minimal valid proofs must not sign undefined fields that disappear when a checkpoint is persisted.
             } else { // NEW
@@ -158,7 +161,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                     else { if (!garden || !isAdmin && !evidenceSigner(evidence.get(garden.anchor.shareId), record, true)) throw new Error('A garden or community administrator must detach this garden.'); detachments.set(d.diagramId, { anchor: garden.anchor, generation: garden.bindingGeneration }); gardens.delete(d.diagramId); } // CHANGE
                 } else if (p.kind === 'details') { // NEW
                     if (!isAdmin) throw new Error('Community administrator access is required.'); // NEW
-                    community.name = communityText(d.name, 120, true); community.description = communityText(d.description || '', 1000); // NEW
+                    community.name = communityText(d.name, 120, true); community.description = communityText(d.description || '', 1000); community.homeLocation = communityHomeLocation(d.homeLocation); // CHANGE // NEW
                 } else if (p.kind === 'administrators') { // NEW
                     const members = memberIdentities(); // NEW
                     if (!isAdmin || !Array.isArray(d.identityIds) || !d.identityIds.length || d.identityIds.some(id => !members.has(id))) throw new Error('Choose current community members as administrators.'); // NEW

@@ -63,6 +63,30 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-splash-project-launcher { overflow-y:auto;overflow-x:hidden; } /* NEW: one scroll owner includes the launch actions. */
 .trellis-splash-project-launcher .trellis-splash-center { flex:0 0 auto;overflow:visible; } /* NEW */
 .trellis-splash-login-status { color:var(--trellis-surface-ink,#314437);font-weight:600;margin:12px 0; } /* NEW */ /* CHANGE: shared personal dialog colors. */
+.trellis-splash-account-row { display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0;min-width:0; } /* NEW: login and Exchange share a responsive account row. */
+.trellis-splash-account-row .trellis-splash-login-status { margin:0;min-width:0;overflow-wrap:anywhere; } /* NEW */
+.trellis-splash-account-row .trellis-splash-exchange { display:inline-flex;align-items:center;gap:6px;flex-shrink:0; } /* NEW: shared button mechanics retain compact geometry. */
+.trellis-splash-exchange>svg { width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round; } /* NEW */
+.trellis-identity-gate { position:fixed;inset:0;z-index:2000000010;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#314437;font:16px Arial,sans-serif;color:var(--trellis-surface-ink,#253c2d); } /* NEW */
+.trellis-identity-gate>.trellis-splash-backdrop { position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:1!important;z-index:0!important;pointer-events:none;--trellis-workspace-left:0px!important;--trellis-workspace-top:0px!important;--trellis-workspace-width:100vw!important;--trellis-workspace-height:100vh!important; } /* NEW */
+.trellis-identity-gate-panel { position:relative;z-index:1;box-sizing:border-box;width:720px;max-width:100%;max-height:calc(100vh - 48px);overflow:auto;padding:28px 36px;background:var(--trellis-surface-canvas,#f6f2ea);border:1px solid var(--trellis-surface-border,#d2c7b6);border-radius:18px;box-shadow:0 12px 48px #17251c40; } /* NEW */
+.trellis-identity-gate-panel h1 { text-align:center;font-size:28px;line-height:1.2;margin:22px 0 10px; } /* NEW */
+.trellis-identity-gate-panel h2 { font-size:18px;margin:22px 0 8px; } /* NEW */
+.trellis-identity-gate-intro { text-align:center;line-height:1.5; } /* NEW */
+.trellis-identity-gate .trellis-splash-identity { justify-content:center;margin:0 auto; } /* NEW */
+.trellis-identity-gate .trellis-home-form { align-items:stretch;gap:14px; } /* NEW */
+.trellis-identity-gate .trellis-home-field { gap:6px;max-width:100%; } /* NEW */
+.trellis-identity-gate input:not([type=checkbox]),.trellis-identity-gate select { box-sizing:border-box;min-height:40px;width:100%;font:inherit;padding:8px;border:1px solid #9b9485;border-radius:6px;background:#fffdf8;color:inherit; } /* NEW */
+.trellis-identity-gate-actions { display:flex;flex-wrap:wrap;gap:12px;margin:20px 0; } /* NEW */
+.trellis-identity-gate-actions>button { flex:1 1 220px; } /* NEW */
+.trellis-identity-gate button { min-height:40px;white-space:normal;font-size:16px!important; } /* NEW */
+.trellis-identity-gate form button[type=submit] { --trellis-button-background:var(--trellis-green-border,#188038);--trellis-button-ink:#fff; } /* NEW */
+.trellis-identity-gate form button[type=submit][data-trellis-button-variant=open] { --trellis-button-background:var(--trellis-blue-border,#2563eb); } /* NEW */
+.trellis-identity-gate [data-feedback-tone=error] { color:#a52b22; } /* NEW */
+.trellis-identity-gate [hidden],.trellis-identity-gate [data-identity-onboarding] .trellis-splash-actions,.trellis-identity-gate [data-identity-onboarding] .trellis-splash-identity { display:none!important; } /* NEW */
+.trellis-identity-gate [data-identity-onboarding] .trellis-splash-center { width:auto!important;max-width:100%;margin:0;padding:0!important;background:transparent;box-shadow:none;border:0; } /* NEW */
+.trellis-identity-license-complete { border:1px solid #b2c797;border-radius:8px;padding:12px;background:#eaf0dd; } /* NEW */
+@media(max-width:600px) { .trellis-identity-gate { padding:12px; } .trellis-identity-gate-panel { padding:20px;max-height:calc(100vh - 24px); } .trellis-identity-gate .trellis-splash-title { font-size:30px!important; } .trellis-identity-gate .trellis-splash-tagline { font-size:15px!important; } .trellis-identity-gate .trellis-splash-brand-mark { width:48px;height:70px; } } /* NEW */
 .trellis-projects-dialog { background:var(--trellis-surface-canvas,#f6f2ea) !important;border-radius:12px;overflow:hidden !important;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px); } /* NEW */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-root { box-sizing:border-box;height:100%;display:flex;flex-direction:column;overflow:hidden;padding:0;color:var(--trellis-surface-ink,#253c2d);text-align:left; } /* CHANGE */
 .trellis-projects-header { flex:none;padding:16px 20px 10px;background:var(--trellis-surface-header,#ece4d7);z-index:30;border-bottom:1px solid var(--trellis-surface-border,#d3dac8); } /* NEW */ /* CHANGE: shared personal dialog colors. */
@@ -809,3 +833,21 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-join-guide textarea { max-width: 100%; box-sizing: border-box; min-height: 80px; padding: 8px; font: inherit; } /* NEW */
 .trellis-join-guide h3, .trellis-join-guide h4 { margin: 12px 0 8px; } /* NEW */
 .trellis-join-guide .trellis-home-row { flex-wrap: wrap; } /* NEW */
+
+/* Library city hierarchy uses fixed Parchment tokens; navigation uses the shared dialog-tab contract. */ /* CHANGE */
+.trellis-projects-root [hidden] { display:none !important; } /* NEW: panel visibility must win over existing flex/surface rules. */
+.trellis-projects-root .trellis-city-group { margin:12px 0 18px;min-width:0; } /* NEW */
+.trellis-projects-root .trellis-city-group > h4 { border-bottom:1px solid var(--trellis-surface-border,#d7cbba);padding:6px 0;font-weight:700;overflow-wrap:anywhere; } /* NEW */
+.trellis-projects-root .trellis-community-card { padding:12px;margin:10px 0;border:1px solid var(--trellis-surface-border,#d7cbba);border-radius:8px; } /* NEW */
+.trellis-projects-root .trellis-community-card > summary { padding:10px;font-weight:700;border-radius:6px;flex-wrap:wrap; } /* NEW */
+.trellis-projects-root .trellis-community-inset { margin:14px 0;padding:10px;border:1px solid var(--trellis-surface-border,#d7cbba);border-radius:6px; } /* NEW */
+.trellis-projects-root .trellis-community-inset > summary { padding:6px;font-weight:600;flex-wrap:wrap; } /* NEW */
+.trellis-community-pending { font-size:12px;font-weight:600; } /* NEW */
+.trellis-community-actions { margin:6px 0; } /* NEW */
+.trellis-projects-root .trellis-project-menu-items [data-trellis-button-variant=danger] { border-top-width:2px;margin-top:8px; } /* NEW */
+.trellis-account-panel .trellis-city-popup { position:static;width:100%;max-width:100%;box-shadow:none; } /* NEW: settings geography stays inside the bounded account panel. */
+.trellis-projects-root .trellis-home-field:has(.trellis-city-picker) { align-items:stretch; } /* NEW */
+@media (max-width:520px) { .trellis-projects-header { padding:12px; } .trellis-projects-body { padding:8px 12px; } .trellis-projects-root .trellis-community-card,.trellis-projects-root .trellis-community-inset { padding:8px; } } /* NEW */
+
+.trellis-projects-root .trellis-city-group > h4 > .trellis-home-muted { display:inline;font-size:12px;font-weight:400; } /* NEW: distance stays on the city heading line when space allows. */
+.trellis-community-toolbar { display:flex;align-items:center;gap:8px;flex-wrap:wrap; } /* NEW */

@@ -3354,7 +3354,8 @@ Draw.loadPlugin(function (ui) {
         const root = document.createElement("div"); // NEW
         root.className = "trellis-irrigation-part-picker-combobox trellis-irrigation-connection-combobox " + (config.rootClassName || ""); // NEW
         root.style.cssText = "position:relative;min-width:0;width:100%;max-width:100%;box-sizing:border-box;"; // NEW
-        const trigger = document.createElement("button"); // NEW
+        const trigger = document.createElement("button");
+        trigger.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry. // NEW
         trigger.type = "button"; // NEW
         trigger.className = "trellis-irrigation-part-picker-trigger trellis-irrigation-connection-combobox-trigger"; // NEW
         trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;"; // NEW
@@ -3433,7 +3434,8 @@ Draw.loadPlugin(function (ui) {
             dispatchNativeChange(select); // NEW
         } // NEW
         function renderClearPartOption(groupNode) { // NEW
-            const option = document.createElement("button"); // NEW
+            const option = document.createElement("button");
+            option.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry. // NEW
             option.title = "Clear the current part choice."; // CHANGE: explicit action tooltip.
             option.type = "button"; // NEW
             option.className = "trellis-irrigation-part-picker-option trellis-irrigation-connection-combobox-option"; // NEW
@@ -3458,7 +3460,8 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         function renderPartOption(groupNode, part, indentPx) { // NEW
             state.renderedPartsForList += 1; // NEW
-            const option = document.createElement("button"); // NEW
+            const option = document.createElement("button");
+            option.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry. // NEW
             option.title = "Select part: " + (part.name || part.id); // CHANGE: explicit action tooltip.
             option.type = "button"; // NEW
             option.className = "trellis-irrigation-part-picker-option trellis-irrigation-connection-combobox-option"; // NEW
@@ -3579,7 +3582,8 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function partPickerGroupButton(className, key, collapsed, label, count, paddingLeft, background, color) { // NEW
-        const buttonNode = document.createElement("button"); // NEW
+        const buttonNode = document.createElement("button");
+        buttonNode.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry. // NEW
         buttonNode.title = (collapsed ? "Expand " : "Collapse ") + label + " parts."; // CHANGE: explicit action tooltip.
         buttonNode.type = "button"; // NEW
         buttonNode.className = className; // NEW
@@ -5814,7 +5818,7 @@ Draw.loadPlugin(function (ui) {
         tr.className = "trellis-irrigation-bom-row";
         const onHand = bomCellInput(draft.stockQuantity);
         const unitCost = bomCellInput(draft.unitCost);
-        const save = button("Save", function () { saveBomRowDraft(container, moduleCell, state, row, onHand.value, unitCost.value); }, null, "Save this part's stock quantity and unit cost."); // CHANGE: explicit action tooltip.
+        const save = button("Save", function () { saveBomRowDraft(container, moduleCell, state, row, onHand.value, unitCost.value); }, "add", "Save this part's stock quantity and unit cost."); // CHANGE: explicit action tooltip.
         const undo = button("Undo", function () { delete state.rowDrafts[row.partId]; renderBomDialog(container, moduleCell, state); }, null, "Discard unsaved stock and unit-cost edits for this part."); // CHANGE: explicit action tooltip.
         const dirty = !!state.rowDrafts[row.partId];
         save.style.display = dirty ? "" : "none";
@@ -6327,7 +6331,7 @@ Draw.loadPlugin(function (ui) {
             label.textContent = "Showing " + selectedScopePartIds.length + " selected catalogue part" + (selectedScopePartIds.length === 1 ? "" : "s") + ".";
             selectedScopeNotice.appendChild(label);
             const showAllBtn = button("Show All", function () { state.selectedScopeActive = false; state.selectedPartIds = []; renderCatalogManager(container, moduleCell, state); }, null, "Show the whole irrigation catalog instead of only selected parts."); // CHANGE: explicit action tooltip.
-            showAllBtn.className = "trellis-irrigation-catalog-show-all";
+            showAllBtn.classList.add("trellis-irrigation-catalog-show-all"); // CHANGE: retain shared semantic classes.
             selectedScopeNotice.appendChild(showAllBtn);
             container.appendChild(selectedScopeNotice);
         }
@@ -6439,8 +6443,8 @@ Draw.loadPlugin(function (ui) {
             state.selectedPartIds = [];
             state.selectedId = next.id;
             renderCatalogManager(container, moduleCell, state);
-        }, null, "Create a new part in this garden's irrigation catalog."); // CHANGE: explicit action tooltip.
-        addBtn.className = "trellis-irrigation-add-part";
+        }, "add", "Create a new part in this garden's irrigation catalog."); // CHANGE: explicit action tooltip.
+        addBtn.classList.add("trellis-irrigation-add-part"); // CHANGE: retain shared semantic classes.
         tableWrap.appendChild(addBtn);
         layout.appendChild(tableWrap);
 
@@ -6473,13 +6477,13 @@ Draw.loadPlugin(function (ui) {
             delete state.partDrafts[next.id];
             state.selectedId = next.id;
             renderCatalogManager(container, moduleCell, state);
-        }, null, "Save this part definition to the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
+        }, "add", "Save this part definition to the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
         controls.appendChild(button("Delete Part", function () {
             deleteCatalogPart(moduleCell, selected.id);
             delete state.partDrafts[selected.id];
             state.selectedId = "";
             renderCatalogManager(container, moduleCell, state);
-        }, null, "Delete this part definition from the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
+        }, "danger", "Delete this part definition from the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
         controls.appendChild(button("Close", hideDialog, "close")); // CHANGE: catalog dismissal uses the shared red outline.
         form.node.appendChild(controls);
         return form.node; // NEW
@@ -8166,11 +8170,11 @@ Draw.loadPlugin(function (ui) {
         appendIrrigationHudHeader(hud, session, creationHudTitle(session), { bomPartIds: [], syncBeforeBom: true }); // CHANGE
         appendHudStatus(hud, session);
         const actions = hudActions();
-        const createSource = button("Create Source", function () { activateCreationMode(session, "source"); }, null, "Choose a canvas location, then configure and commit a new water source."); // CHANGE
+        const createSource = button("Create Source", function () { activateCreationMode(session, "source"); }, "open", "Choose a canvas location, then configure and commit a new water source."); // CHANGE
         createSource.setAttribute('data-trellis-quickstart', 'irrigation-source'); // NEW
         styleCreationModeButton(createSource, session.creationMode === "source"); // NEW
         actions.appendChild(createSource); // CHANGE
-        const addPart = button("Add Part", function () { activateCreationMode(session, "part"); }, null, "Choose a canvas location or connection, then add a catalog part."); // CHANGE
+        const addPart = button("Add Part", function () { activateCreationMode(session, "part"); }, "add", "Choose a canvas location or connection, then add a catalog part."); // CHANGE
         styleCreationModeButton(addPart, session.creationMode === "part"); // NEW
         actions.appendChild(addPart); // CHANGE
         appendHudActionSection(hud, "Connections", actions);
@@ -8590,7 +8594,7 @@ Draw.loadPlugin(function (ui) {
             if (result && result.cell) { scheduleHudGraphStateSync(session.moduleCell); selectCell(result.cell, false); } // NEW
             session.message = result && result.message || ""; // NEW
             renderIrrigationMode(session); // NEW
-        }, null, "Add a 1/4-inch barb takeoff to the selected pipe connection.")); // NEW // CHANGE: explicit action tooltip.
+        }, "add", "Add a 1/4-inch barb takeoff to the selected pipe connection.")); // NEW // CHANGE: explicit action tooltip.
         appendHudActionSection(hud, "Takeoff", actions); // NEW
     } // NEW
 
@@ -8737,7 +8741,7 @@ Draw.loadPlugin(function (ui) {
         }, null, "Create the configured water source at the chosen canvas location."); // CHANGE: explicit action tooltip.
         commit.setAttribute('data-trellis-quickstart', 'irrigation-source'); // NEW
         for (const [key, control] of Object.entries({ label, connector: type, size, flow, pressure, commit })) control.setAttribute('data-trellis-quickstart', 'source-' + key); // NEW
-        commit.className = "trellis-irrigation-commit-source";
+        commit.classList.add("trellis-irrigation-commit-source"); // CHANGE: retain shared semantic classes.
         form.appendChild(commit);
         hud.appendChild(form);
     }
@@ -8763,7 +8767,7 @@ Draw.loadPlugin(function (ui) {
             selectCell(created.assembly, false);
             if (result && result.message) session.message = result.message;
             renderIrrigationMode(session);
-        }, null, "Add the chosen catalog part at the selected location or connection.")); // CHANGE: explicit action tooltip.
+        }, "add", "Add the chosen catalog part at the selected location or connection.")); // CHANGE: explicit action tooltip.
         hud.appendChild(form);
     }
 
@@ -8882,6 +8886,7 @@ Draw.loadPlugin(function (ui) {
         root.className = "trellis-irrigation-connection-combobox trellis-irrigation-connection-dropdown";
         root.style.cssText = "position:relative;min-width:0;width:100%;max-width:100%;box-sizing:border-box;";
         const trigger = document.createElement("button");
+        trigger.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry.
         trigger.type = "button";
         trigger.className = "trellis-irrigation-connection-combobox-trigger";
         trigger.style.cssText = "min-width:0;width:100%;max-width:100%;padding:4px 22px 4px 6px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -8951,7 +8956,8 @@ Draw.loadPlugin(function (ui) {
         }
         function renderPartOption(groupNode, part, indentPx) { // NEW
             state.renderedPartsForList = (state.renderedPartsForList || 0) + 1; // CHANGE
-            const option = document.createElement("button"); // NEW
+            const option = document.createElement("button");
+            option.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry. // NEW
             option.title = "Select part: " + (part.name || part.id); // CHANGE: explicit action tooltip.
             option.type = "button"; // NEW
             option.className = "trellis-irrigation-connection-combobox-option"; // NEW
@@ -8971,7 +8977,8 @@ Draw.loadPlugin(function (ui) {
         function renderFittingSubgroup(groupNode, groupId, subgroup, subgroupIndex, query) { // NEW
             const subgroupKey = connectionComboboxCategoryKey(groupId, "fitting:" + subgroup.id); // NEW
             const subgroupCollapsed = query ? false : connectionComboboxCategoryCollapsed(subgroupKey, subgroupIndex !== 0); // NEW
-            const subgroupButton = document.createElement("button"); // NEW
+            const subgroupButton = document.createElement("button");
+            subgroupButton.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry. // NEW
             subgroupButton.title = (subgroupCollapsed ? "Expand " : "Collapse ") + subgroup.label + " parts."; // CHANGE: explicit action tooltip.
             subgroupButton.type = "button"; // NEW
             subgroupButton.className = "trellis-irrigation-connection-combobox-fitting-subgroup"; // NEW
@@ -8998,7 +9005,7 @@ Draw.loadPlugin(function (ui) {
         function renderFittingSizePairGroup(groupNode, groupId, subgroup, childGroup, childIndex, query) { // NEW
             const childKey = connectionComboboxCategoryKey(groupId, "fitting:" + subgroup.id + ":" + childGroup.id); // NEW
             const childCollapsed = query ? false : connectionComboboxCategoryCollapsed(childKey, childIndex !== 0); // NEW
-            const childButton = document.createElement("button"); // NEW
+            const childButton = document.createElement("button"); childButton.dataset.trellisButtonException = "disclosure"; // CHANGE: nested picker disclosure. // NEW
             childButton.title = (childCollapsed ? "Expand " : "Collapse ") + childGroup.label + " parts."; // CHANGE: explicit action tooltip.
             childButton.type = "button"; // NEW
             childButton.className = "trellis-irrigation-connection-combobox-fitting-size-pair"; // NEW
@@ -9037,6 +9044,7 @@ Draw.loadPlugin(function (ui) {
                     const categoryKey = connectionComboboxCategoryKey(group.id, category.category);
                     const collapsed = query ? false : connectionComboboxCategoryCollapsed(categoryKey, categoryIndex !== 0);
                     const categoryButton = document.createElement("button");
+                    categoryButton.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry.
                     categoryButton.title = (collapsed ? "Expand " : "Collapse ") + catalogCategoryLabel(category.category) + " parts."; // CHANGE: explicit action tooltip.
                     categoryButton.type = "button";
                     categoryButton.className = "trellis-irrigation-connection-combobox-category";
@@ -9857,7 +9865,7 @@ Draw.loadPlugin(function (ui) {
             else if (action.type === "flip-connect") flipAndConnectSelectedPorts(session, action.ports);
             else disconnectSelectedConnections(session, action.boundaries);
         });
-        btn.className = "trellis-irrigation-inline-connection-action trellis-irrigation-inline-connection-action-" + action.type;
+        btn.classList.add('trellis-irrigation-inline-connection-action', 'trellis-irrigation-inline-connection-action-' + action.type); // CHANGE: retain shared semantic classes.
         btn.dataset.quickstartGarden = getCellId(session.moduleCell); window.TrellisQuickstartCatalog?.bindControls({ 'irrigation-connect': btn }); // NEW: semantic guide targets retain native behavior.
         btn.title = action.title;
         btn.style.cssText = inlineConnectionActionStyle(action.type);
@@ -10461,7 +10469,7 @@ Draw.loadPlugin(function (ui) {
             scheduleHudGraphStateSync(session.moduleCell);
             });
             renderIrrigationMode(session);
-        }, null, "Save the selected water source's label, connector, flow, and pressure."); // CHANGE: explicit action tooltip.
+        }, "add", "Save the selected water source's label, connector, flow, and pressure."); // CHANGE: explicit action tooltip.
         styleHudOutlineButton(save, HUD_OUTLINE_GREEN);
         for (const [key, control] of Object.entries({ connector, size, flow, pressure, commit: save })) control.setAttribute('data-trellis-quickstart', 'source-' + key); // NEW
         form.appendChild(save);
@@ -10950,6 +10958,7 @@ Draw.loadPlugin(function (ui) {
         const label = portBadgeTextLabel(session.moduleCell, cell, role, index); // CHANGE
         const connectorLabel = cellPortDisplayLabel(session.moduleCell, cell, role, index); // NEW
         const badge = document.createElement("button");
+        badge.dataset.trellisButtonException = 'status'; // CHANGE: preserve the documented status control geometry.
         badge.type = "button";
         badge.className = "trellis-irrigation-port-badge trellis-irrigation-port-badge-" + visual.state;
         badge.className += " trellis-irrigation-port-badge-side-" + port.visualSide; // CHANGE
@@ -11090,6 +11099,7 @@ Draw.loadPlugin(function (ui) {
     function renderInternalConnectionBadges(session, selectedCells) {
         internalConnectionBoundariesForSelection(session.moduleCell, selectedCells).forEach(function (entry) {
             const badge = document.createElement("button");
+            badge.dataset.trellisButtonException = 'status'; // CHANGE: preserve the documented status control geometry.
             const selected = selectedValidBoundaries(session).map(boundaryKey).indexOf(boundaryKey(entry.boundary)) >= 0;
             const label = internalConnectionDisplayLabel(session.moduleCell, entry.upstream, entry.downstream);
             badge.type = "button";
@@ -11497,8 +11507,8 @@ Draw.loadPlugin(function (ui) {
 
     function appendAnalysisModeToggle(parent, session) { // NEW
         const group = document.createElement("div"); // NEW
-        group.className = "trellis-irrigation-analysis-mode-toggle"; // NEW
-        group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;"; // NEW
+        group.className = "trellis-irrigation-analysis-mode-toggle trellis-mode-toggle"; group.setAttribute("role", "group"); group.setAttribute("aria-label", "Irrigation view"); // CHANGE: shared joined selector. // NEW
+
         [[ANALYSIS_MODE_BUILD, "Build"], [ANALYSIS_MODE_ANALYSIS, "Analysis"]].forEach(function (entry) { // NEW
             const mode = entry[0]; // NEW
             const btn = compactHudButton(entry[1], function () { // NEW
@@ -12106,6 +12116,7 @@ Draw.loadPlugin(function (ui) {
             nav.title = navigationLabel + ": " + irrigationCellLabel(spec[1]); // CHANGE
             nav.setAttribute("aria-label", navigationLabel); // CHANGE
             nav.style.cssText = "position:absolute;z-index:1004;width:22px;height:22px;padding:0;border:1px solid var(--trellis-control-border,#777);border-radius:4px;background:var(--trellis-surface-base,#fff);cursor:pointer;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            applyIrrigationButtonStyle(nav, "open", { compact: true }); nav.style.padding = "0"; // CHANGE: preserve the icon hit area with shared navigation colors.
             positionNavigatorButton(nav, activeCell, spec[2], spec[3]);
             keepBedSetupFocusOnMouseDown(nav, session); // CHANGE
             nav.addEventListener("click", function () { // CHANGE
@@ -12970,7 +12981,7 @@ Draw.loadPlugin(function (ui) {
             if (evt && evt.stopPropagation) evt.stopPropagation();
             openIrrigationMode(moduleCell, { selectCell: selected, preserveViewport: true });
         }, null, "Open irrigation design controls for the selected garden module."); // CHANGE: explicit action tooltip.
-        btn.className = "trellis-irrigation-enter-mode";
+        btn.classList.add("trellis-irrigation-enter-mode"); // CHANGE: retain shared semantic classes.
         btn.style.cssText = "position:absolute;z-index:1005;padding:5px 8px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:4px;background:var(--trellis-blue-soft,#eff6ff);color:var(--trellis-blue,#1e3a8a);box-shadow:0 2px 8px rgba(0,0,0,.18);font:bold 12px Arial,sans-serif;cursor:pointer;white-space:nowrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         if (typeof mxEvent !== "undefined" && mxEvent.addListener) mxEvent.addListener(btn, "mousedown", function (evt) { mxEvent.consume(evt); });
         appendOverlayNode(btn);

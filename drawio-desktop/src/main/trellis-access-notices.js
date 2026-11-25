@@ -12,6 +12,8 @@ const requestStatuses = ['queued', 'pending', 'waiting', 'approved', 'denied', '
 export function accessNoticeDisplay(value = {}) { // NEW
     const result = {}; // NEW
     for (const key of ['name', 'description', 'classification', 'communityId', 'communityName']) if (typeof value[key] === 'string') result[key] = value[key].slice(0, key === 'description' ? 4000 : 300); // NEW
+    if (value.homeLocation?.kind === 'city' && ['cityId', 'name', 'country'].every(key => typeof value.homeLocation[key] === 'string' && value.homeLocation[key].trim())) result.homeLocation = Object.fromEntries(['kind', 'cityId', 'name', 'region', 'country'].filter(key => typeof value.homeLocation[key] === 'string').map(key => [key, value.homeLocation[key].slice(0, 200)])); // NEW: retained communities keep their public city group after access removal.
+    if (cityRecord(value.homeCity)) result.homeCity = cityRecord(value.homeCity); // NEW
     if (Array.isArray(value.moduleCities)) result.moduleCities = value.moduleCities.map(cityRecord).filter(Boolean); // CHANGE
     if (Array.isArray(value.gardenIds)) result.gardenIds = value.gardenIds.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id)); // CHANGE
     if (Array.isArray(value.gardenLossIds)) result.gardenLossIds = value.gardenLossIds.filter(id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)); // NEW
@@ -106,7 +108,7 @@ export function createAccessNoticeStore({ identities, verifiedRecords }) { // NE
         return snapshot; // NEW
     }); } // NEW
     function publicNotices(snapshot, { deviceId, exclude = new Set(), referenceCity } = {}) { // CHANGE
-        return [...snapshot.notices.values()].filter(n => !n.deviceId || n.deviceId === deviceId).map(n => ({ entityType: n.entityType, entityId: n.entityId, lossId: n.lossId, cycle: n.cycle, display: referenceCity === undefined ? n.display : { ...n.display, distanceKm: nearestDistance(referenceCity, n.display.moduleCities) }, restored: n.restored, inactive: exclude.has(n.entityType + ':' + n.entityId), dismissed: n.dismissed, deviceOnly: !!n.deviceId, request: n.request ? { id: n.request.requestId, status: n.request.status } : null })); // CHANGE: derive current distances without writing records; restoration tombstones fence older renderer responses.
+        return [...snapshot.notices.values()].filter(n => !n.deviceId || n.deviceId === deviceId).map(n => ({ entityType: n.entityType, entityId: n.entityId, lossId: n.lossId, cycle: n.cycle, display: referenceCity === undefined ? n.display : { ...n.display, distanceKm: nearestDistance(referenceCity, n.entityType === 'community' ? [n.display.homeCity] : n.display.moduleCities) }, restored: n.restored, inactive: exclude.has(n.entityType + ':' + n.entityId), dismissed: n.dismissed, deviceOnly: !!n.deviceId, request: n.request ? { id: n.request.requestId, status: n.request.status } : null })); // CHANGE: derive current distances without writing records; restoration tombstones fence older renderer responses.
     } // NEW
     async function dismiss(session, input) { return run(async () => { // NEW
         const snapshot = await read(session), selected = [...snapshot.notices.values()].find(n => n.entityType === input.entityType && n.entityId === input.entityId && n.lossId === input.lossId && !n.restored); // NEW

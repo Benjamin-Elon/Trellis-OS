@@ -58,19 +58,24 @@
     function dateKeyUTC(date) {
         return date ? date.toISOString().slice(0, 10) : '';
     }
+    const normalizedTemperatureRecords = new WeakMap(); // CHANGE: immutable weather records are normalized once across assessments.
     function normalizeTemperatureRecord(record) {
-        const scalar = finiteNumberOrNull(record);
+        const cacheable = record && typeof record === 'object' && Object.isFrozen(record); // CHANGE
+        if (cacheable && normalizedTemperatureRecords.has(record)) return normalizedTemperatureRecords.get(record); // CHANGE
+        const scalar = typeof record === 'number' || typeof record === 'string' ? finiteNumberOrNull(record) : null; // CHANGE: SQL objects are records, not scalar temperatures.
         if (scalar != null) return { min: scalar, max: scalar, mean: scalar };
         const min = finiteNumberOrNull(record?.min ?? record?.temp_min_c ?? record?.low);
         const max = finiteNumberOrNull(record?.max ?? record?.temp_max_c ?? record?.high);
         let mean = finiteNumberOrNull(record?.mean ?? record?.temp_mean_c ?? record?.avg);
         if (mean == null && min != null && max != null) mean = (min + max) / 2;
-        if (mean == null) return null;
-        return {
+        if (mean == null || (min != null && max != null && min > max)) return null; // CHANGE: invalid ranges cannot supply climate checks.
+        const normalized = { // CHANGE
             min: min == null ? mean : min,
             max: max == null ? mean : max,
             mean
         };
+        if (cacheable) { Object.freeze(normalized); normalizedTemperatureRecords.set(record, normalized); } // CHANGE
+        return normalized; // CHANGE
     }
     function monthlyTemperatureNormalsFromCity(city) {
         const out = {};
@@ -154,7 +159,7 @@
         const normal = normalizeTemperatureRecord(normalRecord);
         const forecast = normalizeTemperatureRecord(forecastRecord);
         const w = clampNumber(weight, 0, 1);
-        if (!normal) return forecast;
+        if (!normal) return w > 0 ? forecast : null; // CHANGE: ineligible forecasts cannot masquerade as normals.
         if (!forecast || w <= 0) return normal;
         const blend = (key) => normal[key] + (forecast[key] - normal[key]) * w;
         return normalizeTemperatureRecord({ min: blend('min'), max: blend('max'), mean: blend('mean') });
@@ -171,6 +176,7 @@
         const monthly = normalizeMonthlyTemperatureNormals(monthlyNormals);
         const forecastByISO = normalizeForecastTemperatureMap(forecastRows);
         const days = {};
+        const normalDays = {}; // CHANGE: calibration uses a forecast-independent baseline.
         const diagnostics = {
             source,
             forecastBlendDays: 0,
@@ -179,6 +185,7 @@
         for (let d = new Date(startDate); d <= endDate; d = addDaysUTC(d, 1)) {
             const key = dateKeyUTC(d);
             const normal = interpolateMonthlyTemperatureOnDate(d, monthly);
+            if (normal) normalDays[key] = Object.freeze({ ...normal }); // CHANGE
             const forecast = forecastByISO[key] || null;
             const weight = forecast ? forecastBlendWeight(key, todayISO, forecastBlendWeights) : 0;
             const record = blendTemperatureRecords(normal, forecast, weight);
@@ -188,11 +195,11 @@
             }
             if (weight > 0) diagnostics.forecastBlendDays += 1;
             days[key] = Object.freeze(Object.assign({}, record, {
-                source: weight > 0 ? 'forecast blend' : source,
+                source: weight > 0 ? (normal ? 'forecast blend' : 'forecast only') : source, // CHANGE
                 forecastWeight: weight
             }));
         }
-        return Object.freeze({ days: Object.freeze(days), diagnostics: Object.freeze(diagnostics) });
+        return Object.freeze({ days: Object.freeze(days), normalDays: Object.freeze(normalDays), monthlyNormals: Object.freeze(monthly), diagnostics: Object.freeze(diagnostics) }); // CHANGE
     }
     function temperatureRecordOnDate(date, dailyClimateOrMonthly) {
         const key = dateKeyUTC(date);
@@ -213,11 +220,21 @@
         const rec = temperatureRecordOnDate(date, dailyClimateOrMonthly);
         return rec ? rec.mean : null;
     }
+    const immutableBedAirEffects = new WeakMap(); // CHANGE: planner snapshots can safely reuse their temperature adjustments.
+    const adjustedTemperatureRecords = new WeakMap(); // CHANGE: safe only for immutable weather and normalized bed snapshots.
     function applyBedAirEffectsToTemperatureRecord(record, profile) {
         const rec = normalizeTemperatureRecord(record);
         if (!rec) return null;
-        const effects = seasonExtensionEffects(profile);
-        const offset = bedAirTemperatureOffsetC(profile);
+        const cacheable = profile && typeof profile === 'object' && Object.isFrozen(profile); // CHANGE: mutable caller profiles must always reflect their latest settings.
+        let records = cacheable ? adjustedTemperatureRecords.get(profile) : null; // CHANGE
+        const cacheRecord = cacheable && record && typeof record === 'object' && Object.isFrozen(record); // CHANGE
+        if (cacheRecord && records?.has(record)) return records.get(record); // CHANGE
+        let effects = cacheable ? immutableBedAirEffects.get(profile) : null; // CHANGE
+        if (!effects) { // CHANGE
+            effects = { ...seasonExtensionEffects(profile), offsetC: bedAirTemperatureOffsetC(profile) }; // CHANGE
+            if (cacheable) immutableBedAirEffects.set(profile, effects); // CHANGE
+        } // CHANGE
+        const offset = effects.offsetC; // CHANGE
         let min = rec.min + offset;
         let max = rec.max + offset;
         let mean = rec.mean + offset;
@@ -226,7 +243,9 @@
             max = Math.max(max, min);
             mean = (min + max) / 2;
         }
-        return Object.freeze({ min, max, mean });
+        const adjusted = Object.freeze({ min, max, mean }); // CHANGE
+        if (cacheRecord) { if (!records) { records = new WeakMap(); adjustedTemperatureRecords.set(profile, records); } records.set(record, adjusted); } // CHANGE
+        return adjusted; // CHANGE
     }
     function bedAdjustedTemperatureRecordOnDate(date, dailyClimateOrMonthly, profile = null) {
         return applyBedAirEffectsToTemperatureRecord(temperatureRecordOnDate(date, dailyClimateOrMonthly), profile);
@@ -350,6 +369,7 @@
         }
         return total;
     }
+    const DAILY_GDD_SINE_SAMPLES = Object.freeze(Array.from({ length: 48 }, (_, i) => Math.sin(((i + 0.5) / 48) * Math.PI * 2 - Math.PI / 2))); // CHANGE: the integration positions are identical for every climate day and crop.
     function singleSineDailyGdd(tempRecord, tbase, tupper = null) {
         const rec = normalizeTemperatureRecord(tempRecord);
         const lower = finiteNumberOrNull(tbase);
@@ -360,8 +380,7 @@
         const samples = 48;
         let total = 0;
         for (let i = 0; i < samples; i++) {
-            const theta = ((i + 0.5) / samples) * Math.PI * 2 - Math.PI / 2;
-            const rawTemp = mean + amp * Math.sin(theta);
+            const rawTemp = mean + amp * DAILY_GDD_SINE_SAMPLES[i]; // CHANGE: reuse the exact sine values without changing integration order or precision.
             const cappedTemp = upper == null ? rawTemp : Math.min(rawTemp, upper);
             total += Math.max(0, cappedTemp - lower);
         }
@@ -375,6 +394,14 @@
         const bedOffset = bedAirTemperatureOffsetC(bedProfile);
         const raw = {};
         const cityBaseByYear = {};
+        const normalCounts = {}; // CHANGE: never scale a partial year up to an annual heat budget.
+        const rawCropGddByYear = {}; // CHANGE
+        const cityBase = finiteNumberOrNull(city?.gdd_base_c); // CHANGE
+        Object.entries(dailyClimate?.normalDays || dailyClimate?.days || {}).forEach(function ([key, record]) { // CHANGE
+            if (!parseISODateUTCValue(key) || !normalizeTemperatureRecord(record)) return; // CHANGE
+            const y = key.slice(0, 4); normalCounts[y] = (normalCounts[y] || 0) + 1; // CHANGE
+            if (cityBase != null) cityBaseByYear[y] = (cityBaseByYear[y] || 0) + singleSineDailyGdd(record, cityBase, null); // CHANGE
+        }); // CHANGE
         let cropTotal = 0;
         Object.keys(dailyClimate?.days || {}).forEach(function (key) {
             const day = dailyClimate.days[key];
@@ -382,16 +409,13 @@
             const cropGdd = singleSineDailyGdd(adjusted, lower, upper);
             raw[key] = cropGdd;
             cropTotal += cropGdd;
-            const cityBase = finiteNumberOrNull(city?.gdd_base_c);
-            if (cityBase != null) {
-                const y = key.slice(0, 4);
-                cityBaseByYear[y] = (cityBaseByYear[y] || 0) + singleSineDailyGdd(day, cityBase, null);
-            }
+            const y = key.slice(0, 4); rawCropGddByYear[y] = (rawCropGddByYear[y] || 0) + cropGdd; // CHANGE
         });
         const target = finiteNumberOrNull(city?.gdd_annual);
         const scaleByYear = {};
         Object.keys(cityBaseByYear).forEach(function (y) {
-            scaleByYear[y] = gddCalibrationEnabled !== false && target != null && target > 0 && cityBaseByYear[y] > 0 ? (target / cityBaseByYear[y]) : 1;
+            const complete = normalCounts[y] === (daysInMonth(Number(y), 2) === 29 ? 366 : 365); // CHANGE
+            scaleByYear[y] = complete && gddCalibrationEnabled !== false && target != null && target > 0 && cityBaseByYear[y] > 0 ? (target / cityBaseByYear[y]) : 1; // CHANGE
         });
         const out = {};
         Object.keys(raw).forEach(function (key) { out[key] = raw[key] * (scaleByYear[key.slice(0, 4)] || 1); });
@@ -406,8 +430,11 @@
                 seasonExtensionMinAirTempC: effects.minAirTempC,
                 gddScale: scaleByYear[firstYear] || 1,
                 gddScaleByYear: Object.freeze(scaleByYear),
-                rawCropAnnualGdd: cropTotal,
-                scaledCropAnnualGdd: scaledTotal,
+                rawCropAnnualGdd: rawCropGddByYear[firstYear] || 0, // CHANGE
+                scaledCropAnnualGdd: (rawCropGddByYear[firstYear] || 0) * (scaleByYear[firstYear] || 1), // CHANGE
+                rawCropGddByYear: Object.freeze(rawCropGddByYear), // CHANGE
+                scaledCropGddByYear: Object.freeze(Object.fromEntries(Object.entries(rawCropGddByYear).map(([y, sum]) => [y, sum * (scaleByYear[y] || 1)]))), // CHANGE
+                rawCropHorizonGdd: cropTotal, scaledCropHorizonGdd: scaledTotal, // CHANGE
                 cityBaseAnnualGdd: cityBaseByYear[firstYear] || null,
                 targetGdd: target,
                 year
@@ -465,7 +492,7 @@
         const s = String(value ?? '').trim();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
         const d = new Date(s + 'T00:00:00Z');
-        return Number.isNaN(d.getTime()) ? null : d;
+        return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? null : d; // CHANGE: reject JavaScript's normalization of impossible calendar dates.
     }
     function resolveStartAfterWindow({
         currentStartISO,
@@ -535,36 +562,31 @@
         const lows = typeof city?.monthlyLows === 'function' ? city.monthlyLows() : null;
         return finiteNumberOrNull(lows?.[month]); // ADDED: support both plain city rows and CityClimate instances.
     }
-    function inferSpringFrostFromMonthlyLows(city, { bufferDays = INFERRED_SPRING_FROST_BUFFER_DAYS } = {}) {
-        const lows = {};
-        for (let month = 1; month <= 12; month += 1) {
-            const low = monthlyLowC(city, month);
-            if (low != null) lows[month] = low;
-        }
-        if (Object.keys(lows).length < 2) return null;
-        for (let month = 1; month <= 6; month += 1) {
-            const low = finiteNumberOrNull(lows[month]);
-            if (low == null) continue;
-            if (month === 1 && low > 0) {
-                return { doy: 1, crossingDoy: 1, bufferDays: 0, source: 'inferred_monthly_normals' }; // ADDED: all-warm spring climates should infer an early frost-safety date.
-            }
-            const nextLow = finiteNumberOrNull(lows[month + 1]);
-            if (nextLow == null) continue;
-            if (low <= 0 && nextLow > 0) {
-                const currentCenter = dayOfYear(asUTCDate(2026, month, 15));
-                const nextCenter = dayOfYear(asUTCDate(2026, month + 1, 15));
-                const ratio = (0 - low) / Math.max(1e-6, nextLow - low);
-                const crossingDoy = currentCenter + ratio * (nextCenter - currentCenter);
-                return {
-                    doy: clampDoy(crossingDoy + Math.max(0, Math.round(Number(bufferDays || 0)))),
-                    crossingDoy: clampDoy(crossingDoy),
-                    bufferDays: Math.max(0, Math.round(Number(bufferDays || 0))),
-                    source: 'inferred_monthly_normals'
-                }; // ADDED: monthly-low frost approximation with a fixed safety buffer.
-            }
-        }
-        return null;
-    }
+    /** Infer local seasonal crossings, preserving the existing fixed safety buffers. */ // CHANGE
+    function inferSeasonalFrost(city, spring, bufferDays) { // CHANGE
+        const lows = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, monthlyLowC(city, i + 1)])); // CHANGE
+        const available = Object.values(lows).filter(value => value != null); // CHANGE
+        if (available.length < 2) return null; // CHANGE
+        if (available.length === 12 && available.every(value => value > 0)) return spring ? { doy: 1, crossingDoy: 1, bufferDays: 0, source: 'inferred_monthly_normals' } : null; // CHANGE
+        const south = finiteNumberOrNull(city?.latitude ?? city?.lat) < 0; // CHANGE
+        const firstMonth = spring ? (south ? 7 : 1) : (south ? 1 : 7); // CHANGE
+        const buffer = Math.max(0, Math.round(finiteNumberOrNull(bufferDays) ?? 0)); // CHANGE
+        for (let index = 0; index < 12; index++) { // CHANGE
+            const month = ((firstMonth - 1 + index) % 12) + 1; // CHANGE
+            const nextMonth = month === 12 ? 1 : month + 1; // CHANGE
+            const low = lows[month], next = lows[nextMonth]; // CHANGE
+            if (low == null || next == null || !(spring ? low <= 0 && next > 0 : low > 0 && next <= 0)) continue; // CHANGE
+            const currentCenter = dayOfYear(asUTCDate(2026, month, 15)); // CHANGE
+            const nextCenter = month === 12 ? 380 : dayOfYear(asUTCDate(2026, nextMonth, 15)); // CHANGE
+            const crossing = currentCenter + (0 - low) / (next - low) * (nextCenter - currentCenter); // CHANGE
+            const wrap = value => ((Math.round(value) - 1) % 365 + 365) % 365 + 1; // CHANGE
+            return { doy: wrap(crossing + (spring ? buffer : -buffer)), crossingDoy: wrap(crossing), bufferDays: buffer, source: 'inferred_monthly_normals' }; // CHANGE
+        } // CHANGE
+        return null; // CHANGE
+    } // CHANGE
+    function inferSpringFrostFromMonthlyLows(city, { bufferDays = INFERRED_SPRING_FROST_BUFFER_DAYS } = {}) { // CHANGE
+        return inferSeasonalFrost(city, true, bufferDays); // CHANGE
+    } // CHANGE
     function resolveSpringFrostByRisk(city, risk = 'p50') {
         const selectedRisk = ['p10', 'p50', 'p90'].indexOf(String(risk || '')) >= 0 ? String(risk) : 'p50';
         const stored = storedSpringFrostByRisk(city, selectedRisk);
@@ -590,36 +612,9 @@
         if (p10 != null) return { doy: clampDoy(p10), source: 'stored', field: 'first_fall_frost_p10_doy' }; // ADDED: use any stored percentile before monthly inference.
         return null;
     }
-    function inferFallFrostFromMonthlyLows(city, { bufferDays = INFERRED_FALL_FROST_BUFFER_DAYS } = {}) {
-        const lows = {};
-        for (let month = 1; month <= 12; month += 1) {
-            const low = monthlyLowC(city, month);
-            if (low != null) lows[month] = low;
-        }
-        if (Object.keys(lows).length < 2) return null;
-        for (let month = 7; month <= 12; month += 1) {
-            const low = finiteNumberOrNull(lows[month]);
-            const nextMonth = month === 12 ? 1 : month + 1;
-            const nextLow = finiteNumberOrNull(lows[nextMonth]);
-            if (low == null || nextLow == null) continue;
-            if (low > 0 && nextLow <= 0) {
-                const currentCenter = dayOfYear(asUTCDate(2026, month, 15));
-                const nextCenter = month === 12 ? dayOfYear(asUTCDate(2026, 12, 31)) + 15 : dayOfYear(asUTCDate(2026, month + 1, 15));
-                const delta = nextLow - low;
-                if (Math.abs(delta) < 1e-6) continue;
-                const ratio = (0 - low) / delta;
-                const crossingDoy = currentCenter + ratio * (nextCenter - currentCenter);
-                if (!Number.isFinite(crossingDoy)) continue;
-                return {
-                    doy: clampDoy(crossingDoy - Math.max(0, Math.round(Number(bufferDays || 0)))),
-                    crossingDoy: clampDoy(crossingDoy),
-                    bufferDays: Math.max(0, Math.round(Number(bufferDays || 0))),
-                    source: 'inferred_monthly_normals'
-                }; // ADDED: monthly-low fall frost approximation with an earlier safety deadline.
-            }
-        }
-        return null;
-    }
+    function inferFallFrostFromMonthlyLows(city, { bufferDays = INFERRED_FALL_FROST_BUFFER_DAYS } = {}) { // CHANGE
+        return inferSeasonalFrost(city, false, bufferDays); // CHANGE
+    } // CHANGE
     function resolveFallFrostByRisk(city, risk = 'p50') {
         const selectedRisk = ['p10', 'p50', 'p90'].indexOf(String(risk || '')) >= 0 ? String(risk) : 'p50';
         const stored = storedFallFrostByRisk(city, selectedRisk);
@@ -696,10 +691,10 @@
             this.annualCrossYearHarvestAllowed = annualCrossYearHarvestAllowed !== false;
             this.useSpringFrostGate = !!useSpringFrostGate;
             this.springFrostRisk = ['p10', 'p50', 'p90'].indexOf(String(springFrostRisk || '')) >= 0 ? String(springFrostRisk) : 'p50';
-            const thr = Number(soilGateThresholdC);
-            this.soilGateThresholdC = Number.isFinite(thr) ? thr : null;
+            const thr = finiteNumberOrNull(soilGateThresholdC); // CHANGE: an absent threshold is not zero.
+            this.soilGateThresholdC = thr; // CHANGE
             this.useSoilTempGate = !!useSoilTempGate && this.soilGateThresholdC != null;
-            this.soilGateConsecutiveDays = Math.max(1, Math.min(14, Number(soilGateConsecutiveDays ?? 3)));
+            this.soilGateConsecutiveDays = Math.max(1, Math.min(14, Math.round(finiteNumberOrNull(soilGateConsecutiveDays) ?? 3))); // CHANGE
             this.gddCalibrationEnabled = gddCalibrationEnabled !== false;
             this.weatherNormalsSource = ['auto', 'city_weather_monthly', 'city_weather_daily', 'city_monthly_columns'].indexOf(String(weatherNormalsSource || '')) >= 0 ? String(weatherNormalsSource) : 'auto';
             this.forecastBlendWeight0To3Days = Math.max(0, Math.min(1, Number(forecastBlendWeight0To3Days ?? 0.8)));
@@ -731,7 +726,7 @@
     class ScheduleInputs {
         constructor({
             plant,
-            city,
+            city, calculationLocation = null, // NEW: immutable location provenance travels with the calculated schedule.
             planningMode,
             methodCategoryId = "",
             methodId = "",
@@ -745,11 +740,12 @@
             varietyName = '',
             bedProfile = null,
             bedProfileSource = 'generic garden bed',
-            dailyClimate = null
+            dailyClimate = null,
+            dailyRatesMap = null // CHANGE: legacy calculation callers may supply authoritative precomputed rates.
         }) {
             Object.assign(this, {
                 plant,
-                city,
+                city, calculationLocation, // NEW
                 planningMode,
                 methodCategoryId: normId(methodCategoryId),
                 methodId: normId(methodId),
@@ -761,16 +757,17 @@
                 minYieldMultiplier: Number(minYieldMultiplier),
                 varietyId: (varietyId != null ? Number(varietyId) : null),
                 varietyName: String(varietyName || ''),
-                bedProfile: normalizeBedProfile(bedProfile), // ADDED: carry bed conditions into soil-temperature gates.
+                bedProfile: bedProfile && Object.isFrozen(bedProfile) && Object.hasOwn(bedProfile, 'seasonExtension') ? bedProfile : Object.freeze(normalizeBedProfile(bedProfile)), // CHANGE: reuse canonical immutable snapshots during lead searches.
                 bedProfileSource: String(bedProfileSource || 'generic garden bed'),
-                dailyClimate
+                dailyClimate, dailyRatesMap // CHANGE
             });
             Object.freeze(this);
         }
 
         derived() {
-            const startDate = new Date(this.startISO + 'T00:00:00Z');
-            const seasonEnd = new Date(this.seasonEndISO + 'T00:00:00Z');
+            const startDate = parseISODateUTCValue(this.startISO); // CHANGE
+            const seasonEnd = parseISODateUTCValue(this.seasonEndISO); // CHANGE
+            if ((this.startISO && !startDate) || (this.seasonEndISO && !seasonEnd) || !Number.isInteger(this.seasonStartYear) || this.seasonStartYear < 1900 || this.seasonStartYear > 3000) throw new Error('Select valid schedule dates and season year.'); // CHANGE: scans may run before a date is selected; malformed entered dates still fail.
             const env = this.plant.cropTempEnvelope();
             const lifecycleScanYears = getPlantScanYears(this.plant);
             const scanYears = !isPerennialPlant(this.plant) && this.policy?.annualCrossYearHarvestAllowed !== false
@@ -786,8 +783,9 @@
                 monthlyNormals,
                 source: 'city monthly normals'
             });
-            const monthlyAvg = typeof this.city.monthlyMeans === 'function' ? this.city.monthlyMeans() : {};
-            const dailyRates = buildDailyGddMap({
+            const selectedNormals = dailyClimate.monthlyNormals || monthlyNormals; // CHANGE: cooling and frost inference use the selected normal source, without forecasts.
+            const monthlyAvg = Object.fromEntries(Object.entries(selectedNormals).map(([month, record]) => [month, normalizeTemperatureRecord(record)?.mean]).filter(([, mean]) => mean != null)); // CHANGE
+            const dailyRates = this.dailyRatesMap || buildDailyGddMap({ // CHANGE
                 dailyClimate,
                 cropTemp: env,
                 bedProfile: this.bedProfile,
@@ -890,6 +888,8 @@
             if (other) return { status: 'window_mismatch', label: `The selected sow date belongs to ${other.label || other.id}, not ${active.label || active.id}.` };
             return { status: 'outside_window', label: 'The selected sow date is outside the selected sowing season.' };
         }
+        const segment = (active.segments || []).find(part => startISO >= part.startISO && startISO <= part.endISO); // CHANGE
+        if (segment?.status === 'warning') return { status: 'warning', label: `The selected sow date has scheduling warnings in ${active.label || active.id}.`, warnings: segment.warnings || [] }; // CHANGE
         return { status: 'feasible', label: `The selected sow date is in ${active.label || active.id}.` };
     }
     function buildScheduleViewState({

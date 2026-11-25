@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import { JSDOM } from 'jsdom'; // NEW
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // NEW
+import { assertButtonContract } from './helpers/button-contract.cjs'; // CHANGE
 const directory = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugins/', import.meta.url); // NEW
 /** Supply layout and identity notifications while executing the actual shared Exchange controller. */ // NEW
 async function exchangeHarness(t, options = {}) { // NEW
@@ -14,6 +15,12 @@ async function exchangeHarness(t, options = {}) { // NEW
     const control = h.window.TrellisInventories.bindExchangeButton(anchor, options.getOptions); t.after(() => control.dispose()); // NEW
     return { ...h, anchor, control, statusListeners, lockListeners, get reads() { return reads; }, setStatus(value) { status = value; }, changeIdentity(value, locked = false) { session = value; for (const fn of locked ? lockListeners : statusListeners) fn({ session }); } }; // NEW
 } // NEW
+
+test('inventory creation, saving, and dismissal use semantic action variants', async t => { // CHANGE
+    const h = await harness(t, { styles: true }); await h.window.TrellisInventories.openSeeds(); await h.settle(); // CHANGE
+    const dialog = h.document.querySelector('[role="dialog"]'); assertButtonContract(dialog); // CHANGE
+    assert.equal(h.button('Save').dataset.trellisButtonVariant, 'add'); assert.equal(h.button('Add seed definition').dataset.trellisButtonVariant, 'add'); assert.equal(h.button('Close').dataset.trellisButtonVariant, 'close'); // CHANGE
+}); // CHANGE
 async function harness(t, options = {}) { // NEW
     const dom = new JSDOM('<!doctype html><body><button id="anchor">Inventories ▾</button><input id="underlying" value="Unsaved plan draft"></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const window = dom.window, document = window.document, alerts = [], saves = []; // NEW

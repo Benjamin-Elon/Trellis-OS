@@ -71,7 +71,11 @@ test('real scheduler renders a single pill and keeps continuation out of selecti
     await f.open(); const dialog = f.getDialog(); // CHANGE
     await waitFor(() => dialog.querySelector('[data-usl-sowing-continuation]')); // CHANGE
     const grey = dialog.querySelector('[data-usl-sowing-continuation]'), pill = grey.parentElement, green = grey.previousElementSibling; // CHANGE
-    assert.equal(pill.children.length, 2); assert.equal(pill.style.overflow, 'hidden'); // CHANGE
+    assert.equal(Array.from(pill.children).filter(child => !child.hasAttribute('data-scheduler-risk')).length, 2); assert.equal(pill.style.overflow, 'hidden'); // CHANGE: risk overlays share the current-year pill without changing its continuation structure.
+    assert.ok(pill.querySelector('[data-scheduler-risk="compatible"]')); // CHANGE
+    assert.ok(green.querySelector('[data-scheduler-risk="compatible"]')); assert.equal(grey.querySelector('[data-scheduler-risk]'), null); // CHANGE: risk fills are contained by the current-year stroke.
+    assert.equal(pill.style.opacity, '0.78'); assert.equal(green.style.borderTopColor, 'rgb(134, 239, 172)'); assert.equal(green.style.overflow, 'hidden'); // CHANGE
+    assert.equal(green.querySelector('[data-scheduler-risk]').style.background, 'rgb(187, 247, 208)'); // CHANGE
     assert.equal(green.style.width, grey.style.left); assert.equal(green.style.borderRadius, '999px 0 0 999px'); // CHANGE
     assert.equal(grey.style.borderLeftWidth, '0px'); assert.equal(grey.style.borderRadius, '0 999px 999px 0'); // CHANGE
     assert.match(grey.title, /2027-01-01 to 2027-12-31/); assert.equal(grey.getAttribute('aria-label'), grey.title); // CHANGE
@@ -103,7 +107,7 @@ test('a delayed preview cannot overwrite a newer year', async t => { // CHANGE
         return load.call(this, params); // CHANGE
     }; // CHANGE
     await f.open(); const dialog = f.getDialog(); await waitFor(() => pending.length > 0); // CHANGE
-    const year = [...dialog.querySelectorAll('input')].find(input => input.closest('.usl-scheduler-row')?.textContent.includes('Season start year:')); // CHANGE
+    const year = dialog.querySelector('[aria-label="Season start year"]'); // CHANGE: the live control now belongs to Schedule summary.
     assert.ok(year); year.value = '2025'; f.dispatch(year, 'input'); // CHANGE
     pending.splice(0).forEach(resolve => resolve()); // CHANGE
     await waitFor(() => dialog.querySelector('[data-usl-sowing-band]')?.title.includes('2025')); // CHANGE

@@ -1168,8 +1168,7 @@ Draw.loadPlugin(function (ui) {
 
     function isPrimary(cell) {
         if (!cell) return false;
-        const val = ensureValueIsElementUndoable(cell); // ensures XML <object>
-        return val.getAttribute(PRIMARY_ATTR) === '1';
+        return getAttr(cell, PRIMARY_ATTR) === '1'; // CHANGE: menu and eligibility reads never create XML or undo entries.
     }
 
     // setPrimary
@@ -1334,8 +1333,50 @@ Draw.loadPlugin(function (ui) {
         return operation();
     }
 
+    /** Resolve the complete write set, including partners not present in the current selection. */ // CHANGE
+    function linkedMutationTargets(cell) { // CHANGE
+        return [cell, ...Array.from(getLinkSet(cell), id => graph.getModel().getCell(id))]; // CHANGE
+    } // CHANGE
+
+    /** Preflight is pure: denied, locked, deleted, and stale targets must never create history. */ // CHANGE
+    function linkMutationReason(cells) { // CHANGE
+        const currentModel = graph.getModel(), users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
+        if (currentModel !== model || graph.isEnabled && !graph.isEnabled()) return 'Editing is disabled in this editor.'; // CHANGE
+        if (!cells.length || cells.some(cell => !cell || currentModel.getCell(cell.id) !== cell)) return 'One or more linked objects are no longer available.'; // CHANGE
+        if (cells.some(cell => graph.isCellLocked?.(cell) || users?.canEditCell && !users.canEditCell(cell))) return 'You need edit access to every object this action changes.'; // CHANGE
+        return ''; // CHANGE
+    } // CHANGE
+
+    /** Keep accepted-policy validation and rollback in the existing edit-context transaction. */ // CHANGE
+    function runLinkMutation(cells, metadata, operation) { // CHANGE
+        const targets = [...new Set(cells)], reason = linkMutationReason(targets); // CHANGE
+        if (reason) throw new Error(reason); // CHANGE
+        const run = () => { const stale = linkMutationReason(targets); if (stale) throw new Error(stale); return runTrellisHistoryTransaction(metadata, operation); }; // CHANGE
+        const context = graph.__trellisEditContext || window.TrellisEditContext?.install?.(ui); // CHANGE
+        return context?.apply ? context.apply({ cells: targets, manualSources: targets, includeAncestors: false }, run) : run(); // CHANGE
+    } // CHANGE
+
+    /** Primary changes are atomic across the captured selection and undo as one command. */ // CHANGE
+    function setPrimarySelection(cells, primary) { // CHANGE
+        return runLinkMutation(cells, { category: 'Data', action: 'setLinkPrimary', origin: 'Vertex_Linking_Standalone', title: primary ? 'Mark link primaries' : 'Remove link primaries', affectedCellIds: historyCellIds(cells), tags: ['Links'] }, () => { // CHANGE
+            model.beginUpdate(); try { cells.forEach(cell => { if (isPrimary(cell) !== primary) setPrimary(cell, primary); }); } finally { model.endUpdate(); } // CHANGE
+        }); // CHANGE
+    } // CHANGE
+
+    /** Disabled rows explain the blocker; activation re-resolves partners and checks fresh authority. */ // CHANGE
+    function addLinkMenuItem(menu, label, targets, operation) { // CHANGE
+        const resolve = () => typeof targets === 'function' ? targets() : targets, reason = linkMutationReason(resolve()); // CHANGE
+        const row = menu.addItem(label, null, () => { // CHANGE
+            try { const blocked = linkMutationReason(resolve()); if (blocked) throw new Error(blocked); operation(); } catch (error) { if (ui.handleError) ui.handleError(error); else if (ui.alert) ui.alert(error.message); } // CHANGE
+        }, null, null, !reason); // CHANGE
+        if (row && reason) { // CHANGE
+            const description = row.ownerDocument.createElement('span'); description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;white-space:normal;max-width:260px;'; // CHANGE
+            (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-disabled', 'true'); row.setAttribute('aria-description', reason); // CHANGE
+        } // CHANGE
+    } // CHANGE
+
     function unlinkRespectingPrimaries(verts) {
-        return runTrellisHistoryTransaction({ category: "Data", action: "unlinkVertices", origin: "Vertex_Linking_Standalone", title: "Remove vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () {
+        return runLinkMutation(verts, { category: "Data", action: "unlinkVertices", origin: "Vertex_Linking_Standalone", title: "Remove vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () { // CHANGE
         const pairs = computeApplicablePairsForLinking(verts);
         let removed = 0;
 
@@ -1362,7 +1403,7 @@ Draw.loadPlugin(function (ui) {
     // If any primaries, link every Primary ↔ every Secondary only.
     // If no primaries, link all pairs (existing behavior).
     function linkRespectingPrimaries(verts) {
-        return runTrellisHistoryTransaction({ category: "Data", action: "linkVertices", origin: "Vertex_Linking_Standalone", title: "Create vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () {
+        return runLinkMutation(verts, { category: "Data", action: "linkVertices", origin: "Vertex_Linking_Standalone", title: "Create vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () { // CHANGE
         const { P, S } = derivePrimariesAndSecondaries(verts);
         let pairs = 0, changes = 0;
 
@@ -1429,7 +1470,7 @@ Draw.loadPlugin(function (ui) {
 
     // Unlink this vertex from every linked partner; returns {checked, removed}
     function unlinkAllFor(cell) {
-        return runTrellisHistoryTransaction({ category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () {
+        return runLinkMutation(linkedMutationTargets(cell), { category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () { // CHANGE
         const ids = Array.from(getLinkSet(cell));
         let checked = 0, removed = 0;
 
@@ -2214,11 +2255,8 @@ Draw.loadPlugin(function (ui) {
 
                 // Only primaries -> only "Remove Primary"
                 if (primCount === total) {
-                    menu.addItem(`Remove Primary (${total})`, null, function () {
-                        model.beginUpdate();
-                        try {
-                            for (const v of verts) setPrimary(v, false);
-                        } finally { model.endUpdate(); }
+                    addLinkMenuItem(menu, `Remove Primary (${total})`, verts, function () { // CHANGE
+                        setPrimarySelection(verts, false); // CHANGE
                         vertexLinkLog(`[Primary] Removed: ${verts.map(v => v.id).join(', ')}`);
                         const sel = graph.getSelectionCell();
                         if (sel && model.isVertex(sel)) highlightLinked(sel);
@@ -2226,11 +2264,8 @@ Draw.loadPlugin(function (ui) {
                 }
                 // Only non-primaries -> only "Mark as Primary"
                 else if (nonPrimCount === total) {
-                    menu.addItem(`Mark as Primary (${total})`, null, function () {
-                        model.beginUpdate();
-                        try {
-                            for (const v of verts) setPrimary(v, true);
-                        } finally { model.endUpdate(); }
+                    addLinkMenuItem(menu, `Mark as Primary (${total})`, verts, function () { // CHANGE
+                        setPrimarySelection(verts, true); // CHANGE
                         vertexLinkLog(`[Primary] Marked: ${verts.map(v => v.id).join(', ')}`);
                         const sel = graph.getSelectionCell();
                         if (sel && model.isVertex(sel)) highlightLinked(sel);
@@ -2238,25 +2273,15 @@ Draw.loadPlugin(function (ui) {
                 }
                 // Mixed -> show both
                 else {
-                    menu.addItem(`Mark as Primary (${nonPrimCount})`, null, function () {
-                        model.beginUpdate();
-                        try {
-                            for (const v of verts) {
-                                if (!isPrimary(v)) setPrimary(v, true);
-                            }
-                        } finally { model.endUpdate(); }
+                    addLinkMenuItem(menu, `Mark as Primary (${nonPrimCount})`, verts, function () { // CHANGE
+                        setPrimarySelection(verts, true); // CHANGE
                         vertexLinkLog(`[Primary] Marked: ${verts.filter(v => !isPrimary(v)).map(v => v.id).join(', ')}`); // OPTIONAL (see note)
                         const sel = graph.getSelectionCell();
                         if (sel && model.isVertex(sel)) highlightLinked(sel);
                     });
 
-                    menu.addItem(`Remove Primary (${primCount})`, null, function () {
-                        model.beginUpdate();
-                        try {
-                            for (const v of verts) {
-                                if (isPrimary(v)) setPrimary(v, false);
-                            }
-                        } finally { model.endUpdate(); }
+                    addLinkMenuItem(menu, `Remove Primary (${primCount})`, verts, function () { // CHANGE
+                        setPrimarySelection(verts, false); // CHANGE
                         vertexLinkLog(`[Primary] Removed: ${verts.filter(v => isPrimary(v)).map(v => v.id).join(', ')}`); // OPTIONAL (see note)
                         const sel = graph.getSelectionCell();
                         if (sel && model.isVertex(sel)) highlightLinked(sel);
@@ -2270,7 +2295,7 @@ Draw.loadPlugin(function (ui) {
                 const v = verts[0];
                 const linkCount = getLinkSet(v).size;
                 if (linkCount > 0) {
-                    menu.addItem(`Remove Links (from this vertex)`, null, function () {
+                    addLinkMenuItem(menu, `Remove Links (from this vertex)`, () => linkedMutationTargets(v), function () { // CHANGE
                         const res = unlinkAllFor(v);
                         vertexLinkLog(`[UNLINK one] checked=${res.checked}, removed=${res.removed}`);
                         // Repaint current highlight state
@@ -2292,7 +2317,7 @@ Draw.loadPlugin(function (ui) {
 
                 // Only linked -> only "Unlink"                                          
                 if (linkedPairs === totalPairs && totalPairs > 0) {
-                    menu.addItem(`Unlink Selected (${linkedPairs})`, null, function () {
+                    addLinkMenuItem(menu, `Unlink Selected (${linkedPairs})`, verts, function () { // CHANGE
                         const res = unlinkRespectingPrimaries(verts);
                         vertexLinkLog(`[BULK UNLINK] pairs=${res.pairs}, removed=${res.removed}`);
                         const sel = graph.getSelectionCell();
@@ -2301,7 +2326,7 @@ Draw.loadPlugin(function (ui) {
                 }
                 // Only missing -> only "Link"                                           
                 else if (missingPairs === totalPairs && totalPairs > 0) {
-                    menu.addItem(`Link Selected (respect primaries) (${totalPairs})`, null, function () {
+                    addLinkMenuItem(menu, `Link Selected (respect primaries) (${totalPairs})`, verts, function () { // CHANGE
                         const res = linkRespectingPrimaries(verts);
                         vertexLinkLog(`[LINK P↔S] pairs=${res.pairs}, changed=${res.changes}`);
                         const sel = graph.getSelectionCell();
@@ -2310,14 +2335,14 @@ Draw.loadPlugin(function (ui) {
                 }
                 // Mixed -> show both with counts                                        
                 else if (totalPairs > 0) {
-                    menu.addItem(`Link Selected (respect primaries) (${missingPairs})`, null, function () {
+                    addLinkMenuItem(menu, `Link Selected (respect primaries) (${missingPairs})`, verts, function () { // CHANGE
                         const res = linkRespectingPrimaries(verts);
                         vertexLinkLog(`[LINK P↔S] pairs=${res.pairs}, changed=${res.changes}`);
                         const sel = graph.getSelectionCell();
                         if (sel && model.isVertex(sel)) highlightLinked(sel);
                     });
 
-                    menu.addItem(`Unlink Selected (${linkedPairs})`, null, function () {
+                    addLinkMenuItem(menu, `Unlink Selected (${linkedPairs})`, verts, function () { // CHANGE
                         const res = unlinkRespectingPrimaries(verts);
                         vertexLinkLog(`[BULK UNLINK] pairs=${res.pairs}, removed=${res.removed}`);
                         const sel = graph.getSelectionCell();

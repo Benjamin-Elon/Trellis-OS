@@ -90,6 +90,47 @@ function editable(f, id, initial = 'saved', saveResult = true) { // CHANGE
     return { handle, type(value) { text = value; }, text: () => text, saved: () => saved }; // CHANGE
 } // CHANGE
 
+test('nested bed forms preserve the dirty parent while unrelated editors still require a decision', async t => { // CHANGE
+    let decisions = 0; const f = fixture(t, { isCollaborative: () => false, decide: async () => { decisions++; return 'stay'; } }); // CHANGE
+    const parent = editable(f, 'planting'); parent.type('keep my schedule'); // CHANGE
+    assert.equal(await f.instance.transition(() => true, { parentEditor: parent.handle }), true); // CHANGE
+    const panel = f.window.document.createElement('div'); panel.innerHTML = '<input>'; f.window.document.body.append(panel); // CHANGE
+    const child = f.instance.registerForm({ parentEditor: parent.handle, element: panel, targets: [key('bed')], save: () => true, discard() {} }); // CHANGE
+    panel.querySelector('input').value = 'full sun'; await child.acquire(); // CHANGE
+    assert.equal(decisions, 0); assert.equal(parent.saved(), 'saved'); assert.equal(parent.handle.dirty(), true); // CHANGE
+    const unrelated = editable(f, 'another'); await assert.rejects(unrelated.handle.acquire(), /Finish the current edit/); assert.equal(decisions, 1); // CHANGE
+    child.dispose(true); assert.equal(parent.handle.active(), true); assert.equal(parent.text(), 'keep my schedule'); // CHANGE
+}); // CHANGE
+
+test('global save awaits a child notification before saving its newly dirty parent', async t => { // CHANGE
+    const f = fixture(t, { isCollaborative: () => false }), saves = []; let parentValue = 'old', childValue = 'old'; // CHANGE
+    const parent = f.instance.register({ kind: 'planting', targets: [key('planting')], capture: () => ({ parentValue }), save: async () => { saves.push('parent:' + parentValue); return true; }, discard() {} }); // CHANGE
+    const child = f.instance.register({ kind: 'object-form', parentEditor: parent, targets: [key('bed')], capture: () => ({ childValue }), save: async () => { saves.push('child'); await Promise.resolve(); parentValue = childValue; return true; }, discard() {} }); // CHANGE
+    childValue = 'saved bed'; await f.instance.commitOpenEditors(); // CHANGE
+    assert.deepEqual(saves, ['child', 'parent:saved bed']); assert.equal(parent.dirty(), false); assert.equal(child.dirty(), false); // CHANGE
+}); // CHANGE
+
+test('closing a nested editor releases its bed hold and retains the dirty planting hold', async t => { // CHANGE
+    const live = new Map(); let f; f = fixture(t, { // CHANGE
+        async claim(targets) { for (const target of targets) live.set(target, { key: target, sessionId: 'local', claimId: 'claim:' + target }); f.instance.update([...live.values()], 'local'); return { ok: true }; }, // CHANGE
+        async release(targets, options) { for (const target of targets) if (!options.shouldRelease || options.shouldRelease(target)) live.delete(target); f.instance.update([...live.values()], 'local'); } // CHANGE
+    }); // CHANGE
+    const parent = editable(f, 'planting'); parent.type('unsaved planting'); await parent.handle.acquire(); // CHANGE
+    const child = f.instance.register({ kind: 'object-form', parentEditor: parent.handle, targets: [key('bed')], capture: () => ({}), save: () => true, discard() {} }); // CHANGE
+    await child.acquire(); assert.deepEqual([...live.keys()].sort(), [key('bed'), key('planting')].sort()); // CHANGE
+    child.dispose(true); await new Promise(resolve => setImmediate(resolve)); // CHANGE
+    assert.deepEqual([...live.keys()], [key('planting')]); assert.equal(parent.handle.dirty(), true); assert.equal(parent.saved(), 'saved'); // CHANGE
+}); // CHANGE
+
+test('parent disposal and freeze invalidate children without committing either draft', async t => { // CHANGE
+    const f = fixture(t, { isCollaborative: () => false }), parent = editable(f, 'planting'); let closed = 0, saves = 0; // CHANGE
+    const child = f.instance.register({ kind: 'object-form', parentEditor: parent.handle, targets: [key('bed')], capture: () => ({}), save: () => { saves++; }, discard: () => closed++ }); // CHANGE
+    f.instance.freeze([key('planting')], 'Parent access changed'); assert.equal(child.active(), false); assert.equal(child.frozen(), true); // CHANGE
+    assert.equal(await child.commit(), false); parent.handle.dispose(true); // CHANGE
+    assert.equal(child.active(), false); assert.equal(closed, 1); assert.equal(saves, 0); // CHANGE
+    assert.throws(() => f.instance.register({ kind: 'object-form', parentEditor: parent.handle, targets: [key('bed')] }), /parent editor is closed/); // CHANGE
+}); // CHANGE
+
 test('clean panels neither pin objects nor prompt when switching', async t => { // CHANGE
     const f = fixture(t, { decide: () => assert.fail('clean navigation must not prompt') }), a = editable(f, 'a'); let moved = false; // CHANGE
     assert.deepEqual(Array.from(f.instance.pinnedTargets()), []); await a.handle.transition(() => { moved = true; }); assert.equal(moved, true); assert.equal(f.calls.length, 0); // CHANGE

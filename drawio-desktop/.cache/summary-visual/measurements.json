@@ -1,0 +1,1058 @@
+[
+  {
+    "name": "summary",
+    "theme": "parchment",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "summary",
+    "theme": "parchment",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "summary",
+    "theme": "parchment",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "summary",
+    "theme": "midnight",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "summary",
+    "theme": "midnight",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "summary",
+    "theme": "midnight",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "parchment",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "parchment",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "parchment",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "midnight",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "midnight",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "bed-popover",
+    "theme": "midnight",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "nested-editor",
+    "theme": "parchment",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "nested-editor",
+    "theme": "parchment",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "nested-editor",
+    "theme": "parchment",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "nested-editor",
+    "theme": "midnight",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "nested-editor",
+    "theme": "midnight",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "nested-editor",
+    "theme": "midnight",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": true
+  },
+  {
+    "name": "returned",
+    "theme": "parchment",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "returned",
+    "theme": "parchment",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "returned",
+    "theme": "parchment",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "returned",
+    "theme": "midnight",
+    "width": 1200,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 166,
+        "left": 53.60000228881836,
+        "right": 283.887508392334
+      },
+      {
+        "key": "context",
+        "top": 166,
+        "left": 289.88751220703125,
+        "right": 421.4875183105469
+      },
+      {
+        "key": "feasibility",
+        "top": 166,
+        "left": 427.4875183105469,
+        "right": 822.2875366210938
+      },
+      {
+        "key": "bed",
+        "top": 166,
+        "left": 828.2875366210938,
+        "right": 959.8875427246094
+      },
+      {
+        "key": "year",
+        "top": 166,
+        "left": 965.8875122070312,
+        "right": 1130.3875122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "returned",
+    "theme": "midnight",
+    "width": 760,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 693.2000389099121
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 369.40002059936523
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 375.3999938964844,
+        "right": 693.2000122070312
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  },
+  {
+    "name": "returned",
+    "theme": "midnight",
+    "width": 480,
+    "overflow": false,
+    "rectangles": [
+      {
+        "key": "crop",
+        "top": 164,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "context",
+        "top": 164,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      },
+      {
+        "key": "feasibility",
+        "top": 213,
+        "left": 51.60000228881836,
+        "right": 413.200008392334
+      },
+      {
+        "key": "bed",
+        "top": 262,
+        "left": 51.60000228881836,
+        "right": 229.40000534057617
+      },
+      {
+        "key": "year",
+        "top": 262,
+        "left": 235.40000915527344,
+        "right": 413.20001220703125
+      }
+    ],
+    "fieldOverflow": false,
+    "year": "2026",
+    "headerInputs": 0,
+    "popupFits": true,
+    "editLink": true,
+    "child": false
+  }
+]

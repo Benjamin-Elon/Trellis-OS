@@ -142,7 +142,7 @@ export function createCsaService({ identities, communities, now = Date.now }) {
             for (let offset = 0; offset < ids.length; offset += 4) await Promise.all(ids.slice(offset, offset + 4).map(async seasonId => { // NEW
                 try { // NEW
                     const response = await read({ seasonId, method: 'activity' }); unchanged(session); // NEW
-                    if (response.rows) activityCache.set(seasonId, { rows: response.rows, expires: Date.now() + 15000 }); else activityCache.delete(seasonId); // NEW
+                    if (response.rows) { const contact = await load(session, 'contact-' + seasonId, null); unchanged(session); activityCache.set(seasonId, { rows: response.rows.map(row => ({ ...row, ...(contact?.communityId ? { communityId: contact.communityId } : {}), ...(contact?.garden?.diagramId ? { diagramId: contact.garden.diagramId } : {}) })), expires: Date.now() + 15000 }); } else activityCache.delete(seasonId); // CHANGE: inbox grouping uses stable source IDs. // NEW
                 } catch (_) { unchanged(session); activityCache.delete(seasonId); } // NEW
             })); // NEW
             return activityEntries(session); // NEW

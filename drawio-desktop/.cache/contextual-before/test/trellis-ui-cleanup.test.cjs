@@ -1,0 +1,515 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const { JSDOM } = require("jsdom");
+
+const projectRoot = path.resolve(__dirname, "..");
+const pluginPath = path.join(projectRoot, "drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js");
+
+const HEADER_ICONS = { // NEW: mirror draw.io's anchor icons independently of localized tooltips.
+    fullscreenImage: "fullscreen.svg", // NEW
+    fullscreenExitImage: "fullscreen-exit.svg", // NEW
+    chevronUpImage: "chevron-up.svg", // NEW
+    chevronDownImage: "chevron-down.svg", // NEW
+    rightPanelOpenImage: "format.svg" // NEW
+}; // NEW
+
+const ACTION_LABELS = {
+    synchronize: "Synchronize",
+    pageSetup: "Page Setup",
+    close: "Close",
+    exit: "Exit",
+    undo: "Undo",
+    redo: "Redo",
+    cut: "Cut",
+    copy: "Copy",
+    copyAsImage: "Copy As Image",
+    copyAsSvg: "Copy As SVG",
+    paste: "Paste",
+    delete: "Delete",
+    duplicate: "Duplicate",
+    findReplace: "Find/Replace",
+    editData: "Edit Data",
+    editTooltip: "Edit Tooltip",
+    editStyle: "Edit Style",
+    editGeometry: "Edit Geometry",
+    edit: "Edit",
+    editLink: "Edit Link",
+    openLink: "Open Link",
+    selectVertices: "Select Vertices",
+    selectEdges: "Select Edges",
+    selectAll: "Select All",
+    selectNone: "Select None",
+    lockUnlock: "Lock/Unlock",
+    grid: "Grid",
+    guides: "Guides",
+    format: "Format",
+    toggleShapes: "Shapes",
+    pageTabs: "Page Tabs",
+    ruler: "Ruler",
+    search: "Search",
+    scratchpad: "Scratchpad",
+    outline: "Outline",
+    layers: "Layers",
+    tags: "Tags",
+    comments: "Comments",
+    pageView: "Page View",
+    pageScale: "Page Scale",
+    tooltips: "Tooltips",
+    animations: "Animations",
+    connectionArrows: "Connection Arrows",
+    connectionPoints: "Connection Points",
+    resetView: "Reset View",
+    zoomIn: "Zoom In",
+    zoomOut: "Zoom Out",
+    fullscreen: "Fullscreen",
+    toFront: "To Front",
+    toBack: "To Back",
+    bringForward: "Bring Forward",
+    sendBackward: "Send Backward",
+    group: "Group",
+    ungroup: "Ungroup",
+    removeFromGroup: "Remove From Group",
+    clearWaypoints: "Clear Waypoints",
+    autosize: "Autosize",
+    plugins: "Plugins",
+    trellisRestoreBuiltInDatabase: "Restore Built-in Trellis Database...",
+    desktopResetZoom: "Actual Size",
+    desktopZoomIn: "Zoom In",
+    desktopZoomOut: "Zoom Out"
+};
+
+class TestMenu {
+    constructor(document) {
+        this.document = document;
+        this.table = document.createElement("table");
+        this.tbody = document.createElement("tbody");
+        this.table.appendChild(this.tbody);
+        this.div = document.createElement("div");
+        this.div.appendChild(this.table);
+    }
+
+    addItem(title, image, funct, parent, iconCls, enabled) { // CHANGE: model activation for enabled popup items.
+        const owner = parent || this;
+        if (!owner.tbody) owner.tbody = this.document.createElement("tbody");
+
+        const row = this.document.createElement("tr");
+        const icon = this.document.createElement("td");
+        const label = this.document.createElement("td");
+        label.textContent = title;
+        if (enabled === false) label.className = "mxDisabled"; // NEW
+        else if (funct) row.addEventListener("click", funct); // NEW
+        row.appendChild(icon);
+        row.appendChild(label);
+        owner.tbody.appendChild(row);
+        return row;
+    }
+
+    addSeparator(parent) {
+        const owner = parent || this;
+        if (!owner.tbody) owner.tbody = this.document.createElement("tbody");
+
+        const row = this.document.createElement("tr");
+        const cell = this.document.createElement("td");
+        cell.className = "mxPopupMenuSeparator";
+        row.appendChild(cell);
+        owner.tbody.appendChild(row);
+        return row;
+    }
+
+    getVisibleLabels(parent) {
+        const owner = parent || this;
+        return Array.from(owner.tbody.children)
+            .filter(row => row.style.display !== "none")
+            .map(row => row.textContent.trim())
+            .filter(Boolean);
+    }
+
+    getSubmenu(title, parent) {
+        const owner = parent || this;
+        return Array.from(owner.tbody.children).find(row => row.textContent.trim() === title);
+    }
+
+    getSubmenuLabels(title, parent) {
+        const submenu = this.getSubmenu(title, parent);
+        if (!submenu || !submenu.tbody) return [];
+        return this.getVisibleLabels(submenu);
+    }
+}
+
+function readProjectFile(relPath) {
+    return fs.readFileSync(path.join(projectRoot, relPath), "utf8");
+}
+
+function makeSubmenuEntry(label, childLabels = []) {
+    return {
+        funct(menu, parent) {
+            childLabels.forEach(childLabel => menu.addItem(childLabel, null, null, parent));
+        },
+        isEnabled() {
+            return true;
+        },
+        label
+    };
+}
+
+function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"], withHoverIcons = false) { // CHANGE
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    const document = dom.window.document;
+    const calls = [];
+    dom.window.setTimeout = fn => {
+        fn();
+        return 0;
+    };
+
+    const toolbarContainer = document.createElement("div");
+    const mainToolbar = document.createElement("div");
+    ["View", "Separator", "Zoom", "Undo", "Delete", "Insert"].forEach(label => {
+        const node = document.createElement("button");
+        node.textContent = label;
+        if (label === "Zoom") node.className = "geZoomInput";
+        mainToolbar.appendChild(node);
+    });
+    if (withCanvasControls) { // NEW
+        const controls = document.createElement('span'); controls.dataset.trellisCanvasViewControls = '1'; controls.textContent = 'Canvas view options'; // NEW
+        mainToolbar.querySelector('.geZoomInput').after(controls); // NEW
+    } // NEW
+
+    const toolbarEnd = document.createElement("div");
+    toolbarEnd.className = "geToolbarEnd";
+    const nativeClick = () => calls.push(["nativeHeaderClick"]); // NEW
+    const headerButtons = headerIcons.map(icon => { // CHANGE
+        const node = document.createElement("a"); // CHANGE
+        node.className = "geButton"; // CHANGE
+        node.textContent = icon; // CHANGE
+        node.style.backgroundImage = `url("${HEADER_ICONS[icon] || `${icon}.svg`}")`; // CHANGE
+        node.addEventListener("click", nativeClick); // NEW
+        toolbarEnd.appendChild(node); // CHANGE
+        return node; // NEW
+    }); // CHANGE
+    toolbarContainer.appendChild(toolbarEnd);
+
+    const menuEntries = {
+        file: {
+            funct(menu, parent) {
+                menu.addItem("New", null, null, parent);
+                menu.addItem("Synchronize", null, null, parent);
+                const newLibrary = menu.addItem("New Library", null, null, parent);
+                newLibrary.tbody = document.createElement("tbody");
+                const openLibrary = menu.addItem("Open Library", null, null, parent);
+                openLibrary.tbody = document.createElement("tbody");
+                menu.addItem("Page Setup", null, null, parent);
+                menu.addItem("Save", null, null, parent);
+                const exportAs = menu.addItem("Exporter en", null, null, parent); // NEW: exercise the localized native anchor.
+                menu.addItem("PNG", null, null, exportAs); // NEW
+                menu.addItem("Close", null, null, parent);
+                menu.addItem("Exit", null, null, parent);
+            }
+        },
+        edit: { funct(menu, parent) { menu.addItem("Old Edit", null, null, parent); } },
+        view: { funct(menu, parent) { menu.addItem("Old View", null, null, parent); } },
+        arrange: { funct(menu, parent) { menu.addItem("Old Arrange", null, null, parent); } },
+        extras: {
+            funct(menu, parent) {
+                menu.addItem("Language", null, null, parent);
+                menu.addItem("Plugins", null, null, parent);
+                menu.addItem("Restore Built-in Trellis Database...", null, null, parent);
+                menu.addItem("Configuration", null, null, parent);
+            }
+        },
+        help: {
+            funct(menu, parent) {
+                menu.addItem("Keyboard Shortcuts", null, null, parent);
+                menu.addItem("Actual Size", null, null, parent);
+                menu.addItem("Zoom In", null, null, parent);
+                menu.addItem("Zoom Out", null, null, parent);
+                menu.addItem("About", null, null, parent);
+                menu.addItem("Trellis Updates & Links", null, null, parent);
+            }
+        },
+        newLibrary: makeSubmenuEntry("New Library", ["Blank Library"]),
+        openLibraryFrom: makeSubmenuEntry("Open Library", ["Device"]),
+        direction: makeSubmenuEntry("Direction"),
+        turn: makeSubmenuEntry("Turn"),
+        align: makeSubmenuEntry("Align"),
+        distribute: makeSubmenuEntry("Distribute"),
+        navigation: makeSubmenuEntry("Navigation"),
+        insert: makeSubmenuEntry("Insert"),
+        layout: makeSubmenuEntry("Layout")
+    };
+
+    const ui = {
+        actions: {
+            get(actionKey) {
+                if (!Object.prototype.hasOwnProperty.call(ACTION_LABELS, actionKey)) return null;
+                return {
+                    label: ACTION_LABELS[actionKey],
+                    funct() {
+                        calls.push(["action", actionKey]);
+                    }
+                };
+            }
+        },
+        menus: {
+            get(name) {
+                return menuEntries[name] || null;
+            },
+            addSubmenu(name, menu, parent, label) {
+                const entry = menuEntries[name];
+                if (!entry) return null;
+                const submenu = menu.addItem(label || entry.label || name, null, null, parent);
+                entry.funct(menu, submenu);
+                return submenu;
+            }
+        },
+        toolbar: { container: mainToolbar },
+        toolbarContainer,
+        setCompactMode(active, remember, delay) {
+            calls.push(["compact", active, remember, delay]);
+        },
+        toggleShapesPanel(show) {
+            calls.push(["shapes", show]);
+        },
+        toggleFormatPanel(show) {
+            calls.push(["formatPanel", show]);
+        }
+    };
+
+    const arrows = withHoverIcons ? Array.from({ length: 4 }, () => document.createElement('img')) : []; // NEW
+    if (withHoverIcons) ui.hoverIcons = { visitNodes(visitor) { calls.push(['visitArrows']); arrows.forEach(visitor); } }; // NEW
+    arrows.forEach(arrow => { arrow.style.cssText = 'position:absolute;left:12px;top:24px;opacity:.15;cursor:copy;'; }); // NEW
+    const context = {
+        window: dom.window,
+        document,
+        console,
+        Editor: HEADER_ICONS, // NEW
+        mxEvent: { removeAllListeners: node => node.removeEventListener("click", nativeClick) }, // NEW
+        mxResources: { get: name => name === "exportAs" ? "Exporter en" : name }, // NEW
+        Draw: {
+            loadPlugin(callback) {
+                callback(ui);
+            }
+        }
+    };
+
+    vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
+    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons, arrows, context }; // CHANGE
+}
+
+test('connection arrows keep native styling above badges and install only once', () => { // NEW
+    const { arrows, context, calls } = createHarness(false, undefined, true); // NEW
+    for (const arrow of arrows) { // NEW
+        assert.equal(arrow.style.zIndex, '10010'); // NEW
+        assert.equal(arrow.style.left, '12px'); assert.equal(arrow.style.top, '24px'); // NEW
+        assert.equal(arrow.style.opacity, '0.15'); assert.equal(arrow.style.cursor, 'copy'); // NEW
+    } // NEW
+    vm.runInNewContext(fs.readFileSync(pluginPath, 'utf8'), context, { filename: pluginPath }); // NEW
+    assert.equal(calls.filter(call => call[0] === 'visitArrows').length, 1); // NEW
+}); // NEW
+
+test('startup tolerates hosts without hover icons', () => { // NEW
+    const { ui } = createHarness(); // NEW
+    assert.equal(ui.hoverIcons, undefined); assert.equal(ui.__trellisUiCleanupInstalled, true); // NEW
+}); // NEW
+
+test("startup collapses header row, sidebars, and prunes toolbar controls", () => {
+    const { calls, mainToolbar, toolbarEnd } = createHarness();
+
+    assert.deepEqual(calls.filter(call => call[0] !== "action"), [
+        ["compact", true, false, 0],
+        ["shapes", false],
+        ["formatPanel", false]
+    ]);
+    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ["View", "Zoom"]);
+    assert.ok(mainToolbar.children[1].classList.contains("geZoomInput"));
+    assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["rightPanelOpenImage"]); // CHANGE
+});
+
+test("header cleanup removes the compact chevron and native fullscreen in any order", () => { // NEW
+    const { toolbarEnd, headerButtons, calls } = createHarness(false, // NEW
+        ["Profile", "chevronDownImage", "rightPanelOpenImage", "History", "fullscreenExitImage"]); // NEW
+    assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["Profile", "rightPanelOpenImage", "History"]); // NEW
+    headerButtons[1].click(); // NEW: the short-screen callback can still reach the detached chevron.
+    assert.equal(calls.some(([kind]) => kind === "nativeHeaderClick"), false); // NEW
+}); // NEW
+
+test('startup cleanup preserves the canvas controls beside zoom', () => { // NEW
+    const { mainToolbar } = createHarness(true); // NEW
+    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ['View', 'Zoom', 'Canvas view options']); // NEW
+    assert.equal(mainToolbar.querySelector('.geZoomInput').nextSibling.dataset.trellisCanvasViewControls, '1'); // NEW
+}); // NEW
+
+test("shared Trellis button helper applies semantic variants and preserves button state", () => {
+    const { document } = createHarness();
+    const shared = document.defaultView.Trellis.ui;
+    const button = document.createElement("button");
+    button.className = "custom-class";
+    button.disabled = true;
+
+    assert.equal(shared.classForVariant("open"), "trellis-button trellis-button-open");
+    assert.equal(shared.classForVariant("close"), "trellis-button trellis-button-close"); // NEW
+    shared.applyButtonStyle(button, "open", { compact: true });
+    assert.ok(button.classList.contains("custom-class"));
+    assert.ok(button.classList.contains("trellis-button-open"));
+    assert.ok(button.classList.contains("trellis-button-compact"));
+    assert.equal(button.getAttribute("data-trellis-button-variant"), "open");
+    assert.equal(button.disabled, true);
+
+    shared.applyButtonStyle(button, "close"); // NEW
+    assert.equal(button.classList.contains("trellis-button-open"), false);
+    assert.equal(button.classList.contains("trellis-button-compact"), false);
+    assert.ok(button.classList.contains("trellis-button-close")); // NEW
+    assert.equal(button.getAttribute("data-trellis-button-variant"), "close"); // NEW
+
+    shared.applyButtonStyle(button, "danger"); // CHANGE
+    assert.equal(button.classList.contains("trellis-button-close"), false); // NEW
+    assert.ok(button.classList.contains("trellis-button-danger"));
+    assert.equal(button.getAttribute("data-trellis-button-variant"), "danger");
+
+    const made = shared.button("Save", "add", () => {}, { title: "Save changes" });
+    assert.equal(made.textContent, "Save");
+    assert.equal(made.title, "Save changes");
+    assert.ok(made.classList.contains("trellis-button-add"));
+    assert.equal(made.getAttribute("data-trellis-button-variant"), "add");
+});
+
+test("joined mode segments preserve control behavior and clear their style when reused", () => { // CHANGE
+    const { document } = createHarness(); // CHANGE
+    const shared = document.defaultView.Trellis.ui, button = document.createElement("button"); // CHANGE
+    let clicks = 0; button.addEventListener("click", () => clicks++); // CHANGE
+    button.title = "Show spacing"; button.setAttribute("aria-pressed", "true"); // CHANGE
+    shared.applyButtonStyle(button, "mode", { compact: true, active: true }); // CHANGE
+    assert.equal(parseFloat(button.style.borderRadius), 0); // CHANGE: DOM engines may serialize a zero radius with or without units.
+    assert.equal(button.style.fontWeight, "700"); // CHANGE
+    button.click(); assert.equal(clicks, 1); // CHANGE
+    assert.equal(button.title, "Show spacing"); assert.equal(button.getAttribute("aria-pressed"), "true"); // CHANGE
+    button.disabled = true; shared.applyButtonStyle(button, "mode", { compact: true }); // CHANGE
+    button.click(); assert.equal(clicks, 1); assert.equal(button.disabled, true); // CHANGE
+    assert.equal(button.classList.contains("trellis-button-active"), false); // CHANGE
+    shared.applyButtonStyle(button, "open", { compact: true, active: true }); // CHANGE
+    assert.equal(button.classList.contains("trellis-button-mode"), false); // CHANGE
+    assert.equal(button.style.borderRadius, "6px"); // CHANGE
+}); // CHANGE
+
+test("File keeps normal entries and moves only named editor entries to overflow", () => { // CHANGE
+    const { document, menuEntries } = createHarness();
+    const menu = new TestMenu(document);
+
+    menuEntries.file.funct(menu, null);
+
+    assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "More editor file options"]); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels("More editor file options"), [ // CHANGE
+        "Synchronize",
+        "New Library",
+        "Open Library",
+        "Page Setup",
+        "Close",
+        "Exit"
+    ]);
+});
+
+test("File places Export Garden Data below the native export submenu", () => { // NEW
+    const { document, ui, menuEntries } = createHarness();
+    let available = false;
+    let downloads = 0;
+    ui.editor = { graph: { __trellisGardenDashboard: {
+        canExportGardenData: () => available,
+        exportGardenData: () => { downloads++; }
+    } } };
+
+    for (const enabled of [false, true]) {
+        available = enabled;
+        const menu = new TestMenu(document);
+        menuEntries.file.funct(menu, null);
+        assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "Export Garden Data", "More editor file options"]);
+        assert.deepEqual(menu.getSubmenuLabels("Exporter en"), ["PNG"]);
+        const row = menu.getSubmenu("Export Garden Data");
+        assert.equal(!!row.querySelector(".mxDisabled"), !enabled);
+        row.click();
+        assert.equal(downloads, Number(enabled));
+    }
+});
+
+test("Edit and Arrange expose a single escape-hatch submenu", () => {
+    const { document, menuEntries } = createHarness();
+    const editMenu = new TestMenu(document);
+    const arrangeMenu = new TestMenu(document);
+
+    menuEntries.edit.funct(editMenu, null);
+    menuEntries.arrange.funct(arrangeMenu, null);
+
+    assert.deepEqual(editMenu.getVisibleLabels(), ["More editor edit options"]); // CHANGE
+    assert.ok(editMenu.getSubmenuLabels("More editor edit options").includes("Edit Style")); // CHANGE
+    assert.ok(editMenu.getSubmenuLabels("More editor edit options").includes("Select All")); // CHANGE
+    assert.deepEqual(arrangeMenu.getVisibleLabels(), ["More editor arrange options"]); // CHANGE
+    assert.ok(arrangeMenu.getSubmenuLabels("More editor arrange options").includes("To Front")); // CHANGE
+    assert.ok(arrangeMenu.getSubmenuLabels("More editor arrange options").includes("Group")); // CHANGE
+});
+
+test("View top level contains only Grid, Guides, and overflow", () => {
+    const { document, menuEntries } = createHarness();
+    const menu = new TestMenu(document);
+
+    menuEntries.view.funct(menu, null);
+
+    assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
+    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Format")); // CHANGE
+    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Zoom In")); // CHANGE
+    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Fullscreen")); // NEW
+});
+
+test("Extras keeps Plugins and Trellis database restore at top level", () => {
+    const { document, menuEntries } = createHarness();
+    const menu = new TestMenu(document);
+
+    menuEntries.extras.funct(menu, null);
+
+    assert.deepEqual(menu.getVisibleLabels(), [
+        "Plugins",
+        "Restore Built-in Trellis Database...",
+        "More editor extras" // CHANGE
+    ]);
+    assert.deepEqual(menu.getSubmenuLabels("More editor extras"), ["Language", "Configuration"]); // CHANGE
+});
+
+test("Help moves only desktop zoom items into overflow", () => {
+    const { document, menuEntries } = createHarness();
+    const menu = new TestMenu(document);
+
+    menuEntries.help.funct(menu, null);
+
+    assert.deepEqual(menu.getVisibleLabels(), [
+        "Keyboard Shortcuts",
+        "About",
+        "Trellis Updates & Links",
+        "More editor help options" // CHANGE
+    ]);
+    assert.deepEqual(menu.getSubmenuLabels("More editor help options"), [ // CHANGE
+        "Actual Size",
+        "Zoom In",
+        "Zoom Out"
+    ]);
+});
+
+test("plugin install guard prevents duplicate wrapping", () => {
+    const harness = createHarness();
+    const { document, menuEntries, ui } = harness;
+    const context = {
+        window: document.defaultView,
+        document,
+        console,
+        Draw: {
+            loadPlugin(callback) {
+                callback(ui);
+            }
+        }
+    };
+    const menu = new TestMenu(document);
+
+    vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
+    menuEntries.view.funct(menu, null);
+
+    assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
+});

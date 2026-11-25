@@ -147,9 +147,10 @@
             return ok; // NEW
         } // NEW
         function requireFlush() { if (!flushAll()) throw new Error('Some details are unsaved. Resolve the retained draft before saving or exporting.'); } // NEW
-        function makeButton(label, tooltip, callback) { // NEW
+        function makeButton(label, tooltip, callback, variant = 'neutral') { // NEW
             const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.title = tooltip; button.setAttribute('aria-label', tooltip); // NEW
             button.style.cssText = 'min-width:25px;height:24px;border:1px solid var(--trellis-surface-border,#cbd5e1);border-radius:3px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#334155);cursor:pointer;'; // NEW
+            root.Trellis?.ui?.applyButtonStyle?.(button, variant, { compact: true }); // CHANGE: callers retain compact icon geometry.
             button.addEventListener('mousedown', event => event.preventDefault()); button.addEventListener('click', callback); return button; // NEW
         } // NEW
         function positionEntry(entry) { // NEW
@@ -170,7 +171,7 @@
         function installTabs(entry) { // CHANGE
             const row = document.createElement('div'), toggle = document.createElement('div'); // CHANGE
             row.style.cssText = 'padding:4px 6px;flex-shrink:0;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);'; // CHANGE
-            toggle.style.cssText = 'display:inline-flex;align-items:stretch;gap:0;max-width:100%;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;'; // CHANGE
+            toggle.className = 'trellis-mode-toggle'; // CHANGE: shared joined selector. // CHANGE
             toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Details section'); row.appendChild(toggle); // CHANGE
             const pendingDiscussion = root.TrellisDetailsComments.hasPendingAction(graph, entry.identity); // NEW
             entry.activeTab = pendingDiscussion || !read(entry.cell) && (readComments(entry.cell) || hasCommentDraft(entry.cell)) ? 'comments' : 'info'; entry.tabButtons = []; // CHANGE
@@ -196,7 +197,7 @@
                 if (button.dataset.detailsTab === 'alerts') button.textContent = 'Alerts (' + activeAlerts + ')'; // CHANGE
                 if (root.Trellis && root.Trellis.ui && root.Trellis.ui.applyButtonStyle) root.Trellis.ui.applyButtonStyle(button, 'mode', { compact: true, active }); // CHANGE
                 else button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? 'var(--trellis-teal-soft,#ecfeff)' : 'var(--trellis-surface-base,#fff)') + ';color:' + (active ? 'var(--trellis-teal,#155e75)' : 'var(--trellis-surface-ink,#374151)') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE
-                button.style.minWidth = '0'; button.style.whiteSpace = 'normal'; button.style.height = 'auto'; button.style.minHeight = '24px'; // CHANGE: the joined selector remains usable at the existing minimum panel width.
+                button.style.minWidth = '0'; button.style.whiteSpace = 'nowrap'; button.style.height = 'auto'; button.style.minHeight = '24px'; // CHANGE: the joined selector remains usable at the existing minimum panel width.
             } // CHANGE
             entry.editor.style.display = entry.activeTab === 'info' ? '' : 'none'; entry.status.style.display = entry.activeTab === 'info' ? '' : 'none'; // CHANGE
             entry.comments.element.style.display = entry.activeTab !== 'info' ? '' : 'none'; entry.comments.refresh(); // CHANGE
@@ -222,9 +223,9 @@
             entry.editor.innerHTML = read(cell); // NEW
             entry.status = document.createElement('div'); entry.status.setAttribute('role', 'status'); entry.status.setAttribute('aria-live', 'polite'); entry.status.style.cssText = 'font-size:10px;padding:2px 6px;flex-shrink:0;'; // NEW
             entry.recovery = document.createElement('div'); entry.recovery.hidden = true; entry.recovery.style.cssText = 'padding:3px;flex-shrink:0;'; // NEW
-            entry.recovery.appendChild(makeButton('Retry', 'Retry saving details', () => { flushEntry(entry, true); requestRefresh(); })); // NEW
+            entry.recovery.appendChild(makeButton('Retry', 'Retry saving details', () => { flushEntry(entry, true); requestRefresh(); }, 'neutral')); // NEW // CHANGE: explicit action semantics.
             entry.recovery.appendChild(makeButton('Copy', 'Copy retained details', () => { const range = document.createRange(); range.selectNodeContents(entry.editor); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); document.execCommand('copy'); })); // NEW
-            entry.recovery.appendChild(makeButton('Discard', 'Discard unsaved details', () => { entry.draft.reload(); removeEntry(entry); requestRefresh(); })); // NEW
+            entry.recovery.appendChild(makeButton('Discard', 'Discard unsaved details', () => { entry.draft.reload(); removeEntry(entry); requestRefresh(); }, 'danger')); // NEW // CHANGE: explicit action semantics.
             panel.append(header, entry.editor, entry.status, entry.recovery); layer.appendChild(panel); entries.set(cell, entry); // NEW
             entry.draft = core.createDraft({ defer: () => !!entry.editHold, read: () => read(cell), write: (html, baseline) => write(entry, html, baseline), state: (name, error) => state(entry, name, error) }); // NEW
             entry.target = toolbar.createTarget({ cell, element: entry.editor, canEdit: () => canEdit(entry), changed: () => { entry.draft.edit(entry.editor.innerHTML); entry.editHold?.touch(); } }); // NEW

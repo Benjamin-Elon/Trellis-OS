@@ -1,0 +1,142 @@
+TAP version 13
+# Subtest: recovery controls retain focus through updates, coalesce clicks and keep failures beside the action
+ok 1 - recovery controls retain focus through updates, coalesce clicks and keep failures beside the action
+  ---
+  duration_ms: 325.4185
+  type: 'test'
+  ...
+# Subtest: a quarantined generation blocks handoff, reacquisition and release-on-close
+ok 2 - a quarantined generation blocks handoff, reacquisition and release-on-close
+  ---
+  duration_ms: 61.2608
+  type: 'test'
+  ...
+# Subtest: clean editor registration does not claim; first edit claims once and retains pinned targets
+ok 3 - clean editor registration does not claim; first edit claims once and retains pinned targets
+  ---
+  duration_ms: 26.0657
+  type: 'test'
+  ...
+# Subtest: popup leaves focus in the editor, uses the actual deadline, and keeps a stable DOM node
+ok 4 - popup leaves focus in the editor, uses the actual deadline, and keeps a stable DOM node
+  ---
+  duration_ms: 31.9817
+  type: 'test'
+  ...
+# Subtest: Save & release waits for editor and diagram durability, then closes only the affected editor
+ok 5 - Save & release waits for editor and diagram durability, then closes only the affected editor
+  ---
+  duration_ms: 17.9796
+  type: 'test'
+  ...
+# Subtest: a delayed explicit handoff carries its original claim generation through the editor save
+ok 6 - a delayed explicit handoff carries its original claim generation through the editor save
+  ---
+  duration_ms: 19.8575
+  type: 'test'
+  ...
+# Subtest: failed save leaves the editor and countdown available, while reset cancels a delayed handoff
+ok 7 - failed save leaves the editor and countdown available, while reset cancels a delayed handoff
+  ---
+  duration_ms: 28.8627
+  type: 'test'
+  ...
+# Subtest: editing another spacing row acquires its hold while retaining ownership of applied rows
+ok 8 - editing another spacing row acquires its hold while retaining ownership of applied rows
+  ---
+  duration_ms: 19.8172
+  type: 'test'
+  ...
+# Subtest: nested bed forms preserve the dirty parent while unrelated editors still require a decision
+ok 9 - nested bed forms preserve the dirty parent while unrelated editors still require a decision
+  ---
+  duration_ms: 34.4361
+  type: 'test'
+  ...
+# Subtest: global save awaits a child notification before saving its newly dirty parent
+ok 10 - global save awaits a child notification before saving its newly dirty parent
+  ---
+  duration_ms: 40.4243
+  type: 'test'
+  ...
+# Subtest: closing a nested editor releases its bed hold and retains the dirty planting hold
+ok 11 - closing a nested editor releases its bed hold and retains the dirty planting hold
+  ---
+  duration_ms: 42.2354
+  type: 'test'
+  ...
+# Subtest: parent disposal and freeze invalidate children without committing either draft
+ok 12 - parent disposal and freeze invalidate children without committing either draft
+  ---
+  duration_ms: 23.5588
+  type: 'test'
+  ...
+# Subtest: clean panels neither pin objects nor prompt when switching
+ok 13 - clean panels neither pin objects nor prompt when switching
+  ---
+  duration_ms: 19.8884
+  type: 'test'
+  ...
+# Subtest: Commit saves once, ends active editing and keeps an open panel usable
+ok 14 - Commit saves once, ends active editing and keeps an open panel usable
+  ---
+  duration_ms: 21.9122
+  type: 'test'
+  ...
+# Subtest: Discard restores the latest commit rather than the opening value; Stay and failed Commit preserve edits
+ok 15 - Discard restores the latest commit rather than the opening value; Stay and failed Commit preserve edits
+  ---
+  duration_ms: 17.8278
+  type: 'test'
+  ...
+# Subtest: the real transition prompt has Commit, Discard and Stay and coalesces rapid navigation
+ok 16 - the real transition prompt has Commit, Discard and Stay and coalesces rapid navigation
+  ---
+  duration_ms: 47.0353
+  type: 'test'
+  ...
+# Subtest: closing during claim acquisition releases the orphan claim without releasing another active owner
+ok 17 - closing during claim acquisition releases the orphan claim without releasing another active owner
+  ---
+  duration_ms: 61.2292
+  type: 'test'
+  ...
+# Subtest: composition cannot be committed by a tab switch and reset cancels a pending decision
+ok 18 - composition cannot be committed by a tab switch and reset cancels a pending decision
+  ---
+  duration_ms: 19.9046
+  type: 'test'
+  ...
+# Subtest: a clean panel cannot submit stale controls after another operation changes its object
+ok 19 - a clean panel cannot submit stale controls after another operation changes its object
+  ---
+  duration_ms: 28.2035
+  type: 'test'
+  ...
+# Subtest: button and navigation submissions coalesce, and an older save cannot complete newer draft fields
+ok 20 - button and navigation submissions coalesce, and an older save cannot complete newer draft fields
+  ---
+  duration_ms: 43.2275
+  type: 'test'
+  ...
+# Subtest: loss discards affected editor generations immediately and leaves other editors usable
+ok 21 - loss discards affected editor generations immediately and leaves other editors usable
+  ---
+  duration_ms: 15.5471
+  type: 'test'
+  ...
+# Subtest: requested deadline discards without preserving or reacquiring entries
+ok 22 - requested deadline discards without preserving or reacquiring entries
+  ---
+  duration_ms: 38.5842
+  type: 'test'
+  ...
+1..22
+# tests 22
+# suites 0
+# pass 22
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3926.3122

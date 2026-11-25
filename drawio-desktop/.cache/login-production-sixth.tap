@@ -1,0 +1,27 @@
+TAP version 13
+# Subtest: Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+not ok 1 - Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+  ---
+  duration_ms: 226337.2297
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-identity-login-electron.test.cjs:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Electron phase timed out: restore
+    
+    
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    Timeout.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-identity-login-electron.test.cjs:21:69)
+    listOnTimeout (node:internal/timers:588:17)
+    process.processTimers (node:internal/timers:523:7)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 227105.1537

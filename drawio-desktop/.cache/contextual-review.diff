@@ -1,0 +1,1062 @@
+--- test\garden-dashboard-toolbar.test.cjs (before)
+
++++ test\garden-dashboard-toolbar.test.cjs
+
+@@ -436,8 +436,8 @@
+
+     assert.match(text, /rightActions\.appendChild\(shareBtn\);/);
+     assert.match(text, /shareBtn\.addEventListener\("click", function \(\) \{ openShareGardenCanvasDialog\(\); \}\);/);
+     assert.match(text, /function shareSelectionState\(\)/);
+-    assert.match(text, /users\.getEligibleShareScopes\(selectedCellsForShare\(\)\)/);
+-    assert.match(text, /setButtonDisabled\(entry\.shareBtn, gardenToolsDisabled \|\| !shareState\.ok, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : \(shareState\.ok \? "Invite someone to selected areas" : shareState\.reason\)\);/); // CHANGE
++    assert.match(text, /users\.getEligibleShareScopes\(cells\)/);
++    assert.match(text, /setButtonDisabled\(entry\.shareBtn, !shareState\.ok, shareState\.ok \? "Invite someone to selected areas" : shareState\.reason\);/); // CHANGE
+     assert.match(text, /function openEnableUsersForShareDialog\(\)/);
+     assert.match(text, /Create the first admin before inviting people to selected areas\./); // CHANGE
+     assert.match(text, /setTimeout\(openShareGardenCanvasDialog, 0\);/);
+@@ -830,7 +830,7 @@
+
+     assert.doesNotMatch(text, /model\.add\(.*trellis-garden-workspace-destination-pulse/);
+ });
+ 
+-test("garden dashboard disables garden tools outside Garden workspace", () => {
++test("garden dashboard hides garden tools outside Garden workspace", () => {
+     const text = viewportToolbarSource();
+     const fullSource = source();
+     assert.match(fullSource, /const WORKSPACE_DISABLED_TITLE = "Return to Garden workspace before using garden tools\.";/);
+@@ -838,7 +838,7 @@
+
+     assert.match(text, /const yearControlsDisabled = activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
+     assert.match(text, /setGardenActionControlsDisabled\(entry, gardenToolsDisabled, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
+     assert.match(text, /setYearActionControlsDisabled\(entry, yearControlsDisabled, yearControlsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
+-    assert.match(text, /\[entry\.planBtn, entry\.equipmentBtn, entry\.irrigationBtn, entry\.recipesBtn, entry\.allocateBtn, entry\.messagesBtn, entry\.shareBtn\]/); // CHANGE
++    assert.match(text, /\[entry\.planBtn, entry\.equipmentBtn, entry\.irrigationBtn, entry\.recipesBtn, entry\.allocateBtn\]/); // CHANGE
+     assert.match(text, /\[entry\.prev, entry\.next\]\.forEach/);
+     assert.match(text, /setYearActionControlsDisabled\(entry, true\);/);
+     assert.doesNotMatch(text, /entry\.workspaceGardenBtn[\s\S]{0,120}setButtonDisabled/);
+@@ -1067,3 +1067,25 @@
+
+     assert.doesNotMatch(text, /DASH_ATTR/);
+     assert.doesNotMatch(text, /overlayByDashId/);
+ });
++
++/** Render the actual toolbar through every workspace rather than asserting the old disabling source. */ // CHANGE
++test('contextual dashboard hides irrelevant tools, keeps sharing and messages, and preserves focus', t => { // CHANGE
++    const { contextualDashboardSource } = require('./helpers/contextual-dashboard-fixture.cjs'), dom = new JSDOM('<!doctype html><input id="outside"><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
++    const w = dom.window; w.Draw = { loadPlugin() {} }; w.ui = { editor: { graph: { destroy() {}, removeListener() {}, getSelectionCells: () => [{ id: 'selected' }] } }, removeListener() {}, getCurrentFile: () => ({ isModified: () => false }) }; // CHANGE
++    w.mxEvent = { addListener: (node, type, handler) => node.addEventListener(type, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
++    w.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
++    let eligible = true, allowed = true, enabled = true, open = false, closed = 0; // CHANGE
++    w.Trellis.users = { isEnabled: () => enabled, isLoggedIn: () => true, getEligibleShareScopes: () => ({ ok: eligible, reason: 'Select eligible areas.' }), canInviteScopes: () => ({ ok: allowed, reason: 'Invitation access denied.' }) }; w.Trellis.sharing = { getInfo: () => ({ managed: true }) }; // CHANGE
++    w.TrellisInventories = { bindExchangeButton: () => ({ dismiss() {}, dispose() {} }), showMenu() { open = true; }, closeMenu() { if (open) { open = false; closed++; } } }; w.contextualBoards = [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }]; // CHANGE
++    w.eval(contextualDashboardSource()); const toolbar = w.exchangeDashboard.mount(), tools = [toolbar.planBtn, toolbar.equipmentBtn, toolbar.irrigationBtn, toolbar.recipesBtn, toolbar.allocateBtn]; // CHANGE
++    for (const mode of ['garden', 'tasks', 'team', 'roadmap']) { // CHANGE
++        w.exchangeDashboard.render(mode); for (const button of tools) assert.equal(button.style.display === 'none', mode !== 'garden', button.textContent + ':' + mode); // CHANGE
++        assert.equal(toolbar.prev.style.display === 'none', !['garden', 'tasks'].includes(mode)); assert.equal(toolbar.yearLabel.style.display === 'none', !['garden', 'tasks'].includes(mode)); // CHANGE
++        assert.equal(toolbar.shareBtn.disabled, false); assert.equal(toolbar.messagesBtn.disabled, false); assert.equal(toolbar.taskBoardSelect.style.display === 'none', mode !== 'tasks'); // CHANGE
++    } // CHANGE
++    w.exchangeDashboard.render('garden'); toolbar.equipmentBtn.click(); assert.equal(open, true); toolbar.planBtn.focus(); w.exchangeDashboard.render('tasks'); assert.equal(open, false); assert.equal(closed, 1); assert.notEqual(w.document.activeElement, toolbar.planBtn); // CHANGE
++    const outside = w.document.getElementById('outside'); outside.focus(); w.exchangeDashboard.render('garden'); w.exchangeDashboard.render('team'); assert.equal(w.document.activeElement, outside); // CHANGE
++    w.exchangeDashboard.render('garden'); toolbar.planBtn.focus(); w.exchangeDashboard.render('blank'); assert.equal(w.document.activeElement, toolbar.createGardenBtn); assert.equal(toolbar.prev.style.display, 'none'); assert.equal(toolbar.shareBtn.disabled, false); // CHANGE
++    allowed = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, true); assert.match(toolbar.availabilityNote.textContent, /Invitation access denied/); // CHANGE
++    enabled = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, false, 'first-share setup remains reachable'); eligible = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, true); // CHANGE
++}); // CHANGE
+--- test\task-recipe-methods.test.cjs (before)
+
++++ test\task-recipe-methods.test.cjs
+
+@@ -154,3 +154,13 @@
+
+     } // CHANGE
+     local.splice(0, 1); f.forceClose(); const result = await closed; assert.deepEqual(Array.from(result.importedRecipeIds), ['import-2']); assert.equal(result.savedRecipeIds.length, 2); // CHANGE
+ }); // CHANGE
++
++test('Duplicate tracks creation permission and cannot create an unusable read-only copy', async t => { // CHANGE
++    const recipe = { id: 'source', name: 'Bean care', plantId: 1, plantName: 'Bean', methodIds: [field], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: template() }, f = fixture(t, { recipe }); // CHANGE
++    await f.open(); let create = false; f.api.access = () => ({ create, replace: false }); // CHANGE
++    f.document.querySelector('.trellis-task-recipes').dispatchEvent(new f.document.defaultView.Event('input', { bubbles: true })); // CHANGE
++    assert.equal(f.button('Duplicate').disabled, true); assert.equal(f.button('+ New recipe').disabled, true); assert.match(f.document.querySelector('[data-recipe-duplicate-reason]').textContent, /permission/); // CHANGE
++    f.button('Duplicate').dispatchEvent(new f.document.defaultView.Event('click')); await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(f.document.querySelector('[aria-label="Recipe name"]').value, 'Bean care'); // CHANGE
++    create = true; f.document.querySelector('.trellis-task-recipes').dispatchEvent(new f.document.defaultView.Event('input', { bubbles: true })); assert.equal(f.button('Duplicate').disabled, false); // CHANGE
++    f.button('Duplicate').click(); await until(() => f.document.querySelector('[aria-label="Recipe name"]')?.value === 'Bean care — copy'); assert.equal(f.document.querySelector('fieldset').disabled, false); // CHANGE
++}); // CHANGE
+--- test\tidy-context-menu.test.cjs (before)
+
++++ test\tidy-context-menu.test.cjs
+
+@@ -54,7 +54,7 @@
+
+         this.div.appendChild(this.table);
+     }
+ 
+-    addItem(title, image, funct, parent) {
++    addItem(title, image, funct, parent, iconCls, enabled) { // CHANGE
+         const owner = parent || this;
+         if (!owner.tbody) {
+             owner.tbody = this.document.createElement("tbody");
+@@ -65,6 +65,7 @@
+
+         const icon = this.document.createElement("td");
+         const label = this.document.createElement("td");
+         label.textContent = title;
++        if (enabled === false) label.className = "mxDisabled"; else if (funct) row.addEventListener("click", funct); // CHANGE
+         row.appendChild(icon);
+         row.appendChild(label);
+         owner.tbody.appendChild(row);
+@@ -134,7 +135,7 @@
+
+ 
+     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
+     assert.equal(contributors.length, 1);
+-    return { contributor: contributors[0], graph, document: dom.window.document };
++    return { contributor: contributors[0], graph, document: dom.window.document, ui, window: dom.window }; // CHANGE
+ }
+ 
+ test("tidy menu applies standard action submenus to regular cells", () => {
+@@ -210,3 +211,16 @@
+
+     assert.equal(graph.getTooltipForCell(new TestCell({ irrigation_component: "1" })), "");
+     assert.equal(graph.getTooltipForCell(new TestCell()), "tooltip");
+ });
++
++test('context actions retain disabled explanations and reject stale activation without empty groups', t => { // CHANGE
++    const h = loadTidyContributor([new TestCell()]); t.after(() => h.window.close()); // CHANGE
++    let enabled = false, calls = 0; const action = { label: 'Cut', visible: true, isEnabled: () => enabled, funct() { calls++; } }; // CHANGE
++    h.ui.actions.get = key => key === 'cut' ? action : { visible: false }; // CHANGE
++    const menu = new TestMenu(h.document), items = [], add = menu.addItem.bind(menu); // CHANGE
++    menu.addItem = (...args) => { const row = add(...args); items.push({ args, row }); return row; }; // CHANGE
++    h.contributor.addItems(menu, new TestCell(), null); // CHANGE
++    const cut = items.find(item => item.args[0] === 'Cut'); assert.ok(cut); assert.equal(cut.args[5], false); assert.ok(cut.row.textContent.includes('Unavailable')); // CHANGE
++    cut.args[2](); assert.equal(calls, 0); enabled = true; cut.args[2](); assert.equal(calls, 1); action.visible = false; cut.args[2](); assert.equal(calls, 1); // CHANGE
++    assert.ok(!items.some(item => item.args[0] === 'Style')); // CHANGE
++    const empty = new TestMenu(h.document); h.contributor.addItems(empty, new TestCell({ garden_bed: '1' }), null); assert.deepEqual(empty.getTopLevelLabels(), []); // CHANGE
++}); // CHANGE
+--- test\trellis-garden-home.test.cjs (before)
+
++++ test\trellis-garden-home.test.cjs
+
+@@ -1888,3 +1888,13 @@
+
+         f.ui.hideDialog(); // NEW
+     }
+ }); // NEW
++
++test('project Duplicate waits for download and refresh restores availability', async () => { // CHANGE
++    const f = fixture(); f.setSession({ identityId: 'alice', username: 'Alice' }); let available = false, copies = 0; // CHANGE
++    f.window.trellisGardenLibrary.list = async () => ({ gardens: [{ diagramId: 'garden', source: 'library', name: 'Remote garden', available, userCount: 1 }] }); // CHANGE
++    f.window.trellisGardenLibrary.duplicate = async () => { copies++; return {}; }; // CHANGE
++    f.window.TrellisGardenHome.showProjects(f.ui); await tick(); await tick(); // CHANGE
++    const duplicate = () => [...f.window.document.querySelectorAll('button')].find(button => button.textContent === 'Duplicate'); // CHANGE
++    assert.equal(duplicate().disabled, true); assert.match(duplicate().parentElement.textContent, /Download this project first/); duplicate().click(); assert.equal(copies, 0); // CHANGE
++    available = true; f.ui.hideDialog(); f.window.TrellisGardenHome.showProjects(f.ui); await tick(); await tick(); assert.equal(duplicate().disabled, false); // CHANGE
++}); // CHANGE
+--- test\trellis-references-ui.test.mjs (before)
+
++++ test\trellis-references-ui.test.mjs
+
+@@ -825,3 +825,22 @@
+
+     await until(() => library.read(h.garden).some(recipe => recipe.name === 'Local copied care')); assert.equal(source.getAttribute(h.C.ATTR), sourceBefore); assert.equal(library.listDefaultAssignments(h.garden).length, 0); await until(() => !h.panel.querySelector('[aria-label="Rename recipe"]').hidden); // CHANGE
+     h.button('Cancel').click(); await h.pending; // CHANGE
+ }); // CHANGE
++
++test('review acceptance requires a current successful preview and invalidates after edits or model changes', async t => { // CHANGE
++    const h = fixture(t), garden = h.garden('context-review'); await h.initialize(garden); const base = h.api.read(garden); h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 145 })); // CHANGE
++    const host = h.w.document.createElement('div'); h.w.document.body.append(host); h.api.renderMessages(host, { scopeCell: garden }); // CHANGE
++    const button = text => [...host.querySelectorAll('button')].find(value => value.textContent === text), accept = button('Accept preview'); assert.equal(accept.disabled, true); // CHANGE
++    button('Preview selected changes').click(); await until(() => !accept.disabled); const check = host.querySelector('input[type="checkbox"]'); check.checked = false; check.dispatchEvent(new h.w.Event('change')); assert.equal(accept.disabled, true); // CHANGE
++    check.checked = true; check.dispatchEvent(new h.w.Event('change')); button('Preview selected changes').click(); await until(() => !accept.disabled); // CHANGE
++    h.attrs(garden, { label: 'Changed while reviewing' }); assert.equal(accept.disabled, true); // CHANGE
++    let release; const original = h.w.trellisReferenceDatabase.request; h.w.trellisReferenceDatabase.request = (method, payload) => method === 'validate' ? new Promise(resolve => { release = async () => resolve(await original(method, payload)); }) : original(method, payload); // CHANGE
++    button('Preview selected changes').click(); await until(() => !!release); check.checked = false; check.dispatchEvent(new h.w.Event('change')); await release(); await tick(); assert.equal(accept.disabled, true); // CHANGE
++    const dispose = host.__trellisReferenceReviewDispose; host.remove(); await tick(); assert.doesNotThrow(dispose); // CHANGE
++}); // CHANGE
++test('conflicting reference previews never enable acceptance', async t => { // CHANGE
++    const h = fixture(t), garden = h.garden('conflicting-review'); await h.initialize(garden); const base = h.api.read(garden), first = h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 145 })), other = h.api.submit(garden, garden, base, changed(h.C, base, { spacing_cm: 146 })); // CHANGE
++    h.api.commit(await h.api.preview(garden, other.id, other.changes.filter(item => !item.dependency).map(item => item.entityId))); // CHANGE
++    const host = h.w.document.createElement('div'); h.w.document.body.append(host); h.api.renderMessages(host, { scopeCell: garden }); const box = [...host.querySelectorAll('fieldset')].find(box => box.querySelector('button')?.textContent === 'Preview selected changes'); // CHANGE
++    const buttons = [...box.querySelectorAll('button')]; buttons.find(button => button.textContent === 'Preview selected changes').click(); await until(() => box.textContent.includes('Choose a value for each overlapping field')); // CHANGE
++    assert.equal(buttons.find(button => button.textContent === 'Accept preview').disabled, true); host.remove(); // CHANGE
++}); // CHANGE
+--- test\trellis-ui-cleanup.test.cjs (before)
+
++++ test\trellis-ui-cleanup.test.cjs
+
+@@ -513,3 +513,14 @@
+
+ 
+     assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
+ });
++
++test('top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards', t => { // CHANGE
++    const h = createHarness(); t.after(() => h.context.window.close()); let enabled = false, calls = 0, marks = 0, shortcuts = 0; // CHANGE
++    const action = { label: 'Cut', visible: true, toggleAction: true, isSelected: () => true, isEnabled: () => enabled, funct() { calls++; } }; // CHANGE
++    h.ui.actions.get = key => key === 'cut' ? action : { visible: false }; h.ui.menus.addShortcut = () => { shortcuts++; }; // CHANGE
++    const menu = new TestMenu(h.document), items = [], add = menu.addItem.bind(menu); menu.addCheckmark = () => { marks++; }; // CHANGE
++    menu.addItem = (...args) => { const row = add(...args); items.push({ args, row }); return row; }; h.menuEntries.edit.funct(menu); // CHANGE
++    const cut = items.find(item => item.args[0] === 'Cut'); assert.ok(cut); assert.equal(cut.args[5], false); assert.ok(cut.row.querySelector('.mxDisabled')); assert.ok(cut.row.getAttribute('aria-description')); // CHANGE
++    assert.equal(shortcuts, 1); assert.equal(marks, 1); cut.args[2](); assert.equal(calls, 0); enabled = true; cut.args[2](); assert.equal(calls, 1); action.visible = false; cut.args[2](); assert.equal(calls, 1); // CHANGE
++    const empty = new TestMenu(h.document); h.menuEntries.edit.funct(empty); assert.deepEqual(empty.getVisibleLabels(), []); // CHANGE
++}); // CHANGE
+--- test\year-planner-dom.test.cjs (before)
+
++++ test\year-planner-dom.test.cjs
+
+@@ -3665,6 +3665,7 @@
+
+     assert.equal(pickerRows(harness.document).length, 0); // CHANGE
+     closeOpenPicker(harness); // CHANGE
+     harness.api.SessionController.close(); // CHANGE
++    harness.addCell(harness.root, harness.moduleCell); // CHANGE: simulate restoring the original diagram object in the live model.
+     await harness.openModal(2026); // CHANGE
+     harness.findButton("Add/Remove crops").click(); // CHANGE
+     setPickerSearch(harness, "Added"); // CHANGE
+--- drawio\src\main\webapp\js\trellis-garden-home.js (before)
+
++++ drawio\src\main\webapp\js\trellis-garden-home.js
+
+@@ -2021,7 +2021,11 @@
+
+         if (project.source !== 'local') { // CHANGE
+             if (project.canRename) menu.append(button('Rename', () => renameProject(ui, state, project), 'neutral')); // CHANGE
+             if (project.canEditSuffix) menu.append(button('Edit my suffix', () => editSuffix(ui, state, project), 'neutral')); // CHANGE
+-            menu.append(button('Duplicate', async () => { try { const result = await root.trellisGardenLibrary.duplicate({ diagramId: project.diagramId }); await refreshProjects(ui, state, { only: ['library'], diagramId: result?.entry?.diagramId }); } catch (error) { state.projectsStatus.textContent = error.message; } }, 'add')); // CHANGE
++            const duplicate = button('Duplicate', async () => { // CHANGE
++                if (!project.available || duplicate.disabled) return; duplicate.disabled = true; // CHANGE
++                try { const result = await root.trellisGardenLibrary.duplicate({ diagramId: project.diagramId }); await refreshProjects(ui, state, { only: ['library'], diagramId: result?.entry?.diagramId }); } catch (error) { state.projectsStatus.textContent = error.message; } finally { duplicate.disabled = !project.available; } // CHANGE
++            }, 'add'); menu.append(duplicate); duplicate.disabled = !project.available; // CHANGE
++            if (!project.available) { const reason = element('span', 'Download this project first.', 'trellis-home-muted'); duplicate.title = reason.textContent; duplicate.setAttribute('aria-description', reason.textContent); menu.append(reason); } // CHANGE
+         } // CHANGE
+         const remove = button(project.departing ? 'Check departure…' : project.source === 'local' || project.userCount === 1 ? 'Move to Trash…' : 'Leave project…', () => showProjectRemoval(ui, state, project), project.departing ? 'neutral' : 'danger'); // CHANGE
+         remove.setAttribute('data-project-focus', key + ':remove'); menu.append(remove); controls.append(more); // CHANGE
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_Dashboard.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_Dashboard.js
+
+@@ -1681,7 +1681,12 @@
+
+     function shareSelectionState() {
+         const users = trellisUsersApi();
+         if (!users || typeof users.getEligibleShareScopes !== "function") return { ok: false, reason: "Trellis Users is unavailable." };
+-        return users.getEligibleShareScopes(selectedCellsForShare());
++        const cells = selectedCellsForShare(), eligible = users.getEligibleShareScopes(cells); // CHANGE
++        if (!eligible.ok || !users.isEnabled?.() || !users.isLoggedIn?.() || !users.canInviteScopes || ui.getCurrentFile?.()?.isModified?.()) return eligible; // CHANGE: setup and save-before-inviting remain reachable.
++        const managed = window.Trellis?.sharing?.getInfo?.()?.managed; // CHANGE
++        if (typeof managed !== 'boolean') return eligible; // CHANGE: opening Share still resolves registration before mutation.
++        const permission = users.canInviteScopes(cells, { firstShare: !managed }); // CHANGE
++        return permission.ok ? eligible : { ...eligible, ok: false, reason: permission.reason || 'You do not have permission to invite people to all selected areas.' }; // CHANGE
+     }
+ 
+     function incomingMessagesCount(moduleCell) {
+@@ -2365,11 +2370,12 @@
+
+         controls.appendChild(leftControls);
+         controls.appendChild(rightActions);
+         panel.appendChild(controls);
++        const availabilityNote = document.createElement('div'); availabilityNote.style.cssText = 'font-size:11px;padding:2px 4px;color:var(--trellis-surface-muted,#64748b);'; availabilityNote.setAttribute('role', 'status'); availabilityNote.hidden = true; panel.appendChild(availabilityNote); // CHANGE
+         wrap.appendChild(panel);
+         host.appendChild(wrap);
+ 
+         for (const [key, node] of Object.entries({ 'create-garden': createGardenBtn, plan: planBtn, irrigation: irrigationBtn, allocation: allocateBtn, share: shareBtn, sync: syncBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
+-        viewportToolbar = { wrap, panel, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
++        viewportToolbar = { wrap, panel, availabilityNote, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, prev, next, yearLabel, planBtn, equipmentBtn, irrigationBtn, recipesBtn, allocateBtn, taskBoardSelect, messagesBtn, shareBtn, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
+         window.TrellisQuickstartCatalog?.bindControls({ 'tasks-board': taskBoardSelect, 'roadmap-objects': workspaceRoadmapBtn }); // NEW: semantic guide targets retain native behavior.
+         viewportToolbar.exchangeControl = window.TrellisInventories?.bindExchangeButton(exchangeBtn, () => ({ ui, garden: activeToolbarModule })); // CHANGE: read the active garden when opening, rather than capturing the initial selection.
+         refreshSharingCount(); // NEW
+@@ -2442,24 +2448,34 @@
+
+         entry.wrap.style.width = Math.max(0, Math.round(viewportToolbarWidth(host))) + "px";
+     }
+ 
+-    function setGardenActionControlsDisabled(entry, disabled, title) {
+-        if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // NEW: a disabled launcher cannot own stale inventory options.
+-        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { // CHANGE: year controls remain active in linked Task workspace
+-            setButtonDisabled(button, disabled, disabled ? "Select a garden module first." : (button.__trellisDashboardDefaultTitle || ""));
+-        });
+-        if (disabled && title) {
+-            [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn, entry.shareBtn].forEach(function (button) { if (button) button.title = title; }); // CHANGE: keep year navigation available while task tools are disabled
+-        }
+-        entry.taskBoardSelect.disabled = true;
+-        entry.taskBoardSelect.style.opacity = disabled ? "0.45" : "1";
+-        entry.taskBoardSelect.style.cursor = disabled ? "not-allowed" : "pointer";
+-    }
+-
+-    function setYearActionControlsDisabled(entry, disabled, title) {
+-        [entry.prev, entry.next].forEach(function (button) { // NEW: year navigation has different workspace availability than garden-only tools
+-            setButtonDisabled(button, disabled, disabled ? (title || "Select a garden module first.") : (button.__trellisDashboardDefaultTitle || ""));
+-        });
+-    }
++    /** Hide only irrelevant controls and preserve focus when their workspace disappears. */ // CHANGE
++    function setToolbarControlVisible(entry, control, visible) { // CHANGE
++        if (!control) return; // CHANGE
++        const focused = !visible && control.contains(document.activeElement); // CHANGE
++        control.style.display = visible ? '' : 'none'; // CHANGE
++        if (focused) (entry.workspaceWrap?.style.display !== 'none' && entry.workspaceWrap?.querySelector('[aria-pressed="true"]') || entry.createGardenBtn?.style.display !== 'none' && entry.createGardenBtn || entry.gardenPickerBtn).focus(); // CHANGE
++    } // CHANGE
++
++    function setGardenActionControlsDisabled(entry, disabled) { // CHANGE
++        if (disabled) window.TrellisInventories?.closeMenu?.(entry.equipmentBtn); // CHANGE
++        [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn].forEach(button => { // CHANGE
++            setToolbarControlVisible(entry, button, !disabled); // CHANGE
++            setButtonDisabled(button, disabled, disabled ? 'Select a garden in the Garden workspace first.' : button.__trellisDashboardDefaultTitle || ''); // CHANGE
++        }); // CHANGE
++    } // CHANGE
++
++    function setYearActionControlsDisabled(entry, disabled) { // CHANGE
++        [entry.prev, entry.next, entry.yearLabel].forEach(control => setToolbarControlVisible(entry, control, !disabled)); // CHANGE
++        [entry.prev, entry.next].forEach(button => setButtonDisabled(button, disabled, disabled ? 'Year navigation is available in Garden and Tasks.' : button.__trellisDashboardDefaultTitle || '')); // CHANGE
++    } // CHANGE
++
++    /** Explanations stay readable without hovering a native disabled button. */ // CHANGE
++    function renderToolbarAvailability(entry) { // CHANGE
++        if (!entry.availabilityNote) return; // CHANGE
++        const blocked = [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.shareBtn, entry.messagesBtn].filter(button => button?.isConnected && button.disabled && button.style.display !== 'none'); // CHANGE
++        entry.availabilityNote.textContent = blocked.map(button => button.textContent + ': ' + button.title).join(' · '); // CHANGE
++        entry.availabilityNote.hidden = !blocked.length; // CHANGE
++    } // CHANGE
+ 
+     function renderBlankViewportToolbar(context) {
+         const entry = ensureViewportToolbar();
+@@ -2474,9 +2490,10 @@
+
+         entry.taskBoardSelect.style.display = "none"; // NEW: no board chooser without an active garden
+         entry.workspaceWrap.style.display = "none"; // NEW: no switcher until there is an active garden
+         entry.messagesBtn.textContent = "Messages";
++        setButtonDisabled(entry.messagesBtn, true, 'Select a garden to review access messages.'); // CHANGE
++        const shareState = shareSelectionState(); setButtonDisabled(entry.shareBtn, !shareState.ok, shareState.ok ? 'Invite someone to selected areas' : shareState.reason); // CHANGE
+         applyToolbarActiveButtonState(entry.irrigationBtn, false);
+-        setGardenActionControlsDisabled(entry, true);
+-        setYearActionControlsDisabled(entry, true);
++
+ 
+         const candidates = sortGardensForPicker(context && context.candidates || []);
+         const hasClusters = graph.__trellisModules?.clusters?.hasModules() || false; // NEW
+@@ -2484,8 +2501,11 @@
+
+         entry.createGardenBtn.style.display = candidates.length ? "none" : "inline-block";
+         setButtonDisabled(entry.gardenPickerBtn, !candidates.length && !hasClusters, candidates.length || hasClusters ? "Select a garden or city" : "No garden modules found."); // CHANGE
+         setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces."); // CHANGE
++        setGardenActionControlsDisabled(entry, true);
++        setYearActionControlsDisabled(entry, true); // CHANGE: focus fallback is resolved after empty-state navigation is visible.
+         if (!gardenPickerOpen) closeGardenPicker(entry);
+         else renderGardenPickerPopover(entry, context || {});
++        renderToolbarAvailability(entry); // CHANGE
+         entry.wrap.style.display = "block";
+         positionViewportToolbar(entry);
+     }
+@@ -2533,12 +2553,13 @@
+
+         entry.taskBoardSelect.style.cursor = entry.taskBoardSelect.disabled ? "not-allowed" : "pointer";
+         entry.taskBoardSelect.title = "Task Boards"; // CHANGE
+         entry.messagesBtn.textContent = messagesButtonLabel(moduleCell);
+-        entry.messagesBtn.title = gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : "Review access requests"; // CHANGE
++        setButtonDisabled(entry.messagesBtn, false, "Review access requests"); // CHANGE: access messages are relevant in every linked workspace. // CHANGE
+         applyToolbarActiveButtonState(entry.irrigationBtn, activeIrrigationModuleMatches(moduleCell));
+         const allocateStatus = allocationPlanStatus(moduleCell, year); // CHANGE: gate Allocate from the selected year's saved crop plan.
+         setButtonDisabled(entry.allocateBtn, gardenToolsDisabled || !allocateStatus.enabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : allocateStatus.title); // CHANGE
+         const shareState = shareSelectionState();
+-        setButtonDisabled(entry.shareBtn, gardenToolsDisabled || !shareState.ok, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : (shareState.ok ? "Invite someone to selected areas" : shareState.reason)); // CHANGE
++        setButtonDisabled(entry.shareBtn, !shareState.ok, shareState.ok ? "Invite someone to selected areas" : shareState.reason); // CHANGE // CHANGE
++        renderToolbarAvailability(entry); // CHANGE
+         entry.wrap.style.display = "block";
+         positionViewportToolbar(entry);
+         const moduleId = cellId(moduleCell); // CHANGE: consume queued module-specific flashes only while rendering an active module.
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_References.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_References.js
+
+@@ -403,6 +403,15 @@
+
+             button('Close', () => ui.hideDialog(), panel, "close"); ui.showDialog(panel, 780, 640, true, true); // CHANGE: shared button contract.
+         }
+         function renderMessages(parent, options = {}) {
++            // One observer per mounted inbox; changes invalidate pending previews and late asynchronous results.
++            parent.__trellisReferenceReviewDispose?.(); // CHANGE
++            const invalidators = [], invalidateReviews = () => invalidators.forEach(invalidate => invalidate()); // CHANGE
++            let mounted = parent.isConnected; // CHANGE
++            const observer = new root.MutationObserver(() => { if (parent.isConnected) mounted = true; else if (mounted) disposeReviews(); }); // CHANGE
++            function disposeReviews() { invalidateReviews(); model.removeListener?.(invalidateReviews); root.removeEventListener('trellisUsersSessionChanged', invalidateReviews); root.removeEventListener('trellisUsersStoreChanged', invalidateReviews); observer.disconnect(); } // CHANGE
++            parent.__trellisReferenceReviewDispose = disposeReviews; // CHANGE
++            model.addListener?.(root.mxEvent?.CHANGE || 'change', invalidateReviews); root.addEventListener('trellisUsersSessionChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); // CHANGE
++            observer.observe(document.body, { childList: true, subtree: true }); // CHANGE
+             const candidates = options.scopeCell ? [gardenFor(options.scopeCell) || options.scopeCell] : gardens(); let count = 0;
+             candidates.forEach(cell => {
+                 if (!attr(cell, C.ATTR)) return;
+@@ -411,7 +420,9 @@
+
+                     count++; const box = document.createElement('fieldset'); parent.appendChild(box);
+                     box.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
+                     text(box, 'Reference proposal: ' + (attr(cell, 'garden_name') || cell.id) + ' — ' + proposal.author); text(box, proposal.note || 'No rationale supplied.');
+-                    const decided = selectedItems(log, proposal.id), checked = [], resolutions = {}, mappings = {}, plantingChoices = []; let prepared; // CHANGE
++                    const decided = selectedItems(log, proposal.id), checked = [], resolutions = {}, mappings = {}, plantingChoices = []; let prepared, accept, previewGeneration = 0; // CHANGE
++                    function invalidatePreview() { prepared = null; previewGeneration++; if (accept) { accept.disabled = true; accept.title = 'Preview the current selection and resolve conflicts before accepting.'; } } // CHANGE
++                    invalidators.push(invalidatePreview); // CHANGE
+                     proposal.changes.forEach(item => {
+                         const setupLabels = { 'table:Plants': 'Crop settings', 'table:PlantVarieties': 'Variety settings', 'table:PlantTaskTemplates': 'Legacy task defaults', 'table:VarietyTaskTemplates': 'Legacy variety task defaults', 'table:PlantGrowthStages': 'Grown-for stage', task_recipe_library_json: 'Task recipe', task_recipe_defaults_json: 'Default task recipe' }; // CHANGE
+                         const kindLabel = setupLabels[item.candidate.kind] || item.candidate.kind; // CHANGE
+@@ -421,7 +432,7 @@
+
+                         if (owner(cell) && !decided.has(item.entityId) && !read(cell).manifests[read(cell).current].heads[item.entityId]) { // NEW
+                             const select = document.createElement('select'), distinct = document.createElement('option'); distinct.value = ''; distinct.textContent = 'Adopt as a distinct new identity'; select.appendChild(distinct); // NEW
+                             Object.entries(read(cell).manifests[read(cell).current].heads).forEach(([entity, rid]) => { const local = read(cell).revisions[rid]; if (local.kind !== item.candidate.kind) return; const option = document.createElement('option'); option.value = entity; option.textContent = 'Map to: ' + (local.data.item?.name || local.data.item?.id || local.data.plant_name || local.data.variety_name || local.data.city_name || (local.data.metadata ? 'Catalog metadata' : entity)); select.appendChild(option); }); // NEW
+-                            select.setAttribute('aria-label', 'Identity mapping for ' + item.entityId); select.onchange = () => { if (select.value) mappings[item.entityId] = select.value; else delete mappings[item.entityId]; prepared = null; }; box.appendChild(select); // NEW
++                            select.setAttribute('aria-label', 'Identity mapping for ' + item.entityId); select.onchange = () => { if (select.value) mappings[item.entityId] = select.value; else delete mappings[item.entityId]; invalidatePreview(); }; box.appendChild(select); // NEW
+                         } // NEW
+                     });
+                     log.decisions.filter(item => item.proposalId === proposal.id).forEach(decision => text(box, decision.status + ': ' + decision.items.length + ' item(s), ' + decision.actor + ' — ' + decision.at));
+@@ -430,17 +441,18 @@
+
+                         const plantingPanel = document.createElement('details'); text(plantingPanel, 'Optional: recalculate selected unstarted plantings'); box.appendChild(plantingPanel); // CHANGE
+                         plantingPanel.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
+                         Object.values(model.cells || {}).filter(item => gardenFor(item) === cell && (attr(item, 'tiler_group') === '1' || /(?:^|;)tiler_group=1(?:;|$)/.test(model.getStyle?.(item) || item.style || ''))).forEach(planting => { // NEW
+-                            const status = plantingStatus(planting), label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.disabled = !status.ok; input.onchange = () => { prepared = null; }; label.appendChild(input); label.appendChild(document.createTextNode((attr(planting, 'label') || planting.id) + (status.ok ? '' : ' — ' + status.reason))); plantingPanel.appendChild(label); plantingPanel.appendChild(document.createElement('br')); plantingChoices.push({ input, planting }); // NEW
++                            const status = plantingStatus(planting), label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.disabled = !status.ok; input.onchange = () => { invalidatePreview(); }; label.appendChild(input); label.appendChild(document.createTextNode((attr(planting, 'label') || planting.id) + (status.ok ? '' : ' — ' + status.reason))); plantingPanel.appendChild(label); plantingPanel.appendChild(document.createElement('br')); plantingChoices.push({ input, planting }); // NEW
+                         }); // NEW
+                         button('Preview selected changes', async () => {
+-                            conflicts.replaceChildren(); prepared = await preview(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId), resolutions, mappings, plantingChoices.filter(entry => entry.input.checked && !entry.input.disabled).map(entry => entry.planting.id)); // CHANGE
++                            invalidatePreview(); const generation = previewGeneration; conflicts.replaceChildren(); const result = await preview(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId), resolutions, mappings, plantingChoices.filter(entry => entry.input.checked && !entry.input.disabled).map(entry => entry.planting.id)); // CHANGE
++                            if (generation !== previewGeneration || !box.isConnected) return; prepared = result; accept.disabled = !!prepared.conflicts.length; accept.title = accept.disabled ? 'Resolve every conflict and preview again.' : 'Accept the validated preview.'; // CHANGE
+                             status.style.color = prepared.conflicts.length ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
+                             status.textContent = prepared.conflicts.length ? 'Choose a value for each overlapping field, then preview again.' : 'Validated. ' + prepared.recalculations.length + ' selected planting(s) will be recalculated. Other plantings retain their revisions.'; // CHANGE
+                             if (prepared.recalculations.length) { const detail = document.createElement('pre'); detail.textContent = JSON.stringify(prepared.recalculations.map(item => ({ plantingId: item.cell.id, before: item.before, after: item.patch, generatedTasks: item.tasks })), null, 2); conflicts.appendChild(detail); } // NEW
+-                            prepared.conflicts.forEach(conflict => { text(conflicts, conflict.path + '\nCurrent: ' + JSON.stringify(conflict.current) + '\nIncoming: ' + JSON.stringify(conflict.incoming)); const select = document.createElement('select'); ['', 'current', 'incoming'].forEach(value => { const option = document.createElement('option'); option.value = value; option.textContent = value || 'Choose…'; select.appendChild(option); }); select.onchange = () => { (resolutions[conflict.entityId] ||= {})[conflict.path] = select.value; prepared = null; }; conflicts.appendChild(select); });
++                            prepared.conflicts.forEach(conflict => { text(conflicts, conflict.path + '\nCurrent: ' + JSON.stringify(conflict.current) + '\nIncoming: ' + JSON.stringify(conflict.incoming)); const select = document.createElement('select'); ['', 'current', 'incoming'].forEach(value => { const option = document.createElement('option'); option.value = value; option.textContent = value || 'Choose…'; select.appendChild(option); }); select.onchange = () => { (resolutions[conflict.entityId] ||= {})[conflict.path] = select.value; invalidatePreview(); }; conflicts.appendChild(select); });
+                         }, box, "open"); // CHANGE: shared button contract.
+-                        checked.forEach(entry => entry.check.addEventListener('change', () => { prepared = null; }));
+-                        button('Accept preview', () => { if (!prepared) throw new Error('Preview the current selection first.'); commit(prepared); ui.hideDialog(); show(cell); }, box, "add"); // CHANGE // CHANGE: shared button contract.
++                        checked.forEach(entry => entry.check.addEventListener('change', () => { invalidatePreview(); }));
++                        accept = button('Accept preview', () => { if (!prepared || prepared.conflicts.length) return; const reviewed = prepared; invalidatePreview(); commit(reviewed); ui.hideDialog(); show(cell); }, box, "add"); invalidatePreview(); text(box, 'Preview the current selection and resolve conflicts before accepting.'); // CHANGE // CHANGE: shared button contract.
+                         button('Decline selected', () => { reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); ui.hideDialog(); show(cell); }, box, "danger"); // CHANGE // CHANGE: shared button contract.
+                     }
+                 });
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_Task_Recipes.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Garden_Task_Recipes.js
+
+@@ -54,7 +54,7 @@
+
+         function showError(error) { if (!disposed) feedback.textContent = error?.message || String(error); } // CHANGE
+         function dirty() { return !!copyReview || !!draft && (savedDraft !== fingerprint(draft) || !!ruleEditor?.dirty() || [...methodDrafts].some(([id, entry]) => !draft.methodIds.includes(id) && fingerprint(entry.template) !== entry.baseline)); } // CHANGE
+         function editable() { const access = api.access(garden); return !!draft && !copyReview && (!selected || selected.source.garden === garden) && access.create && (!draft.id || access.replace); } // CHANGE
+-        function refreshActions() { if (disposed) return; const conflict = draft?.methodIds.some(id => methodReports.get(id)?.compatible === false); saveButton.disabled = busy || editorLoading || compatibilityFailed || conflict || !draft?.methodIds.length || !draft?.template.rules.length || !editable() || !dirty(); newButton.disabled = busy || editorLoading || !api.access(garden).create; content.querySelectorAll('fieldset').forEach(value => { value.disabled = busy || editorLoading || !editable(); }); content.querySelectorAll('[data-default-action]').forEach(value => { value.disabled = busy || editorLoading || dirty() || value.dataset.defaultAllowed !== 'true'; }); } // CHANGE
++        function refreshActions() { if (disposed) return; const conflict = draft?.methodIds.some(id => methodReports.get(id)?.compatible === false); saveButton.disabled = busy || editorLoading || compatibilityFailed || conflict || !draft?.methodIds.length || !draft?.template.rules.length || !editable() || !dirty(); newButton.disabled = busy || editorLoading || !api.access(garden).create; content.querySelectorAll('[data-recipe-duplicate]').forEach(value => { value.disabled = newButton.disabled; value.title = !api.access(garden).create ? 'You do not have permission to create recipes in this garden.' : busy || editorLoading ? 'Wait for the current recipe operation to finish.' : 'Create an independent copy of this recipe.'; }); content.querySelectorAll('[data-recipe-duplicate-reason]').forEach(value => { value.hidden = !newButton.disabled; value.textContent = !api.access(garden).create ? 'You do not have permission to create recipes in this garden.' : 'Wait for the current recipe operation to finish.'; }); content.querySelectorAll('fieldset').forEach(value => { value.disabled = busy || editorLoading || !editable(); }); content.querySelectorAll('[data-default-action]').forEach(value => { value.disabled = busy || editorLoading || dirty() || value.dataset.defaultAllowed !== 'true'; }); } // CHANGE
+         function assertCurrent() { if (disposed || actor() !== originalActor || model.getRoot() !== originalRoot || model.getCell(garden.id) !== garden) throw new Error('The garden changed. Your draft is retained; reopen the library before saving.'); } // CHANGE
+         async function working(action) { // CHANGE
+             if (busy || disposed) return; busy = true; feedback.textContent = ''; panel.setAttribute('aria-busy', 'true'); refreshActions(); // CHANGE
+@@ -143,7 +143,7 @@
+
+             if (version === generation && !disposed) editorLoading = false; // CHANGE
+             if (version !== generation || disposed) return; content.replaceChildren(); // CHANGE
+             const tools = node('div', null, content, 'tr-inline'); node('h3', draft.name || 'New recipe', tools); node('div', null, tools, 'tr-spacer'); // CHANGE
+-            if (selected?.source.garden === garden) { button('Duplicate', () => transition(() => duplicate()), tools); const remove = button('Delete', () => deleteRecipe(), tools, 'danger'); remove.disabled = !api.access(garden).replace; } // CHANGE
++            if (selected?.source.garden === garden) { const duplicateButton = button('Duplicate', () => transition(() => duplicate()), tools); duplicateButton.dataset.recipeDuplicate = ''; const duplicateReason = node('span', '', tools, 'tr-muted'); duplicateReason.dataset.recipeDuplicateReason = '';  const remove = button('Delete', () => deleteRecipe(), tools, 'danger'); remove.disabled = !api.access(garden).replace; } // CHANGE
+             if (selected && selected.source.garden !== garden) { const copyButton = button('Import to this garden', () => beginCopy(), tools, 'add'); copyButton.disabled = !api.access(garden).create; node('p', 'Read only · ' + selected.source.name, content, 'tr-muted'); } // CHANGE
+             const fields = node('fieldset', null, content), name = input('Recipe name'); name.value = draft.name; field('Recipe name', name, fields); name.addEventListener('input', () => { draft.name = name.value; refreshActions(); }); // CHANGE
+             const crops = choices.plants.slice(); if (draft.plantId && !crops.some(option => Number(option.value) === Number(draft.plantId))) crops.push({ value: String(draft.plantId), label: (draft.plantName || draft.plantId) + ' (unavailable)' }); // CHANGE
+@@ -263,7 +263,7 @@
+
+             const version = ++ruleGeneration, container = content.querySelector('[data-recipe-rule-editor]'); // CHANGE
+             const controller = await api.editRule(garden, container, rule, { methodIds: draft.methodIds.slice(), isCurrent: () => !disposed && version === ruleGeneration, onSave: async value => { if (index == null) draft.template.rules.push(value); else draft.template.rules[index] = value; ruleEditor = null; await renderEditor(); }, onCancel: () => { ruleEditor = null; renderEditor().catch(showError); }, onError: showError }); if (!disposed && version === ruleGeneration) ruleEditor = controller; refreshActions(); // CHANGE
+         } // CHANGE
+-        async function duplicate() { prefillNewRecipe = false; draft = clone(selected.recipe); delete draft.id; draft.name += ' — copy'; selected = null; baseline = 'null'; savedDraft = 'null'; resetMethodDrafts(); await renderEditor(); renderList(); } // CHANGE
++        async function duplicate() { assertCurrent(); if (busy || editorLoading || !selected || selected.source.garden !== garden || !api.access(garden).create) { refreshActions(); return; } prefillNewRecipe = false; draft = clone(selected.recipe); delete draft.id; draft.name += ' — copy'; selected = null; baseline = 'null'; savedDraft = 'null'; resetMethodDrafts(); await renderEditor(); renderList(); } // CHANGE
+         async function save() { // CHANGE
+             if (copyReview) return saveCopy(); // CHANGE
+             if (!editable() || editorLoading || compatibilityFailed || draft.methodIds.some(id => methodReports.get(id)?.compatible === false)) return false; // CHANGE
+@@ -298,13 +298,13 @@
+
+         function historyChanged() { // CHANGE
+             if (disposed || busy) return; refreshSources(); refreshFilters(); renderList(); // CHANGE
+             if (selected && !dirty() && !copyReview) { const source = sources.find(source => sourceKey(source) === sourceKey(selected.source)), recipe = source?.recipes.find(recipe => recipe.id === selected.recipe.id); if (recipe) selectRecipe({ source, recipe }).catch(showError); else { selected = null; draft = null; renderEmpty(); } } // CHANGE
+-            else if (dirty()) feedback.textContent = 'Garden history changed. Your draft is retained; saving will check for conflicting changes.'; // CHANGE
++            else if (dirty()) feedback.textContent = 'Garden history changed. Your draft is retained; saving will check for conflicting changes.'; refreshActions(); // CHANGE // CHANGE
+         } // CHANGE
+         function keydown(event) { if (ui.dialog !== dialog) return; if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); requestClose().catch(showError); } } // CHANGE
+         /** Report only imported copies still present after deletion or Undo; stale gardens must still close cleanly. */ // CHANGE
+         function cleanup() { // CHANGE
+             if (disposed) return; disposed = true; generation++; ruleGeneration++; importGeneration++; // CHANGE
+-            root.removeEventListener('trellisReferencesChanged', historyChanged); root.removeEventListener('trellisTaskRecipesChanged', historyChanged); model.removeListener?.(historyChanged); document.removeEventListener('keydown', keydown, true); pendingTransition?.(false); // CHANGE
++            root.removeEventListener('trellisReferencesChanged', historyChanged); root.removeEventListener('trellisTaskRecipesChanged', historyChanged); root.removeEventListener('trellisUsersStoreChanged', historyChanged); model.removeListener?.(historyChanged); document.removeEventListener('keydown', keydown, true); pendingTransition?.(false); // CHANGE
+             let surviving = new Set(); try { surviving = new Set(api.read(garden).map(recipe => recipe.id)); } catch (_) { /* A removed garden cannot contribute selectable imports. */ } // CHANGE
+             resolveClosed({ savedRecipeIds: [...savedRecipeIds], importedRecipeIds: [...importedRecipeIds].filter(id => surviving.has(id)) }); if (opener?.isConnected) opener.focus(); // CHANGE
+         } // CHANGE
+@@ -313,7 +313,7 @@
+
+         ui.showDialog(panel, Math.min(1260, Math.max(650, (root.innerWidth || 1400) - 80)), Math.min(800, Math.max(480, (root.innerHeight || 900) - 100)), true, false, cleanup, false, false, { width: 500, height: 400 }, true); dialog = ui.dialog; // CHANGE
+         if (dialog?.close) { const originalClose = dialog.close; dialog.close = function () { if (!allowClose) { requestClose().catch(showError); return false; } return originalClose.apply(this, arguments); }; } // CHANGE
+         if (dialog?.container) dialog.container.classList.add('trellis-surfaces'); // CHANGE
+-        root.addEventListener('trellisReferencesChanged', historyChanged); root.addEventListener('trellisTaskRecipesChanged', historyChanged); model.addListener?.(root.mxEvent?.CHANGE || 'change', historyChanged); document.addEventListener('keydown', keydown, true); // CHANGE
++        root.addEventListener('trellisReferencesChanged', historyChanged); root.addEventListener('trellisTaskRecipesChanged', historyChanged); root.addEventListener('trellisUsersStoreChanged', historyChanged); model.addListener?.(root.mxEvent?.CHANGE || 'change', historyChanged); document.addEventListener('keydown', keydown, true); // CHANGE
+         try { // CHANGE
+             refreshSources(); refreshFilters(); renderList(); // CHANGE
+             const source = sources.find(source => cellId(source.garden) === (options.sourceGardenId || cellId(garden))), recipe = source?.recipes.find(recipe => recipe.id === options.recipeId); // CHANGE
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Tidy_Context_Menu.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Tidy_Context_Menu.js
+
+@@ -171,20 +171,30 @@
+
+      * Adds a menu item for a named UI action to the given menu/submenu.
+      * Uses manual display labels for consistency.
+      */
+-    function addActionMenuItem(menu, parent, actionKey) {
+-        const action = ui.actions.get(actionKey);
+-        if (!action) {
+-            return;
+-        }
+-
+-        const label = getDisplayLabelForAction(actionKey);
+-
+-        menu.addItem(label, null, function () {
+-            if (typeof action.funct === 'function') {
+-                action.funct();
+-            }
+-        }, parent);
+-    }
++    /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
++    function addActionMenuItem(menu, parent, actionKey) { // CHANGE
++        const action = ui.actions.get(actionKey); // CHANGE
++        if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
++        const enabled = typeof action.isEnabled === 'function' ? action.isEnabled() : action.enabled !== false; // CHANGE
++        const row = menu.addItem(getDisplayLabelForAction(actionKey), null, function (event) { // CHANGE
++            const current = ui.actions.get(actionKey); // CHANGE
++            if (!current || current.visible === false || (typeof current.isEnabled === 'function' ? !current.isEnabled() : current.enabled === false)) return; // CHANGE
++            if (typeof current.funct === 'function') current.funct(null, event); // CHANGE
++        }, parent || null, null, enabled); // CHANGE
++        if (row) { // CHANGE
++            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
++            if (!enabled) { // CHANGE
++                const graph = ui.editor && ui.editor.graph; // CHANGE
++                const reason = actionKey === 'undo' ? 'There are no changes to undo.' : actionKey === 'redo' ? 'There are no changes to redo.' : graph && graph.isEnabled && !graph.isEnabled() ? 'Editing is disabled in this editor.' : graph && graph.isSelectionEmpty && graph.isSelectionEmpty() && ['cut', 'copy', 'delete', 'duplicate', 'edit', 'editData', 'editStyle', 'editGeometry', 'toFront', 'toBack'].includes(actionKey) ? 'Select an appropriate object first.' : 'Unavailable in the current editor state.'; // CHANGE
++                const description = row.ownerDocument.createElement('span'); // CHANGE
++                description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;font-weight:normal;white-space:normal;max-width:260px;'; // CHANGE
++                (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-description', reason); // CHANGE
++            } // CHANGE
++            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE
++            if (action.toggleAction && action.isSelected && action.isSelected() && menu.addCheckmark && typeof Editor !== 'undefined') menu.addCheckmark(row, Editor.checkmarkImage); // CHANGE
++        } // CHANGE
++        return true; // CHANGE
++    } // CHANGE
+ 
+     /**
+      * Hides the first menu row whose text matches the given candidates
+@@ -269,7 +279,7 @@
+
+      * Builds one submenu with items mapped from the given action keys.
+      */
+     function buildSubmenu(menu, title, actionKeys, parent) {
+-        if (!actionKeys || !actionKeys.length) {
++        if (!actionKeys || !actionKeys.some(key => { const action = ui.actions.get(key); return action && action.visible !== false; })) { // CHANGE
+             return null;
+         }
+ 
+@@ -293,6 +303,7 @@
+
+      * Builds the grouped standard editor submenu for Trellis cell menus.
+      */
+     function buildStandardActionsSubmenu(menu) {
++        if (![...COPY_PASTE_ACTIONS, ...MOVE_ACTIONS, ...EDIT_ACTIONS, ...STYLE_ACTIONS].some(key => { const action = ui.actions.get(key); return action && action.visible !== false; })) return null; // CHANGE
+         const parent = menu.addItem(STANDARD_ACTIONS_LABEL, null, null);
+         buildTidyActionSubmenus(menu, parent);
+         return parent;
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Trellis_UI_Cleanup.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Trellis_UI_Cleanup.js
+
+@@ -895,19 +895,30 @@
+
+         return menu.addItem(label, null, null, parent || null);
+     }
+ 
+-    function addActionItem(menu, parent, actionKey, labelOverride) {
+-        const action = getAction(actionKey);
+-        if (!action || !menu || typeof menu.addItem !== 'function') {
+-            return false;
+-        }
+-
+-        menu.addItem(labelOverride || getActionLabel(actionKey), null, function () {
+-            if (typeof action.funct === 'function') {
+-                action.funct();
+-            }
+-        }, parent || null);
+-        return true;
+-    }
++    /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
++    function addActionItem(menu, parent, actionKey, labelOverride) { // CHANGE
++        const action = getAction(actionKey); // CHANGE
++        if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
++        const enabled = typeof action.isEnabled === 'function' ? action.isEnabled() : action.enabled !== false; // CHANGE
++        const row = menu.addItem(labelOverride || getActionLabel(actionKey), null, function (event) { // CHANGE
++            const current = getAction(actionKey); // CHANGE
++            if (!current || current.visible === false || (typeof current.isEnabled === 'function' ? !current.isEnabled() : current.enabled === false)) return; // CHANGE
++            if (typeof current.funct === 'function') current.funct(null, event); // CHANGE
++        }, parent || null, null, enabled); // CHANGE
++        if (row) { // CHANGE
++            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
++            if (!enabled) { // CHANGE
++                const graph = ui.editor && ui.editor.graph; // CHANGE
++                const reason = actionKey === 'undo' ? 'There are no changes to undo.' : actionKey === 'redo' ? 'There are no changes to redo.' : graph && graph.isEnabled && !graph.isEnabled() ? 'Editing is disabled in this editor.' : graph && graph.isSelectionEmpty && graph.isSelectionEmpty() && ['cut', 'copy', 'delete', 'duplicate', 'edit', 'editData', 'editStyle', 'editGeometry', 'toFront', 'toBack'].includes(actionKey) ? 'Select an appropriate object first.' : 'Unavailable in the current editor state.'; // CHANGE
++                const description = row.ownerDocument.createElement('span'); // CHANGE
++                description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;font-weight:normal;white-space:normal;max-width:260px;'; // CHANGE
++                (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-description', reason); // CHANGE
++            } // CHANGE
++            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE
++            if (action.toggleAction && action.isSelected && action.isSelected() && menu.addCheckmark && typeof Editor !== 'undefined') menu.addCheckmark(row, Editor.checkmarkImage); // CHANGE
++        } // CHANGE
++        return true; // CHANGE
++    } // CHANGE
+ 
+     function addActionGroup(menu, parent, actionKeys) {
+         let added = false;
+@@ -943,6 +954,7 @@
+
+         if (submenu && typeof buildItems === 'function') {
+             buildItems(submenu);
+             cleanSeparators(menu, submenu);
++            if (!submenu.tbody || !getRows(menu, submenu).some(row => row.style.display !== 'none' && !isSeparator(row))) submenu.remove(); // CHANGE
+         }
+         return submenu;
+     }
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Vertex_Linking_Standalone.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Vertex_Linking_Standalone.js
+
+@@ -1168,8 +1168,7 @@
+
+ 
+     function isPrimary(cell) {
+         if (!cell) return false;
+-        const val = ensureValueIsElementUndoable(cell); // ensures XML <object>
+-        return val.getAttribute(PRIMARY_ATTR) === '1';
++        return getAttr(cell, PRIMARY_ATTR) === '1'; // CHANGE: menu and eligibility reads never create XML or undo entries.
+     }
+ 
+     // setPrimary
+@@ -1334,8 +1333,50 @@
+
+         return operation();
+     }
+ 
++    /** Resolve the complete write set, including partners not present in the current selection. */ // CHANGE
++    function linkedMutationTargets(cell) { // CHANGE
++        return [cell, ...Array.from(getLinkSet(cell), id => graph.getModel().getCell(id))]; // CHANGE
++    } // CHANGE
++
++    /** Preflight is pure: denied, locked, deleted, and stale targets must never create history. */ // CHANGE
++    function linkMutationReason(cells) { // CHANGE
++        const currentModel = graph.getModel(), users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
++        if (currentModel !== model || graph.isEnabled && !graph.isEnabled()) return 'Editing is disabled in this editor.'; // CHANGE
++        if (!cells.length || cells.some(cell => !cell || currentModel.getCell(cell.id) !== cell)) return 'One or more linked objects are no longer available.'; // CHANGE
++        if (cells.some(cell => graph.isCellLocked?.(cell) || users?.canEditCell && !users.canEditCell(cell))) return 'You need edit access to every object this action changes.'; // CHANGE
++        return ''; // CHANGE
++    } // CHANGE
++
++    /** Keep accepted-policy validation and rollback in the existing edit-context transaction. */ // CHANGE
++    function runLinkMutation(cells, metadata, operation) { // CHANGE
++        const targets = [...new Set(cells)], reason = linkMutationReason(targets); // CHANGE
++        if (reason) throw new Error(reason); // CHANGE
++        const run = () => { const stale = linkMutationReason(targets); if (stale) throw new Error(stale); return runTrellisHistoryTransaction(metadata, operation); }; // CHANGE
++        const context = graph.__trellisEditContext || window.TrellisEditContext?.install?.(ui); // CHANGE
++        return context?.apply ? context.apply({ cells: targets, manualSources: targets, includeAncestors: false }, run) : run(); // CHANGE
++    } // CHANGE
++
++    /** Primary changes are atomic across the captured selection and undo as one command. */ // CHANGE
++    function setPrimarySelection(cells, primary) { // CHANGE
++        return runLinkMutation(cells, { category: 'Data', action: 'setLinkPrimary', origin: 'Vertex_Linking_Standalone', title: primary ? 'Mark link primaries' : 'Remove link primaries', affectedCellIds: historyCellIds(cells), tags: ['Links'] }, () => { // CHANGE
++            model.beginUpdate(); try { cells.forEach(cell => { if (isPrimary(cell) !== primary) setPrimary(cell, primary); }); } finally { model.endUpdate(); } // CHANGE
++        }); // CHANGE
++    } // CHANGE
++
++    /** Disabled rows explain the blocker; activation re-resolves partners and checks fresh authority. */ // CHANGE
++    function addLinkMenuItem(menu, label, targets, operation) { // CHANGE
++        const resolve = () => typeof targets === 'function' ? targets() : targets, reason = linkMutationReason(resolve()); // CHANGE
++        const row = menu.addItem(label, null, () => { // CHANGE
++            try { const blocked = linkMutationReason(resolve()); if (blocked) throw new Error(blocked); operation(); } catch (error) { if (ui.handleError) ui.handleError(error); else if (ui.alert) ui.alert(error.message); } // CHANGE
++        }, null, null, !reason); // CHANGE
++        if (row && reason) { // CHANGE
++            const description = row.ownerDocument.createElement('span'); description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;white-space:normal;max-width:260px;'; // CHANGE
++            (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-disabled', 'true'); row.setAttribute('aria-description', reason); // CHANGE
++        } // CHANGE
++    } // CHANGE
++
+     function unlinkRespectingPrimaries(verts) {
+-        return runTrellisHistoryTransaction({ category: "Data", action: "unlinkVertices", origin: "Vertex_Linking_Standalone", title: "Remove vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () {
++        return runLinkMutation(verts, { category: "Data", action: "unlinkVertices", origin: "Vertex_Linking_Standalone", title: "Remove vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () { // CHANGE
+         const pairs = computeApplicablePairsForLinking(verts);
+         let removed = 0;
+ 
+@@ -1362,7 +1403,7 @@
+
+     // If any primaries, link every Primary ↔ every Secondary only.
+     // If no primaries, link all pairs (existing behavior).
+     function linkRespectingPrimaries(verts) {
+-        return runTrellisHistoryTransaction({ category: "Data", action: "linkVertices", origin: "Vertex_Linking_Standalone", title: "Create vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () {
++        return runLinkMutation(verts, { category: "Data", action: "linkVertices", origin: "Vertex_Linking_Standalone", title: "Create vertex links", affectedCellIds: historyCellIds(verts), tags: ["Links"] }, function () { // CHANGE
+         const { P, S } = derivePrimariesAndSecondaries(verts);
+         let pairs = 0, changes = 0;
+ 
+@@ -1429,7 +1470,7 @@
+
+ 
+     // Unlink this vertex from every linked partner; returns {checked, removed}
+     function unlinkAllFor(cell) {
+-        return runTrellisHistoryTransaction({ category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () {
++        return runLinkMutation(linkedMutationTargets(cell), { category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () { // CHANGE
+         const ids = Array.from(getLinkSet(cell));
+         let checked = 0, removed = 0;
+ 
+@@ -2214,11 +2255,8 @@
+
+ 
+                 // Only primaries -> only "Remove Primary"
+                 if (primCount === total) {
+-                    menu.addItem(`Remove Primary (${total})`, null, function () {
+-                        model.beginUpdate();
+-                        try {
+-                            for (const v of verts) setPrimary(v, false);
+-                        } finally { model.endUpdate(); }
++                    addLinkMenuItem(menu, `Remove Primary (${total})`, verts, function () { // CHANGE
++                        setPrimarySelection(verts, false); // CHANGE
+                         vertexLinkLog(`[Primary] Removed: ${verts.map(v => v.id).join(', ')}`);
+                         const sel = graph.getSelectionCell();
+                         if (sel && model.isVertex(sel)) highlightLinked(sel);
+@@ -2226,11 +2264,8 @@
+
+                 }
+                 // Only non-primaries -> only "Mark as Primary"
+                 else if (nonPrimCount === total) {
+-                    menu.addItem(`Mark as Primary (${total})`, null, function () {
+-                        model.beginUpdate();
+-                        try {
+-                            for (const v of verts) setPrimary(v, true);
+-                        } finally { model.endUpdate(); }
++                    addLinkMenuItem(menu, `Mark as Primary (${total})`, verts, function () { // CHANGE
++                        setPrimarySelection(verts, true); // CHANGE
+                         vertexLinkLog(`[Primary] Marked: ${verts.map(v => v.id).join(', ')}`);
+                         const sel = graph.getSelectionCell();
+                         if (sel && model.isVertex(sel)) highlightLinked(sel);
+@@ -2238,25 +2273,15 @@
+
+                 }
+                 // Mixed -> show both
+                 else {
+-                    menu.addItem(`Mark as Primary (${nonPrimCount})`, null, function () {
+-                        model.beginUpdate();
+-                        try {
+-                            for (const v of verts) {
+-                                if (!isPrimary(v)) setPrimary(v, true);
+-                            }
+-                        } finally { model.endUpdate(); }
++                    addLinkMenuItem(menu, `Mark as Primary (${nonPrimCount})`, verts, function () { // CHANGE
++                        setPrimarySelection(verts, true); // CHANGE
+                         vertexLinkLog(`[Primary] Marked: ${verts.filter(v => !isPrimary(v)).map(v => v.id).join(', ')}`); // OPTIONAL (see note)
+                         const sel = graph.getSelectionCell();
+                         if (sel && model.isVertex(sel)) highlightLinked(sel);
+                     });
+ 
+-                    menu.addItem(`Remove Primary (${primCount})`, null, function () {
+-                        model.beginUpdate();
+-                        try {
+-                            for (const v of verts) {
+-                                if (isPrimary(v)) setPrimary(v, false);
+-                            }
+-                        } finally { model.endUpdate(); }
++                    addLinkMenuItem(menu, `Remove Primary (${primCount})`, verts, function () { // CHANGE
++                        setPrimarySelection(verts, false); // CHANGE
+                         vertexLinkLog(`[Primary] Removed: ${verts.filter(v => isPrimary(v)).map(v => v.id).join(', ')}`); // OPTIONAL (see note)
+                         const sel = graph.getSelectionCell();
+                         if (sel && model.isVertex(sel)) highlightLinked(sel);
+@@ -2270,7 +2295,7 @@
+
+                 const v = verts[0];
+                 const linkCount = getLinkSet(v).size;
+                 if (linkCount > 0) {
+-                    menu.addItem(`Remove Links (from this vertex)`, null, function () {
++                    addLinkMenuItem(menu, `Remove Links (from this vertex)`, () => linkedMutationTargets(v), function () { // CHANGE
+                         const res = unlinkAllFor(v);
+                         vertexLinkLog(`[UNLINK one] checked=${res.checked}, removed=${res.removed}`);
+                         // Repaint current highlight state
+@@ -2292,7 +2317,7 @@
+
+ 
+                 // Only linked -> only "Unlink"                                          
+                 if (linkedPairs === totalPairs && totalPairs > 0) {
+-                    menu.addItem(`Unlink Selected (${linkedPairs})`, null, function () {
++                    addLinkMenuItem(menu, `Unlink Selected (${linkedPairs})`, verts, function () { // CHANGE
+                         const res = unlinkRespectingPrimaries(verts);
+                         vertexLinkLog(`[BULK UNLINK] pairs=${res.pairs}, removed=${res.removed}`);
+                         const sel = graph.getSelectionCell();
+@@ -2301,7 +2326,7 @@
+
+                 }
+                 // Only missing -> only "Link"                                           
+                 else if (missingPairs === totalPairs && totalPairs > 0) {
+-                    menu.addItem(`Link Selected (respect primaries) (${totalPairs})`, null, function () {
++                    addLinkMenuItem(menu, `Link Selected (respect primaries) (${totalPairs})`, verts, function () { // CHANGE
+                         const res = linkRespectingPrimaries(verts);
+                         vertexLinkLog(`[LINK P↔S] pairs=${res.pairs}, changed=${res.changes}`);
+                         const sel = graph.getSelectionCell();
+@@ -2310,14 +2335,14 @@
+
+                 }
+                 // Mixed -> show both with counts                                        
+                 else if (totalPairs > 0) {
+-                    menu.addItem(`Link Selected (respect primaries) (${missingPairs})`, null, function () {
++                    addLinkMenuItem(menu, `Link Selected (respect primaries) (${missingPairs})`, verts, function () { // CHANGE
+                         const res = linkRespectingPrimaries(verts);
+                         vertexLinkLog(`[LINK P↔S] pairs=${res.pairs}, changed=${res.changes}`);
+                         const sel = graph.getSelectionCell();
+                         if (sel && model.isVertex(sel)) highlightLinked(sel);
+                     });
+ 
+-                    menu.addItem(`Unlink Selected (${linkedPairs})`, null, function () {
++                    addLinkMenuItem(menu, `Unlink Selected (${linkedPairs})`, verts, function () { // CHANGE
+                         const res = unlinkRespectingPrimaries(verts);
+                         vertexLinkLog(`[BULK UNLINK] pairs=${res.pairs}, removed=${res.removed}`);
+                         const sel = graph.getSelectionCell();
+--- drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js (before)
+
++++ drawio\src\main\webapp\plugins\garden_planner_plugins\Year_Planner.js
+
+@@ -723,7 +723,25 @@
+
+                 : null;
+         }
+ 
++        /** Private annual plans follow owner-workspace authority; legacy diagram plans follow canvas policy. */ // CHANGE
++        function assertWritable(moduleCell) { // CHANGE
++            const workspace = Env.graph.__trellisOwnerWorkspace; // CHANGE
++            if (workspace) { // CHANGE
++                workspace.assertCurrent?.(); // CHANGE
++                if (workspace.snapshot?.canEdit !== true) throw new Error('This owner workspace is read only.'); // CHANGE
++                const users = Env.graph.__trellisUsers || window.Trellis?.users; // CHANGE
++                if (workspace.managed && users?.getManagementSummary) { // CHANGE: a captured snapshot cannot outlive accepted owner authority.
++                    const summary = users.getManagementSummary(), key = workspace.cellKey(moduleCell); // CHANGE
++                    if (!summary.complete || !summary.ownedGardens.some(garden => garden.key === key)) throw new Error('Owner-workspace authority changed. Reopen the current plan.'); // CHANGE
++                } // CHANGE
++            } else { // CHANGE
++                const users = Env.graph.__trellisUsers || window.Trellis?.users; // CHANGE
++                if (Env.graph.isEnabled && !Env.graph.isEnabled() || Env.graph.isCellLocked?.(moduleCell) || users?.canEditCell && !users.canEditCell(moduleCell)) throw new Error('You do not have permission to edit this year plan.'); // CHANGE
++            } // CHANGE
++        } // CHANGE
++
+         function savePlanForYear(moduleCell, year, plan) {
++            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
+             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.publish', year, plan: PlanSchema.serializeForPersistence(plan) }); // CHANGE
+             const plans = readJsonMap(moduleCell, Env.ATTRS.PLAN_YEARS_ATTR);
+             plans[String(year)] = PlanSchema.serializeForPersistence(plan);
+@@ -731,6 +749,7 @@
+
+         }
+ 
+         function deletePlanForYear(moduleCell, year) {
++            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
+             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.remove', year }); // CHANGE
+             const plans = readJsonMap(moduleCell, Env.ATTRS.PLAN_YEARS_ATTR);
+             delete plans[String(year)];
+@@ -752,6 +771,7 @@
+
+         } // CHANGE
+ 
+         function saveDraftForYear(moduleCell, year, plan) {
++            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
+             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.draft', year, plan: PlanSchema.serializeForPersistence(plan) }).then(snapshot => snapshot.drafts[String(year)]); // CHANGE
+             const drafts = readJsonMap(moduleCell, Env.ATTRS.PLAN_DRAFTS_ATTR);
+             const record = {
+@@ -764,6 +784,7 @@
+
+         } // CHANGE
+ 
+         function deleteDraftForYear(moduleCell, year) {
++            assertWritable(moduleCell); // CHANGE: command checks remain independent of disabled UI controls.
+             if (Env.graph.__trellisOwnerWorkspace) return Env.graph.__trellisOwnerWorkspace.snapshot.drafts?.[String(year)] ? Env.graph.__trellisOwnerWorkspace.save({ kind: 'plan.discard', year }) : null; // CHANGE
+             const drafts = readJsonMap(moduleCell, Env.ATTRS.PLAN_DRAFTS_ATTR);
+             delete drafts[String(year)];
+@@ -890,7 +911,7 @@
+
+ 
+         return {
+             loadPlanForYear,
+-            savePlanForYear,
++            savePlanForYear, assertWritable, // CHANGE: the modal consumes the same authority as persistence.
+             deletePlanForYear,
+             loadDraftForYear, // CHANGE
+             saveDraftForYear, // CHANGE
+@@ -2215,6 +2236,16 @@
+
+             let refreshTimer = null;
+             let pendingRefreshOptions = null;
+             let editorRefs = {};
++            const plannerWorkspace = graph.__trellisOwnerWorkspace, plannerRoot = model.getRoot(), plannerFile = ui.getCurrentFile?.(), plannerActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
++            const accessDisabledControls = new Map(); let accessWasEditable = false, accessLost = false; // CHANGE
++            /** A different account/document must never receive the previous owner's mounted private draft. */ // CHANGE
++            function plannerContextIsCurrent() { // CHANGE
++                return model.getRoot() === plannerRoot && graph.__trellisOwnerWorkspace === plannerWorkspace && ui.getCurrentFile?.() === plannerFile && (graph.__trellisUsers?.getCurrentUser?.()?.id || '') === plannerActor && model.getCell(moduleCell.id) === moduleCell; // CHANGE
++            } // CHANGE
++            function plannerCanEdit() { // CHANGE
++                if (accessLost || session.holdLost || !plannerContextIsCurrent()) return false; // CHANGE
++                try { PlanRepository.assertWritable(moduleCell); return true; } catch (_) { return false; } // CHANGE
++            } // CHANGE
+             session.holdLost = false; // NEW
+             const plannerPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
+             const plannerHold = window.Trellis?.sharing?.registerEditor?.({ // NEW
+@@ -2232,9 +2263,9 @@
+
+             session.disposers.push(() => plannerHold?.dispose(!session.holdLost)); // NEW
+             /** Only shared editors need an asynchronous claim; standalone planner behavior stays synchronous. */ // NEW
+             function withPlannerHold(operation) { // NEW
+-                if (session.holdLost || !SessionController.isActive(session)) return false; // NEW
++                if (!plannerCanEdit() || !SessionController.isActive(session)) { syncPlannerAccess(); return false; } // CHANGE
+                 if (!plannerHold || !window.Trellis?.sharing?.getInfo?.()?.managed) { const result = operation(); return result?.then ? result.catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }) : result; } // CHANGE: asynchronous persistence failures retain the mounted draft. // NEW
+-                return plannerHold.acquire().then(() => { if (!session.holdLost && SessionController.isActive(session)) return operation(); return false; }).catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }); // NEW
++                return plannerHold.acquire().then(() => { if (plannerCanEdit() && SessionController.isActive(session)) return operation(); return false; }).catch(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } return false; }); // NEW
+             } // NEW
+             let demandRefs = {};
+             let csaRefs = {};
+@@ -2518,6 +2549,7 @@
+
+             titleEl.style.cssText = "font-weight:700;font-size:15px;white-space:nowrap;";
+             const headerStatus = document.createElement("div");
+             headerStatus.className = "yp-header-status";
++            const accessNotice = document.createElement('div'); accessNotice.setAttribute('role', 'status'); accessNotice.dataset.yearPlanAccess = ''; accessNotice.style.cssText = 'padding:6px 12px;font-size:12px;'; accessNotice.hidden = true; // CHANGE
+             const headerActions = document.createElement("div");
+             headerActions.className = "yp-row";
+             const secondaryToolbar = document.createElement("div");
+@@ -5739,6 +5771,23 @@
+
+                     : `<div style="color:var(--trellis-green,${YP_COLORS.success});font-weight:700;">Plan Check passed.</div>`;
+             }
+ 
++            /** Freeze mutation controls, retain the current draft, and leave inspection controls usable. */ // CHANGE
++            function syncPlannerAccess() { // CHANGE
++                if (!SessionController.isActive(session)) return; // CHANGE
++                if (!plannerContextIsCurrent()) { accessLost = true; SessionController.close(); return; } // CHANGE
++                const editable = plannerCanEdit(); // CHANGE
++                if (accessWasEditable && !editable) { accessLost = true; addCropOptionsLoadVersion++; growthStageCacheVersion++; session.expiredHarvestRequestVersion = harvestRequestVersion++; } // CHANGE
++                accessWasEditable ||= editable; // CHANGE
++                accessNotice.hidden = editable; // CHANGE
++                const notice = editable ? '' : 'Read only. ' + (accessLost ? 'Access changed; unsaved work is retained here. Export it before discarding or reopening.' : 'You may inspect and export this plan, but cannot change this owner workspace.'); if (accessNotice.textContent !== notice) accessNotice.textContent = notice; // CHANGE
++                const viewControls = new Set([yearInput, cropFilterSel, cropSearchInput, planCheckScopeSel, close, exportButton, promptDiscard, promptCancel]); // CHANGE
++                for (const control of card.querySelectorAll('button,input,select,textarea')) { // CHANGE
++                    if (viewControls.has(control) || control.matches('[data-year-plan-tab],button[aria-expanded]')) continue; // CHANGE
++                    if (!editable) { if (!accessDisabledControls.has(control)) accessDisabledControls.set(control, control.disabled); if (!control.disabled) control.disabled = true; } // CHANGE
++                    else if (accessDisabledControls.has(control)) { control.disabled = accessDisabledControls.get(control); accessDisabledControls.delete(control); } // CHANGE
++                } // CHANGE
++            } // CHANGE
++
+             function renderFooter() {
+                 const dirty = YearPlanDashboard.isDirty(state, plan);
+                 const commitReady = isCommitReady(); // CHANGE
+@@ -5764,6 +5813,7 @@
+
+                 footerActions.style.display = state.closePromptOpen ? "none" : "flex";
+                 headerActions.style.display = state.closePromptOpen ? "none" : "flex";
+                 if (dashboard) renderSummary();
++                syncPlannerAccess(); // CHANGE
+             }
+ 
+             function captureDateRangeSnapshot() {
+@@ -7173,7 +7223,7 @@
+
+             } // CHANGE
+ 
+             function saveDraft(validationErrors) { // CHANGE
+-                if (session.holdLost) return null; // NEW: forced-close disposers cannot publish a recovered draft.
++                if (!plannerCanEdit()) return null; // CHANGE: denied or stale sessions cannot persist recovered drafts.
+                 const context = ui.editor.graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
+                 const submitted = PlanSchema.clonePlain(plan), writeDraft = () => PlanRepository.saveDraftForYear(moduleCell, currentYear, submitted); // CHANGE // CHANGE
+                 const record = graph.__trellisOwnerWorkspace ? writeDraft() : context?.apply ? context.apply({ cells: [moduleCell], manualSources: [moduleCell], includeAncestors: false, editor: plannerHold }, writeDraft) : writeDraft(); // CHANGE
+@@ -7183,7 +7233,7 @@
+
+             } // CHANGE
+ 
+             function saveDraftIfDirty() {
+-                if (session.holdLost) return false; // NEW
++                if (!plannerCanEdit()) return false; // CHANGE
+                 if (!YearPlanDashboard.isDirty(state, plan)) return false;
+                 const saved = saveDraft(commitValidationErrors()); saved?.catch?.(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } }); // CHANGE: background draft failures remain visible without an unhandled rejection.
+                 return true;
+@@ -7201,6 +7251,7 @@
+
+ 
+             function saveCurrent(closeAfter, requireCommit = false) { const quickstartCapture = graph.__trellisQuickstart?.capture(); return plannerHold?.commit ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture }) : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture)); } // CHANGE: capture before asynchronous hold acquisition.
+             function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) { // CHANGE
++                if (!plannerCanEdit()) { syncPlannerAccess(); return false; } // CHANGE
+                 state.saveValidationErrors = validateSaveReadiness(); // CHANGE: save-only rule runs for Save/commit readiness and draft diagnostics.
+                 refreshDerived(null, { notifyEdit: false }); // CHANGE: do not start another access check just before completing this edit.
+                 const validationErrors = commitValidationErrors(); // CHANGE
+@@ -7246,6 +7297,7 @@
+
+ 
+             function requestClose() {
+                 if (session.holdLost) { SessionController.close(); DbClient.release()?.catch(() => {}); return; } // CHANGE: closing a frozen editor must neither save nor reacquire its old hold.
++                if (!plannerCanEdit()) { if (plannerContextIsCurrent() && YearPlanDashboard.isDirty(state, plan)) { state.closePromptOpen = true; renderFooter(); } else SessionController.close(); return; } // CHANGE: read-only closure never autosaves or discards a dirty draft implicitly.
+                 const finishClose = () => { SessionController.close(); DbClient.release()?.catch(() => {}); }; // CHANGE
+                 const close = () => { refreshDerived(); if (graph.__trellisOwnerWorkspace && YearPlanDashboard.isDirty(state, plan)) return Promise.resolve(saveDraft(commitValidationErrors())).then(finishClose); saveDraftIfDirty(); finishClose(); }; // CHANGE: failed draft persistence never destroys the dialog.
+                 return YearPlanDashboard.isDirty(state, plan) ? withPlannerHold(close) : close(); // NEW
+@@ -7273,6 +7325,7 @@
+
+             headerControls.appendChild(headerStatus);
+             headerActions.appendChild(save); headerActions.appendChild(saveClose); headerActions.appendChild(close);
+             header.appendChild(titleEl); header.appendChild(headerControls); header.appendChild(headerActions);
++            card.appendChild(accessNotice); // CHANGE
+             secondaryToolbar.appendChild(document.createTextNode("Year")); secondaryToolbar.appendChild(yearInput); secondaryToolbar.appendChild(document.createTextNode("Template")); secondaryToolbar.appendChild(templateSel); secondaryToolbar.appendChild(templateNameInput); secondaryToolbar.appendChild(applyTemplate); secondaryToolbar.appendChild(saveTemplate); secondaryToolbar.appendChild(deleteTemplate);
+             yearInput.setAttribute('data-trellis-quickstart', 'plan-year'); save.setAttribute('data-trellis-quickstart', 'plan-save'); // NEW
+             fillTemplateDropdown();
+@@ -8084,6 +8137,7 @@
+
+                 const nextYear = Number(yearInput.value);
+                 if (!Number.isFinite(nextYear) || nextYear < 1900 || nextYear > 3000) { yearInput.value = String(currentYear); return; }
+                 if (nextYear === currentYear) return;
++                if (!plannerCanEdit() && YearPlanDashboard.isDirty(state, plan)) { yearInput.value = String(currentYear); state.closePromptOpen = true; renderFooter(); return; } // CHANGE
+                 if (YearPlanDashboard.isDirty(state, plan) && plannerHold && window.Trellis?.sharing?.getInfo?.()?.managed && await withPlannerHold(() => true) !== true) { yearInput.value = String(currentYear); return; } // CHANGE
+                 if (session.holdLost || !SessionController.isActive(session)) return; // NEW
+                 saveDraftIfDirty(); // CHANGE: year changes preserve unfinished work without blocking.
+@@ -8180,6 +8234,7 @@
+
+                 downloadJson(`${safeName}_${currentYear}_${suffix}.json`, PlanSchema.serializeForPersistence(plan)); // CHANGE
+             });
+             reset.addEventListener("click", () => {
++                if (!plannerCanEdit()) { syncPlannerAccess(); return; } // CHANGE
+                 if (loadedDraftForCurrentYear) {
+                     if (!confirm(`Discard the saved draft for ${currentYear}?`)) return;
+                     PlanRepository.deleteDraftForYear(moduleCell, currentYear); // CHANGE
+@@ -8288,6 +8343,16 @@
+
+             }); // CHANGE
+             SessionController.addWindowListener(session, "trellis:database-restored", () => { growthStageCache.clear(); varietyCache.clear(); loadAddCropOptions(true); }); // CHANGE
+             if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, "change", () => { if (!session.holdLost && SessionController.isActive(session)) debounceRefresh(); }); // NEW: mxGraph's model change event refreshes planting additions, edits and deletions.
++            const accessObserver = new window.MutationObserver(() => syncPlannerAccess()); // CHANGE
++            accessObserver.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] }); // CHANGE
++            session.disposers.push(() => accessObserver.disconnect()); // CHANGE
++            SessionController.addWindowListener(session, 'trellisUsersSessionChanged', syncPlannerAccess); // CHANGE
++            SessionController.addWindowListener(session, 'trellisUsersStoreChanged', syncPlannerAccess); // CHANGE: accepted policy can change before the canvas projection.
++            if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, 'change', syncPlannerAccess); // CHANGE
++            const guardPlannerMutation = event => { // CHANGE
++                const target = event.target.closest?.('button,input,select,textarea'); // CHANGE
++                if (!plannerCanEdit() && target && !new Set([yearInput, cropFilterSel, cropSearchInput, planCheckScopeSel, close, exportButton, promptDiscard, promptCancel]).has(target) && !target.matches('[data-year-plan-tab],button[aria-expanded]')) { event.preventDefault(); event.stopImmediatePropagation(); syncPlannerAccess(); } // CHANGE
++            }; ['click', 'input', 'change', 'beforeinput'].forEach(type => card.addEventListener(type, guardPlannerMutation, true)); // CHANGE
+             renderChartLegend();
+             renderAll();
+             YearPlanDashboard.markBaseline(state, plan, null);
+@@ -8314,7 +8379,7 @@
+
+             CropTimeline: { buildCropTimelineModel }, // CHANGE: expose the render model for focused timeline tests.
+             YearPlanCollapsePreferences,
+             YearPlanDashboard,
+-            YearPlanModalController,
++            YearPlanModalController, openPlanModal, // CHANGE: exercise the public hydration path in tests.
+             SessionController
+         };
+     }
+@@ -8327,7 +8392,9 @@
+
+             const activeMode = window.Trellis.interactionModes.getActive && window.Trellis.interactionModes.getActive();
+             if (activeMode && activeMode.mode === "allocate") window.Trellis.interactionModes.closeActive("year-planner-opened");
+         }
++        const openingRoot = model.getRoot(), openingFile = ui.getCurrentFile?.(), openingActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
+         if (window.TrellisOwnerWorkspace) await window.TrellisOwnerWorkspace.open(ui, moduleCell); // CHANGE: hydrate owner-only data before synchronous planner readers run.
++        if (model.getRoot() !== openingRoot || ui.getCurrentFile?.() !== openingFile || (graph.__trellisUsers?.getCurrentUser?.()?.id || '') !== openingActor || model.getCell(moduleCell.id) !== moduleCell) throw new Error('The garden or account changed while opening the year plan.'); // CHANGE
+         return YearPlanModalController.open(moduleCell, year, options); // CHANGE
+     }
+ 

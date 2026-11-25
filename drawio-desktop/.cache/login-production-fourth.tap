@@ -1,0 +1,47 @@
+TAP version 13
+# Subtest: Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+not ok 1 - Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+  ---
+  duration_ms: 114179.8381
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-identity-login-electron.test.cjs:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Electron create failed (1):
+    
+    Login UI state: {
+      gate: undefined,
+      gateVersion: 7,
+      busy: false,
+      session: {
+        identityId: '082db64a-569a-4910-b1f6-0df079e22b95',
+        username: 'Restart Test',
+        deviceId: '47abc272-2a4e-44a1-bd10-bbcbb891da00',
+        passwordConflict: false,
+        generation: 1
+      },
+      mode: 'idle',
+      dialogTypes: undefined
+    }
+    Login test failed at authenticated Home Error: Timed out waiting for authenticated Home
+        at until (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:34:11)
+        at async run (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:79:9)
+    
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:34:11)
+    async run (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\identity-login-production-electron.cjs:79:9)
+    ChildProcess.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-identity-login-electron.test.cjs:23:104)
+    Object.onceWrapper (node:events:634:26)
+    ChildProcess.emit (node:events:519:28)
+    ChildProcess._handle.onexit (node:internal/child_process:293:12)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114618.4489

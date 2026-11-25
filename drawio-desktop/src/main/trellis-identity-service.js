@@ -5,6 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createApiKeyStore } from './trellis-api-key-store.js'; // NEW
+import { cityRecord } from './trellis-project-summary.js'; // NEW: reuse catalog normalization for mandatory home cities.
+import { licenseRecord } from './trellis-license.js'; // NEW: license acceptance belongs to the identity, not browser storage.
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW: the same Web Crypto module is bundled on Android.
 const protocol = globalThis.TrellisIdentityProtocol;
 const id = () => crypto.randomUUID();
@@ -19,6 +21,7 @@ async function json(filename, budget) { return readJson(filename, LIMITS.metadat
 
 /** Services are injected so identity tests never launch a daemon or touch user files. // CHANGE
  * protectSession/unprotectSession wrap strings with device-local OS protection and may be asynchronous. // NEW
+ * listCities resolves catalog geography for mandatory homeCityId validation. // NEW
  * They are only required for remembered login; public sessions never expose encrypted or raw credentials. // NEW
  */ // NEW
 export function createIdentityService(options) {
@@ -35,7 +38,7 @@ export function createIdentityService(options) {
     const identityRoot = identityId => path.join(root, validId(identityId));
     const metadataRoot = identityId => path.join(identityRoot(identityId), 'metadata');
     const run = fn => { const task = queue.then(fn); queue = task.catch(() => {}); return task; };
-    function notify() { events.emit('change', session()); }
+    function notify(details) { events.emit('change', session(), details); } // CHANGE: public status can explain forced loss without exposing credentials.
     async function initialize() {
         if (!initialized) initialized = (async () => {
             await fs.mkdir(root, { recursive: true, mode: 0o700 });
@@ -82,6 +85,43 @@ export function createIdentityService(options) {
     async function requireSession(allowConflict = false) { // NEW
         return run(() => requireSessionState(allowConflict)); // NEW
     } // NEW
+    /** License signatures use historical membership at their signed identity heads. */ // NEW
+    async function verifyLicense(record, current) { // NEW
+        const data = record?.payload, byId = new Map(current.records.map(item => [item.payload.id, item])), lineage = new Map(); // NEW
+        if (data?.schema !== 1 || data.kind !== 'license-acceptance' || data.identityId !== current.identityId || !Array.isArray(data.identityHeads) || !data.identityHeads.length || !Number.isFinite(data.time)) throw new Error('Identity license metadata is invalid.'); // NEW
+        function collect(eventId) { const event = byId.get(eventId); if (!event) throw new Error('Identity license history is incomplete. Try again after synchronization.'); if (lineage.has(eventId)) return; lineage.set(eventId, event); for (const parent of event.payload.parents) collect(parent); } // NEW
+        data.identityHeads.forEach(collect); const trust = await protocol.reduceEvents([...lineage.values()], current.identityId), device = trust.devices.find(item => item.id === data.author); // NEW
+        if (!device || !await protocol.verify(record, device.publicKey)) throw new Error('Identity license signature is invalid.'); // NEW
+        return licenseRecord(data.license); // NEW
+    } // NEW
+    /** Missing acceptance is a migration state; unreadable or forged metadata fails closed. */ // NEW
+    async function readLicense(current) { // NEW
+        const directory = path.join(metadataRoot(current.identityId), 'licenses'), names = await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), records = [], budget = { used: 0, maximum: LIMITS.replay }; // NEW
+        for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); await verifyLicense(record, current); records.push(record); } // NEW
+        return records.sort((a, b) => a.payload.time - b.payload.time || a.payload.id.localeCompare(b.payload.id)).at(-1) || null; // NEW
+    } // NEW
+    /** Authentication may precede licensing for an existing identity; project access may not. */ // NEW
+    async function getStartupState() { // NEW
+        return run(async () => { // NEW
+            await initialize(); if (!active) return { session: null, licenseStatus: 'required', license: null }; // NEW
+            const current = await requireSessionState(true), record = await readLicense(current); // NEW
+            return { session: session(), licenseStatus: record ? 'accepted' : 'required', license: record ? record.payload.license : null }; // NEW
+        }); // NEW
+    } // NEW
+    /** Serialize readiness with logout and revocation, including standalone project entry points. */ // NEW
+    async function requireReadySession() { // NEW
+        return run(async () => { const current = await requireSessionState(true); if (!await readLicense(current)) throw new Error('Complete your identity license before opening a project.'); return session(); }); // NEW
+    } // NEW
+    async function acceptLicense(input) { // NEW
+        return run(async () => { // NEW
+            const current = await requireSessionState(true); // NEW
+            if (input.identityId !== active.identityId || input.generation !== loginGeneration) throw new Error('The active identity changed. Reopen licensing.'); // NEW
+            const license = licenseRecord(input.license), previous = await readLicense(current); // NEW
+            const record = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, author: active.deviceId, kind: 'license-acceptance', identityHeads: current.heads, time: Math.max(now(), (previous?.payload.time || 0) + 1), license }, active.privateKey); // NEW
+            await atomic(path.join(metadataRoot(active.identityId), 'licenses', record.payload.id + '.json'), record); // NEW
+            notify(); return { ok: true, license }; // NEW
+        }); // NEW
+    } // NEW
     /** Erase in-memory credentials without changing the remembered-login preference. */ // NEW
     function clearActiveSession() { // CHANGE
         if (active) { active.vaultKey.fill(0); active.privateKey = null; active = null; } // CHANGE
@@ -91,7 +131,7 @@ export function createIdentityService(options) {
         return run(async () => { // NEW
             await initialize(); // NEW
             await fs.rm(rememberedPath, { force: true }); // NEW: deletion errors must reach the logout caller.
-            clearActiveSession(); notify(); return { ok: true }; // NEW
+            clearActiveSession(); notify({ reason: 'logout' }); return { ok: true }; // CHANGE
         }); // NEW
     } // NEW
     function passwordHeads(current) { // NEW: order-independent credential version, excluding ordinary membership events.
@@ -102,7 +142,7 @@ export function createIdentityService(options) {
         const removed = !current.devices.some(device => device.id === active.deviceId); // NEW
         const changed = protocol.canonical(passwordHeads(current)) !== protocol.canonical(active.passwordHeads); // NEW
         if (!removed && !changed) return; // NEW
-        clearActiveSession(); notify(); // NEW: background invalidation preserves unsaved renderer documents.
+        clearActiveSession(); notify({ reason: removed ? 'device-revoked' : 'password-changed' }); // CHANGE: the renderer must close the active document and explain the discard.
         await fs.rm(rememberedPath, { force: true }); // NEW
         return removed ? 'This device was removed from the identity.' : 'The identity password changed. Log in again.'; // NEW
     } // NEW
@@ -160,6 +200,11 @@ export function createIdentityService(options) {
             const username = String(input.username || '').trim();
             if (!username || username.length > 80) throw new Error('Enter a username of at most 80 characters.');
             if (index.some(entry => entry.username.toLowerCase() === username.toLowerCase())) throw new Error('That username already exists on this computer.');
+            const license = licenseRecord(input.license); // NEW: validate before allocating keys, files, or transport.
+            if (typeof input.homeCityId !== 'string' || !input.homeCityId.trim()) throw new Error('Choose a home city with usable coordinates.'); // NEW
+            const cities = (await options.listCities()).map(cityRecord).filter(Boolean); // NEW: validate before allocating an identity or starting transport.
+            const matches = cities.filter(city => city.cityId === String(input.homeCityId || '')); // NEW
+            if (matches.length !== 1) throw new Error('Choose a home city with usable coordinates.'); // NEW
             const identityId = id(), deviceId = id(), eventId = id();
             const signer = await protocol.keyPair(), vaultKey = crypto.randomBytes(32);
             const credential = await protocol.protectPassword(vaultKey, input.password, identityId + ':' + eventId);
@@ -169,12 +214,16 @@ export function createIdentityService(options) {
             const genesis = await protocol.sign({ schema: 1, id: eventId, identityId, kind: 'genesis', author: deviceId, parents: [], username, device, credential, time: now() }, signer.privateKey);
             await writeEvent(identityId, genesis);
             await atomic(path.join(identityRoot(identityId), 'device.json'), { deviceId, vault: await protocol.seal(signer.privateKey, vaultKey, identityId + ':' + deviceId) });
+            const home = await protocol.sign({ schema: 1, id: id(), identityId, author: deviceId, kind: 'reference-city', city: matches[0], time: now(), identityHeads: [eventId] }, signer.privateKey); // NEW: city persistence precedes completed account publication.
+            await atomic(path.join(metadataRoot(identityId), 'reference-city', home.payload.id + '.json'), home); // NEW
+            const acceptance = await protocol.sign({ schema: 1, id: id(), identityId, author: deviceId, kind: 'license-acceptance', identityHeads: [eventId], time: now(), license }, signer.privateKey); // NEW
+            await atomic(path.join(metadataRoot(identityId), 'licenses', acceptance.payload.id + '.json'), acceptance); // NEW: required metadata precedes registry/session publication.
             const entry = { id: identityId, username, deviceId, genesisHash: await protocol.fingerprint(genesis) };
             index.push(entry); await persistIndex();
             active = { identityId, username, deviceId, vaultKey, privateKey: signer.privateKey, passwordConflict: false, passwordHeads: [eventId], keepLoggedIn: false }; loginGeneration++; // CHANGE: a fresh login owns fresh browsing snapshots.
-            await daemon.configureIdentityMetadata({ identityId, directory: metadataRoot(identityId), devices: [device] });
+            let setupWarning; try { await daemon.configureIdentityMetadata({ identityId, directory: metadataRoot(identityId), devices: [device] }); } catch (error) { setupWarning = 'Your identity was created, but synchronization could not start: ' + error.message; } // CHANGE: a committed identity must not be retried as a second creation.
             const warning = await rememberSession(input.keepLoggedIn === true); // NEW
-            notify(); return { ok: true, session: session(), ...(warning ? { persistenceWarning: warning } : {}) }; // CHANGE
+            notify(); return { ok: true, session: session(), ...([warning, setupWarning].some(Boolean) ? { persistenceWarning: [warning, setupWarning].filter(Boolean).join(' ') } : {}) }; // CHANGE
         });
     }
     async function unlockRecord(current, password) {
@@ -216,6 +265,18 @@ export function createIdentityService(options) {
             notify(); return { ok: true, session: session(), ...(warning ? { persistenceWarning: warning } : {}) }; // CHANGE
         });
     }
+    /** Verify signed geography using the same historical device trust as other identity metadata. */ // NEW
+    async function verifyHomeCity(record, current) { // NEW
+        const data = record?.payload, device = current.records.find(item => item.payload.device?.id === data?.author)?.payload.device; // NEW
+        if (data?.kind !== 'reference-city' || data.identityId !== current.identityId || !device || !cityRecord(data.city)?.cityId || !await protocol.verify(record, device.publicKey)) throw new Error('Identity home city is missing or invalid.'); // NEW
+    } // NEW
+    /** Include the latest signed city in pairing; ordinary subsequent changes use metadata synchronization. */ // NEW
+    async function readHomeCity(current) { // NEW
+        const directory = path.join(metadataRoot(current.identityId), 'reference-city'), names = await listBounded(directory), records = [], budget = { used: 0, maximum: LIMITS.replay }; // NEW
+        for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); await verifyHomeCity(record, current); records.push(record); } // NEW
+        const latest = records.sort((a, b) => a.payload.time - b.payload.time || (a.payload.id < b.payload.id ? -1 : a.payload.id > b.payload.id ? 1 : 0)).at(-1); // NEW
+        if (!latest) throw new Error('Identity home city is missing.'); return latest; // NEW
+    } // NEW
     /** Pending request keys are protected by the OS; no existing password is exported. */
     async function createPairRequest(input = {}) {
         return run(async () => {
@@ -247,7 +308,7 @@ export function createIdentityService(options) {
             const records = [...current.records, addition];
             const ephemeral = await protocol.keyPair('ECDH'), shared = await protocol.sharedKey(ephemeral.privateKey, p.exchangeKey);
             let envelope;
-            try { envelope = await protocol.seal({ records }, shared, p.requestId + ':' + p.device.id); }
+            try { envelope = await protocol.seal({ records, homeCity: await readHomeCity(current), license: await readLicense(current) }, shared, p.requestId + ':' + p.device.id); } // CHANGE: pairing carries verified identity profile metadata before synchronization connects.
             finally { shared.fill(0); }
             const setup = await protocol.sign({ schema: 1, kind: 'identity-setup', requestId: p.requestId, targetDeviceId: p.device.id, identityId: active.identityId, author: active.deviceId, exchangeKey: ephemeral.publicKey, envelope, expiresAt: p.expiresAt }, active.privateKey);
             await atomic(receiptPath, { requestHash: await protocol.fingerprint(request), setup, addition }); // CHANGE: keep a public signed event for crash recovery.
@@ -279,9 +340,13 @@ export function createIdentityService(options) {
             const author = current.devices.find(device => device.id === p.author);
             const target = current.devices.find(device => device.id === p.targetDeviceId);
             if (!author || !target || protocol.canonical(target.publicKey) !== protocol.canonical(pending.request.device.publicKey) || !await protocol.verify(setup, author.publicKey)) throw new Error('Setup approval is invalid.');
+            await verifyHomeCity(content.homeCity, current); // NEW: the encrypted package still carries independently signed profile metadata.
+            if (content.license) await verifyLicense(content.license, current); // NEW: old packages remain importable and require licensing after authentication.
             const vaultKey = await unlockRecord(current, input.password);
             try {
                 for (const record of content.records) await writeEvent(p.identityId, record);
+                await atomic(path.join(metadataRoot(p.identityId), 'reference-city', validId(content.homeCity.payload.id) + '.json'), content.homeCity); // NEW
+                if (content.license) await atomic(path.join(metadataRoot(p.identityId), 'licenses', validId(content.license.payload.id) + '.json'), content.license); // NEW
                 await atomic(path.join(identityRoot(p.identityId), 'device.json'), { deviceId: p.targetDeviceId, vault: await protocol.seal(secrets.signer, vaultKey, p.identityId + ':' + p.targetDeviceId) });
                 await options.adoptTransport('pending-' + p.requestId, p.identityId, identityRoot(p.identityId));
                 transports.delete('pending-' + p.requestId);
@@ -299,7 +364,7 @@ export function createIdentityService(options) {
             if (!current.devices.some(device => device.id === input.deviceId) || current.devices.length < 2) throw new Error('Keep at least one approved device.');
             const identityId = active.identityId; // NEW: self-removal clears active credentials before any fallible transport work.
             await writeEvent(identityId, await protocol.sign({ schema: 1, id: id(), identityId, kind: 'remove-device', author: active.deviceId, parents: current.heads, deviceId: input.deviceId, time: now() }, active.privateKey)); // CHANGE
-            if (input.deviceId === active.deviceId) { clearActiveSession(); notify(); await fs.rm(rememberedPath, { force: true }); } // CHANGE: self-revocation forgets this device's remembered credential.
+            if (input.deviceId === active.deviceId) { clearActiveSession(); notify({ reason: 'device-revoked' }); await fs.rm(rememberedPath, { force: true }); } // CHANGE: self-revocation forgets this device's remembered credential.
             await (await transport(identityId)).configureIdentityMetadata({ identityId, directory: metadataRoot(identityId), devices: (await state(identityId)).devices }); // CHANGE
             notify(); return { ok: true };
         });
@@ -350,5 +415,5 @@ export function createIdentityService(options) {
             return { identityId, username: active.username, sessionToken: apiKeySessionToken, providers: await apiKeyStore.status(identityId) };
         });
     }
-    return { communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, onChange: listener => events.on('change', listener) }; // CHANGE
+    return { getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, onChange: listener => events.on('change', listener) }; // CHANGE
 }

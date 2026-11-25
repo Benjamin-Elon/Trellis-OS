@@ -1,0 +1,2273 @@
+TAP version 13
+# Subtest: garden beds no longer register bed condition context menu actions
+ok 1 - garden beds no longer register bed condition context menu actions
+  ---
+  duration_ms: 406.4284
+  type: 'test'
+  ...
+# Subtest: bed conditions persist, mirror, and clear safely
+ok 2 - bed conditions persist, mirror, and clear safely
+  ---
+  duration_ms: 109.6449
+  type: 'test'
+  ...
+# Subtest: bed identity persists separately and generates the visible label
+ok 3 - bed identity persists separately and generates the visible label
+  ---
+  duration_ms: 67.2977
+  type: 'test'
+  ...
+# Subtest: bed identity dialog saves metric height and user name
+ok 4 - bed identity dialog saves metric height and user name
+  ---
+  duration_ms: 292.7114
+  type: 'test'
+  ...
+# Subtest: bed identity follows imperial module units without changing stored centimeters
+ok 5 - bed identity follows imperial module units without changing stored centimeters
+  ---
+  duration_ms: 124.0595
+  type: 'test'
+  ...
+# Subtest: existing labels are not migrated into bed identity by default
+ok 6 - existing labels are not migrated into bed identity by default
+  ---
+  duration_ms: 52.861
+  type: 'test'
+  ...
+# Subtest: legacy module default attributes are ignored
+ok 7 - legacy module default attributes are ignored
+  ---
+  duration_ms: 22.9807
+  type: 'test'
+  ...
+# Subtest: legacy moisture frost and irrigation values are ignored by bed conditions
+ok 8 - legacy moisture frost and irrigation values are ignored by bed conditions
+  ---
+  duration_ms: 360.1698
+  type: 'test'
+  ...
+# Subtest: invalid JSON and invalid enum values normalize to non-throwing fallbacks
+ok 9 - invalid JSON and invalid enum values normalize to non-throwing fallbacks
+  ---
+  duration_ms: 87.2796
+  type: 'test'
+  ...
+# Subtest: legacy tags are tolerated but omitted from normalized bed profiles
+ok 10 - legacy tags are tolerated but omitted from normalized bed profiles
+  ---
+  duration_ms: 30.6708
+  type: 'test'
+  ...
+# Subtest: bed dialog exposes copy, paste, and clear actions
+ok 11 - bed dialog exposes copy, paste, and clear actions
+  ---
+  duration_ms: 371.9829
+  type: 'test'
+  ...
+# Subtest: selected bed overlays render for garden-bed-only selections
+ok 12 - selected bed overlays render for garden-bed-only selections
+  ---
+  duration_ms: 104.0983
+  type: 'test'
+  ...
+# Subtest: allocation mode events compact bed overlays and restore conditions without reselection
+ok 13 - allocation mode events compact bed overlays and restore conditions without reselection
+  ---
+  duration_ms: 206.6315
+  type: 'test'
+  ...
+# Subtest: allocation name input preserves conditions through blur Enter and Escape
+ok 14 - allocation name input preserves conditions through blur Enter and Escape
+  ---
+  duration_ms: 111.7024
+  type: 'test'
+  ...
+# Subtest: selected bed overlays are suppressed while irrigation mode is active
+ok 15 - selected bed overlays are suppressed while irrigation mode is active
+  ---
+  duration_ms: 42.7708
+  type: 'test'
+  ...
+# Subtest: selected bed overlays are suppressed while team permission mode is active
+ok 16 - selected bed overlays are suppressed while team permission mode is active
+  ---
+  duration_ms: 88.5323
+  type: 'test'
+  ...
+# Subtest: selected bed overlays hide while a selected garden bed is dragged
+ok 17 - selected bed overlays hide while a selected garden bed is dragged
+  ---
+  duration_ms: 108.8914
+  type: 'test'
+  ...
+# Subtest: selected bed overlay opens the bed conditions editor
+ok 18 - selected bed overlay opens the bed conditions editor
+  ---
+  duration_ms: 150.9409
+  type: 'test'
+  ...
+# Subtest: selected bed overlay edits user names without changing conditions
+ok 19 - selected bed overlay edits user names without changing conditions
+  ---
+  duration_ms: 132.328
+  type: 'test'
+  ...
+# Subtest: selected bed overlay escape reverts and blank user names keep prefix only
+ok 20 - selected bed overlay escape reverts and blank user names keep prefix only
+  ---
+  duration_ms: 206.5882
+  type: 'test'
+  ...
+# Subtest: selected bed overlay position is not clamped to the viewport
+ok 21 - selected bed overlay position is not clamped to the viewport
+  ---
+  duration_ms: 36.6284
+  type: 'test'
+  ...
+# Subtest: selected bed overlay autosizes from conditions but not bed names
+ok 22 - selected bed overlay autosizes from conditions but not bed names
+  ---
+  duration_ms: 284.6072
+  type: 'test'
+  ...
+# Subtest: preset identity persists as selected baseline until cleared
+ok 23 - preset identity persists as selected baseline until cleared
+  ---
+  duration_ms: 225.1489
+  type: 'test'
+  ...
+# Subtest: greenhouse preset persists new infrastructure fields and allows extra protection
+ok 24 - greenhouse preset persists new infrastructure fields and allows extra protection
+  ---
+  duration_ms: 109.2848
+  type: 'test'
+  ...
+# Subtest: condition option groups expose season extension and crop protection
+ok 25 - condition option groups expose season extension and crop protection
+  ---
+  duration_ms: 63.7648
+  type: 'test'
+  ...
+# Subtest: overlay summary shows presets, extras, and set values without unknowns
+ok 26 - overlay summary shows presets, extras, and set values without unknowns
+  ---
+  duration_ms: 17.6653
+  type: 'test'
+  ...
+# Subtest: selected bed overlay renders notes as a labeled bottom block
+ok 27 - selected bed overlay renders notes as a labeled bottom block
+  ---
+  duration_ms: 86.243
+  type: 'test'
+  ...
+# Subtest: season extension defaults and overrides normalize for scheduler use
+ok 28 - season extension defaults and overrides normalize for scheduler use
+  ---
+  duration_ms: 16.6276
+  type: 'test'
+  ...
+# Subtest: advanced season extension UI is conditional and saves metric overrides
+ok 29 - advanced season extension UI is conditional and saves metric overrides
+  ---
+  duration_ms: 173.2646
+  type: 'test'
+  ...
+# Subtest: advanced season extension UI converts imperial display temperatures to stored Celsius
+ok 30 - advanced season extension UI converts imperial display temperatures to stored Celsius
+  ---
+  duration_ms: 119.0141
+  type: 'test'
+  ...
+# Subtest: season extension defaults save on parent module and populate later dialogs
+ok 31 - season extension defaults save on parent module and populate later dialogs
+  ---
+  duration_ms: 163.7123
+  type: 'test'
+  ...
+# Subtest: advanced season extension controls sit beneath scheduling conditions
+ok 32 - advanced season extension controls sit beneath scheduling conditions
+  ---
+  duration_ms: 88.333
+  type: 'test'
+  ...
+# Subtest: bed condition dialog omits derived and climate-inferred fields
+ok 33 - bed condition dialog omits derived and climate-inferred fields
+  ---
+  duration_ms: 79.8359
+  type: 'test'
+  ...
+# Subtest: presets lead the dialog and only timing inputs receive accessible calendar markers
+ok 34 - presets lead the dialog and only timing inputs receive accessible calendar markers
+  ---
+  duration_ms: 119.8437
+  type: 'test'
+  ...
+# Subtest: additional detail count follows edits and presets without opening or discarding fields
+ok 35 - additional detail count follows edits and presets without opening or discarding fields
+  ---
+  duration_ms: 121.8761
+  type: 'test'
+  ...
+# Subtest: saving and copying closed disclosures retain optional details and custom scheduling effects
+ok 36 - saving and copying closed disclosures retain optional details and custom scheduling effects
+  ---
+  duration_ms: 148.002
+  type: 'test'
+  ...
+# Subtest: effect summaries track edits, blank fallbacks, module defaults and extension changes in both units
+ok 37 - effect summaries track edits, blank fallbacks, module defaults and extension changes in both units
+  ---
+  duration_ms: 272.8938
+  type: 'test'
+  ...
+# Subtest: invalid hidden bed height is revealed before saving is rejected
+ok 38 - invalid hidden bed height is revealed before saving is rejected
+  ---
+  duration_ms: 85.3602
+  type: 'test'
+  ...
+# Subtest: bed condition dialog caps to viewport and scrolls its body
+ok 39 - bed condition dialog caps to viewport and scrolls its body
+  ---
+  duration_ms: 108.1294
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: neighboring milestone clusters remain individually clickable after spreading and boundary clamping
+ok 40 - neighboring milestone clusters remain individually clickable after spreading and boundary clamping
+  ---
+  duration_ms: 2236.3471
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: timing summaries replace visible Harvest and transplant controls; hover and HS details remain read-only
+ok 41 - timing summaries replace visible Harvest and transplant controls; hover and HS details remain read-only
+  ---
+  duration_ms: 4905.1002
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-14',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-12-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-12-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-12-01'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-12-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-12-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-12-01' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: harvest Apply stages only the applied value and default choice; Cancel and Escape discard transient edits
+ok 42 - harvest Apply stages only the applied value and default choice; Cancel and Escape discard transient edits
+  ---
+  duration_ms: 7661.0151
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-24',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-10',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-10',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-10'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-10',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-10',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-10' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: harvest validation preserves zero-day windows and rejects blank, negative, and fractional entries
+ok 43 - harvest validation preserves zero-day windows and rejects blank, negative, and fractional entries
+  ---
+  duration_ms: 6065.8952
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-15',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-15'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-15' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: minimal transplant editor applies a valid lead with a fixed transplant date and restores inheritance
+ok 44 - minimal transplant editor applies a valid lead with a fixed transplant date and restores inheritance
+  ---
+  duration_ms: 16926.7216
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: invalid transplant lead stays entered, reports valid ranges, and cannot mutate the applied draft
+ok 45 - invalid transplant lead stays entered, reports valid ranges, and cannot mutate the applied draft
+  ---
+  duration_ms: 4886.0584
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2026-11-20',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-03',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-20'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-20' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [ 'harvest_window_days' ]
+# [PlantModel.update] default_planting_method = undefined
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: timing popovers close on outside click, tab changes, and allocation locks prevent editing
+ok 46 - timing popovers close on outside click, tab changes, and allocation locks prevent editing
+  ---
+  duration_ms: 3424.1873
+  type: 'test'
+  ...
+# Subtest: field-specific timing default writer merges only selected fields and rejects concurrent changes and lost permission
+ok 47 - field-specific timing default writer merges only selected fields and rejects concurrent changes and lost permission
+  ---
+  duration_ms: 130.8859
+  type: 'test'
+  ...
+# Subtest: variety timing defaults preserve unrelated overrides and never update the base plant
+ok 48 - variety timing defaults preserve unrelated overrides and never update the base plant
+  ---
+  duration_ms: 139.6526
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-26',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-26',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-17',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-05',
+#     harvEnd: '2026-11-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-17',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-05',
+#     harvEnd: '2026-11-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-17',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-05',
+#     harvEnd: '2026-11-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-17',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-05',
+#     harvEnd: '2026-11-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-12' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: lead validation respects holes in valid ranges without substituting a nearby value
+ok 49 - lead validation respects holes in valid ranges without substituting a nearby value
+  ---
+  duration_ms: 7638.2473
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2026-11-20',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-03',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-20'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-20',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-20' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-27',
+#   latestHarvestEndISO_before: '2026-11-20',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-05',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: allocation preview carries timing-default intent without writing it before planting creation
+ok 50 - allocation preview carries timing-default intent without writing it before planting creation
+  ---
+  duration_ms: 3495.3195
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [ 'harvest_window_days' ]
+# [PlantModel.update] default_planting_method = undefined
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: main Save writes opted-in timing defaults only after the planting commit and failed defaults remain retryable
+ok 51 - main Save writes opted-in timing defaults only after the planting commit and failed defaults remain retryable
+  ---
+  duration_ms: 3245.6525
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: unchecked timing defaults preserve the crop default while the saved planting retains its duration after reopening
+ok 52 - unchecked timing defaults preserve the crop default while the saved planting retains its duration after reopening
+  ---
+  duration_ms: 5619.8663
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: harvest summary popovers preserve the task-rule shortcut while transplant editors omit it
+ok 53 - harvest summary popovers preserve the task-rule shortcut while transplant editors omit it
+  ---
+  duration_ms: 1389.2358
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-15',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-15'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-15',
+#     germ: '2026-10-20',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-08',
+#     harvEnd: '2026-11-15',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-15' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-16',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-16',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-16',
+#     germ: '2026-10-21',
+#     trans: '2026-10-24',
+#     harvStart: '2026-10-25',
+#     harvEnd: '2026-11-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-16',
+#     germ: '2026-10-21',
+#     trans: '2026-10-24',
+#     harvStart: '2026-10-25',
+#     harvEnd: '2026-11-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-01'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-16',
+#     germ: '2026-10-21',
+#     trans: '2026-10-24',
+#     harvStart: '2026-10-25',
+#     harvEnd: '2026-11-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-16',
+#     germ: '2026-10-21',
+#     trans: '2026-10-24',
+#     harvStart: '2026-10-25',
+#     harvEnd: '2026-11-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-01' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: automatic lead adjustment after another edit stays local and clears the pending transplant-default choice
+ok 54 - automatic lead adjustment after another edit stays local and clears the pending transplant-default choice
+  ---
+  duration_ms: 7099.2063
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-07',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-24'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-24',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-24' }
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: true,
+#   startISO_before: '2026-10-18',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Basil',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-18',
+#     germ: '2026-10-23',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-11',
+#     harvEnd: '2026-11-18',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Basil',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-18',
+#     germ: '2026-10-23',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-11',
+#     harvEnd: '2026-11-18',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-18'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Basil',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-18',
+#     germ: '2026-10-23',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-11',
+#     harvEnd: '2026-11-18',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Basil',
+#     method: 'transplant.indoor',
+#     sow: '2026-10-18',
+#     germ: '2026-10-23',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-11',
+#     harvEnd: '2026-11-18',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-18' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: crop changes clear pending defaults and delayed validation cannot revive a dismissed popover
+ok 55 - crop changes clear pending defaults and delayed validation cannot revive a dismissed popover
+  ---
+  duration_ms: 7215.4985
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.cutting',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.cutting',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.cutting',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.cutting',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-24',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'transplant.purchased',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-17',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'transplant.purchased',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-17',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'transplant.purchased',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-17',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'transplant.purchased',
+#     sow: '2026-10-17',
+#     germ: '',
+#     trans: '2026-10-17',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# Subtest: cuttings expose the lead editor while purchased transplants retain their existing marker action
+ok 56 - cuttings expose the lead editor while purchased transplants retain their existing marker action
+  ---
+  duration_ms: 5750.4264
+  type: 'test'
+  ...
+# Subtest: recovery controls retain focus through updates, coalesce clicks and keep failures beside the action
+ok 57 - recovery controls retain focus through updates, coalesce clicks and keep failures beside the action
+  ---
+  duration_ms: 1079.3272
+  type: 'test'
+  ...
+# Subtest: a quarantined generation blocks handoff, reacquisition and release-on-close
+ok 58 - a quarantined generation blocks handoff, reacquisition and release-on-close
+  ---
+  duration_ms: 237.3564
+  type: 'test'
+  ...
+# Subtest: clean editor registration does not claim; first edit claims once and retains pinned targets
+ok 59 - clean editor registration does not claim; first edit claims once and retains pinned targets
+  ---
+  duration_ms: 64.8375
+  type: 'test'
+  ...
+# Subtest: popup leaves focus in the editor, uses the actual deadline, and keeps a stable DOM node
+ok 60 - popup leaves focus in the editor, uses the actual deadline, and keeps a stable DOM node
+  ---
+  duration_ms: 68.5823
+  type: 'test'
+  ...
+# Subtest: Save & release waits for editor and diagram durability, then closes only the affected editor
+ok 61 - Save & release waits for editor and diagram durability, then closes only the affected editor
+  ---
+  duration_ms: 91.5108
+  type: 'test'
+  ...
+# Subtest: a delayed explicit handoff carries its original claim generation through the editor save
+ok 62 - a delayed explicit handoff carries its original claim generation through the editor save
+  ---
+  duration_ms: 90.9913
+  type: 'test'
+  ...
+# Subtest: failed save leaves the editor and countdown available, while reset cancels a delayed handoff
+ok 63 - failed save leaves the editor and countdown available, while reset cancels a delayed handoff
+  ---
+  duration_ms: 130.528
+  type: 'test'
+  ...
+# Subtest: editing another spacing row acquires its hold while retaining ownership of applied rows
+ok 64 - editing another spacing row acquires its hold while retaining ownership of applied rows
+  ---
+  duration_ms: 22.5663
+  type: 'test'
+  ...
+# Subtest: clean panels neither pin objects nor prompt when switching
+ok 65 - clean panels neither pin objects nor prompt when switching
+  ---
+  duration_ms: 85.7996
+  type: 'test'
+  ...
+# Subtest: Commit saves once, ends active editing and keeps an open panel usable
+ok 66 - Commit saves once, ends active editing and keeps an open panel usable
+  ---
+  duration_ms: 36.6577
+  type: 'test'
+  ...
+# Subtest: Discard restores the latest commit rather than the opening value; Stay and failed Commit preserve edits
+ok 67 - Discard restores the latest commit rather than the opening value; Stay and failed Commit preserve edits
+  ---
+  duration_ms: 21.3691
+  type: 'test'
+  ...
+# Subtest: the real transition prompt has Commit, Discard and Stay and coalesces rapid navigation
+ok 68 - the real transition prompt has Commit, Discard and Stay and coalesces rapid navigation
+  ---
+  duration_ms: 41.2542
+  type: 'test'
+  ...
+# Subtest: closing during claim acquisition releases the orphan claim without releasing another active owner
+ok 69 - closing during claim acquisition releases the orphan claim without releasing another active owner
+  ---
+  duration_ms: 49.3154
+  type: 'test'
+  ...
+# Subtest: composition cannot be committed by a tab switch and reset cancels a pending decision
+ok 70 - composition cannot be committed by a tab switch and reset cancels a pending decision
+  ---
+  duration_ms: 15.2492
+  type: 'test'
+  ...
+# Subtest: a clean panel cannot submit stale controls after another operation changes its object
+ok 71 - a clean panel cannot submit stale controls after another operation changes its object
+  ---
+  duration_ms: 39.7164
+  type: 'test'
+  ...
+# Subtest: button and navigation submissions coalesce, and an older save cannot complete newer draft fields
+ok 72 - button and navigation submissions coalesce, and an older save cannot complete newer draft fields
+  ---
+  duration_ms: 13.1431
+  type: 'test'
+  ...
+# Subtest: loss discards affected editor generations immediately and leaves other editors usable
+ok 73 - loss discards affected editor generations immediately and leaves other editors usable
+  ---
+  duration_ms: 11.7347
+  type: 'test'
+  ...
+# Subtest: requested deadline discards without preserving or reacquiring entries
+ok 74 - requested deadline discards without preserving or reacquiring entries
+  ---
+  duration_ms: 73.9975
+  type: 'test'
+  ...
+1..74
+# tests 74
+# suites 0
+# pass 74
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100704.874

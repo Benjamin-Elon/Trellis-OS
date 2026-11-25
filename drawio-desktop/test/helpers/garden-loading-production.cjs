@@ -27,7 +27,7 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // NEW
     assert.equal(fs.existsSync(recovery), true); fs.unlinkSync(recovery); // NEW: Ignore leaves the disposable recovery data intact.
     await run(`loadingObserver.disconnect();smokeUi.editor.graph.__trellisQuickstart?.close();void 0;`); // NEW
-    await run(`trellisIdentity.create({username:'Loading Fixture',password:'loading-fixture-password'}).then(()=>true)`); // NEW
+    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Loading Fixture',password:'loading-fixture-password'})).then(()=>true)`); // NEW
     await wait(`smokeUi.__trellisGardenHome.session?.username==='Loading Fixture'`, 'loading identity'); // NEW
     const project = await run(`trellisGardenLibrary.create({name:'Managed loading garden'})`); // NEW
     await run(`window.loadingCards=new Set();window.downloadSeen=false;window.downloadObserver=new MutationObserver(()=>{const card=document.querySelector('.trellis-garden-loading');if(card){loadingCards.add(card);if(card.querySelector('[data-open-stage=download][data-state=active]'))downloadSeen=true;}});downloadObserver.observe(document.body,{subtree:true,childList:true});window.loadingResult=null;TrellisGardenHome.openPath(smokeUi,null,{download:${JSON.stringify(project.entry.diagramId)}}).then(value=>loadingResult=value,error=>loadingResult=String(error));void 0;`); // NEW

@@ -37,6 +37,7 @@ function runDiagnostics(options = {}) {
         let references;
         if (referencesPath) {
             references = loadReferenceRowsFromJson(referencesPath);
+            if (fs.existsSync(dbPath)) db = openDatabase(dbPath, { readonly: true }); // CHANGE: optional read-only weather context for JSON references.
         } else {
             db = openDatabase(dbPath, { readonly: true });
             if (!tableExists(db, 'PlantingWindowReferences')) {
@@ -55,6 +56,7 @@ function runDiagnostics(options = {}) {
                 report.errors.push(...validationErrors.map(error => `${referenceLabel(reference)}: ${error}`));
                 continue;
             }
+            reference.dailyClimate = reference.dailyClimate || loadReferenceClimate(hooks, db, reference, year, options.todayISO); // CHANGE
             const row = compareReferenceToScheduler(hooks, reference, { year, toleranceDays });
             report.rows.push(row);
             report.summary[row.status] = (report.summary[row.status] || 0) + 1;
@@ -229,15 +231,20 @@ function compareReferenceToScheduler(hooks, reference, { year, toleranceDays }) 
         if (!schedulerWindow || !schedulerWindow.start || !schedulerWindow.end) {
             return { ...base, status: 'missing_scheduler_window', reason: schedulerWindow?.reason || 'no_feasible_scheduler_window' };
         }
-        const schedulerStartDoy = mmDdToDoy(mmDdFromDate(schedulerWindow.start));
-        const schedulerEndDoy = mmDdToDoy(mmDdFromDate(schedulerWindow.end));
-        const deltaStart = schedulerStartDoy - Number(reference.start_doy);
-        const deltaEnd = schedulerEndDoy - Number(reference.end_doy);
+        const candidates = schedulerWindow.seasons?.length ? schedulerWindow.seasons.slice() : [schedulerWindow]; // CHANGE
+        if (candidates.length > 1 && mmDdFromDate(candidates[0].start) === '01-01' && mmDdFromDate(candidates.at(-1).end) === '12-31' && Number(reference.start_doy) > Number(reference.end_doy)) candidates.push({ start: candidates.at(-1).start, end: candidates[0].end }); // CHANGE: compare a season continuing across January without bridging interior blocked gaps.
+        const dayDelta = (actual, expected) => ((actual - expected + 547) % 365) - 182; // CHANGE: shortest signed distance on the reference's non-leap calendar.
+        const distance = candidate => Math.abs(dayDelta(mmDdToDoy(mmDdFromDate(candidate.start)), Number(reference.start_doy))) + Math.abs(dayDelta(mmDdToDoy(mmDdFromDate(candidate.end)), Number(reference.end_doy))); // CHANGE
+        const matched = candidates.slice().sort((left, right) => distance(left) - distance(right))[0]; // CHANGE: compare an actual season, never an envelope spanning a blocked gap.
+        const schedulerStartDoy = mmDdToDoy(mmDdFromDate(matched.start)); // CHANGE
+        const schedulerEndDoy = mmDdToDoy(mmDdFromDate(matched.end)); // CHANGE
+        const deltaStart = dayDelta(schedulerStartDoy, Number(reference.start_doy)); // CHANGE
+        const deltaEnd = dayDelta(schedulerEndDoy, Number(reference.end_doy)); // CHANGE
         const withinTolerance = Math.abs(deltaStart) <= toleranceDays && Math.abs(deltaEnd) <= toleranceDays;
         return {
             ...base,
-            scheduler_start_mm_dd: mmDdFromDate(schedulerWindow.start),
-            scheduler_end_mm_dd: mmDdFromDate(schedulerWindow.end),
+            scheduler_start_mm_dd: mmDdFromDate(matched.start),
+            scheduler_end_mm_dd: mmDdFromDate(matched.end),
             scheduler_start_doy: schedulerStartDoy,
             scheduler_end_doy: schedulerEndDoy,
             delta_start_days: deltaStart,
@@ -250,51 +257,44 @@ function compareReferenceToScheduler(hooks, reference, { year, toleranceDays }) 
     }
 }
 
-function computeSchedulerWindow(hooks, reference, year) {
-    const plant = new hooks.PlantModel(reference.plant);
-    if (plant.isPerennial()) {
-        return { reason: 'perennial_auto_window_not_compared' };
-    }
-    const city = new hooks.CityClimate(reference.city);
-    const methodCategoryId = normId(reference.method_category_id);
-    const methodId = normId(reference.method_id);
-    const behavior = hooks.resolveMethodBehavior({ methodCategoryId, methodId });
-    const env = plant.cropTempEnvelope();
-    const budget = plant.firstHarvestBudget();
-    const scanStart = asUTCDate(year, 1, 1);
-    const scanEndHard = asUTCDate(year + hooks.getPlantScanYears(plant) - 1, 12, 31);
-    const daysTransplant = finiteNumberOrDefault(plant.days_transplant, 0);
-    const soilGateThresholdC = finiteNumberOrNull(plant.soil_temp_min_plant_c);
-    const result = hooks.computeAutoStartEndWindowForward({
-        methodCategoryId,
-        methodId,
-        budget,
-        HW_DAYS: hooks.sharedCore.resolveHarvestWindowDays(null, plant),
-        dailyRatesMap: city.dailyRates(env.Tbase, year),
-        monthlyAvgTemp: city.calibratedMonthlyMeans(year),
-        Tbase: env.Tbase,
-        cropTemp: env,
-        scanStart,
-        scanEndHard,
-        soilGateThresholdC,
-        soilGateConsecutiveDays: 3,
-        startCoolingThresholdC: hooks.sharedCore.asCoolingThresholdC(plant.start_cooling_threshold_c),
-        useSpringFrostGate: true,
-        lastSpringFrostDOY: hooks.sharedCore.pickFrostByRisk(city, 'p50'),
-        daysTransplant,
-        overwinterAllowed: hooks.sharedCore.isCrossYearCrop(plant),
-        bedProfile: null,
-        bedProfileSource: 'generic garden bed' // diagnostic default
-    });
-    if (!result.feasible) return { reason: 'no_feasible_scheduler_window' };
-    let start = result.earliestFeasibleSowDate;
-    let end = result.lastFeasibleSowDate;
-    if (String(reference.stage) === 'transplant' && behavior.leadDaysMode === 'days_transplant') {
-        start = addDaysUTC(start, daysTransplant);
-        end = addDaysUTC(end, daysTransplant);
-    }
-    return { start, end };
-}
+/** Resolve normal/forecast data with the same source precedence and monthly fallback as runtime. */ // CHANGE
+function loadReferenceClimate(hooks, db, reference, year, todayISO = null) { // CHANGE
+    const s = hooks.sharedCore; // CHANGE
+    const plant = new hooks.PlantModel(reference.plant), city = new hooks.CityClimate(reference.city); // CHANGE
+    if (plant.isPerennial()) return null; // CHANGE
+    const startDate = asUTCDate(year, 1, 1); // CHANGE
+    const endDate = asUTCDate(Math.max(year + 1, year + hooks.getPlantScanYears(plant) - 1), 12, 31); // CHANGE
+    let monthlyNormals = s.monthlyTemperatureNormalsFromCity(city), source = 'city monthly normals'; // CHANGE
+    let forecastRows = []; // CHANGE
+    const policy = reference.climatePolicy || {}; // CHANGE
+    const preference = policy.weatherNormalsSource || 'auto'; // CHANGE
+    if (db && Number.isFinite(Number(city.city_id))) { // CHANGE
+        const monthly = preference !== 'city_weather_daily' && preference !== 'city_monthly_columns' && tableExists(db, 'CityWeatherMonthly') // CHANGE
+            ? db.prepare('SELECT CAST(substr(weather_month,6,2) AS INTEGER) AS month, AVG(temp_min_c) AS min, AVG(temp_max_c) AS max, AVG(temp_mean_c) AS mean FROM CityWeatherMonthly WHERE city_id=? GROUP BY month').all(city.city_id) : []; // CHANGE
+        const daily = !monthly.length && preference !== 'city_weather_monthly' && preference !== 'city_monthly_columns' && tableExists(db, 'CityWeatherDaily') // CHANGE
+            ? db.prepare('SELECT CAST(substr(weather_date,6,2) AS INTEGER) AS month, AVG(temp_min_c) AS min, AVG(temp_max_c) AS max, AVG(temp_mean_c) AS mean FROM CityWeatherDaily WHERE city_id=? GROUP BY month').all(city.city_id) : []; // CHANGE
+        const rows = monthly.length ? monthly : daily; // CHANGE
+        if (rows.length) { monthlyNormals = { ...monthlyNormals, ...s.normalizeMonthlyTemperatureNormals(Object.fromEntries(rows.map(row => [row.month, { ...row }]))) }; source = monthly.length ? 'CityWeatherMonthly normals' : 'CityWeatherDaily monthly normals'; } // CHANGE
+        if (tableExists(db, 'CityWeatherForecastDaily')) forecastRows = db.prepare('SELECT forecast_date,temp_min_c,temp_max_c,temp_mean_c,run_timestamp FROM CityWeatherForecastDaily WHERE city_id=? AND forecast_date BETWEEN ? AND ? ORDER BY forecast_date,run_timestamp').all(city.city_id, startDate.toISOString().slice(0,10), endDate.toISOString().slice(0,10)).map(row => ({ ...row })); // CHANGE
+    } // CHANGE
+    return s.buildDailyTemperatureSeries({ startDate, endDate, monthlyNormals, forecastRows, todayISO, forecastBlendWeights: policy, source }); // CHANGE
+} // CHANGE
+
+function computeSchedulerWindow(hooks, reference, year) { // CHANGE
+    const plant = new hooks.PlantModel(reference.plant); // CHANGE
+    if (plant.isPerennial()) return { reason: 'perennial_auto_window_not_compared' }; // CHANGE
+    const city = new hooks.CityClimate(reference.city); // CHANGE
+    const behavior = hooks.resolveMethodBehavior({ methodCategoryId: normId(reference.method_category_id), methodId: normId(reference.method_id) }); // CHANGE
+    const policy = hooks.sharedCore.PolicyFlags.fromResolvedBehavior(plant, behavior, reference.climatePolicy); // CHANGE
+    const inputs = new hooks.sharedCore.ScheduleInputs({ plant, city, ...behavior, policy, startISO: `${year}-01-01`, seasonEndISO: `${year + 1}-12-31`, // CHANGE
+        seasonStartYear: year, harvestWindowDays: hooks.sharedCore.resolveHarvestWindowDays(null, plant), minYieldMultiplier: reference.minYieldMultiplier ?? 0, // CHANGE
+        dailyClimate: reference.dailyClimate || null, bedProfile: reference.bedProfile || null, bedProfileSource: 'generic garden bed' }); // CHANGE
+    const result = hooks.annualCore.computeAnnualSowingSeasons({ inputs }); // CHANGE
+    if (!result.feasible) return { reason: 'no_feasible_scheduler_window', seasons: [] }; // CHANGE
+    const shift = reference.stage === 'transplant' && behavior.leadDaysMode === 'days_transplant' ? Number(plant.days_transplant) : 0; // CHANGE
+    const seasons = result.seasons.map(window => ({ start: addDaysUTC(window.startDate, shift), end: addDaysUTC(window.endDate, shift) })); // CHANGE
+    return { start: seasons[0].start, end: seasons[seasons.length - 1].end, seasons }; // CHANGE
+} // CHANGE
 
 function printReportSummary(report) {
     console.log(`Sowing-season diagnostics: ${report.ok ? 'ok' : 'failed'}`);

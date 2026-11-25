@@ -1,0 +1,63 @@
+TAP version 13
+# Subtest: scheduler summary and nested bed flow render without overflow in Electron
+not ok 1 - scheduler summary and nested bed flow render without overflow in Electron
+  ---
+  duration_ms: 23793.6977
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-summary-electron.test.cjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    AssertionError [ERR_ASSERTION]: ReferenceError: positionTimingPopover is not defined
+        at measure (<anonymous>:64:16)
+        at <anonymous>:74:3
+        at <anonymous>:74:58
+    + actual - expected
+    
+    + 'ReferenceError: positionTimingPopover is not defined\n' +
+    +   '    at measure (<anonymous>:64:16)\n' +
+    +   '    at <anonymous>:74:3\n' +
+    +   '    at <anonymous>:74:58'
+    - undefined
+    
+        at render (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\scheduler-summary-electron.cjs:58:20)
+        at async C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\scheduler-summary-electron.cjs:69:71 {
+      generatedMessage: false,
+      code: 'ERR_ASSERTION',
+      actual: 'ReferenceError: positionTimingPopover is not defined\n' +
+        '    at measure (<anonymous>:64:16)\n' +
+        '    at <anonymous>:74:3\n' +
+        '    at <anonymous>:74:58',
+      expected: undefined,
+      operator: 'strictEqual',
+      diff: 'simple'
+    }
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    measure (<anonymous>:64:16)
+    <anonymous>:74:3
+    <anonymous>:74:58
+    render (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\scheduler-summary-electron.cjs:58:20)
+    async C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\scheduler-summary-electron.cjs:69:71 {
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-summary-electron.test.cjs:9:83)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 24408.4756

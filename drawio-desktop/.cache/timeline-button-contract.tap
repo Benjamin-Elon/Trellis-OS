@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: every explicit Trellis button construction is styled or declares a documented special control
+ok 1 - every explicit Trellis button construction is styled or declares a documented special control
+  ---
+  duration_ms: 17647.6891
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19537.1956

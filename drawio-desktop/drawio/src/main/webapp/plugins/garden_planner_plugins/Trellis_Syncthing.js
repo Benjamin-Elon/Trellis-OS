@@ -46,6 +46,7 @@ Draw.loadPlugin(function (ui) {
             const callback = ui.editor.statusFunction || (current && syncMessage && message.includes(syncMessage) ? () => ui.synchronizeCurrentFile?.(false) : null); // NEW
             if (typeof callback === 'function' && message) { // NEW
                 const container = document.createElement('div'), control = document.createElement('button'); container.className = 'geStatusAlert'; container.dataset.action = 'statusFunction'; control.type = 'button'; control.textContent = message; // NEW
+                window.Trellis?.ui?.applyButtonStyle?.(control, 'neutral', { compact: true }); // CHANGE: trusted status actions use shared utility styling.
                 control.addEventListener('click', event => { event.stopPropagation(); if (file() === current && generation === contextGeneration && context().userId === actor) callback(); }); // CHANGE
                 control.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); control.click(); } }); // NEW
                 container.appendChild(control); ui.statusContainer.replaceChildren(container); // NEW: no document markup or sanitizer exemption is introduced.
@@ -967,7 +968,7 @@ Draw.loadPlugin(function (ui) {
         for (const hash of Object.keys(result.collaboration?.references?.snapshots || {})) stagedReferenceDigests.add(hash); if (result.ok && references) for (const hash of Object.keys(references)) stagedReferenceDigests.add(hash); graph.__trellisReferenceUnavailable = result.collaboration?.references?.unavailable || {}; // CHANGE: install definitions before policy or decoded objects can be queried.
         adoptActivity(result.collaboration, ['release', 'discard-holds'].includes(input.kind) || input.kind === 'save' && result.code === 'HOLD_LOST'); // CHANGE: activity adoption alone determines loss; durable claims are separate.
         adoptPolicy(result.collaboration); // CHANGE: a newer heartbeat must not discard the accepted save's permission policy.
-        if (explicitMode && result.ok === false && input.kind === 'claim') await discardLostHolds(input.targets || formTargets, result.reason); // CHANGE
+        if (explicitMode && result.ok === false && input.kind === 'claim' && !input.historyPreflight) await discardLostHolds(input.targets || formTargets, result.reason); // CHANGE: history probing cannot roll back the live graph.
         announce(); return result; // CHANGE
     } // NEW
     /** Stage only immutable definitions referenced by this document; the native owner verifies every digest. */ // NEW
@@ -1573,7 +1574,7 @@ Draw.loadPlugin(function (ui) {
         holdEditors?.setBlockedActions(['*'], [{ id: 'saved-version', label: 'Open latest saved version', run: openLatestSavedVersion }], 'Discards all unsaved work in this window.'); // CHANGE
         status(reason, () => showSavingRecovery(reason)); // CHANGE
     } // CHANGE
-    window.Trellis.sharing = { prepareAuthorChange, commitOpenEditors: () => holdEditors?.commitOpenEditors(), hasUncommittedEditors: () => holdEditors?.hasUncommittedEditors(), editorRevision: () => holdEditors?.editorRevision(), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, refresh, whenDocumentReady, whenOpenReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: operation => holdEditors ? holdEditors.transition(operation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, getPendingChanges: () => incoming?.getGroups() || [] }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
+    window.Trellis.sharing = { prepareAuthorChange, commitOpenEditors: () => holdEditors?.commitOpenEditors(), hasUncommittedEditors: () => holdEditors?.hasUncommittedEditors(), editorRevision: () => holdEditors?.editorRevision(), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, refresh, whenDocumentReady, whenOpenReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: (operation, navigation) => holdEditors ? holdEditors.transition(operation, navigation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, getPendingChanges: () => incoming?.getGroups() || [] }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
     /** Blocked operations retain their fields and expose existing activity/access commands in place. */ // CHANGE
     function showBlockedEdit(error, element) { // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
@@ -1745,6 +1746,31 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     Object.assign(window.Trellis.sharing, { commentSaveContext, savedDiscussion }); // NEW: renderer-only comment acknowledgement uses the existing saved view.
     graph.__trellisSharing = window.Trellis.sharing;
+    window.Trellis.sharing.preflightHistory = async function (proposal) { // NEW: holds protect a checked reversal until ordinary saving revalidates it.
+        const current = file(), generation = contextGeneration, actor = context().userId; // NEW
+        const currentContext = () => current === file() && generation === contextGeneration && actor === context().userId; // NEW
+        if (!coordinationAvailable() || !localSessionId) return { ok: false, unavailable: true, reason: 'Undo/Redo awaits confirmed coordinator contact.' }; // NEW
+        let fence; do { fence = saveFence; await fence; await acquisitionPromise; await discardQueue; } while (fence !== saveFence); // NEW: an in-flight save must publish this window's new baseline before checking its inverse.
+        if (!currentContext() || proposal.currentXml !== ui.getFileData()) return { ok: false, unavailable: true, reason: 'The editing context changed. Try Undo/Redo again.' }; // NEW
+        const baseXml = collaborationBaseline || current.data, baseline = window.TrellisSessionHistory.capture(baseXml); // NEW
+        const input = { kind: 'history-preflight', ...proposal, baseXml, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.fingerprint(baseline.objects.get(key))])) }; // NEW
+        const changedBase = () => baseXml !== (collaborationBaseline || current.data); // NEW
+        const first = await coordinate(input); // NEW
+        if (changedBase()) return { ok: false, unavailable: true, reason: 'A save updated the baseline. Try Undo/Redo again.' }; // NEW
+        if (!first?.ok || !currentContext()) return first || { ok: false, unavailable: true }; // NEW
+        const existingClaims = new Set((collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId).map(hold => hold.claimId)); // NEW
+        const claim = await coordinate({ kind: 'claim', targets: first.targets, historyPreflight: true }); // NEW
+        if (!claim?.ok || !currentContext()) return claim || { ok: false, unavailable: true }; // NEW
+        const acquired = (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && first.targets.includes(hold.key) && !existingClaims.has(hold.claimId)); // NEW
+        const cancel = async () => { if (currentContext() && acquired.length) await coordinate({ kind: 'release', targets: acquired.map(hold => hold.key), claimIds: acquired.map(hold => hold.claimId) }); }; // NEW: a canceled preview must not leave unused new holds pinned.
+        let result; try { result = await coordinate(input); } catch (error) { await cancel(); throw error; } // NEW: acquisition can await newer accepted changes, so recheck after it completes.
+        if (changedBase()) { await cancel(); return { ok: false, unavailable: true, reason: 'A save updated the baseline. Try Undo/Redo again.' }; } // NEW
+        if (!result?.ok || !currentContext()) { await cancel(); return result || { ok: false, unavailable: true }; } // NEW
+        const claimIds = new Map(result.targets.map(key => [key, collaboration?.holds.find(hold => hold.key === key && hold.sessionId === localSessionId)?.claimId])); // NEW
+        const isCurrent = () => currentContext() && coordinationAvailable() && [...claimIds].every(([key, id]) => id && collaboration?.holds.some(hold => hold.key === key && hold.claimId === id && hold.sessionId === localSessionId && (hold.expiresAt == null || hold.expiresAt > Date.now()))); // NEW
+        if (!isCurrent()) { await cancel(); return { ok: false, unavailable: true, reason: 'Editing access could not be confirmed. Try Undo/Redo again.' }; } // NEW
+        return { ...result, isCurrent, cancel }; // NEW
+    }; // NEW
     ui.actions.addAction('trellisJoinSharedCanvas', showJoinDialog).label = 'Join a garden project'; // CHANGE: project terminology.
     ui.actions.addAction('trellisCanvasSync', () => showSharingDialog().catch(err => status(err.message))).label = 'Garden project sync'; // CHANGE: project terminology.
     ui.actions.addAction('trellisIncomingChanges', () => incoming?.reviewAll().catch(err => status(err.message))).label = 'Review Incoming Changes'; // NEW

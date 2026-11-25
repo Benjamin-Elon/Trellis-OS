@@ -13,7 +13,7 @@ app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); 
 
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1440, height: 1000, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
-    const run = code => win.webContents.executeJavaScript(code); // NEW
+    const run = code => win.webContents.executeJavaScript(code).catch(error => { throw new Error(error.message + '\nRenderer script:\n' + code, { cause: error }); }); // CHANGE: identify the production control or palette check that failed.
     async function capture(name) { // NEW
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
         await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW
@@ -97,6 +97,8 @@ app.whenReady().then(async () => { // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
         await run('window.Draw={loadPlugin(){}};' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await run(`window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;const actions=new Map();window.ui=Object.assign(new mxEventSource(),{editor:Object.assign(new mxEventSource(),{graph}),actions:{addAction(id,fn){const action={funct:fn};actions.set(id,action);return action;},get:id=>actions.get(id)},menus:{get(){return null;}},getCurrentFile:()=>({getTitle:()=> 'Layered surfaces'}),handleError(error){throw error;}});window.Draw={loadPlugin:fn=>fn(ui)};window.Editor={moveImage:''};window.TrellisContextMenu={install(){},register(){}};const value=mxUtils.createXmlDocument().createElement('object');for(const [key,val]of Object.entries({garden_module:'1',label:'Market garden',garden_name:'Market garden',city_id:'1',unit_system:'metric',default_bed_width_cm:'80',default_bed_length_cm:'300'}))value.setAttribute(key,val);window.garden=graph.insertVertex(graph.getDefaultParent(),'garden',value,300,100,600,550);graph.setSelectionCell(garden);void 0;`); // NEW
+        await run(fs.readFileSync(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8')); // CHANGE: the production catalog builders require native garden definitions.
+        await run(`window.referenceId=0;window.referenceStore=TrellisReferenceCore.capture({schema:{},tables:{}},null,{},()=> 'surface-reference-'+ ++referenceId);garden.value.setAttribute(TrellisReferenceCore.ATTR,JSON.stringify(referenceStore));graph.__trellisReferences={isDraftReady:()=>true,read:()=>referenceStore,catalog:(_scope,key)=>TrellisReferenceCore.catalog(referenceStore,key),scopeForConsumer:()=>garden,gardenFor:()=>garden,activeGarden:()=>garden};void 0;`); // CHANGE: isolated read-only catalogs exercise the real UI without a defaults database or secure-context UUID dependency.
         await run('window.TrellisNarrationAssetBase=' + JSON.stringify(pathToFileURL(path.join(webapp, 'audio/narration/')).href) + ';void 0;'); // CHANGE
         for (const name of ['trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, 'js', name), 'utf8')); // CHANGE
         await run(fs.readFileSync(path.join(plugins, 'Garden_Quickstart.js'), 'utf8')); // NEW

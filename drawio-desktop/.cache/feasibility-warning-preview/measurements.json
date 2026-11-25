@@ -1,0 +1,162 @@
+[
+  {
+    "width": 1200,
+    "theme": "parchment",
+    "base": {
+      "count": 2,
+      "overflow": false,
+      "border": "0px",
+      "background": "rgba(0, 0, 0, 0)",
+      "decoration": "none",
+      "rects": [
+        {
+          "x": 444.203125,
+          "y": 94,
+          "width": 359.875,
+          "height": 30
+        },
+        {
+          "x": 444.203125,
+          "y": 126,
+          "width": 359.875,
+          "height": 30
+        }
+      ]
+    },
+    "hover": {
+      "text": "There is not enough growing-degree accumulation to reach maturity; using 1.06x scaled GDD through the fall frost for schedule anchors.\n\nGrowing degree days (GDD) measure accumulated warmth. The schedule uses adjusted warmth estimates to place its dates; this does not mean enough warmth is available for maturity.\nPlanning deadline: 2027-10-27.",
+      "left": 444.203125,
+      "right": 784.203125,
+      "top": 132,
+      "bottom": 309.171875,
+      "color": "rgb(61, 53, 44)",
+      "background": "rgb(242, 236, 226)"
+    },
+    "focus": {
+      "active": true,
+      "visible": true,
+      "outline": "2px",
+      "details": true
+    }
+  },
+  {
+    "width": 1200,
+    "theme": "midnight",
+    "base": {
+      "count": 2,
+      "overflow": false,
+      "border": "0px",
+      "background": "rgba(0, 0, 0, 0)",
+      "decoration": "none",
+      "rects": [
+        {
+          "x": 444.203125,
+          "y": 94,
+          "width": 359.875,
+          "height": 30
+        },
+        {
+          "x": 444.203125,
+          "y": 126,
+          "width": 359.875,
+          "height": 30
+        }
+      ]
+    },
+    "hover": {
+      "text": "There is not enough growing-degree accumulation to reach maturity; using 1.06x scaled GDD through the fall frost for schedule anchors.\n\nGrowing degree days (GDD) measure accumulated warmth. The schedule uses adjusted warmth estimates to place its dates; this does not mean enough warmth is available for maturity.\nPlanning deadline: 2027-10-27.",
+      "left": 444.203125,
+      "right": 784.203125,
+      "top": 132,
+      "bottom": 309.171875,
+      "color": "rgb(237, 243, 241)",
+      "background": "rgb(37, 48, 51)"
+    },
+    "focus": {
+      "active": true,
+      "visible": true,
+      "outline": "2px",
+      "details": true
+    }
+  },
+  {
+    "width": 600,
+    "theme": "parchment",
+    "base": {
+      "count": 2,
+      "overflow": false,
+      "border": "0px",
+      "background": "rgba(0, 0, 0, 0)",
+      "decoration": "none",
+      "rects": [
+        {
+          "x": 73,
+          "y": 143,
+          "width": 432.6875,
+          "height": 15
+        },
+        {
+          "x": 73,
+          "y": 160,
+          "width": 364.09375,
+          "height": 15
+        }
+      ]
+    },
+    "hover": {
+      "text": "There is not enough growing-degree accumulation to reach maturity; using 1.06x scaled GDD through the fall frost for schedule anchors.\n\nGrowing degree days (GDD) measure accumulated warmth. The schedule uses adjusted warmth estimates to place its dates; this does not mean enough warmth is available for maturity.\nPlanning deadline: 2027-10-27.",
+      "left": 73,
+      "right": 413,
+      "top": 166,
+      "bottom": 343.171875,
+      "color": "rgb(61, 53, 44)",
+      "background": "rgb(242, 236, 226)"
+    },
+    "focus": {
+      "active": true,
+      "visible": true,
+      "outline": "2px",
+      "details": true
+    }
+  },
+  {
+    "width": 600,
+    "theme": "midnight",
+    "base": {
+      "count": 2,
+      "overflow": false,
+      "border": "0px",
+      "background": "rgba(0, 0, 0, 0)",
+      "decoration": "none",
+      "rects": [
+        {
+          "x": 73,
+          "y": 143,
+          "width": 432.6875,
+          "height": 15
+        },
+        {
+          "x": 73,
+          "y": 160,
+          "width": 364.09375,
+          "height": 15
+        }
+      ]
+    },
+    "hover": {
+      "text": "There is not enough growing-degree accumulation to reach maturity; using 1.06x scaled GDD through the fall frost for schedule anchors.\n\nGrowing degree days (GDD) measure accumulated warmth. The schedule uses adjusted warmth estimates to place its dates; this does not mean enough warmth is available for maturity.\nPlanning deadline: 2027-10-27.",
+      "left": 73,
+      "right": 413,
+      "top": 166,
+      "bottom": 343.171875,
+      "color": "rgb(237, 243, 241)",
+      "background": "rgb(37, 48, 51)"
+    },
+    "focus": {
+      "active": true,
+      "visible": true,
+      "outline": "2px",
+      "details": true
+    }
+  }
+]

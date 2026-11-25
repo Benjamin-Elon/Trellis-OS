@@ -32,8 +32,10 @@ function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
     const api = loadSchedulerHooks({ graph: h.graph, dbBridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry } }); // CHANGE
     const C = api.__testWindow.TrellisReferenceCore, scope = api.__referenceScope; // CHANGE
     h.moduleCell.setAttribute(C.ATTR, JSON.stringify(scope.store)); scope.garden = h.moduleCell; // CHANGE
-    h.graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => scope.store, catalog: (_cell, kind) => C.catalog(scope.store, kind), scopeForConsumer: () => h.moduleCell }; // CHANGE: dialog fixtures expose explicit accepted native catalogs.
-    plants = [[1, 'Radish'], [2, 'Basil'], [3, 'Lettuce'], [4, 'Fennel'], [5, 'Carrot']].map(([plant_id, plant_name]) => makePlant(api, { plant_id, plant_name, spacing_cm: 30, days_maturity: 24, default_planting_method: methods[0].method_id, default_planting_method_category: methods[0].method_category_id })); // CHANGE
+    h.graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => scope.store, catalog: (_cell, kind) => C.catalog(scope.store, kind), scopeForConsumer: () => h.moduleCell, // CHANGE: dialog fixtures expose explicit accepted native catalogs.
+        pin(cell, manifestId) { const value = cell.value.cloneNode(true); value.setAttribute(C.PIN, manifestId || scope.store.current); h.graph.getModel().setValue(cell, value); } // CHANGE: mirror the required native reference pin in the fixture's graph transaction.
+    }; // CHANGE
+    plants = [[1, 'Radish'], [2, 'Basil'], [3, 'Lettuce'], [4, 'Fennel'], [5, 'Carrot']].map(([plant_id, plant_name]) => makePlant(api, { plant_id, plant_name, spacing_cm: 30, days_maturity: 24, gdd_to_maturity: 383.75, default_planting_method: methods[0].method_id, default_planting_method_category: methods[0].method_category_id })); // CHANGE: 25 inclusive days of 15.35 GDD preserve the fixture's intended occupancy dates.
     city = Object.assign(makeCity(api), { city_id: 1, city_name: 'Test City' }); // CHANGE
     h.moduleCell.setAttribute('city_id', '1'); h.moduleCell.setAttribute('city_name', city.city_name); // CHANGE
     const bed = h.bed(300, 300); // CHANGE

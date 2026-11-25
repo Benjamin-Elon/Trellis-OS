@@ -7,14 +7,14 @@ module.exports = async function quickstartProduction({ window, until, output }) 
     const run = expression => window.webContents.executeJavaScript(expression);
     const wait = (expression, label) => until(() => run(expression), label, 20000);
     const frames = () => run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
-    await run("trellisIdentity.create({username:'Quickstart Smoke',password:'isolated-quickstart-smoke-password',keepLoggedIn:true})");
+    await run("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Quickstart Smoke',password:'isolated-quickstart-smoke-password',keepLoggedIn:true}))"); // CHANGE: identities require a catalog home city.
     await run("TrellisGardenHome.showProjects(smokeUi,{focus:'create'})");
     await wait("!![...document.querySelectorAll('.trellis-projects-root button')].find(node=>node.textContent==='Create New Private Garden Project'&&!node.disabled)", 'quickstart project creation control');
     await run("(()=>{[...document.querySelectorAll('.trellis-projects-root button')].find(node=>node.textContent==='Create New Private Garden Project').click();const form=smokeUi.__trellisGardenHome.creationForm;form.querySelector('input').value='Quickstart garden';form.requestSubmit();})()");
     await wait("!smokeUi.__trellisGardenHome.creating && !!smokeUi.editor.graph.__trellisQuickstart && Object.values(smokeUi.editor.graph.model.cells).some(cell=>cell.value?.getAttribute?.('garden_module')==='1')", 'production quickstart plugin and starter garden');
     await run("(()=>{window.quickstartGarden=Object.values(smokeUi.editor.graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1');smokeUi.hideDialog();smokeUi.editor.graph.clearSelection();smokeUi.actions.get('trellisQuickstart').funct();})()");
     await wait("!!document.querySelector('[data-quickstart-focus=layout]')", 'quickstart checklist');
-    await run("document.querySelector('[data-quickstart-focus=layout]').click()");
+    await run("document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;document.querySelector('[data-quickstart-focus=layout]').click()"); // CHANGE
     await wait("document.querySelector('.trellis-quickstart-card')?.textContent.includes('to show its layout controls')", 'explicit garden selection prompt');
     assert.equal(await run('smokeUi.editor.graph.getSelectionCount()'), 0);
     await run('smokeUi.editor.graph.setSelectionCell(quickstartGarden)');
@@ -44,7 +44,7 @@ module.exports = async function quickstartProduction({ window, until, output }) 
     await wait('innerWidth>=1000', 'restored quickstart viewport'); await frames(); // NEW
 
     window.setSize(1920, 1080); await wait('innerWidth>=1800', 'wide companion viewport'); // CHANGE
-    await run("document.querySelector('[data-quickstart-focus=settings]').click();document.querySelector('[data-trellis-quickstart=settings]').click()"); // CHANGE
+    await run("document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;document.querySelector('[data-quickstart-focus=settings]').click();document.querySelector('[data-trellis-quickstart=settings]').click()"); // CHANGE
     await wait("!!smokeUi.dialog && !!smokeUi.editor.graph.__trellisQuickstart.getCompanion(smokeUi.dialog.container)", 'settings companion ownership'); // CHANGE
     const settingsCompanion = await run("(()=>{const card=document.querySelector('.trellis-quickstart-card'),box=card.getBoundingClientRect(),dialog=smokeUi.dialog.container.getBoundingClientRect(),handle=card.querySelector('[data-trellis-quickstart-drag-handle]');return {width:box.width,beside:box.left>=dialog.right+11||box.right<=dialog.left-11,visible:!handle.hidden,body:card.parentNode===document.body};})()"); // CHANGE
     assert.deepEqual(settingsCompanion, { width: 310, beside: true, visible: true, body: true }); // CHANGE
@@ -63,7 +63,7 @@ module.exports = async function quickstartProduction({ window, until, output }) 
     await wait("!document.querySelector('[data-quickstart-surface=irrigation]')", 'irrigation native exit'); // NEW
     await run("[...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Skip for now').click()"); // NEW
     await wait("smokeUi.editor.graph.__trellisQuickstart.getState().progress.stage==='plan'", 'skipping irrigation automatically advances to planning'); // NEW // CHANGE
-    await run("document.querySelector('[data-quickstart-focus=plan]').click();window.dispatchEvent(new CustomEvent('usl:planYearRequested',{detail:{moduleCellId:quickstartGarden.id,year:smokeUi.editor.graph.__trellisQuickstart.capture().year}}))"); // CHANGE
+    await run("document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;document.querySelector('[data-quickstart-focus=plan]').click();window.dispatchEvent(new CustomEvent('usl:planYearRequested',{detail:{moduleCellId:quickstartGarden.id,year:smokeUi.editor.graph.__trellisQuickstart.capture().year}}))"); // CHANGE
     await wait("!!document.querySelector('[data-quickstart-surface=plan]') && !!smokeUi.editor.graph.__trellisQuickstart.getCompanion(document.querySelector('[data-quickstart-surface=plan]'))", 'year planner companion').catch(async error => { console.error('PLANNER_COMPANION_STATE:', JSON.stringify(await run("({gardenExists:!!smokeUi.editor.graph.model.getCell(quickstartGarden.id),handler:!!window.__uslYearPlannerGlobal?.planYearRequestedHandler,surfaces:[...document.querySelectorAll('[data-quickstart-surface]')].map(node=>node.dataset.quickstartSurface),dialog:smokeUi.dialog?.container?.textContent.slice(0,600)})"))); throw error; }); // CHANGE
     await wait("document.querySelector('.trellis-quickstart-card')?.textContent.includes('Step 1 of 8')", 'grouped planner guide'); // NEW
     const plannerPosition = await run("(()=>{const box=document.querySelector('.trellis-quickstart-card').getBoundingClientRect();return {x:box.left,bottom:innerHeight-box.bottom};})()"); assert.ok(Math.abs(plannerPosition.x-16)<=1&&Math.abs(plannerPosition.bottom-16)<=1, JSON.stringify(plannerPosition)); // NEW
@@ -81,13 +81,13 @@ module.exports = async function quickstartProduction({ window, until, output }) 
     await wait("document.querySelector('.trellis-quickstart-card')?.textContent.includes('Step 1 of 8')", 'cancel restores grouped planner guidance'); // NEW
     await run("[...document.querySelector('[data-quickstart-surface=plan]').querySelectorAll('button')].find(node=>node.textContent==='Close').click()"); // CHANGE
     await wait("!document.querySelector('[data-quickstart-surface=plan]')", 'year planner closed'); // CHANGE
-    await run("(()=>{const journey=document.querySelector('[data-quickstart-focus=\"select:Journey\"]');journey.value='invitee';journey.dispatchEvent(new Event('change'));smokeUi.editor.graph.clearSelection()})()"); // NEW
+    await run("(()=>{document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;const journey=document.querySelector('[data-quickstart-focus=\"select:Journey\"]');journey.value='invitee';journey.dispatchEvent(new Event('change'));smokeUi.editor.graph.clearSelection()})()"); // CHANGE
     await wait("smokeUi.editor.graph.__trellisQuickstart.getState().progress.stage==='orientation'", 'invitee starts at garden orientation'); // NEW
     await run('smokeUi.editor.graph.setSelectionCell(quickstartGarden)'); // NEW
     await wait("smokeUi.editor.graph.__trellisQuickstart.getState().progress.stage==='view-plan'", 'selecting the garden advances the invitee'); // NEW
     await run("[...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Continue without a year plan').click()"); // NEW
     await wait("smokeUi.editor.graph.__trellisQuickstart.getState().progress.stage==='view-plantings'", 'invitee can acknowledge the missing plan'); // NEW
-    await run("(()=>{const journey=document.querySelector('[data-quickstart-focus=\"select:Journey\"]');journey.value='creator';journey.dispatchEvent(new Event('change'))})()"); // NEW
+    await run("(()=>{document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;const journey=document.querySelector('[data-quickstart-focus=\"select:Journey\"]');journey.value='creator';journey.dispatchEvent(new Event('change'))})()"); // CHANGE
     await wait("!!document.querySelector('[data-quickstart-focus=community]')", 'creator checklist returns'); // NEW
     await run("document.querySelector('[data-quickstart-focus=community]').click()"); // NEW
     window.setSize(1100, 850); await wait('innerWidth<1200', 'Projects viewport'); // CHANGE

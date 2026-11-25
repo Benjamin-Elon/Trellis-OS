@@ -238,7 +238,8 @@
             }
             return true;
         }
-        const SETTINGS = ['city_id', 'city_name', 'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'plant_circle_max_per_planting', 'plant_circle_max_total', 'path_width_presets_json'];
+        const SETTINGS = [ // CHANGE: templates cannot own or replace the project's city.
+             'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'plant_circle_max_per_planting', 'plant_circle_max_total', 'path_width_presets_json'];
         function settings(cell) {
             const result = {}; for (const item of Array.from(cell.value?.attributes || [])) if (SETTINGS.includes(item.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(item.name)) result[item.name] = item.value; // CHANGE
             const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(model.getStyle?.(cell) || cell.style || ''); if (margin) result.module_external_margin = margin[1]; // NEW
@@ -362,7 +363,7 @@
             if (!proposal || !items.length || items.some(entity => decided.has(entity) || !proposal.changes.some(item => item.entityId === entity))) throw new Error('Refresh the selected proposal items.');
             log.decisions.push({ id: C.uuid(), proposalId, actor: actor(), items, status: 'declined', note, at: new Date().toISOString() }); transact(() => set(cell, C.PROPOSALS, log));
         }
-        function button(label, fn, parent) { const control = document.createElement('button'); control.textContent = label; control.type = 'button'; control.addEventListener('click', () => Promise.resolve().then(fn).catch(error => ui.handleError ? ui.handleError(error) : mxUtils.alert(error.message))); parent.appendChild(control); root.Trellis?.ui?.applyButtonStyle?.(control, 'neutral'); return control; }
+        function button(label, fn, parent, variant = 'neutral') { const control = document.createElement('button'); control.textContent = label; control.type = 'button'; control.addEventListener('click', () => Promise.resolve().then(fn).catch(error => ui.handleError ? ui.handleError(error) : mxUtils.alert(error.message))); parent.appendChild(control); root.Trellis?.ui?.applyButtonStyle?.(control, variant); return control; } // CHANGE: semantic roles belong to action owners.
         function text(parent, value) { const node = document.createElement('div'); node.textContent = value; parent.appendChild(node); return node; }
         function show(cell = activeGarden()) {
             if (!cell) throw new Error('Select a garden first.');
@@ -379,7 +380,7 @@
                 if (drafts.has(draftKey(cell))) throw new Error('Send or discard your existing draft before importing another snapshot.'); // NEW
                 const candidate = C.validate(JSON.parse(input.value)), accepted = read(cell); if (!C.equal(candidate.schema, accepted.schema)) throw new Error('The imported snapshot uses a different reference schema.'); await request('validate', { store: candidate }); // NEW
                 const known = Object.keys(candidate.manifests[candidate.current].heads).some(entity => accepted.manifests[accepted.current].heads[entity]); await putDraft(cell, known ? accepted : C.newStore(candidate.schema), candidate); ui.hideDialog(); show(cell); // NEW
-            }, panel); // NEW
+            }, panel, "add"); // NEW // CHANGE: shared button contract.
             const draft = drafts.get(draftKey(cell));
             if (draft) {
                 text(panel, 'Your unsent draft');
@@ -388,10 +389,10 @@
                 pageGardens().filter(({ cell }) => editor(cell) && attr(cell, C.ATTR)).forEach(({ cell: garden, page }) => targetOption({ local: true, diagramId: diagramId(), pageId: pageId(page), gardenId: garden.id, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(garden, 'garden_name') || attr(garden, 'label') || garden.id) })); panel.appendChild(target); // CHANGE
                 if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { if (!panel.isConnected) return; result.templates.filter(item => item.canPropose && item.source.diagramId !== diagramId()).forEach(item => targetOption({ ...item.source, name: item.name })); }).catch(error => text(panel, 'Library recipients unavailable: ' + error.message)); // NEW
                 const note = document.createElement('textarea'); note.placeholder = 'Reason and sources'; panel.appendChild(note);
-                button('View draft JSON', () => { input.value = JSON.stringify(draft.candidate, null, 2); }, panel);
-                button('Send proposal to selected gardens', async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await sendDraft(cell, draft, selected, note.value); ui.hideDialog(); show(cell); }, panel); // CHANGE
+                button('View draft JSON', () => { input.value = JSON.stringify(draft.candidate, null, 2); }, panel, "open"); // CHANGE: shared button contract.
+                button('Send proposal to selected gardens', async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await sendDraft(cell, draft, selected, note.value); ui.hideDialog(); show(cell); }, panel, "add"); // CHANGE // CHANGE: shared button contract.
                 root.TrellisQuickstartCatalog?.bindControls({ 'references-save': [target, note, panel.lastElementChild] }); // NEW: semantic guide targets retain native behavior.
-                button('Discard draft', async () => { drafts.delete(draftKey(cell)); await persistDraft(cell, true); ui.hideDialog(); show(cell); }, panel); // CHANGE
+                button('Discard draft', async () => { drafts.delete(draftKey(cell)); await persistDraft(cell, true); ui.hideDialog(); show(cell); }, panel, "danger"); // CHANGE // CHANGE: shared button contract.
             }
             renderMessages(panel, { scopeCell: cell }); // CHANGE
             if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { if (!panel.isConnected) return; result.messages.filter(item => item.diagramId !== diagramId() && item.source?.diagramId === diagramId()).forEach(item => text(panel, 'Proposal to ' + item.gardenName + ': ' + item.pending + ' item(s) awaiting a decision; ' + item.decisions.map(decision => decision.status + ' ' + decision.items.length).join(', '))); }).catch(() => {}); // NEW
@@ -399,9 +400,18 @@
             records.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
             const picker = document.createElement('select'); Object.entries(store.manifests[store.current].heads).forEach(([entity, rid]) => { const rev = store.revisions[rid]; if (C.CATALOGS.includes(rev.kind) && !rev.data.item) return; const option = document.createElement('option'); option.value = entity; option.textContent = rev.kind + ': ' + (rev.data.item?.name || rev.data.item?.id || rev.data.plant_name || rev.data.city_name || rev.data.variety_name || rev.data.name || entity) + (rev.retired ? ' (retired)' : ''); picker.appendChild(option); }); records.appendChild(picker); // CHANGE
             if (editor(cell)) button('Propose retirement / restoration', () => { const entity = picker.value, rev = store.revisions[store.manifests[store.current].heads[entity]]; putDraft(cell, store, C.retire(store, entity, !rev.retired, { author: actor() })); ui.hideDialog(); show(cell); }, records);
-            button('Close', () => ui.hideDialog(), panel); ui.showDialog(panel, 780, 640, true, true);
+            button('Close', () => ui.hideDialog(), panel, "close"); ui.showDialog(panel, 780, 640, true, true); // CHANGE: shared button contract.
         }
         function renderMessages(parent, options = {}) {
+            // One observer per mounted inbox; changes invalidate pending previews and late asynchronous results.
+            parent.__trellisReferenceReviewDispose?.(); // CHANGE
+            const invalidators = [], invalidateReviews = () => invalidators.forEach(invalidate => invalidate()); // CHANGE
+            let mounted = parent.isConnected; // CHANGE
+            const observer = new root.MutationObserver(() => { if (parent.isConnected) mounted = true; else if (mounted) disposeReviews(); }); // CHANGE
+            function disposeReviews() { invalidateReviews(); model.removeListener?.(invalidateReviews); root.removeEventListener('trellisUsersSessionChanged', invalidateReviews); root.removeEventListener('trellisUsersStoreChanged', invalidateReviews); observer.disconnect(); } // CHANGE
+            parent.__trellisReferenceReviewDispose = disposeReviews; // CHANGE
+            model.addListener?.(root.mxEvent?.CHANGE || 'change', invalidateReviews); root.addEventListener('trellisUsersSessionChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); // CHANGE
+            observer.observe(document.body, { childList: true, subtree: true }); // CHANGE
             const candidates = options.scopeCell ? [gardenFor(options.scopeCell) || options.scopeCell] : gardens(); let count = 0;
             candidates.forEach(cell => {
                 if (!attr(cell, C.ATTR)) return;
@@ -410,7 +420,9 @@
                     count++; const box = document.createElement('fieldset'); parent.appendChild(box);
                     box.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
                     text(box, 'Reference proposal: ' + (attr(cell, 'garden_name') || cell.id) + ' — ' + proposal.author); text(box, proposal.note || 'No rationale supplied.');
-                    const decided = selectedItems(log, proposal.id), checked = [], resolutions = {}, mappings = {}, plantingChoices = []; let prepared; // CHANGE
+                    const decided = selectedItems(log, proposal.id), checked = [], resolutions = {}, mappings = {}, plantingChoices = []; let prepared, accept, previewGeneration = 0; // CHANGE
+                    function invalidatePreview() { prepared = null; previewGeneration++; if (accept) { accept.disabled = true; accept.title = 'Preview the current selection and resolve conflicts before accepting.'; } } // CHANGE
+                    invalidators.push(invalidatePreview); // CHANGE
                     proposal.changes.forEach(item => {
                         const setupLabels = { 'table:Plants': 'Crop settings', 'table:PlantVarieties': 'Variety settings', 'table:PlantTaskTemplates': 'Legacy task defaults', 'table:VarietyTaskTemplates': 'Legacy variety task defaults', 'table:PlantGrowthStages': 'Grown-for stage', task_recipe_library_json: 'Task recipe', task_recipe_defaults_json: 'Default task recipe' }; // CHANGE
                         const kindLabel = setupLabels[item.candidate.kind] || item.candidate.kind; // CHANGE
@@ -420,7 +432,7 @@
                         if (owner(cell) && !decided.has(item.entityId) && !read(cell).manifests[read(cell).current].heads[item.entityId]) { // NEW
                             const select = document.createElement('select'), distinct = document.createElement('option'); distinct.value = ''; distinct.textContent = 'Adopt as a distinct new identity'; select.appendChild(distinct); // NEW
                             Object.entries(read(cell).manifests[read(cell).current].heads).forEach(([entity, rid]) => { const local = read(cell).revisions[rid]; if (local.kind !== item.candidate.kind) return; const option = document.createElement('option'); option.value = entity; option.textContent = 'Map to: ' + (local.data.item?.name || local.data.item?.id || local.data.plant_name || local.data.variety_name || local.data.city_name || (local.data.metadata ? 'Catalog metadata' : entity)); select.appendChild(option); }); // NEW
-                            select.setAttribute('aria-label', 'Identity mapping for ' + item.entityId); select.onchange = () => { if (select.value) mappings[item.entityId] = select.value; else delete mappings[item.entityId]; prepared = null; }; box.appendChild(select); // NEW
+                            select.setAttribute('aria-label', 'Identity mapping for ' + item.entityId); select.onchange = () => { if (select.value) mappings[item.entityId] = select.value; else delete mappings[item.entityId]; invalidatePreview(); }; box.appendChild(select); // NEW
                         } // NEW
                     });
                     log.decisions.filter(item => item.proposalId === proposal.id).forEach(decision => text(box, decision.status + ': ' + decision.items.length + ' item(s), ' + decision.actor + ' — ' + decision.at));
@@ -429,18 +441,19 @@
                         const plantingPanel = document.createElement('details'); text(plantingPanel, 'Optional: recalculate selected unstarted plantings'); box.appendChild(plantingPanel); // CHANGE
                         plantingPanel.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
                         Object.values(model.cells || {}).filter(item => gardenFor(item) === cell && (attr(item, 'tiler_group') === '1' || /(?:^|;)tiler_group=1(?:;|$)/.test(model.getStyle?.(item) || item.style || ''))).forEach(planting => { // NEW
-                            const status = plantingStatus(planting), label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.disabled = !status.ok; input.onchange = () => { prepared = null; }; label.appendChild(input); label.appendChild(document.createTextNode((attr(planting, 'label') || planting.id) + (status.ok ? '' : ' — ' + status.reason))); plantingPanel.appendChild(label); plantingPanel.appendChild(document.createElement('br')); plantingChoices.push({ input, planting }); // NEW
+                            const status = plantingStatus(planting), label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.disabled = !status.ok; input.onchange = () => { invalidatePreview(); }; label.appendChild(input); label.appendChild(document.createTextNode((attr(planting, 'label') || planting.id) + (status.ok ? '' : ' — ' + status.reason))); plantingPanel.appendChild(label); plantingPanel.appendChild(document.createElement('br')); plantingChoices.push({ input, planting }); // NEW
                         }); // NEW
                         button('Preview selected changes', async () => {
-                            conflicts.replaceChildren(); prepared = await preview(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId), resolutions, mappings, plantingChoices.filter(entry => entry.input.checked && !entry.input.disabled).map(entry => entry.planting.id)); // CHANGE
+                            invalidatePreview(); const generation = previewGeneration; conflicts.replaceChildren(); const result = await preview(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId), resolutions, mappings, plantingChoices.filter(entry => entry.input.checked && !entry.input.disabled).map(entry => entry.planting.id)); // CHANGE
+                            if (generation !== previewGeneration || !box.isConnected) return; prepared = result; accept.disabled = !!prepared.conflicts.length; accept.title = accept.disabled ? 'Resolve every conflict and preview again.' : 'Accept the validated preview.'; // CHANGE
                             status.style.color = prepared.conflicts.length ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
                             status.textContent = prepared.conflicts.length ? 'Choose a value for each overlapping field, then preview again.' : 'Validated. ' + prepared.recalculations.length + ' selected planting(s) will be recalculated. Other plantings retain their revisions.'; // CHANGE
                             if (prepared.recalculations.length) { const detail = document.createElement('pre'); detail.textContent = JSON.stringify(prepared.recalculations.map(item => ({ plantingId: item.cell.id, before: item.before, after: item.patch, generatedTasks: item.tasks })), null, 2); conflicts.appendChild(detail); } // NEW
-                            prepared.conflicts.forEach(conflict => { text(conflicts, conflict.path + '\nCurrent: ' + JSON.stringify(conflict.current) + '\nIncoming: ' + JSON.stringify(conflict.incoming)); const select = document.createElement('select'); ['', 'current', 'incoming'].forEach(value => { const option = document.createElement('option'); option.value = value; option.textContent = value || 'Choose…'; select.appendChild(option); }); select.onchange = () => { (resolutions[conflict.entityId] ||= {})[conflict.path] = select.value; prepared = null; }; conflicts.appendChild(select); });
-                        }, box);
-                        checked.forEach(entry => entry.check.addEventListener('change', () => { prepared = null; }));
-                        button('Accept preview', () => { if (!prepared) throw new Error('Preview the current selection first.'); commit(prepared); ui.hideDialog(); show(cell); }, box); // CHANGE
-                        button('Decline selected', () => { reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); ui.hideDialog(); show(cell); }, box); // CHANGE
+                            prepared.conflicts.forEach(conflict => { text(conflicts, conflict.path + '\nCurrent: ' + JSON.stringify(conflict.current) + '\nIncoming: ' + JSON.stringify(conflict.incoming)); const select = document.createElement('select'); ['', 'current', 'incoming'].forEach(value => { const option = document.createElement('option'); option.value = value; option.textContent = value || 'Choose…'; select.appendChild(option); }); select.onchange = () => { (resolutions[conflict.entityId] ||= {})[conflict.path] = select.value; invalidatePreview(); }; conflicts.appendChild(select); }); // CHANGE
+                        }, box, "open"); // CHANGE: shared button contract.
+                        checked.forEach(entry => entry.check.addEventListener('change', () => { invalidatePreview(); })); // CHANGE
+                        accept = button('Accept preview', () => { if (!prepared || prepared.conflicts.length) return; const reviewed = prepared; invalidatePreview(); commit(reviewed); ui.hideDialog(); show(cell); }, box, "add"); invalidatePreview(); text(box, 'Preview the current selection and resolve conflicts before accepting.'); // CHANGE // CHANGE: shared button contract.
+                        button('Decline selected', () => { reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); ui.hideDialog(); show(cell); }, box, "danger"); // CHANGE // CHANGE: shared button contract.
                     }
                 });
             }); return count;

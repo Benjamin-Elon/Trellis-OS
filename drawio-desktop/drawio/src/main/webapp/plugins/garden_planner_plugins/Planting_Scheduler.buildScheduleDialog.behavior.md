@@ -29,7 +29,59 @@ dialog DOM, task editing, graph writes, and runtime event bridges remain in
   awaiting completion.
 - Existing overlap and stale-write behavior are part of the current behavior
   surface until an explicit concurrency change is approved.
-- This phase does not change JavaScript behavior.
+- The calculation contract below supersedes the original split-only calculation assumptions. <!-- CHANGE -->
+
+## Calculation contract <!-- CHANGE -->
+
+Annual and biennial harvest scheduling requires a finite, positive GDD budget.
+Reference days to maturity remain editable metadata and support perennial
+establishment visuals; they never replace missing heat or determine annual
+harvest dates. A grown-for stage multiplies the total GDD budget by its ratio.
+Accumulation still begins on the stored sowing/start date and includes that day.
+Harvest ends remain exclusive, including zero-day windows. <!-- CHANGE -->
+
+One resolved assessment supplies annual windows, selected-date diagnostics,
+previews, proposals, and Save. It includes crop and variety overrides, stage,
+method, nursery lead, harvest duration, yield threshold, bed conditions, city,
+selected climate source, calibration, forecasts, and diagnostic policies.
+Emergency GDD scaling remains capped at 2x and always produces a warning. It
+cannot bypass required climate, hard diagnostic blocks, lethal cold, scan
+limits, or milestone order. Overwinter crops can accumulate spring heat after
+their first winter while remaining subject to lethal-cold survival. <!-- CHANGE -->
+
+Each continuous eligible window has one selector entry and green/yellow
+segments. Green means no active risk warnings; yellow means one or more
+scheduling warnings. Informational notices do not change risk color. Hard
+failures split windows; one- and two-day opportunities remain visible.
+Tooltips and accessible labels explain each segment. Missing data blocks a
+diagnostic configured as required. <!-- CHANGE -->
+
+New defaults prefer current or future green segments, then yellow segments
+with their reasons; ended opportunities follow upcoming opportunities.
+Manual and persisted selections remain editable and are preserved unless the
+user explicitly replaces them. Hemisphere labels and inferred frost gates
+use the city's latitude; frost-free southern seasons wrap January. <!-- CHANGE -->
+
+On a committed lead edit or calculation-context change, nursery leads move
+to the nearest valid integer for the selected stage and visible transplant
+date. The transplant date stays fixed and the sowing date moves. The editor
+shows the valid bounds and explains an adjustment. If no lead works, it
+explains the failure and blocks calculation. A lead adjustment creates a
+planting-specific draft override; reference crop/variety data stay unchanged.
+Preview and Save await current lead normalization. Allocation and Year Plan
+date/method locks retain their existing behavior. <!-- CHANGE -->
+
+Opening and cancelling never rewrite saved dates. Legacy days-only plantings
+remain openable; missing GDD blocks recalculation and Save with an actionable
+error. Existing schedule dates change only through a valid Save. <!-- CHANGE -->
+
+Weather normals retain city fallback values where a selected table has no
+valid record. Forecasts contribute only within their configured horizon and
+weight. GDD calibration uses complete, unblended baseline years and never
+uses forecasts in its denominator. Bed effects apply once after baseline
+calibration. Annual diagnostic totals describe the selected year; horizon
+totals are reported separately. Inferred frost and cooling gates use the
+selected normal source. <!-- CHANGE -->
 
 ## External Inputs
 
@@ -64,21 +116,29 @@ stored sow date and stored harvest end can override those initial values.
 
 ## Rendered Structure
 
+### Opening feedback <!-- CHANGE -->
+
+- Planting, bed, and derived scheduler entrypoints immediately show a modal loading shell at the scheduler's normal dimensions, before reference restoration or calculation begins. <!-- CHANGE -->
+- The shell displays “Loading scheduler…” and an indeterminate spinner, respects reduced motion, and remains open until initialization finishes. Repeated opening requests share the current attempt. <!-- CHANGE -->
+- The initialized form replaces the shell after the initial task preview settles. Empty derived results replace it with the existing empty-state dialog. A cancelled editor transition dismisses it. <!-- CHANGE -->
+- Loading failures stay in the shell with the original error message, Retry, and Close, including initialization errors raised inside the editor-transition callback. Genuine transition cancellation still dismisses the shell. Retry starts another attempt; Close releases the opening session. <!-- CHANGE -->
+- With Quickstart enabled, the recipe guide targets the current recipe selector and Import recipes action. Quickstart registration does not change their native behavior. <!-- CHANGE -->
+- Cold crop scoring yields between calculations so the loading shell can repaint. The default crop, planting window, saved dates, and graph transaction behavior remain unchanged. <!-- CHANGE -->
+
 The dialog uses two tabs.
 
 ### Schedule tab
 
-1. Inline error bar
-2. Schedule Context
-   - Season start year
-   - Bed summary: actual full displayed label and known sun, drainage, soil texture, wind, and season extension values only. Unknown/missing values and calculation defaults are omitted; explicit `none` is shown. A named bed with no known conditions shows its label alone; an absent or unnamed bed hides the summary. Garden, city, and internal bed IDs are excluded from both text and tooltip. <!-- CHANGE -->
+1. Schedule summary: Plant / variety, City, Feasibility, Bed, Season start year, in that order. Bed and the existing editable year input are peer fields immediately beside Feasibility, which receives the most width. Fields wrap within narrow dialogs. Neither the dialog title bar nor the summary heading contains these controls. The summary remains within the Schedule tab. <!-- CHANGE -->
+2. Inline error bar and garden-city change notice <!-- CHANGE -->
+   - The Bed button uses the bed plugin's displayed name, including its canonical Garden Bed fallback. An absent bed omits the field. Its popover shows known sun, drainage, soil texture, wind and season-extension values; unknown/missing values and calculation defaults are omitted, while explicit `none` is shown. An empty record shows “No bed conditions recorded.” Internal bed IDs are never displayed. <!-- CHANGE -->
+   - Edit bed conditions opens the existing editor above the retained scheduler. Save applies to the bed immediately and refreshes feasibility, harvest, timeline, crop suitability and task previews without saving the schedule or replacing its selected primary date, editable task rules, tab or scroll position. Cancel and window close return without applying unapplied bed edits. Saved bed changes remain if the scheduler is subsequently cancelled. Allocation and Plant defaults popovers are view only. <!-- CHANGE -->
+   - Nested editor registration retains the parent draft and hold while acquiring the bed's own access. Global saves process children first and await the scheduler refresh. Closing or invalidating the parent invalidates its child. Failed refreshes retain the draft and must succeed on retry before Preview or Save proceeds. <!-- CHANGE -->
 3. Crop
    - Plant selector, add action, edit action
    - Variety selector, add action, edit action
    - Variety status
-4. Method
-   - Planting method category
-   - Planting method
+4. Growing method: planting method and grown-for stage; the year and bed no longer appear here. <!-- CHANGE -->
 5. Sowing Window
    - Derived sowing-season selector, including its window dates; no duplicate Sowing window or Transplant window row <!-- CHANGE -->
    - Season end or perennial lifespan end
@@ -87,26 +147,25 @@ The dialog uses two tabs.
    - Earliest and latest labels
    - Selected-date marker
    - Validity status
+   - Compact transplant lead (transplant methods only), calculated days to first harvest, and harvest-window summaries; no additional interval bars. <!-- CHANGE -->
+   - T opens the minimal lead editor for indoor starts and cuttings; purchased/outdoor transplants retain their existing action because they have no nursery lead. HS opens read-only first-harvest details; HE opens harvest-window editing. Hover/focus shows the milestone, full date, relevant duration, and available click action. Harvest popovers retain matching task-rule shortcuts; nursery transplant tasks remain in the Tasks tab. <!-- CHANGE -->
 7. Planting
    - Sow date or planting date
-8. Harvest
-   - Harvest window days <!-- CHANGED -->
-   - First harvest
-   - Last harvest
-   - Days to first harvest
+8. Timing controls remain mounted in a hidden host for existing calculations, save, and recovery. The separate Harvest card and visible transplant Override checkbox are removed. <!-- CHANGE -->
 9. Advanced (collapsed by default): minimum yield multiplier first, followed by Climate model and existing advanced actions. Yield defaults, limits, calculation/recovery behavior, and allocation locking are unchanged. <!-- CHANGE -->
 10. Preview, Save, and Cancel actions <!-- CHANGE -->
 
 ### Tasks tab
 
-1. Current method and template source
-2. Add Task action
-3. Task-rule list with edit and delete actions
-4. Inline task editor
-5. Right-side recipe sidebar with a searchable project-wide dropdown, inline name editing, compatibility and effective-default status <!-- CHANGE -->
-6. Contextual Save as recipe, or Update recipe with Save as new recipe, when normalized rules or metadata differ from the applied recipe <!-- CHANGE -->
-7. Set as default recipe with crop/variety scope choices for the current method and grown-for stage <!-- CHANGE -->
-8. Use built-in tasks and restore missing built-in task actions affect this planting only <!-- CHANGE -->
+1. Tasks for this planting and current method <!-- CHANGE -->
+2. Compact Starting recipe selector above the full-width timeline, with a Customized for this planting badge <!-- CHANGE -->
+3. Timeline filters and preview, independent of task-rule editing <!-- CHANGE -->
+4. Add Task, restore missing built-in tasks, and two-line task summaries with Edit and outlined Delete actions <!-- CHANGE -->
+5. Inline task editor <!-- CHANGE -->
+6. Unchecked Save these tasks as a new recipe, revealing only a name field; current crop, method and grown-for stage supply compatibility <!-- CHANGE -->
+7. Import recipes… below a divider outside dropdown search results; it opens the existing manager and saves independently <!-- CHANGE -->
+8. Exactly one newly imported compatible recipe is used after protecting customized tasks and drafts; multiple imports retain the selection <!-- CHANGE -->
+9. One scrolling workspace and a visible footer, retaining drafts through resize and tab changes <!-- CHANGE -->
 
 ### Mode-dependent rendering
 
@@ -124,6 +183,21 @@ For non-perennial plants:
 
 - Annual labels and sections are shown.
 - Season end is disabled.
+
+### Timeline timing editors <!-- CHANGE -->
+
+- Transplant and harvest-window editors show only the title, whole-day input, applicable default controls, validation errors, existing task-rule shortcut, and Cancel/Apply. A small Use crop default action appears only for a planting-specific transplant lead. Harvest-window editing omits predicted-date and explanatory blocks. <!-- CHANGE -->
+- Marker hover/focus and timing-summary tooltips show the milestone name, date including year, and relevant duration: transplant lead, days from sowing, or configured harvest window. Interactive triggers include their actual click action; locked timing editors advertise viewing settings. The static first-harvest summary has no click instruction. Accessible marker names match their tooltips. Missing values show Unavailable. Preview-only sowing warnings, nearby-planting context, and boundary tooltips retain their existing content. <!-- CHANGE -->
+- Transplant Apply validates against the existing assessment without changing the entered number. Invalid input shows its reason and actual valid ranges, including gaps, and disables Apply. Valid input preserves the transplant date and moves sowing. Use crop default resumes inheritance only when the inherited value is valid. <!-- CHANGE -->
+- Harvest editing accepts non-negative whole days, including zero, and retains the matching task-rule action. First-harvest details show only the full date, N days from sowing, an optional matching Edit task rule action, and Close. Days to first harvest stays calculated from sowing, including nursery time. <!-- CHANGE -->
+- Apply updates the canonical draft through existing recalculation and task refresh. Cancel, Escape, close, outside pointer interaction, context changes, and timeline replacement discard unapplied input. Keyboard users return to the trigger or its replacement summary after closing or applying. Popovers are clamped to the dialog and viewport. <!-- CHANGE -->
+- Timeline popovers anchor to their corresponding T, HS, or HE marker even when opened from a summary. The opening control remains the focus-return target. A missing marker falls back to the opening summary. Stable lifecycle-stage attributes identify markers independently of their labels and task dots. <!-- CHANGE -->
+- The preferred bottom-right corner is 8px above and left of the marker's top-left corner, with no automatic side flipping. Containment takes precedence at edges: clamp to the visible dialog/viewport intersection with an 8px inset and allow internal scrolling for oversized content. <!-- CHANGE -->
+- Timeline popovers are absolutely positioned in the scheduler root's local coordinate system so draw.io's translated dialog wrapper cannot displace viewport-based measurements. Validation updates, popover/root size observers, scrolling, and viewport resizing remeasure their position; closing disconnects observers and listeners, including queued stale callbacks. Other shared popover callers retain their existing placement. <!-- CHANGE -->
+- The unchecked Also save as default checkbox targets the selected variety, or the base plant without a variety. Apply stages only the selected field; main Save commits the planting before attempting optional defaults through existing permission, concurrency, reference, and retry paths. Scheduler cancellation writes no optional timing default. <!-- CHANGE -->
+- Applied timing defaults are included in draft recovery and allocation previews, with allocation writes deferred until planting creation. Crop/variety changes clear pending intent. Other edits retain existing automatic lead adjustment; automatic adjustments remain planting-specific and clear pending transplant-default intent. <!-- CHANGE -->
+- The configured harvest duration is stored as the planting's harvest_window_days attribute and restored when reopening, including zero and windows shortened by growing conditions. Legacy plantings without the attribute continue to initialize from their crop default. <!-- CHANGE -->
+- Allocation lifecycle locks, perennial visibility, and the dedicated defaults editor's existing Save semantics remain in effect. <!-- CHANGE -->
 
 ## State Inventory
 
@@ -382,7 +456,7 @@ Steps 5 and 6 begin overlapping update chains.
 4. Compute and validate the schedule before mutation.
 5. Derive cell task-template persistence intent.
 6. Apply the graph mutation in an mxGraph model transaction.
-7. Keep recipe/default saves independent; the footer does not write reusable task defaults. <!-- CHANGE -->
+7. Apply the primary planting/default changes, then create an optional new recipe through guarded retryable storage; manager imports remain independent. <!-- CHANGE -->
 8. Roll back the graph edit when later schedule persistence fails. <!-- CHANGE -->
 9. Emit tasks for the saved plan.
 10. Close the dialog.
@@ -768,9 +842,9 @@ state.
 
 Recipe and default-assignment actions save immediately through the scoped reference transaction. The planting footer saves its independent task snapshot and source provenance; it never saves or deletes reusable task defaults. <!-- CHANGE -->
 
-Default assignments resolve by variety, crop, then built-in method tasks for the exact method and grown-for stage. Old plant/variety task-template rows are retained only as history. Selecting a sole compatible recipe is no longer automatic. <!-- CHANGE -->
+Default assignments resolve by variety, crop, then built-in method tasks for the exact method and grown-for stage. Old plant/variety task-template rows are retained only as history. A sole existing compatible recipe is not selected automatically. Exactly one recipe newly imported during a manager session is used after protecting the planting draft. <!-- CHANGE -->
 
-The recipe library manages assignment replacement and clearing. Deletion or compatibility changes must first resolve affected assignments. Switching recipes with local task or metadata edits offers Discard changes and Cancel. Add recipes… opens import recipes and retains the scheduler draft and selection. See the task-recipes documentation for the action and inheritance contract. <!-- CHANGE -->
+The recipe library manages assignment replacement and clearing. Deletion or compatibility changes must first resolve affected assignments. Switching recipes with local task edits or a new-recipe draft offers Discard changes and Cancel. Import recipes… opens the manager import tab, retains scheduler drafts, and reports distinct surviving imported IDs. One compatible import offers Use imported recipe or Keep current tasks when replacement needs confirmation; multiple imports retain the selection. Imports survive scheduler cancellation. See the task-recipes documentation for the action and inheritance contract. <!-- CHANGE -->
 
 ### Schedule application
 
@@ -888,7 +962,7 @@ awaited work and before committing state or DOM.
 - Schedule-context construction and validation
 - Task snapshot collection
 - Graph application
-- Independent explicit recipe/default saves <!-- CHANGE -->
+- Independent manager imports and deferred optional new-recipe saves <!-- CHANGE -->
 - Error presentation
 - Successful dialog close
 
@@ -926,6 +1000,9 @@ warnings are recomputed when inputs change and are not persisted as cell
 attributes.
 The Schedule summary renders those runtime warnings as de-duplicated bullet
 points in the Feasibility tile; the inline sow-date note remains compact text. <!-- ADDED -->
+Summary warnings use concise risk wording; low-yield copy compares expected yield remaining with the user's minimum. Warmth warnings identify the actual limiting deadline and note that schedule dates are approximate. Other scheduler surfaces retain the full original messages. <!-- CHANGE -->
+Each warning is plain text without an icon or underline, with a visible keyboard focus outline. Hover or focus reveals the full explanation in a read-only popover; click/tap pins or toggles it. GDD explanations define accumulated warmth and clarify that scaled estimates do not establish that enough warmth is available. Unknown warnings retain their original text. <!-- CHANGE -->
+One explanation is visible at a time. Pointer movement into it keeps it open; Escape and outside interaction dismiss it. Popovers stay within the dialog and viewport and are removed on summary refresh, tab changes, freeze, and dialog closure. De-duplication uses original messages so distinct warnings with identical concise text keep their separate explanations. <!-- CHANGE -->
 
 ### Harvest end
 
@@ -946,6 +1023,18 @@ maturity, and harvest values are null. Perennial persistence writes
 attributes. Annual persistence clears stale lifespan attributes.
 
 ### Compact lifecycle timeline
+
+Sowing windows use the original rounded chart capsule: green fill `#bbf7d0`, <!-- CHANGE -->
+a continuous 1 px green outline `#86efac`, `999px` radius, and `0.78` opacity. <!-- CHANGE -->
+Warning segments use pastel yellow `#fef08a` inside that same outline. These <!-- CHANGE -->
+chart colours stay fixed in Parchment and Night mode under the shared appearance <!-- CHANGE -->
+contract's chart-series exception; general UI success/warning tokens do not supply <!-- CHANGE -->
+their fills. The grey next-year continuation retains `#e5e7eb` with a dashed <!-- CHANGE -->
+`#9ca3af` border. Risk fills live inside the current-year capsule and cannot cover <!-- CHANGE -->
+its outline or the continuation. Narrow windows remain clipped to rounded ends. <!-- CHANGE -->
+The risk legend, warning tooltips, accessible labels, and inset keyboard-focus <!-- CHANGE -->
+outline provide information beyond colour. This styling does not change dates, <!-- CHANGE -->
+feasibility, risk classification, or selection behaviour. <!-- CHANGE -->
 
 The Schedule tab Timeline section renders annual and biennial schedules only.
 Perennial schedules keep the Timeline section hidden because the perennial core
@@ -995,11 +1084,15 @@ Lanes use stable chronological ordering, disambiguate crop varieties, and wrap w
 the dialog's scrolling body. Allocation recommendation details remain separate. The <!-- CHANGE -->
 timeline remains hidden when the selected crop itself is perennial. <!-- CHANGE -->
 
-Clicking the sow milestone focuses the existing sow date field. Non-sow
-milestones with a task rule whose start anchor matches the milestone show a
-small task dot. Clicking one refreshes the Tasks tab and opens the first
-matching rule in the same deterministic display order used by the task list.
-Generated task occurrences are not edited directly from the timeline.
+Clicking the sow milestone retains its existing date-field focus behavior. <!-- CHANGE -->
+For methods with nursery lead days, T opens the minimal lead editor. HS opens first-harvest details; HE <!-- CHANGE -->
+opens the harvest-window editor. Matching task rules still produce task dots. <!-- CHANGE -->
+Harvest popovers offer Edit task rule, which opens the first matching rule in <!-- CHANGE -->
+the same deterministic display order used by the task list. Transplant rules <!-- CHANGE -->
+remain accessible through the Tasks tab. Generated occurrences are not edited <!-- CHANGE -->
+directly from the timeline. Hover highlights the associated timing summary. <!-- CHANGE -->
+Marker spacing settles neighboring clusters together so expanded clusters do <!-- CHANGE -->
+not obscure one another, while retaining the existing rail and dates. <!-- CHANGE -->
 Task-dot state is recomputed after the task preview refresh so generated
 occurrence dates influence the same deterministic display order.
 

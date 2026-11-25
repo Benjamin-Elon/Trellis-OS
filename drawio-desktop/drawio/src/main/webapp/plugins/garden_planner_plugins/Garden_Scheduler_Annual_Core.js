@@ -111,6 +111,10 @@
     function isOverwinterSpringWindowDate(ctx, gateDate) {
         if (!ctx.overwinterAllowed || !ctx.useCoolingGate || !gateDate) return false;
         const frostDOY = Math.max(1, Math.min(366, Number(ctx.lastSpringFrostDOY || 0) + Number(ctx.springFrostGateShiftDays || 0)));
+        if (ctx.cityLatitudeDeg < 0) { // CHANGE: local spring follows the southern winter, not January.
+            const localDay = value => (value - 183 + 366) % 366; // CHANGE
+            return localDay(dayOfYear(gateDate)) <= localDay(frostDOY); // CHANGE
+        } // CHANGE
         return Number.isFinite(frostDOY) && dayOfYear(gateDate) <= frostDOY;
     }
     function firstCoolingCrossingDate({ thresholdC, monthlyAvgTemp, scanStart, scanEndHard }) {
@@ -155,15 +159,17 @@
     }
     function accumulateGDDUntil(startDate, targetGDD, dailyRatesMap, seasonEnd) {
         let acc = 0;
+        const tolerance = Math.max(1, targetGDD) * 1e-12; // CHANGE: calibrated floating-point sums must not add a spurious maturity day.
         let cur = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()));
         while (acc < targetGDD) {
             if (seasonEnd && !dateLTE(cur, seasonEnd)) break;
+            if (finiteNumberOrNull(dailyRatesMap?.[fmtISO(cur)] ?? dailyRatesMap?.[cur.getUTCMonth() + 1]) == null) return { date: cur, gdd: acc, reached: false, missingClimateDate: fmtISO(cur) }; // CHANGE: missing heat is distinct from a measured zero.
             const rate = gddRateForDate(dailyRatesMap, cur);
             acc += rate;
-            if (acc >= targetGDD) break;
+            if (acc + tolerance >= targetGDD) break; // CHANGE
             cur = addDaysUTC(cur, 1);
         }
-        const reached = acc >= targetGDD;
+        const reached = acc + tolerance >= targetGDD; // CHANGE
         return { date: cur, gdd: acc, reached };
     }
     function accumulateGDDBackward(targetDate, targetGDD, dailyRatesMap, seasonStart = null) {
@@ -178,22 +184,20 @@
         return { date: addDaysUTC(cur, 1), gdd: acc };
     }
     function maturityDateFromBudget(startDate, budget, dailyRatesMap, seasonEnd) {
-        if (budget.mode === 'days') {
-            return addDaysUTC(startDate, Math.max(0, Math.round(budget.amount)));
-        }
+        if (budget.mode !== 'gdd' || !Number.isFinite(budget.amount) || budget.amount <= 0) throw new Error('Harvest scheduling requires a positive gdd_to_maturity GDD budget.'); // CHANGE
         return accumulateGDDUntil(startDate, budget.amount, dailyRatesMap, seasonEnd).date;
     }
     function accumulateScaledGDDUntil(startDate, targetGDD, dailyRatesMap, seasonEnd, scaleFactor) {
         let acc = 0;
         let cur = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()));
         const scale = Number.isFinite(Number(scaleFactor)) && Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
-        while (acc < targetGDD) {
+        while (acc + Math.abs(targetGDD) * 1e-12 < targetGDD) { // CHANGE: the exact 2x cap remains attainable despite floating-point summation.
             if (seasonEnd && !dateLTE(cur, seasonEnd)) break;
             acc += gddRateForDate(dailyRatesMap, cur) * scale;
-            if (acc >= targetGDD) break;
+            if (acc + Math.abs(targetGDD) * 1e-12 >= targetGDD) break; // CHANGE
             cur = addDaysUTC(cur, 1);
         }
-        return { date: cur, gdd: acc, reached: acc >= targetGDD, scaleFactor: scale };
+        return { date: cur, gdd: acc, reached: acc + Math.abs(targetGDD) * 1e-12 >= targetGDD, scaleFactor: scale }; // CHANGE
     }
     function dateFromDoyAfter(date, doy, scanEndHard) {
         const normalized = Math.max(1, Math.min(366, Math.round(Number(doy))));
@@ -202,21 +206,31 @@
         if (!candidate || candidate <= date) candidate = dateFromDOY(date.getUTCFullYear() + 1, normalized);
         return candidate && (!scanEndHard || candidate <= scanEndHard) ? candidate : null;
     }
-    function firstCropTemperatureDeadlineAfter(ctx, sowDate) {
+    function firstCropTemperatureDeadlineAfter(planner, sowDate) { // CHANGE: index immutable climate once instead of rescanning the full horizon for every candidate.
+        const ctx = planner.ctx; // CHANGE
         const tmin = finiteNumberOrNull(ctx?.env?.Tmin);
         if (tmin == null) return null;
-        for (let cur = addDaysUTC(sowDate, 1); cur <= ctx.scanEndHard; cur = addDaysUTC(cur, 1)) {
-            const mean = meanTemperatureOnDate(cur, ctx.dailyClimate || ctx.monthlyAvg);
-            if (mean != null && mean < tmin) return cur;
-        }
-        return null;
+        if (!planner.temperatureDeadlines) { // CHANGE
+            planner.temperatureDeadlines = []; // CHANGE
+            for (let cur = new Date(ctx.scanStart); cur <= ctx.scanEndHard; cur = addDaysUTC(cur, 1)) { // CHANGE
+                const mean = bedAdjustedMeanTemperatureOnDate(cur, ctx.dailyClimate || ctx.monthlyAvg, ctx.bedProfile); // CHANGE
+                if (mean != null && mean < tmin) planner.temperatureDeadlines.push(cur); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        let left = 0, right = planner.temperatureDeadlines.length; // CHANGE
+        while (left < right) { // CHANGE
+            const middle = (left + right) >>> 1; // CHANGE
+            if (planner.temperatureDeadlines[middle] <= sowDate) left = middle + 1; else right = middle; // CHANGE
+        } // CHANGE
+        return planner.temperatureDeadlines[left] || null; // CHANGE
     }
     function resolveThermalGddDeadline(planner, sowDate) {
         const C = planner.ctx;
+        if (C.overwinterAllowed) return { date: C.scanEndHard, source: 'scan hard end' }; // CHANGE: a frost-tolerant overwinter crop can accumulate heat after its first winter.
         const fallDoy = pickFallFrostByRisk(C.city, C.springFrostRisk);
         const fallDate = fallDoy == null ? null : dateFromDoyAfter(sowDate, fallDoy, C.scanEndHard);
         if (fallDate) return { date: fallDate, source: 'fall frost' };
-        const cropDeadline = firstCropTemperatureDeadlineAfter(C, sowDate);
+        const cropDeadline = firstCropTemperatureDeadlineAfter(planner, sowDate); // CHANGE
         if (cropDeadline) return { date: cropDeadline, source: 'crop temperature deadline' };
         return { date: C.scanEndHard, source: 'scan hard end' };
     }
@@ -276,19 +290,22 @@
         if (!fieldStartDate || !endExclusive || endExclusive <= fieldStartDate) return null;
         const C = planner.ctx;
         const threshold = coldSurvivalThresholdC(C.plant);
-        for (let cur = new Date(Date.UTC(fieldStartDate.getUTCFullYear(), fieldStartDate.getUTCMonth(), fieldStartDate.getUTCDate())); cur < endExclusive; cur = addDaysUTC(cur, 1)) {
-            const rec = bedAdjustedTemperatureRecordOnDate(cur, C.dailyClimate || C.monthlyAvg, C.bedProfile);
-            const min = finiteNumberOrNull(rec?.min);
-            if (min != null && min < threshold) {
-                return { date: cur, min, threshold, deadline: addDaysUTC(cur, -1) };
-            }
-        }
-        return null;
+        if (!planner.coldFailures) { // CHANGE: index the same daily survival rule once per resolved planner.
+            planner.coldFailures = []; // CHANGE
+            for (let cur = new Date(C.scanStart); cur <= C.scanEndHard; cur = addDaysUTC(cur, 1)) { // CHANGE
+                const min = finiteNumberOrNull(bedAdjustedTemperatureRecordOnDate(cur, C.dailyClimate || C.monthlyAvg, C.bedProfile)?.min); // CHANGE
+                if (min != null && min < threshold) planner.coldFailures.push({ date: cur, min, threshold, deadline: addDaysUTC(cur, -1) }); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        let left = 0, right = planner.coldFailures.length; // CHANGE
+        while (left < right) { const middle = (left + right) >>> 1; if (planner.coldFailures[middle].date < fieldStartDate) left = middle + 1; else right = middle; } // CHANGE
+        const failure = planner.coldFailures[left]; // CHANGE
+        return failure && failure.date < endExclusive ? failure : null; // CHANGE
     }
     function coldSurvivalGddDeadline(planner, fieldStartDate) {
         const failure = findColdSurvivalFailure(planner, fieldStartDate, addDaysUTC(planner.ctx.scanEndHard, 1));
         if (!failure) return null;
-        const harvestSafeDeadline = addDaysUTC(failure.date, -Math.max(0, Math.round(planner.ctx.HW_DAYS || 0)));
+        const harvestSafeDeadline = addDaysUTC(failure.date, -Math.max(1, Math.round(planner.ctx.HW_DAYS || 0))); // CHANGE: a zero-day harvest still needs its maturity milestone before lethal cold.
         return { date: harvestSafeDeadline, source: 'lethal cold', coldFailure: failure };
     }
     function assessColdSurvival(planner, fieldStartDate, harvestEndDate) {
@@ -296,6 +313,23 @@
         if (failure) return { ok: false, reason: formatColdSurvivalFailureReason(failure) };
         return { ok: true };
     }
+    /** Find the first required day without temperature data using one index per input snapshot. */ // CHANGE
+    function firstMissingClimateDate(planner, start, endExclusive) { // CHANGE
+        const C = planner.ctx; // CHANGE
+        if (!planner.missingClimateDates) { // CHANGE
+            planner.missingClimateDates = []; // CHANGE
+            for (let date = new Date(C.scanStart); date <= C.scanEndHard; date = addDaysUTC(date, 1)) { // CHANGE
+                if (!shared.temperatureRecordOnDate(date, C.dailyClimate || C.monthlyAvg)) planner.missingClimateDates.push(date); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        let left = 0, right = planner.missingClimateDates.length; // CHANGE
+        while (left < right) { // CHANGE
+            const middle = (left + right) >>> 1; // CHANGE
+            if (planner.missingClimateDates[middle] < start) left = middle + 1; else right = middle; // CHANGE
+        } // CHANGE
+        const date = planner.missingClimateDates[left]; // CHANGE
+        return date && date < endExclusive ? date : null; // CHANGE
+    } // CHANGE
     function sampleMeanTempOverDays(startDate, days, ctx) {
         const count = Math.max(1, Math.round(Number(days) || 1));
         return weightedMeanTempOverRange(startDate, addDaysUTC(startDate, count), ctx.monthlyAvg, ctx.dailyRates, ctx.Tbase, ctx.dailyClimate, ctx.bedProfile);
@@ -311,7 +345,11 @@
         if (normalized === 'harvest_end') return feasibleResult?.harvestEnd || feasibleResult?.maturity || sowDate;
         return feasibleResult?.maturity || sowDate;
     }
-    function makeDiagnostic({ factor, stage, severity, policy, startDate, endDate, threshold = null, observed = null, message }) {
+    /** Describe diagnostic stages in gardening language rather than internal stage identifiers. */ // CHANGE
+    function diagnosticStageSummary(stage) { // CHANGE
+        return ({ sow: 'sowing', establishment: 'establishment', germ: 'germination', germination: 'germination', harvest: 'harvest', harvest_start: 'harvest', harvest_quality: 'harvest', maturity: 'maturity', harvest_end: 'late harvest' })[stage] || String(stage || 'growth').replace(/_/g, ' '); // CHANGE
+    } // CHANGE
+    function makeDiagnostic({ factor, stage, severity, policy, startDate, endDate, threshold = null, observed = null, message, summaryMessage }) { // CHANGE: summary copy supplements the full diagnostic without changing other views.
         return Object.freeze({
             factor,
             stage,
@@ -321,7 +359,7 @@
             endISO: endDate ? fmtISO(endDate) : '',
             threshold,
             observed,
-            message
+            message, summaryMessage // CHANGE
         });
     }
     function evaluateScheduleQualityDiagnostics({ sowDate, feasibleResult, planner }) {
@@ -344,7 +382,8 @@
                 endDate: addDaysUTC(sowDate, days),
                 threshold: establishmentMax,
                 observed: Number(observed.toFixed(1)),
-                message: `Establishment heat risk: mean temperature ${observed.toFixed(1)} C exceeds ${establishmentMax} C.`
+                message: `Establishment heat risk: mean temperature ${observed.toFixed(1)} C exceeds ${establishmentMax} C.`, // CHANGE
+                summaryMessage: 'Heat risk during establishment.' // CHANGE
             }));
         }
 
@@ -363,7 +402,8 @@
                 endDate: addDaysUTC(stageDate, Math.max(1, Math.min(ctx.HW_DAYS || 1, 7))),
                 threshold: qualityMax,
                 observed: Number(observed.toFixed(1)),
-                message: `Quality heat risk: mean ${stage} temperature ${observed.toFixed(1)} C exceeds ${qualityMax} C.`
+                message: `Quality heat risk: mean ${stage} temperature ${observed.toFixed(1)} C exceeds ${qualityMax} C.`, // CHANGE
+                summaryMessage: `Heat may reduce crop quality during ${diagnosticStageSummary(stage)}.` // CHANGE
             }));
         }
 
@@ -399,7 +439,8 @@
                     endDate: stageDate,
                     threshold: criticalDaylength,
                     observed: Number(observed.toFixed(1)),
-                    message: `Photoperiod risk: ${stage} day length ${observed.toFixed(1)} h does not fit ${photoperiodResponse.replace('_', '-')} threshold ${criticalDaylength} h.`
+                    message: `Photoperiod risk: ${stage} day length ${observed.toFixed(1)} h does not fit ${photoperiodResponse.replace('_', '-')} threshold ${criticalDaylength} h.`, // CHANGE
+                    summaryMessage: `Unsuitable day length during ${diagnosticStageSummary(stage)}.` // CHANGE
                 }));
             }
         }
@@ -425,7 +466,8 @@
                 endDate: stageDate,
                 threshold: Number(chillingRequired.toFixed(1)),
                 observed: Number(count.toFixed(1)),
-                message: `Chilling risk: ${count.toFixed(0)} suitable chilling days before ${stage}, below required ${chillingRequired.toFixed(0)}.`
+                message: `Chilling risk: ${count.toFixed(0)} suitable chilling days before ${stage}, below required ${chillingRequired.toFixed(0)}.`, // CHANGE
+                summaryMessage: `Not enough chilling before ${diagnosticStageSummary(stage)}.` // CHANGE
             }));
         }
 
@@ -512,12 +554,13 @@
             return Object.freeze({ feasible: false, reason: 'invalid_sow_date', diagnostics: Object.freeze([]), blockingDiagnostics: Object.freeze([]) });
         }
         const planner = new Planner(inputs);
-        const feasibleResult = planner.isSowFeasible(sowDate);
-        const diagnostics = feasibleResult.ok ? evaluateScheduleQualityDiagnostics({ sowDate, feasibleResult, planner }) : [];
-        const blockingDiagnostics = diagnostics.filter(diagnostic => diagnostic?.policy === 'block' && diagnostic?.severity === 'block');
+        const assessment = assessScheduleDate(planner, sowDate); // CHANGE: guards inspect the same warning-enabled timeline used by Save.
+        const feasibleResult = assessment.feasibleResult; // CHANGE
+        const diagnostics = assessment.diagnostics; // CHANGE
+        const blockingDiagnostics = assessment.blockers; // CHANGE
         return Object.freeze({
-            feasible: !!feasibleResult.ok,
-            reason: feasibleResult.reason || '',
+            feasible: assessment.status !== 'blocked', // CHANGE
+            reason: assessment.reason || '', // CHANGE
             diagnostics: Object.freeze(diagnostics.slice()),
             blockingDiagnostics: Object.freeze(blockingDiagnostics),
             feasibleResult
@@ -526,13 +569,23 @@
 
     class Planner {
         constructor(inputs) {
+            this.inputs = inputs; this.assessments = new Map(); // CHANGE: resolve climate once and reuse per-date assessments.
             const { plant, city, planningMode, methodCategoryId, methodId, policy } = inputs;
             const { startDate, seasonEnd, env, dailyRates, monthlyAvg, dailyClimate, scanStart, scanEndHard } = inputs.derived();
             if (isPerennialPlant(plant)) {
                 throw new Error('Perennial schedules use lifespan dates instead of the maturity planner.');
             }
             const budget = plant.firstHarvestBudget();
+            if (budget?.mode !== 'gdd' || !Number.isFinite(budget.amount) || budget.amount <= 0) throw new Error('Harvest scheduling requires a positive gdd_to_maturity GDD budget.'); // CHANGE
+            if (!Number.isFinite(inputs.minYieldMultiplier)) throw new Error('Minimum yield must be a finite number.'); // CHANGE
+            if (!Object.values(env).every(Number.isFinite) || !(env.Tmin <= env.ToptLow && env.ToptLow <= env.ToptHigh && env.ToptHigh <= env.Tmax && env.Tbase < env.Tmax)) throw new Error('Crop temperature thresholds must be finite and ordered.'); // CHANGE
+            this.derived = { startDate, seasonEnd, env, dailyRates, monthlyAvg, dailyClimate, scanStart, scanEndHard }; // CHANGE
             const HW_DAYS = resolveHarvestWindowDays(inputs.harvestWindowDays, plant);
+            const frostCity = { ...city }; // CHANGE: stored frost percentiles take precedence; inferred dates use the selected normal source.
+            if (dailyClimate.monthlyNormals) for (let month = 1; month <= 12; month++) { // CHANGE
+                const normal = shared.normalizeTemperatureRecord(dailyClimate.monthlyNormals[month]); // CHANGE
+                frostCity[`avg_monthly_low_c${month}`] = normal?.min ?? null; frostCity[`avg_monthly_high_c${month}`] = normal?.max ?? null; // CHANGE
+            } // CHANGE
             const coolingThreshold = coolingGateThresholdC(plant); // FIX: only cross-year crops use fall cooling gates
             let coolingCross = null;
             if (coolingThreshold != null) {
@@ -552,20 +605,21 @@
                 soilGateConsecutiveDays: policy.soilGateConsecutiveDays,
                 useSpringFrostGate: policy.useSpringFrostGate,
                 springFrostRisk: policy.springFrostRisk,
-                lastSpringFrostDOY: pickFrostByRisk(city, policy.springFrostRisk),
+                lastSpringFrostDOY: pickFrostByRisk(frostCity, policy.springFrostRisk), // CHANGE
                 springFrostGateShiftDays: bedFrostGateShiftDays(inputs.bedProfile),
                 plant,
+                minYieldMultiplier: finiteNumberOrNull(inputs.minYieldMultiplier) ?? 0, // CHANGE
                 HW_DAYS,
                 BUDGET: budget,
                 env,
                 dailyRates,
                 monthlyAvg,
                 dailyClimate,
-                bedProfile: normalizeBedProfile(inputs.bedProfile), // ADDED: soil gates depend on garden-bed conditions.
+                bedProfile: inputs.bedProfile && Object.isFrozen(inputs.bedProfile) ? inputs.bedProfile : Object.freeze(normalizeBedProfile(inputs.bedProfile)), // CHANGE: reuse immutable input snapshots across lead candidates.
                 bedProfileSource: inputs.bedProfileSource || 'generic garden bed',
                 Tbase: env.Tbase,
                 cityLatitudeDeg: finiteNumberOrNull(inputs.cityLatitudeDeg ?? city?.latitude ?? city?.lat), // CHANGED: Cities.latitude is canonical.
-                city,
+                city: frostCity, // CHANGE: all frost gates use the same selected normal source.
                 startDate,
                 seasonEnd,
                 scanStart,
@@ -583,7 +637,7 @@
             let cur = new Date(startDate);
             for (let i = 0; i < soilGateConsecutiveDays; i++) {
                 const Tsoil = estimateSoilTempC(cur, dailyClimate || monthlyAvg, bedProfile); // ADDED: interpolate city air and adjust for bed conditions.
-                if (Tsoil < soilGateThresholdC) return false;
+                if (cur > this.ctx.scanEndHard || Tsoil == null || Tsoil < soilGateThresholdC) return false; // CHANGE
                 cur = this.addDays(cur, 1);
             }
             return true;
@@ -594,6 +648,10 @@
             if (isOverwinterSpringWindowDate(C, gateDate)) return { ok: true };
             const doy = shared.dayOfYear(gateDate);
             const gateDOY = Math.max(1, Math.min(366, Number(C.lastSpringFrostDOY || 0) + Number(C.springFrostGateShiftDays || 0)));
+            if (C.cityLatitudeDeg < 0) { // CHANGE: southern frost-free seasons wrap January.
+                const fallDOY = pickFallFrostByRisk(C.city, C.springFrostRisk); // CHANGE
+                if (fallDOY != null && fallDOY < gateDOY && doy < fallDOY) return { ok: true }; // CHANGE
+            } // CHANGE
             if (doy < gateDOY) {
                 return { ok: false, reason: `spring_frost_gate(doy ${doy} < ${gateDOY})` };
             }
@@ -610,6 +668,7 @@
             const C = this.ctx;
             if (!C.useSoilTempGate) return { ok: true };
             if (!gateDate) return { ok: false, reason: 'soil_gate_missing_date' };
+            for (let n = 0; n < C.soilGateConsecutiveDays; n++) if (estimateSoilTempC(this.addDays(gateDate, n), C.dailyClimate || C.monthlyAvg, C.bedProfile) == null) return { ok: false, reason: 'soil_gate_missing_climate' }; // CHANGE
             if (!this.soilGateOK(gateDate)) return { ok: false, reason: 'soil_gate' };
             return { ok: true };
         }
@@ -667,23 +726,20 @@
         }
         const requiredScale = C.BUDGET.amount / available.gdd;
         if (!Number.isFinite(requiredScale) || requiredScale > THERMAL_GDD_SCALE_CAP) {
-            return { ok: false, reason: `insufficient_gdd_before_cold_scale_cap(scale ${Number.isFinite(requiredScale) ? requiredScale.toFixed(2) : 'n/a'}>${THERMAL_GDD_SCALE_CAP.toFixed(2)} deadline ${fmtISO(deadline.coldFailure.date)})` };
+            return { ok: false, reason: `insufficient_gdd_before_cold_scale_cap(gdd ${available.gdd.toFixed(1)}<${C.BUDGET.amount.toFixed(1)} deadline ${fmtISO(deadline.coldFailure.date)} scale ${Number.isFinite(requiredScale) ? requiredScale.toFixed(2) : 'n/a'}>${THERMAL_GDD_SCALE_CAP.toFixed(2)})` }; // CHANGE: diagnostics retain physical heat available before cold even when scaling is capped.
         }
         const scheduleScale = requiredScale < THERMAL_GDD_SCALE_CAP ? Math.min(THERMAL_GDD_SCALE_CAP, requiredScale * 1.000001) : requiredScale;
         const scaled = accumulateScaledGDDUntil(sowDate, C.BUDGET.amount, C.dailyRates, deadline.date, scheduleScale);
-        warnings.push(thermalWarning('insufficient_gdd_before_cold_scaled_fallback', `There is not enough heat before lethal cold; using ${scheduleScale.toFixed(2)}x scaled GDD through ${fmtISO(deadline.date)} for schedule anchors.`, { scaleFactor: scheduleScale, deadlineISO: fmtISO(deadline.date), lethalColdISO: fmtISO(deadline.coldFailure.date) }));
+        if (!scaled.reached) return { ok: false, reason: 'insufficient_gdd_before_cold' }; // CHANGE
+        warnings.push(thermalWarning('insufficient_gdd_before_cold_scaled_fallback', `There is not enough heat before lethal cold; using ${scheduleScale.toFixed(2)}x scaled GDD through ${fmtISO(deadline.date)} for schedule anchors.`, { scaleFactor: scheduleScale, deadlineISO: fmtISO(deadline.date), lethalColdISO: fmtISO(deadline.coldFailure.date), summaryMessage: 'Not enough warmth to mature before lethal cold; dates are approximate.' })); // CHANGE
         return { ok: true, maturity: scaled.date, gddScaleFactor: scheduleScale, deadline };
     }
     function resolveInsufficientGddMaturity(planner, sowDate, warnings) {
         const C = planner.ctx;
-        const daysMaturity = finiteNumberOrNull(C.plant?.days_maturity);
-        if (daysMaturity != null && daysMaturity > 0) {
-            const maturity = addDaysUTC(sowDate, Math.round(daysMaturity));
-            warnings.push(thermalWarning('insufficient_gdd_dtm_fallback', `There is not enough growing-degree accumulation to reach maturity; using days to maturity (${Math.round(daysMaturity)} days) for schedule anchors.`));
-            return { ok: true, maturity };
-        }
-        const deadline = resolveThermalGddDeadline(planner, sowDate);
+        const thermalDeadline = resolveThermalGddDeadline(planner, sowDate); // CHANGE
+        const deadline = thermalDeadline.source === 'scan hard end' ? { ...thermalDeadline, date: addDaysUTC(C.scanEndHard, -C.HW_DAYS) } : thermalDeadline; // CHANGE: reserve a real harvest window for emergency estimates.
         const available = accumulateGDDUntil(sowDate, C.BUDGET.amount, C.dailyRates, deadline.date);
+        if (available.missingClimateDate) return { ok: false, reason: 'missing_climate(' + available.missingClimateDate + ')' }; // CHANGE
         if (!(available.gdd > 0)) {
             return { ok: false, reason: 'insufficient_gdd_no_heat' };
         }
@@ -691,8 +747,11 @@
         if (!Number.isFinite(requiredScale) || requiredScale > THERMAL_GDD_SCALE_CAP) {
             return { ok: false, reason: 'insufficient_gdd_scale_cap' };
         }
-        const scaled = accumulateScaledGDDUntil(sowDate, C.BUDGET.amount, C.dailyRates, deadline.date, requiredScale);
-        warnings.push(thermalWarning('insufficient_gdd_scaled_fallback', `There is not enough growing-degree accumulation to reach maturity; using ${requiredScale.toFixed(2)}x scaled GDD through the ${deadline.source} for schedule anchors.`, { scaleFactor: requiredScale, deadlineISO: fmtISO(deadline.date), deadlineSource: deadline.source }));
+        const scheduleScale = Math.min(THERMAL_GDD_SCALE_CAP, requiredScale * 1.000001); // CHANGE: avoid missing a deadline through floating-point summation.
+        const scaled = accumulateScaledGDDUntil(sowDate, C.BUDGET.amount, C.dailyRates, deadline.date, scheduleScale); // CHANGE
+        if (!scaled.reached) return { ok: false, reason: 'insufficient_gdd' }; // CHANGE
+        const deadlineLabel = ({ 'fall frost': 'fall frost', 'crop temperature deadline': 'the crop temperature limit', 'scan hard end': 'the end of the planning period' })[deadline.source] || 'the scheduling deadline'; // CHANGE: do not imply that every heat deadline is frost.
+        warnings.push(thermalWarning('insufficient_gdd_scaled_fallback', `There is not enough growing-degree accumulation to reach maturity; using ${requiredScale.toFixed(2)}x scaled GDD through the ${deadline.source} for schedule anchors.`, { scaleFactor: requiredScale, deadlineISO: fmtISO(deadline.date), deadlineSource: deadline.source, summaryMessage: `Not enough warmth to mature before ${deadlineLabel}; dates are approximate.` })); // CHANGE
         return { ok: true, maturity: scaled.date, gddScaleFactor: requiredScale, deadline };
     }
     function assessSowDateForSchedule(planner, sowDate, options = {}) {
@@ -702,12 +761,15 @@
         const nonThermal = validateNonThermalSowDate(planner, sowDate);
         if (!nonThermal.ok) return nonThermal;
         const fieldStartDate = nonThermal.gateDate || sowDate;
+        const entrySurvival = assessColdSurvival(planner, fieldStartDate, addDaysUTC(fieldStartDate, 1)); // CHANGE: lethal exposure at field entry is a hard failure even when heat is absent.
+        if (!entrySurvival.ok) return entrySurvival; // CHANGE
         let mat = null;
         if (C.BUDGET.mode === 'gdd') {
             const thermalDeadline = resolveThermalGddDeadline(planner, sowDate);
             const coldDeadline = coldSurvivalGddDeadline(planner, fieldStartDate);
             const deadline = earlierGddDeadline(thermalDeadline, coldDeadline);
             const acc = accumulateGDDUntil(sowDate, C.BUDGET.amount, C.dailyRates, deadline.date);
+            if (acc.missingClimateDate) return { ok: false, reason: 'missing_climate(' + acc.missingClimateDate + ')' }; // CHANGE
             if (acc.reached) mat = acc.date;
             else if (deadline === coldDeadline) {
                 if (!allowThermalWarnings) return { ok: false, reason: formatInsufficientGddBeforeColdReason(acc, C.BUDGET.amount, coldDeadline) };
@@ -729,7 +791,9 @@
             return { ok: false, reason: 'cross_year_disallowed' };
         }
         const hardEnd = C.scanEndHard;
+        if (!mat || !Number.isFinite(mat.getTime()) || mat > hardEnd) return { ok: false, reason: 'beyond_hard_end' }; // CHANGE
         const effectiveHarvestEnd = (fullHarvestEnd <= hardEnd) ? fullHarvestEnd : hardEnd;
+        if (effectiveHarvestEnd < mat) return { ok: false, reason: 'invalid_harvest_order' }; // CHANGE
         const MS_PER_DAY = 24 * 60 * 60 * 1000;
         const harvestSpanDays = Math.max(0, Math.round((effectiveHarvestEnd.getTime() - mat.getTime()) / MS_PER_DAY));
         const minHarvestDays = Math.min(C.HW_DAYS, 3);
@@ -740,16 +804,56 @@
         const { Tmin, Tmax } = C.env;
         if (TmeanHarvest < Tmin) {
             if (!allowThermalWarnings) return { ok: false, reason: `harvest_too_cold(${TmeanHarvest.toFixed(1)}<${Tmin})` };
-            warnings.push(thermalWarning('harvest_too_cold', `Expected harvest temperature ${TmeanHarvest.toFixed(1)} C is below the crop minimum ${Tmin} C.`));
+            warnings.push(thermalWarning('harvest_too_cold', `Expected harvest temperature ${TmeanHarvest.toFixed(1)} C is below the crop minimum ${Tmin} C.`, { summaryMessage: 'Expected harvest temperatures are too cold.' })); // CHANGE
         }
         if (TmeanHarvest > Tmax) {
             if (!allowThermalWarnings) return { ok: false, reason: `harvest_too_hot(${TmeanHarvest.toFixed(1)}>${Tmax})` };
-            warnings.push(thermalWarning('harvest_too_hot', `Expected harvest temperature ${TmeanHarvest.toFixed(1)} C is above the crop maximum ${Tmax} C.`));
+            warnings.push(thermalWarning('harvest_too_hot', `Expected harvest temperature ${TmeanHarvest.toFixed(1)} C is above the crop maximum ${Tmax} C.`, { summaryMessage: 'Expected harvest temperatures are too hot.' })); // CHANGE
         }
         const truncated = fullHarvestEnd.getTime() > effectiveHarvestEnd.getTime();
         const crossYearHarvest = sowDate.getUTCFullYear() !== effectiveHarvestEnd.getUTCFullYear();
         return { ok: true, maturity: mat, harvestStart: mat, harvestEnd: effectiveHarvestEnd, truncated, crossYearHarvest, TmeanHarvest, warnings: Object.freeze(warnings) };
     }
+
+    /** A single authoritative assessment for scans, previews, proposals, diagnostics and Save. */ // CHANGE
+    function assessScheduleDate(planner, sowDate, options = {}) { // CHANGE
+        const allowThermalWarnings = options.allowThermalWarnings !== false; // CHANGE
+        const key = fmtISO(sowDate) + '|' + allowThermalWarnings; // CHANGE
+        if (planner.assessments.has(key)) return planner.assessments.get(key); // CHANGE
+        const C = planner.ctx, warnings = [], blockers = []; // CHANGE
+        const result = assessSowDateForSchedule(planner, sowDate, { allowThermalWarnings }); // CHANGE
+        const diagnostics = result.ok ? evaluateScheduleQualityDiagnostics({ sowDate, feasibleResult: result, planner }) : []; // CHANGE
+        let timeline = null, yieldMultiplier = null, reason = result.reason || ''; // CHANGE
+        if (result.ok) { // CHANGE
+            warnings.push(...(result.warnings || [])); // CHANGE
+            const germ = methodHasGermination(C.methodId) && finiteNumberOrNull(C.plant.days_germ) != null ? addDaysUTC(sowDate, Math.round(C.plant.days_germ)) : null; // CHANGE
+            const transplant = C.planningMode === 'direct_sow' ? null : getGateDateForCandidate(planner, sowDate); // CHANGE
+            timeline = { sow: new Date(sowDate), germ, transplant, maturity: result.maturity, harvestStart: result.harvestStart, harvestEnd: result.harvestEnd }; // CHANGE
+            if (germ && (germ < sowDate || germ >= result.harvestStart || (transplant && germ >= transplant))) reason = 'invalid_germination_order'; // CHANGE
+            if (transplant && transplant >= result.harvestStart) reason = 'invalid_transplant_order'; // CHANGE
+            const lastRequired = result.harvestEnd > result.harvestStart ? result.harvestEnd : addDaysUTC(result.harvestStart, 1); // CHANGE
+            const missingDate = firstMissingClimateDate(planner, sowDate, lastRequired); // CHANGE
+            if (missingDate) reason = 'missing_climate(' + fmtISO(missingDate) + ')'; // CHANGE
+            yieldMultiplier = thermalYieldFactor(result.TmeanHarvest, C.env); // CHANGE
+            if (yieldMultiplier < C.minYieldMultiplier) { // CHANGE
+                const warning = thermalWarning('yield_multiplier_below_minimum', lowYieldFeasibilityMessage(yieldMultiplier, C.minYieldMultiplier), { summaryMessage: `Expected yield: ${displayYieldPercent(yieldMultiplier)}% of normal—below your ${displayYieldPercent(C.minYieldMultiplier)}% minimum.` }); // CHANGE: compare remaining yield directly with the user's minimum in the summary.
+                if (allowThermalWarnings) warnings.push(warning); else blockers.push(warning); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        for (const diagnostic of diagnostics) { // CHANGE
+            if (diagnostic.policy === 'block' && (diagnostic.severity === 'block' || diagnostic.observed == null)) blockers.push(diagnostic); // CHANGE
+            else if (diagnostic.severity === 'warning') warnings.push(diagnostic); // CHANGE
+        } // CHANGE
+        if (reason) blockers.unshift({ type: reason, message: humanFeasibilityReason(reason) }); // CHANGE
+        const status = blockers.length ? 'blocked' : warnings.length ? 'warning' : 'compatible'; // CHANGE
+        const assessment = Object.freeze({ status, reason: reason || blockers[0]?.message || '', timeline, yieldMultiplier, warnings: Object.freeze(warnings), blockers: Object.freeze(blockers), diagnostics: Object.freeze(diagnostics), feasibleResult: result }); // CHANGE
+        planner.assessments.set(key, assessment); return assessment; // CHANGE
+    } // CHANGE
+
+    /** Seed-start methods alone have a future germination milestone. */ // CHANGE
+    function methodHasGermination(methodId) { // CHANGE
+        return ['direct_sow.field', 'transplant.indoor'].includes(normId(methodId)); // CHANGE
+    } // CHANGE
     function firstNonSoilStart(planner, startD) {
         const C = planner.ctx;
         let d = new Date(Math.max(startD.getTime(), C.scanStart.getTime()));
@@ -771,8 +875,8 @@
         const mat = maturityDateFromBudget(sow, C.BUDGET, C.dailyRates, C.scanEndHard);
         return planner.addDays(mat, Math.max(0, HW_DAYS || 0));
     }
-    function meteorologicalSeasonName(date) {
-        const month = date.getUTCMonth() + 1;
+    function meteorologicalSeasonName(date, latitude = null) { // CHANGE
+        const month = ((date.getUTCMonth() + (latitude < 0 ? 6 : 0)) % 12) + 1; // CHANGE
         if (month >= 3 && month <= 5) return 'Spring';
         if (month >= 6 && month <= 8) return 'Summer';
         if (month >= 9 && month <= 11) return 'Fall';
@@ -781,11 +885,11 @@
     function formatShortMonthDay(date) {
         return date.toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
     }
-    function labelSowingSeasons(windows) {
+    function labelSowingSeasons(windows, latitude = null) { // CHANGE
         const seasonCounts = Object.create(null);
         return windows.map((win, index) => {
             const mid = addDaysUTC(win.startDate, Math.floor((daysBetweenInclusive(win.startDate, win.endDate) - 1) / 2));
-            const season = meteorologicalSeasonName(mid);
+            const season = meteorologicalSeasonName(mid, latitude); // CHANGE
             seasonCounts[season] = (seasonCounts[season] || 0) + 1;
             const suffix = seasonCounts[season] > 1 ? ` ${seasonCounts[season]}` : '';
             const label = `${season}${suffix} (${formatShortMonthDay(win.startDate)}-${formatShortMonthDay(win.endDate)})`;
@@ -797,6 +901,7 @@
                 startDate: new Date(win.startDate),
                 endDate: new Date(win.endDate),
                 diagnostics: Object.freeze((win.diagnostics || []).slice()),
+                segments: Object.freeze((win.segments || []).map(segment => Object.freeze({ ...segment }))), // CHANGE
                 riskSummary: summarizeWindowDiagnostics(win.diagnostics || []),
                 source: Object.freeze({
                     firstFeasibleISO: fmtISO(win.firstFeasibleDate || win.startDate),
@@ -840,7 +945,7 @@
         });
     }
     function computeAnnualSowingSeasons(params) {
-        const resolvedHarvestWindowDays = resolveHarvestWindowDays(params.HW_DAYS);
+        const resolvedHarvestWindowDays = resolveHarvestWindowDays(params.inputs?.harvestWindowDays ?? params.HW_DAYS); // CHANGE
         const { planner, resolvedBehavior } = buildAutoWindowPlanner({
             ...params,
             HW_DAYS: resolvedHarvestWindowDays
@@ -854,13 +959,18 @@
         let firstHarvestEnd = null;
         let lastHarvestEnd = null;
         for (let d = new Date(C.scanStart); dateLTE(d, sowScanEnd); d = planner.addDays(d, 1)) {
-            const r = planner.isSowFeasible(d);
-            const diagnostics = r.ok ? evaluateScheduleQualityDiagnostics({ sowDate: d, feasibleResult: r, planner }) : [];
+            const assessment = assessScheduleDate(planner, d); // CHANGE
+            const r = assessment.feasibleResult, diagnostics = assessment.diagnostics; // CHANGE
             scanRows.push({ date: new Date(d), diagnostics });
-            const blockedByDiagnostics = diagnosticsHaveBlockingPolicy(diagnostics);
-            if (r.ok && !blockedByDiagnostics) {
-                if (!current) current = { startDate: new Date(d), endDate: new Date(d), diagnostics: [] };
+            if (assessment.status !== 'blocked') { // CHANGE
+                if (!current) current = { startDate: new Date(d), endDate: new Date(d), diagnostics: [], segments: [] }; // CHANGE
                 current.endDate = new Date(d);
+                const messages = assessment.warnings.map(w => w.message).filter(Boolean); // CHANGE
+                const previous = current.segments[current.segments.length - 1]; // CHANGE
+                const signature = JSON.stringify([assessment.status, assessment.warnings.map(w => w.type || w.factor)]); // CHANGE: numeric warning details do not fragment an otherwise continuous color band.
+                if (previous && previous.signature === signature) previous.endISO = fmtISO(d); // CHANGE
+                else current.segments.push({ startISO: fmtISO(d), endISO: fmtISO(d), status: assessment.status, warnings: assessment.warnings, signature }); // CHANGE
+                current.diagnostics.push(...diagnostics); // CHANGE
                 if (!firstHarvestEnd) firstHarvestEnd = r.harvestEnd;
                 if (!lastHarvestEnd || r.harvestEnd > lastHarvestEnd) lastHarvestEnd = r.harvestEnd;
             } else if (current) {
@@ -869,8 +979,7 @@
             }
         }
         if (current) ranges.push(current);
-        const smoothedRanges = smoothFeasibleSowingRanges(ranges, params.windowOptions || {});
-        const seasons = labelSowingSeasons(assignDiagnosticsToSmoothedRanges(smoothedRanges, scanRows));
+        const seasons = labelSowingSeasons(ranges, C.cityLatitudeDeg); // CHANGE: exact ranges retain short opportunities and never bridge blockers.
         return Object.freeze({
             feasible: seasons.length > 0,
             harvestEndSemantics: HARVEST_END_SEMANTICS,
@@ -891,10 +1000,10 @@
         const sowScanEnd = seasonScanEnd < C.scanEndHard ? seasonScanEnd : C.scanEndHard;
         const rows = [];
         for (let d = new Date(C.scanStart); dateLTE(d, sowScanEnd); d = planner.addDays(d, 1)) {
-            const feasibleResult = planner.isSowFeasible(d);
+            const assessment = assessScheduleDate(planner, d); // CHANGE: diagnostic ranges include warnings on the same fallback timelines as exact-date guards.
             rows.push({
                 sowISO: fmtISO(d),
-                diagnostics: feasibleResult.ok ? evaluateScheduleQualityDiagnostics({ sowDate: d, feasibleResult, planner }) : []
+                diagnostics: assessment.diagnostics // CHANGE
             });
         }
         return Object.freeze(compressScheduleQualityDiagnosticRanges(rows));
@@ -910,14 +1019,14 @@
         });
         return computeScheduleQualityDiagnosticRangesForPlanner(planner);
     }
-    function computeStageDatesForPlanting({ sowDate, budget, stageDays, dailyRatesMap, seasonEnd, planningMode }) {
+    function computeStageDatesForPlanting({ sowDate, budget, stageDays, dailyRatesMap, seasonEnd, planningMode, methodId = planningMode === 'direct_sow' ? 'direct_sow.field' : planningMode === 'transplant_indoor' ? 'transplant.indoor' : '' }) { // CHANGE
         const maturity = maturityDateFromBudget(sowDate, budget, dailyRatesMap, seasonEnd);
         const harvestDays = resolveHarvestWindowDays(stageDays.harvest_window_days);
         const harvestStart = maturity;
         const harvestEnd = addDaysUTC(maturity, harvestDays);
         const rawGerminationDays = stageDays.germinationDays ?? stageDays.days_germ;
         const germinationDays = finiteNumberOrNull(rawGerminationDays);
-        const germ = germinationDays != null && germinationDays >= 0
+        const germ = methodHasGermination(methodId) && germinationDays != null && germinationDays >= 0 // CHANGE
             ? addDaysUTC(sowDate, Math.round(germinationDays))
             : null;
         let transplant = null;
@@ -940,6 +1049,10 @@
         );
     }
     function buildAutoWindowPlanner(params) {
+        if (params.inputs) { // CHANGE: production callers share the complete resolved input snapshot.
+            const planner = new Planner(params.inputs); // CHANGE
+            return { planner, ctx: planner.ctx, resolvedBehavior: resolveMethodBehavior(params.inputs) }; // CHANGE
+        } // CHANGE
         const {
             methodId, methodCategoryId, budget, HW_DAYS,
             dailyRatesMap, monthlyAvgTemp, Tbase, cropTemp,
@@ -964,7 +1077,7 @@
             start_cooling_threshold_c: startCoolingThresholdC,
             soil_temp_min_plant_c: soilGateThresholdC,
             isPerennial: () => false,
-            isBiennial: () => false,
+            isBiennial: () => Number(plantMetadata?.biennial) === 1, // CHANGE: preserve lifecycle scan limits for adapter callers.
             overwinter_ok: overwinterAllowed ? 1 : 0,
             days_transplant: daysTransplant,
             days_germ: plantMetadata?.days_germ,
@@ -980,16 +1093,17 @@
             last_spring_frost_doy: lastSpringFrostDOY
         };
         const policy = new PolicyFlags({
+            ...(params.climatePolicy || {}), ...(params.policy || {}), // CHANGE: preserve cross-year and calibration policy.
             useSoilTempGate: Number.isFinite(soilGateThresholdC) && resolvedBehavior.usesSoilTempGate,
             soilGateThresholdC,
             soilGateConsecutiveDays,
             overwinterAllowed,
             useSpringFrostGate: !!useSpringFrostGate,
-            springFrostRisk: 'p50'
+            springFrostRisk: params.policy?.springFrostRisk || params.climatePolicy?.springFrostRisk || 'p50' // CHANGE
         });
         const inputs = new ScheduleInputs({
             plant: fakePlant,
-            city: fakeCity,
+            city: params.city || fakeCity, // CHANGE: real city metadata includes calibration and fall frost inference.
             planningMode: resolvedBehavior.planningMode,
             methodCategoryId: resolvedBehavior.methodCategoryId,
             methodId: resolvedBehavior.methodId,
@@ -1000,6 +1114,8 @@
             harvestWindowDays: HW_DAYS,
             bedProfile,
             bedProfileSource,
+            minYieldMultiplier: params.minYieldMultiplier ?? 0, // CHANGE
+            dailyRatesMap: params.city ? null : dailyRatesMap, // CHANGE: legacy explicit rates remain authoritative; real cities use the canonical daily model.
             dailyClimate: dailyClimate || buildDailyTemperatureSeries({
                 startDate: scanStart,
                 endDate: effectiveScanEndHard,
@@ -1010,190 +1126,71 @@
         const planner = new Planner(inputs);
         return { planner, ctx: planner.ctx, resolvedBehavior };
     }
-    function computeAutoStartEndWindowForward(params) {
-        const {
-            methodId, methodCategoryId, budget, HW_DAYS,
-            dailyRatesMap, monthlyAvgTemp, Tbase, cropTemp,
-            dailyClimate = null,
-            scanStart, scanEndHard,
-            soilGateThresholdC = null, soilGateConsecutiveDays = 3,
-            startCoolingThresholdC = null,
-            useSpringFrostGate = false,
-            lastSpringFrostDOY = null,
-            daysTransplant = 0,
-            overwinterAllowed = false,
-            bedProfile = null,
-            bedProfileSource = 'generic garden bed'
-        } = params;
+    /** Legacy envelope API delegates to the exact, segmented annual scan. */ // CHANGE
+    function computeAutoStartEndWindowForward(params) { // CHANGE
+        const scan = computeAnnualSowingSeasons(params); // CHANGE
+        const { planner } = buildAutoWindowPlanner(params); // CHANGE
+        const first = scan.earliestFeasibleSowDate ? assessScheduleDate(planner, scan.earliestFeasibleSowDate) : null; // CHANGE
+        return { // CHANGE
+            ...scan, // CHANGE
+            earliestHarvestStartDate: first?.timeline?.harvestStart || null, // CHANGE
+            earliestHarvestEndDate: first?.timeline?.harvestEnd || null // CHANGE
+        }; // CHANGE
+    } // CHANGE
 
-        const resolvedHarvestWindowDays = resolveHarvestWindowDays(HW_DAYS);
-        const { planner, resolvedBehavior } = buildAutoWindowPlanner({
-            methodId, methodCategoryId, budget, HW_DAYS: resolvedHarvestWindowDays,
-            dailyRatesMap, monthlyAvgTemp, Tbase, cropTemp,
-            dailyClimate,
-            scanStart, scanEndHard,
-            soilGateThresholdC, soilGateConsecutiveDays,
-            startCoolingThresholdC,
-            useSpringFrostGate,
-            lastSpringFrostDOY,
-            daysTransplant,
-            overwinterAllowed,
-            bedProfile,
-            bedProfileSource
-        });
-        const C = planner.ctx;
-        const planningMode = resolvedBehavior.planningMode;
-        const sowScanEnd = C.sowScanEnd || asUTCDate(C.scanStart.getUTCFullYear(), 12, 31);
-        let fieldGateStart = new Date(C.scanStart);
-        if (useSpringFrostGate && Number.isFinite(lastSpringFrostDOY)) {
-            const shiftedDOY = Math.max(1, Math.min(366, Number(lastSpringFrostDOY) + Number(C.springFrostGateShiftDays || 0)));
-            const frostDate = dateFromDOY(C.scanStart.getUTCFullYear(), shiftedDOY);
-            if (frostDate > fieldGateStart) fieldGateStart = frostDate;
-        }
-        if (overwinterAllowed && Number.isFinite(startCoolingThresholdC)) { // FIX: annual heat thresholds are not fall gates
-            const cross = firstCoolingCrossingDate({ thresholdC: startCoolingThresholdC, monthlyAvgTemp, scanStart: C.scanStart, scanEndHard: C.scanEndHard });
-            if (cross && cross > fieldGateStart) fieldGateStart = cross;
-        }
-        let sowCandidate = new Date(fieldGateStart);
-        if (resolvedBehavior.leadDaysMode === "days_transplant") {
-            const dt = Math.max(0, Math.round(Number(daysTransplant) || 0));
-            const indoorSow = planner.addDays(fieldGateStart, -dt);
-            sowCandidate = indoorSow < C.scanStart ? new Date(C.scanStart) : indoorSow;
-        } else {
-            sowCandidate = fieldGateStart;
-        }
-        const firstNonSoil = resolvedBehavior.usesSoilTempGate ? (firstNonSoilStart(planner, sowCandidate) || sowCandidate) : sowCandidate;
-        let firstOkSow = null;
-        let firstOkHarvestStart = null;
-        let firstOkHarvestEnd = null;
-        let lastOkHarvestEnd = null;
-        let lastThermalHarvestEnd = null;
-        let lastOkSow = null;
+    /** Find valid nursery leads without changing the requested garden-entry date or reference crop. */ // CHANGE
+    function resolveTransplantLeadDays(inputs, primaryDateISO, requestedDays) { // CHANGE
+        const primary = parseISODateUTCValue(primaryDateISO); // CHANGE
+        const behavior = resolveMethodBehavior(inputs); // CHANGE
+        const requested = Math.round(finiteNumberOrNull(requestedDays) ?? 0); // CHANGE
+        if (!primary || behavior.leadDaysMode !== 'days_transplant') return { valid: false, adjusted: false, reason: 'A transplant date and lead-day method are required.' }; // CHANGE
+        let initial; // CHANGE
+        try { initial = new Planner(inputs); } catch (error) { return { valid: false, adjusted: false, reason: error.message }; } // CHANGE
+        const C = initial.ctx; // CHANGE
+        const minimum = Math.max(1, methodHasGermination(inputs.methodId) ? Math.round(finiteNumberOrNull(inputs.plant.days_germ) ?? 0) + 1 : 1, // CHANGE
+            Math.round((primary - C.sowScanEnd) / 86400000)); // CHANGE
+        const maximum = Math.floor((primary - C.scanStart) / 86400000); // CHANGE
+        const validDays = []; // CHANGE
+        findColdSurvivalFailure(initial, C.scanStart, addDaysUTC(C.scanEndHard, 1)); // CHANGE: nursery candidates share the same immutable survival index.
+        firstCropTemperatureDeadlineAfter(initial, C.scanStart); // CHANGE
+        firstMissingClimateDate(initial, C.scanStart, addDaysUTC(C.scanEndHard, 1)); // CHANGE
+        let reason = 'No transplant lead produces a valid schedule for this date and stage.'; // CHANGE
+        for (let lead = minimum; lead <= maximum; lead++) { // CHANGE
+            const sowISO = fmtISO(addDaysUTC(primary, -lead)); // CHANGE
+            const plant = Object.assign(Object.create(Object.getPrototypeOf(inputs.plant)), inputs.plant, { days_transplant: lead }); // CHANGE
+            const candidate = new ScheduleInputs({ ...inputs, plant, startISO: sowISO, dailyClimate: C.dailyClimate, dailyRatesMap: C.dailyRates }); // CHANGE
+            const candidatePlanner = new Planner(candidate); // CHANGE
+            candidatePlanner.coldFailures = initial.coldFailures; candidatePlanner.temperatureDeadlines = initial.temperatureDeadlines; candidatePlanner.missingClimateDates = initial.missingClimateDates; // CHANGE: only the nursery lead changes between candidates.
+            const assessment = assessScheduleDate(candidatePlanner, parseISODateUTCValue(sowISO)); // CHANGE
+            if (assessment.status !== 'blocked') validDays.push(lead); // CHANGE
+            else if (lead === requested) reason = assessment.reason; // CHANGE
+        } // CHANGE
+        if (!validDays.length) return { valid: false, adjusted: false, validDays, reason }; // CHANGE
+        const effectiveDays = validDays.slice().sort((left, right) => Math.abs(left - requested) - Math.abs(right - requested) || left - right)[0]; // CHANGE
+        return { valid: true, adjusted: effectiveDays !== requested, requestedDays: requested, effectiveDays, // CHANGE
+            min: validDays[0], max: validDays[validDays.length - 1], validDays, primaryDateISO, // CHANGE
+            sowISO: fmtISO(addDaysUTC(primary, -effectiveDays)) }; // CHANGE
+    } // CHANGE
 
-        for (let d = new Date(firstNonSoil); d <= sowScanEnd; d = planner.addDays(d, 1)) {
-            const r = planner.isSowFeasible(d);
-            if (r.ok) {
-                if (!firstOkSow) {
-                    firstOkSow = new Date(d);
-                    firstOkHarvestStart = r.harvestStart;
-                    firstOkHarvestEnd = r.harvestEnd;
-                }
-                lastOkSow = new Date(d);
-                const hEnd = r.harvestEnd;
-                if (!lastOkHarvestEnd || hEnd > lastOkHarvestEnd) lastOkHarvestEnd = hEnd;
-            } else {
-                const isThermal = classifyIsThermal(r.reason) || r.reason === 'cross_year_disallowed' || r.reason === 'beyond_hard_end';
-                if (isThermal) {
-                    let hEnd = impliedHarvestEndForDate(planner, d, resolvedHarvestWindowDays);
-                    if (hEnd > C.scanEndHard) hEnd = new Date(C.scanEndHard);
-                    if (!lastThermalHarvestEnd || hEnd > lastThermalHarvestEnd) lastThermalHarvestEnd = hEnd;
-                }
-            }
-        }
-        if (!firstOkSow) {
-            return {
-                feasible: false,
-                harvestEndSemantics: HARVEST_END_SEMANTICS,
-                earliestFeasibleSowDate: null,
-                earliestHarvestStartDate: null,
-                earliestHarvestEndDate: null,
-                lastFeasibleSowDate: null,
-                climateEndDate: null
-            };
-        }
-        const earliestFeasibleSow = firstOkSow;
-        const lastFeasibleSow = lastOkSow;
-        const earliestHarvestStartDate = firstOkHarvestStart || null;
-        const earliestHarvestEndDate = firstOkHarvestEnd || earliestFeasibleSow;
-        const climateEndDate = overwinterAllowed
-            ? (lastOkHarvestEnd || earliestHarvestEndDate || lastThermalHarvestEnd || new Date(C.scanEndHard))
-            : (lastOkHarvestEnd || lastThermalHarvestEnd || earliestHarvestEndDate || new Date(C.scanEndHard));
-        return {
-            feasible: true,
-            harvestEndSemantics: HARVEST_END_SEMANTICS,
-            earliestFeasibleSowDate: earliestFeasibleSow,
-            earliestHarvestStartDate,
-            earliestHarvestEndDate,
-            lastFeasibleSowDate: lastFeasibleSow,
-            climateEndDate
-        };
-    }
-    function computeAnnualScheduleResult(inputs, options = {}) {
-        const { plant, methodId } = inputs;
-        const method = methodId;
-        const startDate = parseISODateUTCValue(inputs.startISO);
-        if (!startDate) throw new Error('Select a planting date.');
-        const { seasonEnd, env, dailyRates } = inputs.derived();
-        const planner = new Planner(inputs);
-        const feasibility = assessSowDateForSchedule(planner, startDate, { allowThermalWarnings: options.allowThermalWarnings === true });
-        if (!feasibility.ok) {
-            throw new Error(`Selected sow date is not feasible: ${humanFeasibilityReason(feasibility.reason)}`);
-        }
-        const warnings = Array.from(feasibility.warnings || []);
-        if (feasibility.crossYearHarvest) warnings.push(thermalWarning('cross_year_harvest_allowed', 'Climate-based checks allow this annual harvest to continue into the next calendar year.'));
-        const budget = plant.firstHarvestBudget();
-        if (!budget || !Number.isFinite(budget.amount) || budget.amount <= 0) {
-            throw new Error("Invalid maturity budget for " + plant.plant_name);
-        }
-        const schedule = [startDate];
-        const stageDays = {
-            maturityDays: Number.isFinite(Number(plant.days_maturity)) && Number(plant.days_maturity) > 0
-                ? Number(plant.days_maturity)
-                : (budget.mode === "days" ? Number(budget.amount) : 0),
-            transplantDays: Number.isFinite(Number(plant.days_transplant)) ? Number(plant.days_transplant) : 0,
-            germinationDays: finiteNumberOrNull(plant.days_germ),
-            harvest_window_days: resolveHarvestWindowDays(inputs.harvestWindowDays, plant)
-        };
-        const timelines = computeStageTimelineForSchedule({
-            schedule,
-            budget,
-            stageDays,
-            dailyRatesMap: dailyRates,
-            seasonEnd,
-            planningMode: inputs.planningMode
-        });
-        const authoritativeTimeline = timelines[0];
-        authoritativeTimeline.maturity = new Date(feasibility.maturity);
-        authoritativeTimeline.harvestStart = new Date(feasibility.harvestStart);
-        authoritativeTimeline.harvestEnd = new Date(feasibility.harvestEnd);
-        const yieldMultipliers = [thermalYieldFactor(feasibility.TmeanHarvest, env)];
-        const minYieldMultiplier = finiteNumberOrNull(inputs.minYieldMultiplier) ?? 0;
-        if (yieldMultipliers[0] < minYieldMultiplier) {
-            const message = lowYieldFeasibilityMessage(yieldMultipliers[0], minYieldMultiplier); // CHANGE: show predicted yield reduction, not raw multiplier values.
-            if (options.allowThermalWarnings === true) warnings.push(thermalWarning('yield_multiplier_below_minimum', message));
-            else throw new Error(message);
-        }
-        const rows = schedule.map((sowDate, idx) => {
-            const tl = timelines[idx] || {};
-            const mult = Number.isFinite(Number(yieldMultipliers[idx])) ? Number(yieldMultipliers[idx]) : 1;
-            return {
-                plant: plant.plant_name,
-                method,
-                sow: fmtISO(sowDate),
-                germ: fmtISO(tl.germ),
-                trans: fmtISO(tl.transplant),
-                harvStart: fmtISO(tl.harvestStart),
-                harvEnd: fmtISO(tl.harvestEnd),
-                mult: mult.toFixed(2),
-                plantsReq: ""
-            };
-        });
-        return {
-            kind: 'annual',
-            harvestEndSemantics: HARVEST_END_SEMANTICS,
-            plant,
-            method,
-            schedule,
-            timelines,
-            rows,
-            firstScheduledHarvestISO: timelines[0]?.harvestStart ? fmtISO(timelines[0].harvestStart) : null,
-            lastScheduledHarvestEndISO: timelines.length ? fmtISO(timelines[timelines.length - 1]?.harvestEnd) : null,
-            warnings: Object.freeze(warnings)
-        };
-    }
+    /** Compile the same assessment consumed by windows and guards; never derive an alternate timeline. */ // CHANGE
+    function computeAnnualScheduleResult(inputs, options = {}) { // CHANGE
+        const startDate = parseISODateUTCValue(inputs.startISO); // CHANGE
+        if (!startDate) throw new Error('Select a planting date.'); // CHANGE
+        const planner = new Planner(inputs); // CHANGE
+        const assessment = assessScheduleDate(planner, startDate, { allowThermalWarnings: options.allowThermalWarnings === true }); // CHANGE
+        if (assessment.status === 'blocked') throw new Error('Selected sow date is not feasible: ' + assessment.blockers.map(item => item.message).join(' ')); // CHANGE
+        const timeline = assessment.timeline; // CHANGE
+        const row = { plant: inputs.plant.plant_name, method: inputs.methodId, sow: fmtISO(startDate), germ: fmtISO(timeline.germ), // CHANGE
+            trans: fmtISO(timeline.transplant), harvStart: fmtISO(timeline.harvestStart), harvEnd: fmtISO(timeline.harvestEnd), // CHANGE
+            mult: assessment.yieldMultiplier.toFixed(2), plantsReq: '' }; // CHANGE
+        const notices = assessment.feasibleResult.crossYearHarvest ? [{ type: 'cross_year_harvest_allowed', severity: 'info', message: 'Climate-based checks allow this harvest to continue into the next calendar year.' }] : []; // CHANGE
+        return { kind: 'annual', harvestEndSemantics: HARVEST_END_SEMANTICS, plant: inputs.plant, method: inputs.methodId, // CHANGE
+            schedule: [startDate], timelines: [timeline], rows: [row], firstScheduledHarvestISO: row.harvStart, // CHANGE
+            lastScheduledHarvestEndISO: row.harvEnd, warnings: assessment.warnings, notices, assessment }; // CHANGE
+    } // CHANGE
 
     win.USL.scheduler.annualCore = Object.freeze({
-        Planner,
+        Planner, assessScheduleDate, resolveTransplantLeadDays, methodHasGermination, // CHANGE
         accumulateGDDUntil,
         accumulateGDDBackward,
         maturityDateFromBudget,

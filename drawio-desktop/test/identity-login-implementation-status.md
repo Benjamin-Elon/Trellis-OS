@@ -1,5 +1,7 @@
 # Home remembered identity login <!-- NEW -->
 
+The mandatory startup gate supersedes the earlier Home/library location of logged-out controls and the earlier preservation of unsaved documents after forced invalidation. Current behavior and signed identity license storage are documented in [Identity login and licensing](../docs/identity-startup.md). Voluntary logout still preserves work when canceled; forced logout deliberately discards the active document and its current recovery draft. <!-- NEW -->
+
 Home login, identity creation, and approved-setup import now offer **Keep me logged in on this device**, checked by default. The native checkbox has an accessible label and supports keyboard toggling; form submission includes its boolean value. A delayed identity-list response cannot erase an opened form. <!-- NEW -->
 
 `create` and `unlock` accept `keepLoggedIn`; omission preserves temporary sessions for existing callers. Successful authentication may return `persistenceWarning` when OS protection or writing the remembered credential fails. Home retains that notice after rendering the logged-in controls, including after password changes. `lock` is asynchronous and callers must await it: successful logout means the remembered credential has been removed. Canceled logout leaves both the active session and remembered credential intact. <!-- NEW -->

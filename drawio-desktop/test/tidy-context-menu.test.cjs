@@ -54,7 +54,7 @@ class TestMenu {
         this.div.appendChild(this.table);
     }
 
-    addItem(title, image, funct, parent) {
+    addItem(title, image, funct, parent, iconCls, enabled) { // CHANGE
         const owner = parent || this;
         if (!owner.tbody) {
             owner.tbody = this.document.createElement("tbody");
@@ -65,6 +65,7 @@ class TestMenu {
         const icon = this.document.createElement("td");
         const label = this.document.createElement("td");
         label.textContent = title;
+        if (enabled === false) label.className = "mxDisabled"; else if (funct) row.addEventListener("click", funct); // CHANGE
         row.appendChild(icon);
         row.appendChild(label);
         owner.tbody.appendChild(row);
@@ -134,7 +135,7 @@ function loadTidyContributor(selectedCells = []) {
 
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     assert.equal(contributors.length, 1);
-    return { contributor: contributors[0], graph, document: dom.window.document };
+    return { contributor: contributors[0], graph, document: dom.window.document, ui, window: dom.window }; // CHANGE
 }
 
 test("tidy menu applies standard action submenus to regular cells", () => {
@@ -210,3 +211,16 @@ test("tidy menu still suppresses Trellis tooltips without suppressing regular ce
     assert.equal(graph.getTooltipForCell(new TestCell({ irrigation_component: "1" })), "");
     assert.equal(graph.getTooltipForCell(new TestCell()), "tooltip");
 });
+
+test('context actions retain disabled explanations and reject stale activation without empty groups', t => { // CHANGE
+    const h = loadTidyContributor([new TestCell()]); t.after(() => h.window.close()); // CHANGE
+    let enabled = false, calls = 0; const action = { label: 'Cut', visible: true, isEnabled: () => enabled, funct() { calls++; } }; // CHANGE
+    h.ui.actions.get = key => key === 'cut' ? action : { visible: false }; // CHANGE
+    const menu = new TestMenu(h.document), items = [], add = menu.addItem.bind(menu); // CHANGE
+    menu.addItem = (...args) => { const row = add(...args); items.push({ args, row }); return row; }; // CHANGE
+    h.contributor.addItems(menu, new TestCell(), null); // CHANGE
+    const cut = items.find(item => item.args[0] === 'Cut'); assert.ok(cut); assert.equal(cut.args[5], false); assert.ok(cut.row.textContent.includes('Unavailable')); // CHANGE
+    cut.args[2](); assert.equal(calls, 0); enabled = true; cut.args[2](); assert.equal(calls, 1); action.visible = false; cut.args[2](); assert.equal(calls, 1); // CHANGE
+    assert.ok(!items.some(item => item.args[0] === 'Style')); // CHANGE
+    const empty = new TestMenu(h.document); h.contributor.addItems(empty, new TestCell({ garden_bed: '1' }), null); assert.deepEqual(empty.getTopLevelLabels(), []); // CHANGE
+}); // CHANGE

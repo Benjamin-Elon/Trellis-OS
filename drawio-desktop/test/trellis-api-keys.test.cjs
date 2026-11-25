@@ -8,9 +8,11 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const read = filename => fs.readFileSync(path.join(root, filename), 'utf8');
 const plugin = read('drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_API_Keys.js');
+const { assertButtonContract } = require('./helpers/button-contract.cjs'); // CHANGE
 
 function fixture(t, overrides = {}) {
     const dom = new JSDOM('<!doctype html><body></body>'); t.after(() => dom.window.close());
+    vm.runInNewContext(read('drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), { window: dom.window, document: dom.window.document, Draw: { loadPlugin() {} } }); // CHANGE: exercise the production shared style helper.
     const actions = {}, calls = [], listeners = {};
     const result = { identityId: 'alice', username: 'Alice', sessionToken: 'session-a', providers: { openai: 'missing', fdc: 'configured' } };
     dom.window.trellisApiKeys = {
@@ -39,6 +41,7 @@ test('Extras dialog masks input, shows status only, saves and removes keys', asy
     assert.deepEqual(menu, ['existing', '-', 'trellisApiKeys']);
     await f.actions.trellisApiKeys.execute();
     const document = f.dom.window.document;
+    assertButtonContract(document); assert.equal(document.querySelector('fieldset button').dataset.trellisButtonVariant, 'add'); assert.equal(document.querySelectorAll('fieldset button')[1].dataset.trellisButtonVariant, 'danger'); assert.equal([...document.querySelectorAll('button')].at(-1).dataset.trellisButtonVariant, 'close'); // CHANGE
     assert.match(document.body.textContent, /Profile: Alice/);
     const input = document.querySelector('input');
     assert.equal(input.type, 'password'); assert.equal(input.value, '');

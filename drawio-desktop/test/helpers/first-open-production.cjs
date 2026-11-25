@@ -4,7 +4,7 @@ const fs = require('node:fs'); // NEW
 module.exports = async function firstOpen({ window, until }) { // NEW
     const run = source => window.webContents.executeJavaScript(source, true); // NEW
     const wait = (source, label) => until(() => run(source), label, 20000); // NEW
-    await run(`trellisIdentity.create({username:'First Open',password:'first-open-test-password'}).then(()=>true)`); // NEW
+    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'First Open',password:'first-open-test-password'})).then(()=>true)`); // NEW
     await wait(`document.querySelector('.trellis-splash-login-status')?.textContent==='Logged in as First Open'`, 'first-open identity'); // NEW
     for (const [index, mode] of ['delayed', 'warm', 'retry'].entries()) { // NEW
         await run(`while(smokeUi.dialogs?.length)smokeUi.hideDialog();smokeUi.pickFile();void 0;`); // NEW

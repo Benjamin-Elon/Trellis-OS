@@ -292,8 +292,9 @@ var StorageDialog = function(editorUi, fn, rowLimit)
 /**
  * Constructs a dialog for creating new files from templates.
  */
-var SplashDialog = function(editorUi)
+var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wizard also mounts as identity onboarding.
 {
+	trellisOptions = trellisOptions || (window.trellisIdentity && window.trellisIdentity.getStartupState ? { license: editorUi.__trellisIdentityLicense, onChange: function() { window.TrellisIdentityGate.changeLicense(editorUi); } } : null); // NEW
 	var div = document.createElement('div');
 	div.style.textAlign = 'center';
 	
@@ -543,6 +544,7 @@ var SplashDialog = function(editorUi)
 
 	function readTrellisWizardRecord() // CHANGE
 	{ // NEW
+		if (trellisOptions) return isTrellisWizardRecordValid(trellisOptions.license) ? trellisOptions.license : null; // NEW: a profile license never authorizes an identity.
 		try // NEW
 		{ // NEW
 			var raw = localStorage.getItem(trellisLicenseKey); // NEW
@@ -557,6 +559,7 @@ var SplashDialog = function(editorUi)
 
 	function saveTrellisWizardRecord(record) // CHANGE
 	{ // NEW
+		if (trellisOptions) return true; // NEW: onboarding stages acceptance until the identity service commits it.
 		try // NEW
 		{ // NEW
 			localStorage.setItem(trellisLicenseKey, JSON.stringify(record)); // CHANGE
@@ -570,6 +573,7 @@ var SplashDialog = function(editorUi)
 
 	function clearTrellisWizardRecord() // NEW
 	{ // NEW
+		if (trellisOptions) return; // NEW: changing one identity's license cannot erase another's acceptance.
 		try // NEW
 		{ // NEW
 			localStorage.removeItem(trellisLicenseKey); // NEW
@@ -786,6 +790,7 @@ var SplashDialog = function(editorUi)
 			summary.appendChild(summaryCopy); // NEW
 			var change = mxUtils.button('Change license', function() // NEW
 			{ // NEW
+				if (trellisOptions && trellisOptions.onChange) { trellisOptions.onChange(); return; } // NEW
 				clearTrellisWizardRecord(); // NEW
 				resetTrellisActionReveal(); // NEW
 				trellisSavedWizard = null; // NEW
@@ -921,8 +926,9 @@ var SplashDialog = function(editorUi)
 			var emailField = createTrellisInput('Email', 'email'); // NEW
 			var organizationField = createTrellisInput(pathInfo.contactGuidance ? 'Organization / Legal entity' : 'Organization / Project (optional)', 'text'); // CHANGE
 			var signatureField = createTrellisInput('Signature', 'text'); // NEW
+			if (trellisOptions && trellisOptions.prefill) { for (var key in { name: 1, email: 1, organization: 1, signature: 1 }) { var fields = { name: nameField, email: emailField, organization: organizationField, signature: signatureField }; fields[key].input.value = String(trellisOptions.prefill[key] || ''); } } // NEW: previous details are a draft, never inherited acceptance.
 			var gateSection = createTrellisElement('div', null); // NEW
-			var formSection = createTrellisInfoSection('Ceremonial paperwork', 'Fill these local-only fields. They are stored in this browser or desktop app profile with the completed oath.'); // NEW
+			var formSection = createTrellisInfoSection('Ceremonial paperwork', trellisOptions ? 'These fields are saved with your identity and synchronized with your connected devices.' : 'Fill these local-only fields. They are stored in this browser or desktop app profile with the completed oath.'); // CHANGE
 			formSection.appendChild(nameField.wrap); // NEW
 			formSection.appendChild(emailField.wrap); // NEW
 			formSection.appendChild(organizationField.wrap); // NEW
@@ -1175,6 +1181,7 @@ var SplashDialog = function(editorUi)
 
 			function completeWizard() // NEW
 			{ // NEW
+				if (affirmButton.disabled) return; // NEW: a pending acceptance must not submit twice.
 				var record = { // NEW
 					path: trellisSelectedPath, // NEW
 					contactGuidance: !!pathInfo.contactGuidance, // NEW
@@ -1185,6 +1192,10 @@ var SplashDialog = function(editorUi)
 					oathCompletedAt: new Date().toISOString(), // NEW
 					version: trellisLicenseVersion // NEW
 				}; // NEW
+				if (trellisOptions && trellisOptions.onComplete) { // NEW
+					affirmButton.disabled = true; cancelSpeech(); // NEW
+					Promise.resolve().then(function() { return trellisOptions.onComplete(record); }).catch(function(error) { status.textContent = error.message; }).finally(function() { affirmButton.disabled = false; }); return; // NEW: failed durable acceptance keeps the form and gate available.
+				} // NEW
 				var saved = saveTrellisWizardRecord(record); // NEW
 				trellisSavedWizard = record; // NEW
 				trellisWizardComplete = true; // NEW

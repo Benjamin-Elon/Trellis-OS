@@ -1,0 +1,138 @@
+TAP version 13
+# Subtest: year planner registers one garden target, views without claiming, and requests access on a real edit
+ok 1 - year planner registers one garden target, views without claiming, and requests access on a real edit
+  ---
+  duration_ms: 2980.3927
+  type: 'test'
+  ...
+# Subtest: frozen planner stays mounted but Save and Close cannot persist its old draft
+ok 2 - frozen planner stays mounted but Save and Close cannot persist its old draft
+  ---
+  duration_ms: 591.3095
+  type: 'test'
+  ...
+# Subtest: forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+ok 3 - forced planner close preserves a capturable incomplete plan and suppresses draft autosave
+  ---
+  duration_ms: 433.42
+  type: 'test'
+  ...
+# Subtest: handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+ok 4 - handoff saves incomplete plans through existing draft semantics; denied access cannot persist them
+  ---
+  duration_ms: 1051.32
+  type: 'test'
+  ...
+# Subtest: crop transfers stay within one dirty draft and select added or surviving crops
+    # Subtest: local
+    ok 1 - local
+      ---
+      duration_ms: 2616.4752
+      type: 'test'
+      ...
+    # Subtest: managed
+    ok 2 - managed
+      ---
+      duration_ms: 2245.1607
+      type: 'test'
+      ...
+    1..2
+ok 5 - crop transfers stay within one dirty draft and select added or surviving crops
+  ---
+  duration_ms: 4862.8849
+  type: 'test'
+  ...
+# Subtest: crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+ok 6 - crop, tab, filter and diagnostic navigation preserve edits and the original discard baseline
+  ---
+  duration_ms: 1553.1481
+  type: 'test'
+  ...
+# Subtest: managed Save completes without a stale access notification and coalesces rapid submissions
+ok 7 - managed Save completes without a stale access notification and coalesces rapid submissions
+  ---
+  duration_ms: 916.7526
+  type: 'test'
+  ...
+# Subtest: invalid saves keep validation and draft behavior while failed navigation commits retain edits
+ok 8 - invalid saves keep validation and draft behavior while failed navigation commits retain edits
+  ---
+  duration_ms: 941.1303
+  type: 'test'
+  ...
+# Subtest: denied claims and frozen planners cannot save retained edits
+    # Subtest: denied
+    ok 1 - denied
+      ---
+      duration_ms: 455.9444
+      type: 'test'
+      ...
+    # Subtest: frozen
+    ok 2 - frozen
+      ---
+      duration_ms: 605.8968
+      type: 'test'
+      ...
+    1..2
+ok 9 - denied claims and frozen planners cannot save retained edits
+  ---
+  duration_ms: 1062.911
+  type: 'test'
+  ...
+# Subtest: managed close and year switching preserve unfinished drafts without navigation prompts
+ok 10 - managed close and year switching preserve unfinished drafts without navigation prompts
+  ---
+  duration_ms: 1346.6266
+  type: 'test'
+  ...
+# Subtest: direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+ok 11 - direct removal selects the surviving crop and deletes its linked rows before the final crop is removed
+  ---
+  duration_ms: 766.1151
+  type: 'test'
+  ...
+# Subtest: public annual-plan opening uses owner authority independently of canvas read-only status
+ok 12 - public annual-plan opening uses owner authority independently of canvas read-only status
+  ---
+  duration_ms: 405.0036
+  type: 'test'
+  ...
+# Subtest: denied workspace permits inspection but blocks editing, save, reset, and direct persistence
+ok 13 - denied workspace permits inspection but blocks editing, save, reset, and direct persistence
+  ---
+  duration_ms: 308.7308
+  type: 'test'
+  ...
+# Subtest: access loss retains dirty owner draft and closing requires explicit discard without autosave
+ok 14 - access loss retains dirty owner draft and closing requires explicit discard without autosave
+  ---
+  duration_ms: 263.6478
+  type: 'test'
+  ...
+# Subtest: public opening rejects denied hydration and late account changes without exposing a modal
+ok 15 - public opening rejects denied hydration and late account changes without exposing a modal
+  ---
+  duration_ms: 25.5771
+  type: 'test'
+  ...
+# Subtest: accepted ownership loss freezes a managed plan even while its captured snapshot is editable
+ok 16 - accepted ownership loss freezes a managed plan even while its captured snapshot is editable
+  ---
+  duration_ms: 254.6203
+  type: 'test'
+  ...
+# Subtest: replacement targets freeze the same-account private draft instead of silently discarding it
+ok 17 - replacement targets freeze the same-account private draft instead of silently discarding it
+  ---
+  duration_ms: 531.9267
+  type: 'test'
+  ...
+1..17
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20582.5853

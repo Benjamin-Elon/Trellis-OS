@@ -751,6 +751,7 @@ Draw.loadPlugin(function (ui) {
 
     function createWorkspaceHandle(cell) {
         const handle = document.createElement('button');
+        handle.dataset.trellisButtonException = 'drag-handle'; // CHANGE: preserve the documented drag-handle control geometry.
         styleWorkspaceHandle(handle);
         addWorkspaceHandleIcon(handle);
         handle.setAttribute('aria-label', workspaceHandleTitle(cell));

@@ -3082,7 +3082,9 @@ Draw.loadPlugin(function (ui) {
         for (let cell = cellFromChange(change); cell; cell = parentOf(cell)) if (graph.__trellisReferenceUnavailable?.[cell.id]) return false; // CHANGE: missing definitions make only the dependent garden read-only.
         const referencePermission = graph.__trellisReferences?.changeAllowed(change, context); // NEW
         if (referencePermission === false) return false; // NEW: apply before administrator shortcuts.
-        const namingAttrs = changedAttributeNames(change); // NEW
+        const namingAttrs = changedAttributeNames(change);
+        const locationRemoval = change?.constructor?.name === 'mxChildChange' && change.child?.getAttribute?.('trellis_project_location_json') != null && !currentParentOfChange(change); // NEW
+        if ((changedAttributeNames(change).includes('trellis_project_location_json') || locationRemoval) && !isAdmin()) return false; // NEW // NEW
         const namedRemoval = change?.constructor?.name === 'mxChildChange' && change.child?.getAttribute?.('trellis_project_name') != null && !currentParentOfChange(change); // NEW
         if ((namingAttrs.includes('trellis_project_name') || namedRemoval) && !isAdmin()) return false; // NEW: ownership and field exceptions cannot rename the project.
         if (!commentChangeAllowed(change)) return false; // CHANGE: authorship and retention apply even to admins and combined metadata edits.
@@ -3924,8 +3926,8 @@ Draw.loadPlugin(function (ui) {
     function updateToolbarButton() {
         if (!toolbarButton) return;
         const panelActive = !!(panel && panel.style.display !== "none"); // CHANGE: user button is active only while the main People & Access panel is visible
-        toolbarButton.textContent = toolbarLabel();
-        toolbarButton.title = currentUser() ? "People & Access account" : (isEnabled() ? "Log in to People & Access" : "Enable People & Access");
+        toolbarButton.textContent = toolbarLabel(); window.TrellisMemberHub?.bindAccount(ui, toolbarButton); // CHANGE
+        toolbarButton.title = window.trellisMemberHub ? "Open Member hub" : currentUser() ? "People & Access account" : (isEnabled() ? "Log in to People & Access" : "Enable People & Access"); // CHANGE
         applyUsersButtonStyle(toolbarButton, "open", { compact: true, active: panelActive }); // CHANGE: reuse the shared light-blue active open-button style
         toolbarButton.setAttribute("aria-pressed", panelActive ? "true" : "false"); // CHANGE: expose the active panel state to assistive tech
     }
@@ -3989,6 +3991,7 @@ Draw.loadPlugin(function (ui) {
         applyUsersButtonStyle(toolbarButton, "open", { compact: true });
         toolbarButton.addEventListener("click", function (evt) {
             if (evt) evt.stopPropagation();
+            if (window.trellisMemberHub && window.TrellisMemberHub) { window.TrellisMemberHub.open(ui, { anchor: toolbarButton }); return; } // NEW
             if (isLoggedIn()) togglePanel();
             else showAuthDialog({ blocking: false, message: isEnabled() ? "Log in to this diagram." : "Enable users for this diagram." });
         });
@@ -4076,7 +4079,7 @@ Draw.loadPlugin(function (ui) {
         const header = document.createElement("div");
         header.style.cssText = "display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;";
         const title = document.createElement("div");
-        title.textContent = "People & Access";
+        title.textContent = window.trellisMemberHub ? "Manage access" : "People & Access"; // CHANGE
         window.TrellisQuickstartCatalog?.bindSurface(panel, 'people', {}, header); // NEW
         title.style.cssText = "font-weight:700;font-size:14px;";
         header.appendChild(title);
@@ -4723,7 +4726,11 @@ Draw.loadPlugin(function (ui) {
         return true;
     }
 
-    function openMessagesDialog(options) {
+    function openMessagesDialog(options) { // CHANGE: existing callers enter the identity-wide inbox.
+        if (window.trellisMemberHub && window.TrellisMemberHub) return window.TrellisMemberHub.open(ui, { view: 'inbox' });
+        return openWorkflowMessagesDialog(options);
+    }
+    function openWorkflowMessagesDialog(options) {
         if (!isEnabled() || !isLoggedIn()) {
             showAuthDialog({ blocking: false, message: isEnabled() ? "Log in to review access messages." : "Enable users before reviewing access messages." });
             return { ok: false, reason: "Login required." };
@@ -5342,7 +5349,8 @@ Draw.loadPlugin(function (ui) {
                 const key = cellId(group.moduleCell); // NEW
                 const visibleScopes = group.scopes.filter(function (scope) { return !query || cellDisplayLabel(scope, eligibleScopeType(scope)).toLowerCase().indexOf(query) >= 0; }); // NEW
                 if (!visibleScopes.length) return; // NEW
-                const header = document.createElement("button"); // NEW
+                const header = document.createElement("button");
+                header.dataset.trellisButtonException = 'disclosure'; // CHANGE: preserve the documented disclosure control geometry. // NEW
                 header.type = "button"; // NEW
                 header.textContent = (teamPermissionCollapsed.has(key) ? "> " : "v ") + cellDisplayLabel(group.moduleCell, "Module") + " (" + visibleScopes.length + ")"; // NEW
                 header.setAttribute("aria-expanded", teamPermissionCollapsed.has(key) ? "false" : "true"); // NEW
@@ -5511,7 +5519,7 @@ Draw.loadPlugin(function (ui) {
     function installAction() {
         if (!ui || !ui.actions || ui.__trellisUsersActionInstalled) return;
         ui.__trellisUsersActionInstalled = true;
-        ui.actions.addAction("trellisUsers", function () { togglePanel(); });
+        ui.actions.addAction("trellisUsers", function () { if (window.trellisMemberHub && window.TrellisMemberHub) window.TrellisMemberHub.open(ui); else togglePanel(); }); // CHANGE
         const extras = ui.menus && ui.menus.get && ui.menus.get("extras");
         if (extras && !extras.__trellisUsersPatched) {
             const oldFunct = extras.funct;
@@ -5617,7 +5625,7 @@ Draw.loadPlugin(function (ui) {
         listIncomingAccessRequests,
         approveAccessRequest,
         denyAccessRequest,
-        openMessagesDialog,
+        openMessagesDialog, openWorkflowMessagesDialog, openManageAccess: function () { createPanel(); if (panel) { panel.style.display = ""; positionPanelNearButton(); refreshPanel(); updateToolbarButton(); } }, hideManageAccess: function () { if (panel) panel.style.display = "none"; updateToolbarButton(); }, // CHANGE
         incomingAccessRequestCount,
         listAccessMessages,
         unreadAccessMessageCount,
@@ -5719,6 +5727,15 @@ Draw.loadPlugin(function (ui) {
         }
     };
     graph.__trellisUsers = window.Trellis.users;
+    window.TrellisSessionHistory?.install(ui, { // NEW: guard manager entry points without changing native compensation edits.
+        user: currentUser, enabled: isEnabled, // NEW
+        notice: message => ui.editor.setStatus?.(message), // NEW
+        validate: (before, after) => window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { // NEW
+            policy: acceptedPermissionSnapshot(before), // NEW
+            commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false, // NEW
+            seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)) // NEW
+        }) // NEW
+    }); // NEW
     installTrellisDebugSurface();
     consoleGroup("[TrellisUsers] loaded", usersDebugStatus());
     if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisGardenToolsReady')); // NEW: notify document startup after installing this tool's API.

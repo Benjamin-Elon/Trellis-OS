@@ -1,0 +1,196 @@
+/** Two native profiles share encrypted files; UI locking must not stop previously authorized delivery. */ // NEW
+import test from 'node:test'; // NEW
+import assert from 'node:assert/strict'; // NEW
+import fs from 'node:fs/promises'; // NEW
+import os from 'node:os'; // NEW
+import path from 'node:path'; // NEW
+import crypto from 'node:crypto'; // NEW
+import { createMemberHubService } from '../src/main/trellis-member-hub-service.js'; // NEW
+import { createMemberMessageArchive, applyMemberMessageRecord, memberGroupKey, memberConversationId } from '../src/main/trellis-member-messages.js'; // NEW
+import { createCommunityTransport } from '../src/main/trellis-community-transport.js'; // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // NEW
+
+async function fixture(t, paired = false) { // CHANGE // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-member-hub-'));
+    t.after(() => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-member-hub-')); return fs.rm(root, { recursive: true, force: true }); });
+    const group = { kind: 'project', id: 'garden', anchor: 'trusted-genesis' }, groupKey = memberGroupKey(group), shared = path.join(root, 'shared');
+    let state = { xml: '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>' }, members = [], available = false, clock = Date.now(); // CHANGE
+    const archive = createMemberMessageArchive({ directory: shared, writeImmutable }), profiles = [];
+    for (const id of ['alice', 'bob', 'admin', ...(paired ? ['alice-phone'] : [])]) { // CHANGE
+        const identityId = id === 'alice-phone' ? 'alice' : id;
+        const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }, profile = path.join(root, id), aes = crypto.randomBytes(32);
+        const transport = createCommunityTransport({ profile, userDataPath: profile, initialize: async () => {}, deviceId: () => id, keys: () => keys, writeAtomic, writeImmutable });
+        if (id !== 'alice-phone') members.push({ id, name: id, devices: [{ deviceId: id, publicKey: keys.publicKey }] }); // CHANGE
+        let current = { identityId, username: identityId, generation: 1 }; // CHANGE
+        const native = { communities: { ...transport, async memberContext(input) {
+            if (id === 'alice-phone') throw Object.assign(Error('This paired device has no project folder'), { code: 'MEMBER_OFFLINE' }); // NEW
+            if (input.intent) { assert.equal(id, 'alice'); const record = await archive.prepare(state, input.intent, group, members, clock); if (!record.duplicate) state = applyMemberMessageRecord(state, record, group, members); } // CHANGE
+            return { group, directory: shared, state, members, available, owner: id === 'alice', coordinator: { deviceId: 'alice', publicKey: profiles[0].keys.publicKey } };
+        } } };
+        const identities = { session: () => current, async requireSession() { if (!current) throw Error('Locked'); }, transport: async () => native, metadataRoot: () => path.join(root, identityId + '-metadata'), ...(paired ? { state: async () => ({ devices: profiles.filter(item => item.identityId === identityId).map(item => ({ syncthingId: item.id, sharingPublicKey: item.keys.publicKey })) }) } : {}) };
+        const library = { catalog: async () => id === 'alice-phone' ? [] : [{ diagramId: 'garden', shareId: 'source', name: 'Garden' }], communitySource: async () => ({ daemon: native }) };
+        const protect = text => { const iv = crypto.randomBytes(12), cipher = crypto.createCipheriv('aes-256-gcm', aes, iv), body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]); return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64'); };
+        const unprotect = text => { const bytes = Buffer.from(text, 'base64'), cipher = crypto.createDecipheriv('aes-256-gcm', aes, bytes.subarray(0, 12)); cipher.setAuthTag(bytes.subarray(12, 28)); return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'); };
+        const notices = [], options = { now: () => clock, notify: target => notices.push(target), identities, library, communities: { memberContexts: async () => [], listRequests: async () => ({ requests: [] }) }, exchange: { inbox: async () => ({ rows: [], complete: true }) }, directory: path.join(profile, 'local'), protect, unprotect }; // CHANGE
+        profiles.push({ id, identityId, keys, native, options, notices, service: createMemberHubService(options), lock() { current = null; }, unlock() { current = { identityId, username: identityId, generation: (current?.generation || 1) + 1 }; } });
+    }
+    t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); }); // NEW
+    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE
+} // NEW
+
+test('offline queue is encrypted, survives restart, and sends while its UI identity is locked', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles;
+    await alice.service.summary(); await bob.service.summary();
+    const conversation = await alice.service.startConversation({ groupKey: f.groupKey, participants: ['bob'] });
+    const args = { groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants, text: 'Confidential queued message' };
+    const queued = await alice.service.send(args); await alice.service.poll();
+    assert.equal((await alice.service.operationStatus({ operationId: queued.operationId })).state, 'queued');
+    const stored = await fs.readFile(path.join(alice.options.directory, 'outbox.json'), 'utf8'); assert.ok(!stored.includes(args.text));
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options); alice.lock(); f.online();
+    await alice.service.poll(); await alice.service.poll(); await bob.service.poll();
+    const page = await bob.service.conversation({ groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants });
+    assert.equal(page.messages[0].text, args.text);
+    assert.equal((await bob.service.inbox()).count, 1);
+    await bob.service.markRead({ groupKey: f.groupKey, conversationId: conversation.id, through: page.version });
+    assert.equal((await bob.service.inbox()).count, 0);
+    await assert.rejects(f.profiles[2].service.conversation({ groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants }), /Private/);
+    alice.unlock(); assert.equal((await alice.service.operationStatus({ operationId: queued.operationId })).state, 'accepted');
+}); // NEW
+
+test('muted chats stay unread inside Messages and revoked queued sends never become new messages', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; await alice.service.summary(); await bob.service.summary();
+    const conversationId = memberConversationId(f.group);
+    await bob.service.setMuted({ groupKey: f.groupKey, conversationId, muted: true });
+    await alice.service.send({ groupKey: f.groupKey, conversationId, text: 'Waiting for connection' });
+    f.remove('alice'); f.online(); await alice.service.poll(); await bob.service.poll();
+    const page = await bob.service.conversation({ groupKey: f.groupKey, conversationId }); assert.equal(page.messages.length, 0);
+    await assert.rejects(bob.service.summary({ expectedIdentityId: 'alice' }), /identity/);
+}); // NEW
+
+/** Real ciphertext is delivered to a paired device through the identity archive, without granting project access. */ // NEW
+test('paired devices receive owned history keys and synchronize read/mute preferences', async t => { // NEW
+    const f = await fixture(t, true), [alice, bob, , phone] = f.profiles; f.online();
+    await alice.service.summary(); await bob.service.summary();
+    const conversationId = memberConversationId(f.group), args = { groupKey: f.groupKey, conversationId, text: 'Private identity archive copy' };
+    const sent = await bob.service.send(args); await bob.service.poll(); await alice.service.poll(); await bob.service.poll(); await alice.service.poll();
+    assert.equal((await bob.service.operationStatus({ operationId: sent.operationId })).state, 'accepted');
+    await phone.service.poll(); let page = await phone.service.conversation({ groupKey: f.groupKey, conversationId });
+    assert.equal(page.canSend, false); assert.equal(page.messages[0].pendingHistory, true);
+    await alice.service.poll(); page = await phone.service.conversation({ groupKey: f.groupKey, conversationId });
+    assert.equal(page.messages[0].text, args.text); assert.equal(page.messages[0].pendingHistory, false);
+    await phone.service.setMuted({ groupKey: f.groupKey, conversationId, muted: true }); await alice.service.poll();
+    let inbox = await alice.service.inbox(); assert.equal(inbox.count, 0); assert.equal(inbox.rows[0].unread, true); assert.equal(inbox.rows[0].muted, true);
+    await phone.service.markRead({ groupKey: f.groupKey, conversationId, through: page.version }); await alice.service.poll();
+    inbox = await alice.service.inbox(); assert.equal(inbox.rows[0].unread, false);
+}); // NEW
+
+test('departure freezes received history and rejoining restores private messages sent during absence', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();
+    const conversation = await alice.service.startConversation({ groupKey: f.groupKey, participants: ['bob'] });
+    const args = { groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants };
+    const send = async text => { await alice.service.send({ ...args, text }); await alice.service.poll(); await alice.service.poll(); await bob.service.poll(); };
+    await send('Before departure'); const person = f.roster().find(person => person.id === 'bob');
+    f.remove('bob'); await bob.service.poll(); await send('During absence');
+    let page = await bob.service.conversation(args); assert.equal(page.archived, true); assert.equal(page.canSend, false); assert.equal(page.messages.length, 1);
+    f.restore({ ...person, devices: person.devices.map(device => ({ ...device, membershipEpoch: 1 })) }); await bob.service.poll();
+    page = await bob.service.conversation(args); assert.equal(page.archived, false); assert.equal(page.messages.length, 2); assert.equal(page.messages[1].pendingHistory, true);
+    await alice.service.poll(); page = await bob.service.conversation(args); assert.equal(page.messages[1].text, 'During absence');
+    assert.equal((await bob.service.inbox()).count, 1);
+}); // NEW
+
+test('management and workflow attention come from accepted Users policy and unresolved proposal items', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online();
+    const users = { usersEnabled: true, users: [{ id: 'a', portableIdentityId: 'alice', name: 'Alice', admin: true }, { id: 'b', portableIdentityId: 'bob', name: 'Bob' }], accessRequests: [{ id: 'request', scopeCellId: 'bed', requesterUserId: 'b', status: 'pending', createdAt: 1 }], accessMessages: [{ id: 'response', scopeCellId: 'bed', requesterUserId: 'b', decision: 'approved', readAt: 0 }] };
+    const log = { version: 1, requests: [{ id: 'pending', changes: [{ entityId: 'one' }] }, { id: 'completed', changes: [{ entityId: 'two' }] }], decisions: [{ proposalId: 'completed', items: ['two'] }] };
+    const attr = value => JSON.stringify(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+    f.setXml('<mxfile><diagram id="garden-page"><mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + attr(users) + '"><mxCell parent="0"/></object><object id="bed" garden_module="1" trellis_owner_user_id="a" trellis_reference_proposals_json="' + attr(log) + '"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel></diagram></mxfile>');
+    const manager = await alice.service.inbox(), member = await bob.service.inbox();
+    assert.equal(manager.canManageAccess, true); assert.equal(member.canManageAccess, false);
+    assert.equal(manager.count, 2); assert.equal(manager.rows.filter(row => row.kind === 'reference').length, 1); assert.equal(manager.rows.find(row => row.kind === 'access').route.pageId, 'garden-page');
+    assert.equal(member.count, 1); assert.equal(member.rows.find(row => row.kind === 'access').id.endsWith(':response'), true);
+}); // NEW
+
+test('desktop alerts default off, announce a new conversation, and respect muting without clearing unread', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();
+    assert.equal((await alice.service.notificationPreferences()).desktop, false);
+    await alice.service.notificationPreferences({ desktop: true }); await alice.service.poll();
+    const conversation = await bob.service.startConversation({ groupKey: f.groupKey, participants: ['alice'] }), args = { groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants };
+    const deliver = async text => { await bob.service.send({ ...args, text }); await bob.service.poll(); await alice.service.poll(); await bob.service.poll(); await alice.service.poll(); };
+    await deliver('First new private conversation'); assert.equal(alice.notices.length, 1); assert.equal(alice.notices[0].conversationId, conversation.id); assert.equal(alice.notices[0].text, undefined);
+    await alice.service.setMuted({ ...args, muted: true }); await deliver('Muted arrival');
+    assert.equal(alice.notices.length, 1); const inbox = await alice.service.inbox(); assert.equal(inbox.count, 0); assert.equal(inbox.rows.find(row => row.id === conversation.id).unread, true);
+}); // NEW
+
+test('new members receive earlier shared history and reading an older version leaves a later arrival unread', async t => { // NEW
+    const f = await fixture(t), [alice, bob, newcomer] = f.profiles, person = f.roster().find(person => person.id === 'admin'); f.remove('admin'); f.online();
+    await alice.service.summary(); await bob.service.summary(); const conversationId = memberConversationId(f.group), args = { groupKey: f.groupKey, conversationId };
+    const send = async text => { await alice.service.send({ ...args, text }); await alice.service.poll(); await alice.service.poll(); };
+    await send('Before you joined'); f.restore(person); await newcomer.service.summary();
+    let page = await newcomer.service.conversation(args); assert.equal(page.messages[0].pendingHistory, true);
+    await alice.service.poll(); page = await newcomer.service.conversation(args); assert.equal(page.messages[0].text, 'Before you joined');
+    await send('Newer arrival'); await newcomer.service.poll(); await newcomer.service.markRead({ ...args, through: 1 });
+    assert.equal((await newcomer.service.inbox()).count, 1);
+    const latest = await newcomer.service.conversation(args); await newcomer.service.markRead({ ...args, through: latest.version }); assert.equal((await newcomer.service.inbox()).count, 0);
+}); // NEW
+
+test('a failed protected write never reports a durable queued send and permits the same operation to retry', async t => { // NEW
+    const f = await fixture(t), [alice] = f.profiles; await alice.service.stop(); let failWrite = true;
+    alice.service = createMemberHubService({ ...alice.options, protect: text => { if (failWrite) throw Object.assign(Error('Storage unavailable'), { code: 'EIO' }); return alice.options.protect(text); } });
+    await alice.service.summary(); const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group), operationId: 'durable-send', text: 'Keep this until stored' };
+    await assert.rejects(alice.service.send(args), /Storage unavailable/); assert.equal((await alice.service.operationStatus({ operationId: args.operationId })).state, 'unknown');
+    failWrite = false; assert.equal((await alice.service.send(args)).state, 'queued');
+    const stored = await fs.readFile(path.join(alice.options.directory, 'outbox.json'), 'utf8'); assert.ok(!stored.includes(args.text));
+}); // NEW
+
+/** Real signed delivery confirms edit leases through the same native queue as message content. */ // CHANGE
+test('native edit sessions bind windows, survive service restart, and reset time only on acceptance', async t => {
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group) };
+    await alice.service.send({ ...args, text: 'Original' }); await alice.service.poll(); await alice.service.poll(); await bob.service.poll();
+    const original = (await alice.service.conversation(args)).messages[0], target = { ...args, messageId: original.id, expectedVersion: original.version };
+    await bob.service.markRead({ ...args, through: original.version });
+    await bob.service.notificationPreferences({ desktop: true }); await bob.service.poll(); // CHANGE: establish an alert baseline before lease activity.
+    f.advance(299000);
+    await assert.rejects(alice.service.beginEdit({ ...target, operationId: 'no-native-window', windowId: 'forged-window' }), /Invalid/);
+    const lease = await alice.service.beginEdit({ ...target, operationId: 'native-edit-start' }, 'window-a');
+    assert.equal(lease.state, 'accepted'); assert.equal(lease.remainingMs, 1000);
+    await assert.rejects(alice.service.beginEdit({ ...target, operationId: 'second-window' }, 'window-b'), /elsewhere/);
+    await assert.rejects(alice.service.renewEdit({ ...target, sessionId: lease.sessionId, operationId: 'forged-renew', windowId: 'window-a' }, 'window-b'), /session changed/);
+    const duplicate = await alice.service.beginEdit({ ...target, operationId: 'native-edit-start' }, 'window-a'); assert.equal(duplicate.sessionId, lease.sessionId);
+    f.advance(20000); await alice.service.renewEdit({ ...target, sessionId: lease.sessionId, operationId: 'native-edit-renew' }, 'window-a');
+    await bob.service.poll(); const paused = await bob.service.conversation(args); assert.equal(paused.version, original.version); assert.equal(paused.messages[0].acceptedAt, original.acceptedAt); assert.equal((await bob.service.inbox()).count, 0); assert.equal(bob.notices.length, 0); // CHANGE
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options); await alice.service.summary();
+    assert.equal((await alice.service.conversation(args)).messages[0].editSession.id, lease.sessionId);
+    f.advance(10000);
+    const edit = { ...target, sessionId: lease.sessionId, operationId: 'native-edit-save', text: 'Confirmed correction' };
+    assert.equal((await alice.service.edit(edit, 'window-a')).state, 'accepted');
+    const saved = (await alice.service.conversation(args)).messages[0]; assert.equal(saved.text, edit.text); assert.equal(saved.editUntil, f.time() + 300000); assert.equal(saved.editSession, null);
+    f.advance(10000); await alice.service.edit(edit, 'window-a'); assert.equal((await alice.service.conversation(args)).messages[0].editUntil, saved.editUntil);
+    await bob.service.poll(); assert.equal((await bob.service.inbox()).count, 1);
+}); // CHANGE
+
+test('cancel resumes remaining time and an expired native session needs a new generation', async t => {
+    const f = await fixture(t), [alice] = f.profiles; f.online(); await alice.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group) };
+    await alice.service.send({ ...args, text: 'Original' }); await alice.service.poll(); await alice.service.poll();
+    const original = (await alice.service.conversation(args)).messages[0], target = { ...args, messageId: original.id, expectedVersion: original.version };
+    f.advance(10000); const lease = await alice.service.beginEdit({ ...target, operationId: 'begin-cancel' }, 'window');
+    f.advance(5000); await alice.service.endEdit({ ...target, sessionId: lease.sessionId, operationId: 'cancel-edit' }, 'window');
+    let message = (await alice.service.conversation(args)).messages[0]; assert.equal(message.editUntil, original.editUntil + 5000);
+    const second = await alice.service.beginEdit({ ...target, operationId: 'begin-expiry' }, 'window');
+    f.advance(30000); await assert.rejects(alice.service.renewEdit({ ...target, sessionId: second.sessionId, operationId: 'late-renew' }, 'window'), /session expired/);
+    message = (await alice.service.conversation(args)).messages[0]; assert.equal(message.editUntil, original.editUntil + 35000);
+    const replacement = await alice.service.beginEdit({ ...target, operationId: 'new-generation' }, 'window'); assert.notEqual(replacement.sessionId, second.sessionId);
+    await assert.rejects(alice.service.endEdit({ ...target, sessionId: second.sessionId, operationId: 'late-release' }, 'window'), /session changed/);
+    alice.lock(); await assert.rejects(alice.service.renewEdit({ ...target, sessionId: replacement.sessionId }, 'window'), /Locked/);
+}); // CHANGE
+
+
+test('a legacy coordinator cannot grant a pause and receives an actionable upgrade error', async t => {
+    const f = await fixture(t), [alice] = f.profiles; f.online(); await alice.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group) }; await alice.service.send({ ...args, text: 'Original' }); await alice.service.poll(); await alice.service.poll();
+    const message = (await alice.service.conversation(args)).messages[0], context = alice.native.communities.memberContext;
+    alice.native.communities.memberContext = async input => { if (input.intent?.payload.version === 2) throw Error('Invalid message intent.'); return context(input); };
+    await assert.rejects(alice.service.beginEdit({ ...args, messageId: message.id, expectedVersion: message.version, operationId: 'unsupported-edit' }, 'window'), /Update Trellis on the coordinator/);
+    assert.equal((await alice.service.conversation(args)).messages[0].editSession, null);
+}); // CHANGE

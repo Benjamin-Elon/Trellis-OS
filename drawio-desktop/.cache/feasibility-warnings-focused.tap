@@ -1,0 +1,123 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: quality and yield warnings provide concise summaries while retaining full diagnostic messages
+ok 1 - quality and yield warnings provide concise summaries while retaining full diagnostic messages
+  ---
+  duration_ms: 327.4275
+  type: 'test'
+  ...
+# Subtest: crop temperature deadlines are described without inventing a frost deadline
+ok 2 - crop temperature deadlines are described without inventing a frost deadline
+  ---
+  duration_ms: 180.4085
+  type: 'test'
+  ...
+# Subtest: summary pairs concise copy and complete details without merging distinct warnings
+ok 3 - summary pairs concise copy and complete details without merging distinct warnings
+  ---
+  duration_ms: 108.8593
+  type: 'test'
+  ...
+# Subtest: cached season warnings retain concise copy and full explanations
+ok 4 - cached season warnings retain concise copy and full explanations
+  ---
+  duration_ms: 1.4739
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: hover transit preserves the explanation, then restores keyboard focus ownership
+ok 5 - hover transit preserves the explanation, then restores keyboard focus ownership
+  ---
+  duration_ms: 611.4374
+  type: 'test'
+  ...
+# Subtest: click and keyboard activation toggle pinned details; Escape and outside interaction dismiss them
+ok 6 - click and keyboard activation toggle pinned details; Escape and outside interaction dismiss them
+  ---
+  duration_ms: 24.8464
+  type: 'test'
+  ...
+# Subtest: popover positioning stays inside the dialog and refresh removes stale descriptions and listeners
+ok 7 - popover positioning stays inside the dialog and refresh removes stale descriptions and listeners
+  ---
+  duration_ms: 21.3288
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-10-17',
+#   latestHarvestEndISO_before: '2027-01-31',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-01-31',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-11-17'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Radish',
+#     method: 'direct_sow.field',
+#     sow: '2026-10-17',
+#     germ: '2026-10-22',
+#     trans: '',
+#     harvStart: '2026-11-10',
+#     harvEnd: '2026-11-17',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-11-17' }
+# Subtest: closing a real scheduler cleans up a pinned explanation without changing the garden
+ok 8 - closing a real scheduler cleans up a pinned explanation without changing the garden
+  ---
+  duration_ms: 2916.0527
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10419.8903

@@ -22,7 +22,8 @@ test('people counts deduplicate devices and portable identities without disclosi
 }); // NEW
 function diagram(users, modules = [], pending = []) { // NEW
     const store = JSON.stringify({ usersEnabled: true, users, invites: pending }).replace(/"/g, '&quot;'); // NEW
-    return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + store + '"><mxCell parent="0"/></object>' + modules.map((city, index) => '<object id="g' + index + '" garden_module="1" city_id="' + city + '"><mxCell parent="1" vertex="1"/></object>').join('') + '</root></mxGraphModel>'; // NEW
+    const city = cities.find(city => city.cityId === modules[0]), location = city ? ' trellis_project_location_json="' + JSON.stringify({ version: 1, city }).replace(/"/g, '&quot;') + '"' : ''; // NEW
+    return '<mxGraphModel><root><mxCell id="0"/><object id="1"' + location + ' trellis_users_json="' + store + '"><mxCell parent="0"/></object>' + modules.map((city, index) => '<object id="g' + index + '" garden_module="1" city_id="' + city + '"><mxCell parent="1" vertex="1"/></object>').join('') + '</root></mxGraphModel>'; // NEW
 } // NEW
 test('classification requires configured sharing and distinct enabled joined users with access', () => { // NEW
     const users = [{ id: 'a', admin: true }, { id: 'b', admin: true }, { id: 'c', admin: true, disabled: true }, { id: 'd', admin: false }]; // NEW
@@ -33,11 +34,11 @@ test('classification requires configured sharing and distinct enabled joined use
     assert.equal(projectSummary(diagram([users[0], { ...users[1], disabled: true }]), cities, true).classification, 'private'); // NEW
     assert.equal(projectSummary(xml, cities, true).pendingInvitationCount, 1); // NEW
 }); // NEW
-test('each located module contributes once, with missing and ambiguous cities excluded', () => { // NEW
+test('all modules inherit the project city independently of module attributes and ambient catalog rows', () => { // NEW
     const summary = projectSummary(diagram([{ id: 'a', admin: true }], ['a', 'a', 'b', 'missing']), cities, true); // NEW
-    assert.equal(summary.gardenModuleCount, 4); assert.equal(summary.moduleCities.length, 3); // NEW
-    assert.ok(Math.abs(averageDistance(cities[0], summary.moduleCities) - 111.195 / 3) < 0.01); // NEW
-    assert.equal(projectSummary(diagram([], ['b']), [...cities, cities[1]], false).moduleCities.length, 0); // NEW
+    assert.equal(summary.gardenModuleCount, 4); assert.equal(summary.moduleCities.length, 4); // NEW
+    assert.equal(averageDistance(cities[0], summary.moduleCities), 0); // CHANGE // NEW
+    assert.equal(projectSummary(diagram([], ['b']), [...cities, cities[1]], false).moduleCities.length, 1); // NEW
     assert.equal(averageDistance(null, cities), null); assert.equal(averageDistance(cities[0], []), null); // NEW
     assert.equal(cityRecord({ latitude: '', longitude: 0 }), null); assert.equal(cityRecord({ latitude: 0, longitude: 181 }), null); // NEW
 }); // NEW

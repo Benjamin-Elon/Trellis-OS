@@ -1540,9 +1540,7 @@ Draw.loadPlugin(function (ui) {
 .trellis-eq-tile-icon { font-size: 25px; width: 30px; text-align: center; }
 .trellis-eq-tile-main { font-size: 20px; font-weight: 700; line-height: 1.1; }
 .trellis-eq-tile-sub { font-size: 12px; color: var(--trellis-surface-ink,#405040); margin-top: 2px; }
-.trellis-eq-tabs { flex-shrink: 0; display: flex; gap: 22px; padding: 0 20px; border-bottom: 1px solid var(--trellis-surface-border,#dde3dd); background: var(--trellis-surface-base,#fff); height: 48px; align-items: flex-end; } /* CHANGE */
-.trellis-eq-tab { height: 48px; display: flex; align-items: center; gap: 7px; border-bottom: 3px solid transparent; cursor: pointer; font-size: 14px; color: var(--trellis-surface-ink,#263226); padding: 0 2px; white-space: nowrap; }
-.trellis-eq-tab.active { color: var(--trellis-green,#0d7d35); border-bottom-color: var(--trellis-green-border,#159447); font-weight: 650; }
+.trellis-eq-tabs { padding-inline:20px; } /* CHANGE: shared tabs may grow to multiple rows. */
 .trellis-eq-body { flex: 1; min-height: 0; overflow: hidden; display: flex; background: var(--trellis-surface-base,#fff); } /* CHANGE */
 .trellis-eq-pane { flex: 1; min-height: 0; display: flex; overflow: hidden; } /* CHANGE */
 .trellis-eq-overview { flex-shrink: 0; } /* NEW */
@@ -1612,8 +1610,7 @@ Draw.loadPlugin(function (ui) {
 .trellis-eq-table-subgroup td { background: var(--trellis-surface-base,#fbfcfb); color: var(--trellis-surface-muted,#5f695f); font-size: 12px; font-weight: 650; }
 .trellis-eq-id-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .trellis-eq-id-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--trellis-surface-inset,#f3f5f3); border: 1px solid var(--trellis-surface-border,#dbe1db); border-radius: 5px; padding: 6px 8px; }
-.trellis-eq-planning-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--trellis-surface-border,#dde3dd); flex-shrink: 0; } /* CHANGE */
-.trellis-eq-planning-tabs .active { font-weight: 650; color: var(--trellis-green,#166534); border-color: var(--trellis-green-border,#188038); background: var(--trellis-surface-inset,#edf8ef); } /* CHANGE */
+.trellis-eq-planning-tabs { padding-inline:20px; } /* CHANGE: nested navigation shares the main tab appearance. */
 .trellis-eq-task-pane .trellis-eq-list-panel { width: 28%; min-width: 230px; box-sizing: border-box; } /* CHANGE */
 .trellis-eq-task-pane .trellis-eq-search { flex: none; width: 100%; min-height: 34px; box-sizing: border-box; margin-bottom: 12px; } /* CHANGE */
 .trellis-eq-registry-list { min-height: 0; display: flex; flex-direction: column; } /* CHANGE */
@@ -1636,7 +1633,7 @@ Draw.loadPlugin(function (ui) {
 .trellis-eq-warning-list { box-sizing: border-box; min-width: 0; } /* CHANGE */
 .trellis-eq-footer-left { flex-wrap: wrap; } /* CHANGE */
 @media (max-width: 1120px) { .trellis-eq-task-pane .trellis-eq-list-panel { width: auto; min-width: 0; height: 32%; padding: 12px 18px; } .trellis-eq-task-pane .trellis-eq-list-panel > .trellis-eq-section-title { margin-bottom: 6px; } .trellis-eq-task-pane .trellis-eq-toolbar { margin-bottom: 6px; } } /* CHANGE */
-@media (max-width: 700px) { .trellis-eq-planning-tabs { padding: 8px 12px; gap: 6px; } .trellis-eq-task-pane .trellis-eq-list-panel { height: auto; padding: 12px; } .trellis-eq-rate-head { display: none; } .trellis-eq-rate-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; } .trellis-eq-rate-row .trellis-eq-field > label { position: static; width: auto; height: auto; clip-path: none; } .trellis-eq-unit-label { font-weight: 650; } .trellis-eq-rate-row > button { justify-self: start; } } /* CHANGE */
+@media (max-width: 700px) { .trellis-eq-tabs,.trellis-eq-planning-tabs { padding-inline:12px; } .trellis-eq-task-pane .trellis-eq-list-panel { height: auto; padding: 12px; } .trellis-eq-rate-head { display: none; } .trellis-eq-rate-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; } .trellis-eq-rate-row .trellis-eq-field > label { position: static; width: auto; height: auto; clip-path: none; } .trellis-eq-unit-label { font-weight: 650; } .trellis-eq-rate-row > button { justify-self: start; } } /* CHANGE: preserve shared tab spacing at narrow widths. */
 @media (max-width: 1120px) { .trellis-eq-overview > summary { display: list-item; } .trellis-eq-top { grid-template-columns: 1fr 1fr; max-height: 25vh; overflow: auto; } .trellis-eq-pane { flex-direction: column; } .trellis-eq-list-panel { width: auto; min-width: 0; height: 35%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--trellis-surface-border,#e3e7e3); } } /* CHANGE */
 @media (max-width: 700px) { .trellis-eq-dialog { width: calc(100vw - 20px); height: calc(100vh - 20px); } .trellis-eq-title { font-size: 16px; } .trellis-eq-header { padding: 0 14px; } .trellis-eq-pane { display: block; overflow: auto; } .trellis-eq-list-panel { height: auto; padding: 12px; } .trellis-eq-section-title { font-size: 16px; margin-bottom: 8px; } .trellis-eq-table-wrap { max-height: 130px; } .trellis-eq-editor-panel { padding: 12px; overflow: visible; } .trellis-eq-footer { padding: 8px 12px; } .trellis-eq-footer-right { flex-wrap: wrap; gap: 6px; } } /* NEW */
 .trellis-eq-work-time > p, .trellis-eq-card-body > p, .trellis-eq-section > p { font-size: 13px; line-height: 1.5; color: var(--trellis-surface-muted,#526052); } /* CHANGE: concise supporting text leaves room for the actual estimates. */
@@ -1901,23 +1898,23 @@ Draw.loadPlugin(function (ui) {
     }
 
     function renderMainTabs(state, render) {
-        const tabs = div("trellis-eq-tabs");
+        const tabs = div("trellis-eq-tabs trellis-dialog-tabs"); // CHANGE
         tabs.appendChild(buttonEl('Equipment', 'trellis-eq-tab' + (state.activeTab === 'inventory' ? ' active' : ''), () => { if (state.activeTab !== 'inventory') state.navigate(() => { state.activeTab = 'inventory'; render(); }); }, 'Configure tools and see their planned uses.', 'neutral')); // CHANGE
         tabs.appendChild(buttonEl('Planning settings', 'trellis-eq-tab' + (state.activeTab !== 'inventory' ? ' active' : ''), () => { if (state.activeTab === 'inventory') state.navigate(() => { state.activeTab = state.lastPlanningTab; render(); }); }, 'Edit task types and review planning reports.', 'neutral')); // CHANGE
         tabs.setAttribute('aria-label', 'Equipment dialog sections'); // CHANGE
-        tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.classList.contains('active') ? 'page' : 'false')); // CHANGE
+        tabs.querySelectorAll('button').forEach(button => { button.classList.add('trellis-dialog-tab'); button.setAttribute('aria-current', button.classList.contains('active') ? 'page' : 'false'); }); // CHANGE
         return tabs;
     }
 
     /** Visible destinations distinguish the task editor from read-only reports. */ // CHANGE
     function renderPlanningTabs(state, render) { // CHANGE
-        const tabs = div('trellis-eq-planning-tabs'); tabs.setAttribute('aria-label', 'Planning settings'); // CHANGE
+        const tabs = div('trellis-eq-planning-tabs trellis-dialog-tabs'); tabs.setAttribute('aria-label', 'Planning settings'); // CHANGE
         [['taskTypes', 'Task types'], ['efficiency', 'Tool time rules'], ['maintenance', 'Maintenance & costs'], ['warnings', 'Warnings']].forEach(([key, label]) => { // CHANGE
             const button = buttonEl(label, 'trellis-eq-btn' + (state.activeTab === key ? ' active' : ''), () => { // CHANGE
                 const overlay = tabs.closest('.trellis-eq-overlay'); // CHANGE
                 if (state.activeTab !== key) state.navigate(() => { state.activeTab = key; state.lastPlanningTab = key; render(); overlay.querySelector('[data-planning-tab="' + key + '"]')?.focus(); }); // CHANGE
             }, key === 'taskTypes' ? 'Edit task details, work units and time estimates.' : 'View report: ' + label, 'neutral'); // CHANGE
-            button.dataset.planningTab = key; button.setAttribute('aria-current', state.activeTab === key ? 'page' : 'false'); tabs.appendChild(button); // CHANGE
+            button.classList.add('trellis-dialog-tab'); button.dataset.planningTab = key; button.setAttribute('aria-current', state.activeTab === key ? 'page' : 'false'); tabs.appendChild(button); // CHANGE
         }); // CHANGE
         return tabs; // CHANGE
     } // CHANGE

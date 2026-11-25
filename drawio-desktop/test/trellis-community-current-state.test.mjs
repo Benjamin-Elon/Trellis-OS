@@ -31,7 +31,7 @@ async function fixture(t, overrides = {}) { // NEW
     const member = { deviceId: 'device', userId: 'user', publicKey: keys.publicKey }, anchor = { shareId: 'garden', diagramId: 'diagram', genesisCoordinatorPublicKey: keys.publicKey }; // NEW
     const authority = signRecord({ version: 1, kind: 'project-authority', shareId: 'garden', diagramId: 'diagram', deviceId: 'device', parent: { epoch: 'initial-device', sequence: 0, hash: '0'.repeat(64) }, checkpointId: '1'.repeat(64), membershipVersion: 1, members: [member], candidates: [] }, keys.privateKey); // CHANGE
     const proof = signRecord({ schema: 2, kind: 'garden-evidence', descriptor: { shareId: 'garden', diagramId: 'diagram', membershipVersion: 1, coordinatorPublicKey: keys.publicKey }, revision: 1, coordination: { authority, ancestry: [] }, members: [{ identityId: 'identity', userId: 'user', admin: true, devices: [member] }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, keys.privateKey); // CHANGE
-    const record = (id, kind, data, clock, parents) => signRecord({ schema: 2, id, communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'identity', clock, parents, kind, data }, keys.privateKey); // NEW
+    const record = (id, kind, data, clock, parents) => signRecord({ schema: 2, id, communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'identity', clock, parents, kind, data: { ...(['create', 'details'].includes(kind) ? { homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } } : {}), ...data } }, keys.privateKey); // NEW
     const genesis = record('genesis', 'create', { name: 'Community', description: '', evidence: proof, anchor }, 1, []), genesisHash = communityHash(genesis); // NEW
     const writeAtomic = async (filename, text) => { await fs.mkdir(path.dirname(filename), { recursive: true }); const temporary = filename + '.tmp'; await fs.writeFile(temporary, text); await fs.rename(temporary, filename); }; // NEW
     const writeImmutable = async (filename, record) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(record), { flag: 'wx' }); }; // NEW
@@ -199,4 +199,15 @@ test('scoped private source authority cannot replace public community membership
     await assert.rejects(f.store.accept(signRecord({ ...original.payload, evidenceHashes: [communityHash(privateProof)] }, f.keys.privateKey), [privateProof]), /scoped private authority/); // NEW
     assert.deepEqual((await f.store.read()).state.evidence.get(f.anchor.shareId), before.evidence.get(f.anchor.shareId)); // NEW
     const genesis = f.record('private-genesis', 'create', { name: 'Community', description: '', evidence: privateProof, anchor: f.anchor }, 1, []); assert.throws(() => applyCommunityDecision(null, genesis, communityHash(genesis)), /full public proof/); // NEW
+}); // NEW
+
+/** Both geographic choices survive the signed directory's current-state path. */ // NEW
+test('community city updates survive checkpoint evidence and restart while missing locations are rejected', async t => { // NEW
+    const f = await fixture(t); // NEW
+    for (const homeLocation of [{ kind: 'city', cityId: 'elsewhere', name: 'Other city', region: 'Other region', country: 'Canada' }, { kind: 'city', cityId: 'another', name: 'Another city', region: 'Other region', country: 'Canada' }]) { // NEW
+        const state = (await f.store.read()).state; await f.store.accept(f.record('location-' + homeLocation.cityId, 'details', { name: 'Community', description: '', homeLocation }, state.clock + 1, state.heads)); // NEW
+        assert.deepEqual((await f.create().read()).state.community.homeLocation, homeLocation); // NEW
+        assert.deepEqual(verifyCommunityEvidence(await f.store.exportEvidence(), { id: 'community', genesis: f.genesis, genesisHash: f.genesisHash }).community.homeLocation, homeLocation); // NEW
+    } // NEW
+    const state = (await f.store.read()).state; await assert.rejects(f.store.accept(f.record('missing-location', 'details', { name: 'Community', homeLocation: null }, state.clock + 1, state.heads)), /home city/u); // NEW
 }); // NEW

@@ -44,21 +44,26 @@ test('identity locking stops when a window cannot check unsaved changes', async 
     let locked = false; const lock = productionFunction('src/main/electron.js', 'lockIdentitySafely', { windowsRegistry: [{ isDestroyed: () => false }], closeRequestSequence: 0, ipcMain: {}, validateSender() {}, requestWindowReply: async () => ({ error: 'Editor check failed' }), getIdentityService: async () => ({ lock: async () => { locked = true; } }) }); // NEW
     await assert.rejects(lock(), /Cannot check unsaved changes.*Editor check failed/); assert.equal(locked, false); // NEW
 }); // NEW
-test('garden logout waits for approved saves and rejects an obsolete discard decision', async () => { // CHANGE
-    for (const mode of ['save', 'failed-save', 'changed']) { // CHANGE
+test('project logout waits for approved saves and rejects canceled saves or obsolete discard decisions', async () => { // CHANGE
+    for (const mode of ['save', 'local-save', 'canceled-save', 'failed-save', 'changed']) { // CHANGE
         const events = [], win = { isDestroyed: () => false, webContents: { send: name => events.push(name) } }; // CHANGE
         const lock = productionFunction('src/main/electron.js', 'lockIdentitySafely', { // CHANGE
             windowsRegistry: [win], closeRequestSequence: 0, ipcMain: {}, validateSender() {}, canNotifyWindow: () => true, // CHANGE
-            requestWindowReply: async () => ({ isModified: true, garden: true, snapshotId: 'original' }), // CHANGE
+            requestWindowReply: async () => ({ isModified: true, garden: mode !== 'local-save' && mode !== 'canceled-save', snapshotId: 'original' }), // CHANGE
             dialog: { showMessageBox: async (_win, { buttons }) => { assert.ok(buttons.includes('Save and Log Out')); return { response: mode === 'changed' ? 1 : 2 }; } }, // CHANGE
-            closeReply: async (_win, phase, approval) => { assert.equal(phase, 'save'); assert.equal(approval.snapshotId, 'original'); events.push('save'); return mode === 'failed-save' ? { error: 'Disk unavailable' } : { garden: true, snapshotId: 'saved' }; }, // CHANGE
+            closeReply: async (_win, phase, approval) => { assert.equal(phase, 'save'); assert.equal(approval.snapshotId, 'original'); events.push('save'); return mode === 'failed-save' ? { error: 'Disk unavailable' } : { garden: mode !== 'local-save', isModified: mode === 'canceled-save', snapshotId: 'saved' }; }, // CHANGE
             validateWindowClose: async (_win, approval) => { events.push('seal'); return approval.snapshotId === 'saved'; }, // CHANGE
             releaseWindowClose: () => events.push('release'), getIdentityService: async () => ({ lock: async () => events.push('lock') }) // CHANGE
         }); // CHANGE
-        if (mode === 'save') { assert.equal((await lock()).ok, true); assert.deepEqual(events, ['save', 'seal', 'lock', 'trellisIdentityLocked', 'release']); } // CHANGE
+        if (mode === 'save' || mode === 'local-save') { assert.equal((await lock()).ok, true); assert.deepEqual(events, ['save', 'seal', 'lock', 'trellisIdentityLocked', 'release']); } // CHANGE
+        else if (mode === 'canceled-save') { assert.equal((await lock()).canceled, true); assert.deepEqual(events, ['save']); } // NEW
         else { await assert.rejects(lock(), mode === 'changed' ? /changed during logout/ : /Disk unavailable/); assert.equal(events.includes('lock'), false); } // CHANGE
     } // CHANGE
 }); // CHANGE
+test('canceling an untitled Save during logout returns without deleting the draft', async () => { // NEW
+    const f = fixture(); f.file.save = (_revision, _done, _failed, _unloading, _overwrite, cancel) => cancel(); const prepared = await f.request('prepare'), saved = await f.request('save', prepared.snapshotId); // NEW
+    assert.equal(saved.error, undefined); assert.equal(saved.isModified, true); assert.equal(saved.garden, false); assert.equal(f.deletes.length, 0); // NEW
+}); // NEW
 /** Run the desktop save methods themselves so native cancellation cannot leave navigation pending. */ // NEW
 function desktopSaveFixture(editable = true) { // NEW
     const source = fs.readFileSync(path.join(root, 'drawio/src/main/webapp/js/diagramly/ElectronApp.js'), 'utf8'), methods = new Map(); // NEW

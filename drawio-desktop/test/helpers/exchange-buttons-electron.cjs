@@ -33,7 +33,8 @@ app.whenReady().then(async () => { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#edf3ed;font:14px Arial"><div id="dashboard-host"></div></body>')); // NEW
         await run(String.raw` // NEW
             window.Draw = { loadPlugin() {} }; window.qualified = false; window.identitySubscribers = new Set(); window.actions = new Map(); // NEW
-            window.trellisIdentity = { list:async()=>({identities:[],session:{identityId:'alice',username:'Alice'}}),getSession:async()=>({identityId:'alice',username:'Alice'}),onStatus(fn){identitySubscribers.add(fn);return()=>identitySubscribers.delete(fn);},onLocked(){return()=>{};} }; // NEW
+            window.session = {identityId:'alice',username:'Alice'}; // NEW: exercise signed-out and long-name splash states.
+            window.trellisIdentity = { list:async()=>({identities:[],session}),getSession:async()=>session,onStatus(fn){identitySubscribers.add(fn);return()=>identitySubscribers.delete(fn);},onLocked(){return()=>{};} }; // CHANGE
             window.trellisExchange = { status:async()=>({qualified,currency:'',reason:'The Grand Exchange is awaiting qualified coordinator peer and community synchronization, garden authorization, and durable inventory reservation receipts.'}) }; // NEW
             window.trellisGardenLibrary = { list:async()=>({gardens:[]}),listLocal:async()=>({gardens:[],folder:'/gardens'}),cities:async()=>({cities:[]}),getReferenceCity:async()=>({city:null}) }; // NEW
             window.mxResources = {get:key=>key};window.mxEvent={addListener:(node,name,fn)=>node.addEventListener(name,fn),consume(event){event.preventDefault();event.stopPropagation();}}; // NEW
@@ -50,7 +51,8 @@ app.whenReady().then(async () => { // NEW
         await run('document.querySelector(".trellis-projects-top button").click();void 0;'); await settle(); // NEW
         await verifyInventoryMenu('inventory-library-parchment', 'rgb(255, 253, 250)', 'rgb(29, 78, 216)', 'rgb(239, 246, 255)'); // NEW
         key('Escape'); await settle(); assert.equal(await run('!!document.querySelector("[role=menu]")'), false); // NEW
-        await run('window.entry=document.querySelector(".trellis-projects-top .trellis-exchange-button");entry.previousElementSibling.focus();void 0;'); key('Tab'); await settle(); // NEW
+        assert.equal(await run('!!document.querySelector(".trellis-projects-top .trellis-exchange-button")'), false); // NEW: Exchange moved out of the library.
+        await run(`ui.hideDialog();window.splash={container:document.createElement('section'),isTrellisLicenseWizardComplete:()=>true};splash.container.className='trellis-splash-root';splash.container.innerHTML='<div class="trellis-splash-center"><button id="before-exchange">Previous</button><div class="trellis-license-contact-panel">License</div></div>';document.body.append(splash.container);ui.dialog={container:splash.container};TrellisGardenHome.attachSplash(splash,ui);window.entry=splash.container.querySelector('.trellis-splash-exchange');document.getElementById('before-exchange').focus();void 0;`); key('Tab'); await settle(); // CHANGE: native keyboard access now starts from the splash.
         assert.equal(await run('document.activeElement===entry'), true); assert.equal(await run('entry.getAttribute("aria-disabled")'), 'true'); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(236, 228, 215)'); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // CHANGE: disabled Exchange entries use the Parchment neutral surface.
         assert.equal(await run('getComputedStyle(document.querySelector("[role=tooltip]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: detached explanations carry the library scope.
@@ -60,12 +62,19 @@ app.whenReady().then(async () => { // NEW
         // Hidden windows have no reliable OS hover target; ask Chromium to evaluate its real hover rule. // NEW
         await run('entry.style.transition="none";void 0;'); // NEW: measure the target color independently of hidden compositor animation timing.
         win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('DOM.enable'); await win.webContents.debugger.sendCommand('CSS.enable'); const tree = await win.webContents.debugger.sendCommand('DOM.getDocument'); // NEW
-        const hover = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: tree.root.nodeId, selector: '.trellis-projects-top .trellis-exchange-button' }); // NEW
+        const hover = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: tree.root.nodeId, selector: '.trellis-splash-account-row .trellis-exchange-button' }); // CHANGE
         await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: hover.nodeId, forcedPseudoClasses: ['hover'] }); await settle(); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(239, 208, 114)'); win.webContents.debugger.detach(); await capture('home-gold'); // NEW
         key('Space'); await settle(); assert.equal(await run('document.querySelectorAll("[role=dialog]").length'), 1); // NEW
-        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(246, 242, 234)'); // CHANGE: a library Exchange workspace uses the Parchment canvas surface.
-        await run('[...document.querySelectorAll("[role=dialog] button")].find(button=>button.textContent==="Close").click();ui.hideDialog();void 0;'); // NEW
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(246, 242, 234)'); // CHANGE: a splash Exchange workspace uses the Parchment canvas surface.
+        await run('[...document.querySelectorAll(".exchange-header button")].find(button=>button.textContent==="Back to splash").click();void 0;'); assert.equal(await run('document.activeElement===entry'), true); // CHANGE
+        win.setSize(460, 720); await run('session={identityId:"alice",username:"A very long username that must wrap without hiding the Exchange button"};for(const listener of identitySubscribers)listener({session});void 0;'); await settle(); // NEW
+        await run('window.savedExchangeStatus=trellisExchange.status;trellisExchange.status=async()=>({qualified:true,identityId:"alice",workflows:{activity:true}});trellisExchange.inbox=async()=>({unread:12,complete:false});window.dispatchEvent(new Event("focus"));void 0;'); await settle(); assert.equal(await run('entry.textContent'), 'Exchange (12+)'); assert.equal(await run('entry.querySelectorAll("svg").length'), 1); // NEW: unread updates retain the icon and fit the narrow row.
+        assert.ok(await run('(()=>{const r=entry.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth;})()'), 'Long usernames must wrap within a narrow splash'); await capture('splash-narrow'); // NEW
+        await run('session=null;for(const listener of identitySubscribers)listener({session});entry.click();void 0;'); await settle(); // NEW
+        assert.equal(await run('document.querySelector("[role=dialog]").getAttribute("aria-label")'), 'Log in to use Exchange'); assert.equal(await run('document.activeElement.textContent'), 'Log in'); await capture('splash-login'); // NEW
+        key('Escape'); await settle(); assert.equal(await run('!!document.querySelector("[role=dialog]")'), false); assert.equal(await run('document.activeElement===entry'), true); // NEW
+        await run('trellisExchange.status=savedExchangeStatus;session={identityId:"alice",username:"Alice"};for(const listener of identitySubscribers)listener({session});ui.hideDialog();void 0;'); win.setSize(1100, 900); await settle(); // NEW
         await run(exchangeDashboardSource()); await run('window.toolbar=exchangeDashboard.mount();window.entry=toolbar.wrap.querySelector(".trellis-exchange-button");void 0;'); await settle(); // NEW
         await run('exchangeDashboard.setGarden({id:"first"});toolbar.gardenPickerBtn.click();void 0;'); await settle(); // NEW
         const inventoryClick = await run('(()=>{const r=toolbar.equipmentBtn.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()'); // NEW

@@ -73,7 +73,7 @@ function fixture(options = {}) { // NEW
 }
 function samplePlan(year) { return { year, crops: [{ id: 'crop', method: 'direct', kgPerPlant: 1 }], selfSufficiency: { enabled: true, lines: [{ cropId: 'crop', qty: 1, from: year + '-05-01', to: year + '-06-01' }] }, demands: [] }; } // NEW
 async function start(f) { await f.flush(); f.press('Start / Resume'); await f.flush(); } // NEW
-async function stage(f, key) { f.w.document.querySelector('[data-quickstart-focus="' + key + '"]').click(); await f.flush(); } // NEW
+async function stage(f, key) { const details = f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); if (details) details.open = true; f.w.document.querySelector('[data-quickstart-focus="' + key + '"]').click(); await f.flush(); } // CHANGE: navigate through the expanded walkthrough overview.
 
 /** Registered native content stays mounted while the guide owns only its companion. */ // NEW
 function contextualSurface(f, section = 'equipment') {
@@ -82,6 +82,92 @@ function contextualSurface(f, section = 'equipment') {
     f.w.TrellisQuickstartCatalog.bindSurface(owner, section, { gardenId: f.garden?.id || '' }, heading); f.w.document.body.append(owner);
     return { owner, heading, draft, help: () => owner.querySelector('[data-trellis-quickstart-help]') };
 }
+
+test('help categories contain every topic exactly once without changing management authority', async () => { // NEW
+    const f = fixture(), catalog = f.w.TrellisQuickstartCatalog; // NEW
+    const keys = catalog.browserCategories.flatMap(category => category.sections); // NEW
+    assert.equal(new Set(keys).size, keys.length); assert.deepEqual([...keys].sort(), Object.keys(catalog.sections).sort()); // NEW
+    assert.equal(catalog.browserCategories.length, 7); assert.equal(catalog.sections.inventory.group, 'Management'); // NEW
+    await f.flush(); f.press('Browse help'); await f.flush(); // NEW
+    assert.equal(f.state().offering, true); assert.equal(f.state().active, false); // NEW
+    assert.equal(f.w.document.querySelectorAll('[data-quickstart-category][open]').length, 0); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-topic="inventory"]'), null); // NEW
+    assert.ok(f.w.document.querySelector('[data-quickstart-topic="exchange-overview"]')); // NEW
+    f.press('Back'); await f.flush(); assert.ok(f.text().includes('Start / Resume')); // NEW
+    assert.equal(f.w.document.activeElement.textContent, 'Browse help'); // NEW
+}); // NEW
+
+test('help browsing retains focused drafts, contextual positions, narration state and live companion ownership', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'plan'); // NEW
+    const native = contextualSurface(f), field = f.target('equipment-rules', 'input', native.owner); await f.flush(); native.help().click(); await f.flush(); // NEW
+    f.press('Next'); await f.flush(); native.draft.focus(); // NEW
+    const spoken = []; f.w.TrellisNarration = { play: request => spoken.push(request), stop() {} }; // NEW
+    f.w.document.querySelector('[data-quickstart-focus="read-aloud"]').click(); await f.flush(); // NEW
+    const contexts = JSON.stringify(f.state().preferences.contexts), sections = JSON.stringify(f.state().preferences.sections); // NEW
+    assert.ok(field.classList.contains('trellis-quickstart-target')); assert.equal(spoken.length, 1); // NEW
+    f.press('Browse help'); await f.flush(); // NEW
+    assert.equal(f.w.document.activeElement, native.draft); assert.equal(field.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.equal(f.w.document.querySelector('[aria-live="polite"]'), null); assert.equal(spoken.length, 1); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-category][open]').dataset.quickstartCategory, 'Tools'); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-topic="equipment"]').getAttribute('aria-current'), 'true'); // NEW
+    const list = f.w.document.querySelector('.trellis-quickstart-topics'); list.scrollTop = 80; // NEW
+    const summary = f.w.document.querySelector('[data-quickstart-category="Garden"] summary'); summary.focus(); // NEW
+    f.api.refresh(); await f.flush(); assert.equal(f.w.document.activeElement, summary); assert.equal(list.scrollTop, 80); // NEW
+    summary.click(); await f.flush(); assert.equal(f.w.document.querySelectorAll('[data-quickstart-category][open]').length, 1); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-category][open]').dataset.quickstartCategory, 'Garden'); // NEW
+    f.press('Back to current step'); await f.flush(); // NEW
+    assert.match(f.text(), /Step 2 of 3/); assert.equal(spoken.length, 2); assert.ok(field.classList.contains('trellis-quickstart-target')); // NEW
+    assert.equal(f.api.getCompanion(native.owner), f.w.document.querySelector('.trellis-quickstart-card')); // NEW
+    assert.equal(native.draft.value, 'Unsaved native text'); assert.equal(JSON.stringify(f.state().preferences.contexts), contexts); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.sections), sections); f.api.refresh(); await f.flush(); assert.equal(spoken.length, 2); // NEW
+    f.press('Browse help'); await f.flush(); f.press('Equipment planning'); await f.flush(); // NEW
+    assert.match(f.text(), /Step 2 of 3/); assert.equal(f.state().section, 'equipment'); // NEW
+}); // NEW
+
+test('browsing from a walkthrough suspends only on topic selection and resumes the same journey', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'plan'); const before = JSON.stringify(f.state().preferences.contexts); // NEW
+    const details = f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); details.open = false; // NEW
+    assert.match(f.text(), /Plan your year · Stage 4 of 7/); f.press('Browse help'); await f.flush(); // NEW
+    assert.equal(f.state().section, null); assert.equal(JSON.stringify(f.state().preferences.contexts), before); // NEW
+    f.w.document.querySelector('[data-quickstart-topic="crop-picker"]').focus(); f.press('Crop selection'); await f.flush(); assert.equal(f.state().section, 'crop-picker'); // NEW
+    assert.equal(f.w.document.activeElement.getAttribute('aria-live'), 'polite'); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.contexts), before); f.press('Resume walkthrough'); await f.flush(); // NEW
+    assert.equal(f.state().section, null); assert.equal(f.state().progress.stage, 'plan'); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]').open, false); // NEW
+}); // NEW
+
+test('walkthrough milestones keep tracking committed work while its help browser is open', async () => { // NEW
+    const f = fixture(); await start(f); assert.equal(f.state().progress.stage, 'layout'); // NEW
+    f.press('Browse help'); await f.flush(); f.cell('new-bed', { garden_bed: '1' }, f.garden); f.model.emit('change'); await f.flush(); // NEW
+    assert.equal(f.state().progress.stage, 'irrigation'); assert.ok(f.w.document.querySelector('.trellis-quickstart-browsing')); // NEW
+    f.press('Back to current step'); await f.flush(); assert.match(f.text(), /Connect one irrigated bed · Stage 3 of 7/); // NEW
+}); // NEW
+
+test('business help is grouped by activity while native authority revocation removes restricted topics', async () => { // NEW
+    let allowed = true; const f = fixture({ portable: true, inventories: { list: async () => ({ inventories: [], gardens: allowed ? [{ diagramId: 'diagram-a', gardenId: 'garden-a', name: 'Garden', canTrade: true }] : [], errors: [] }) } }); // NEW
+    await f.flush(); f.press('Browse help'); await f.flush(); // NEW
+    const business = f.w.document.querySelector('[data-quickstart-category="Business"]'); // NEW
+    assert.ok(business.querySelector('[data-quickstart-topic="seed-listing"]')); assert.equal(business.querySelector('[data-quickstart-topic="csa"]'), null); // NEW
+    allowed = false; f.w.dispatchEvent(new f.w.Event('trellisManagementChanged')); await f.flush(); // NEW
+    assert.equal(business.querySelector('[data-quickstart-topic="seed-listing"]'), null); // NEW
+    assert.ok(business.querySelector('[data-quickstart-topic="csa-overview"]')); // NEW
+}); // NEW
+
+test('a browser respects native owner dismissal and explicit help launches and identity changes leave browser mode', async () => { // NEW
+    const f = fixture(); await start(f); const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush(); // NEW
+    f.press('Browse help'); await f.flush(); native.owner.remove(); await f.flush(); // NEW
+    assert.equal(f.state().section, null); assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), null); // NEW
+    f.press('Browse help'); await f.flush(); f.api.show({ section: 'projects' }); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), null); assert.equal(f.state().section, 'projects'); // NEW
+    f.press('Browse help'); await f.flush(); f.user({ id: 'bob', portableIdentityId: 'bob' }); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-card'), null); // NEW
+}); // NEW
+
+test('required garden selection stays outside the collapsed walkthrough details', async () => { // NEW
+    const f = fixture({ empty: true }); await start(f); const input = f.w.document.querySelector('[aria-label="Garden"]'); // NEW
+    assert.ok(input); assert.equal(input.closest('details'), null); // NEW
+    assert.equal(f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]').open, false); // NEW
+}); // NEW
 
 test('contextual help preserves native drafts and suspends the full walkthrough without changing its progress', async () => { // NEW
     const f = fixture(); await start(f); await stage(f, 'plan');
@@ -93,6 +179,98 @@ test('contextual help preserves native drafts and suspends the full walkthrough 
     assert.equal(native.draft.value, 'Unsaved native text');
     f.press('Resume walkthrough'); await f.flush(); assert.equal(f.state().section, null); assert.equal(f.state().progress.stage, 'plan');
 });
+
+/** Lifecycle cases use native mutations rather than calling refresh, including visibility inherited from ancestors. */ // NEW
+for (const [reason, disappear] of [ // NEW
+    ['owner display', (owner) => { owner.style.display = 'none'; }], // NEW
+    ['owner visibility', (owner) => { owner.style.visibility = 'hidden'; }], // NEW
+    ['owner hidden', (owner) => { owner.hidden = true; }], // NEW
+    ['owner aria-hidden', (owner) => { owner.setAttribute('aria-hidden', 'true'); }], // NEW
+    ['owner class', (owner) => { owner.classList.add('workflow-hidden'); }], // NEW
+    ['owner removal', (owner) => { owner.remove(); }], // NEW
+    ['ancestor display', (_, parent) => { parent.style.display = 'none'; }], // NEW
+    ['ancestor visibility', (_, parent) => { parent.style.visibility = 'hidden'; }], // NEW
+    ['ancestor hidden', (_, parent) => { parent.hidden = true; }], // NEW
+    ['ancestor aria-hidden', (_, parent) => { parent.setAttribute('aria-hidden', 'true'); }], // NEW
+    ['ancestor class', (_, parent) => { parent.classList.add('workflow-hidden'); }], // NEW
+    ['ancestor removal', (_, parent) => { parent.remove(); }], // NEW
+    ['collapsed disclosure', (_, parent) => { parent.open = false; }] // NEW
+]) test('contextual help dismisses before measuring ' + reason, async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const native = contextualSurface(f, 'module'); // NEW
+    const parent = f.w.document.createElement('details'); parent.open = true; parent.append(f.w.document.createElement('summary'), native.owner); f.w.document.body.append(parent); // NEW
+    const style = f.w.document.createElement('style'); style.textContent = '.workflow-hidden{display:none}'; f.w.document.head.append(style); // NEW
+    await f.flush(); native.help().click(); await f.flush(); f.press('Next'); await f.flush(); // NEW
+    const progress = JSON.stringify(f.state().preferences.sections), graphBefore = f.parent.value.outerHTML; // NEW
+    const focus = f.target('unrelated-draft', 'input'); focus.focus(); let measurements = 0; // NEW
+    native.owner.getBoundingClientRect = () => { measurements++; return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }; // NEW
+    disappear(native.owner, parent); await f.flush(); // NEW
+    assert.equal(measurements, 0); assert.equal(f.state().active, false); assert.equal(f.state().section, null); assert.equal(f.text(), ''); // NEW
+    assert.equal(f.w.document.activeElement, focus); assert.equal(native.draft.value, 'Unsaved native text'); assert.equal(f.parent.value.outerHTML, graphBefore); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.sections), progress); // NEW
+    native.owner.removeAttribute('style'); native.owner.hidden = false; native.owner.removeAttribute('aria-hidden'); native.owner.className = ''; // NEW
+    parent.removeAttribute('style'); parent.hidden = false; parent.removeAttribute('aria-hidden'); parent.className = ''; parent.open = true; // NEW
+    parent.append(native.owner); f.w.document.body.append(parent); await f.flush(); assert.equal(f.text(), '', 'showing the workflow does not reopen help'); // NEW
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'module'); assert.match(f.text(), /Step 2 of 3/); // NEW
+}); // NEW
+
+test('collapsed contextual help dismisses and an interrupted walkthrough resumes without taking native focus', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'plan'); const native = contextualSurface(f); await f.flush(); // NEW
+    const progress = JSON.stringify(f.state().preferences.contexts); native.help().click(); await f.flush(); f.press('Collapse'); await f.flush(); // NEW
+    const focus = f.target('native-draft', 'input'); focus.focus(); native.owner.hidden = true; await f.flush(); // NEW
+    assert.equal(f.state().section, null); assert.equal(f.state().active, true); assert.equal(f.state().progress.stage, 'plan'); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.contexts), progress); assert.equal(f.w.document.activeElement, focus); // NEW
+    native.owner.hidden = false; await f.flush(); assert.equal(f.state().section, null); // NEW
+}); // NEW
+
+test('contextual dismissal cancels narration, ignores late callbacks, clears highlights and releases a drag', async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const native = contextualSurface(f), field = f.target('equipment-choose', 'input', native.owner); // NEW
+    const requests = []; let stops = 0; f.w.TrellisNarration = { play: request => requests.push(request), stop() { stops++; } }; // NEW
+    await f.flush(); native.help().click(); await f.flush(); f.w.document.querySelector('[data-quickstart-focus="read-aloud"]').click(); await f.flush(); // NEW
+    assert.ok(requests.length); assert.ok(field.classList.contains('trellis-quickstart-target')); const beforeStops = stops; // NEW
+    const view = floatingCard(f), positions = JSON.stringify(f.state().preferences.workflowPositions); // NEW
+    mouse(f, view.handle, 'pointerdown', 20, 20); mouse(f, f.w.document, 'pointermove', 90, 90); native.owner.remove(); await f.flush(); // NEW
+    assert.equal(view.card.isConnected, false); assert.equal(view.card.classList.contains('trellis-quickstart-dragging'), false); // NEW
+    assert.equal((f.w.document.mxListenerList || []).length, 0); assert.equal(field.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.ok(stops > beforeStops); assert.equal(JSON.stringify(f.state().preferences.workflowPositions), positions); // NEW
+    const played = requests.length; requests.at(-1).onEnd(); requests.at(-1).onError(); await f.flush(); assert.equal(requests.length, played); assert.equal(f.text(), ''); // NEW
+}); // NEW
+
+test('settled hide/show, reparenting, field visibility and highlight classes retain contextual help', async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush(); // NEW
+    const card = f.w.document.querySelector('.trellis-quickstart-card'); // NEW
+    native.owner.hidden = true; native.owner.hidden = false; native.owner.remove(); f.w.document.body.append(native.owner); // NEW
+    native.draft.hidden = true; native.draft.classList.add('draft-hidden'); native.owner.classList.add('trellis-quickstart-target'); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-card'), card); assert.equal(f.state().section, 'equipment'); // NEW
+    native.owner.classList.remove('trellis-quickstart-target'); f.api.setShowHelp(false); await f.flush(); assert.equal(f.state().active, true); // NEW
+}); // NEW
+
+test('visible session children outlive hidden or removed parents and return through the nearest visible ancestor', async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'module'); parent.owner.dataset.quickstartSession = 'root-session'; // NEW
+    await f.flush(); parent.help().click(); await f.flush(); f.press('Next'); await f.flush(); // NEW
+    const child = contextualSurface(f, 'tasks'); Object.assign(child.owner.dataset, { quickstartParentSession: 'root-session', quickstartSession: 'child-session' }); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, 'Task boards'); parent.owner.hidden = true; await f.flush(); assert.equal(f.api.getCompanion(child.owner)?.isConnected, true); // NEW
+    parent.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(child.owner)?.isConnected, true); // NEW
+    const grandchild = contextualSurface(f, 'roadmap'); grandchild.owner.dataset.quickstartParentSession = 'child-session'; await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, 'Roadmaps'); child.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(grandchild.owner)?.isConnected, true); // NEW
+    f.w.document.body.append(parent.owner); parent.owner.hidden = false; await f.flush(); grandchild.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(parent.owner)?.isConnected, true); assert.match(f.text(), /Step 2 of 3/); // NEW
+    parent.owner.remove(); await f.flush(); assert.equal(f.state().active, false); // NEW
+}); // NEW
+
+test('explicit nested help skips unavailable parent guides and does not adopt unrelated surfaces', async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'module'); await f.flush(); parent.help().click(); await f.flush(); // NEW
+    const child = contextualSurface(f, 'tasks'); parent.owner.append(child.owner); await f.flush(); child.help().click(); await f.flush(); // NEW
+    const grandchild = contextualSurface(f, 'roadmap'); child.owner.append(grandchild.owner); await f.flush(); grandchild.help().click(); await f.flush(); // NEW
+    f.w.document.body.append(grandchild.owner); child.owner.hidden = true; grandchild.owner.remove(); await f.flush(); // NEW
+    assert.equal(f.state().section, 'module'); assert.equal(f.api.getCompanion(parent.owner)?.isConnected, true); // NEW
+    const unrelated = contextualSurface(f, 'equipment'); unrelated.owner.dataset.quickstartParentSession = 'different-session'; await f.flush(); // NEW
+    parent.owner.hidden = true; await f.flush(); assert.equal(f.text(), ''); assert.equal(f.state().active, false); // NEW
+}); // NEW
+
+test('ownerless section help retains its independent lifecycle', async () => { // NEW
+    const f = fixture(); await f.flush(); f.api.close(); f.api.show({ section: 'module' }); await f.flush(); // NEW
+    const native = contextualSurface(f, 'module'); await f.flush(); native.owner.hidden = true; await f.flush(); // NEW
+    assert.equal(f.state().active, true); assert.equal(f.state().section, 'module'); // NEW
+}); // NEW
 
 test('Show help hides only launchers, applies to future surfaces and keeps an open guide and manual entry usable', async () => { // NEW
     const f = fixture(); await f.flush(); const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush();
@@ -345,7 +523,7 @@ test('contextual recovery excludes disabled fields and unrelated dialogs without
 test('management form subsections retain the confirmed responsibility across project boundaries', async () => { // NEW
     const f = fixture({ portable: true, inventories: { list: async () => ({ inventories: [], gardens: [{ diagramId: 'other-project', gardenId: 'other-garden', pageId: 'other-page', name: 'Other garden', canTrade: true }], errors: [] }) } }); await f.flush(); // NEW
     const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush(); const before = JSON.stringify(f.state().preferences.contexts); // NEW
-    f.w.document.querySelector('.trellis-quickstart-card details').open = true; f.press('Publish a seed listing'); await f.flush(); // NEW
+    f.press('Browse help'); await f.flush(); f.w.document.querySelector('[data-quickstart-category="Business"] summary').click(); await f.flush(); f.press('Publish a seed listing'); await f.flush(); // CHANGE
     assert.equal(f.state().section, 'seed-listing'); assert.match(f.text(), /Other garden/); assert.doesNotMatch(f.text(), /does not permit this management/); assert.match(f.text(), /Open The Grand Exchange/); // NEW
     assert.equal(JSON.stringify(f.state().preferences.contexts), before); // NEW
 }); // NEW

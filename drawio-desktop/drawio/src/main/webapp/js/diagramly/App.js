@@ -3955,6 +3955,7 @@ App.prototype.filterDrafts = function(filePath, guid, callback)
  */
 App.prototype.checkDrafts = function()
 {
+	if (window.TrellisIdentityGate?.enabled() && !window.TrellisIdentityGate.isReady(this)) { window.TrellisGardenHome.install(this); this.__trellisCheckingDrafts = false; return window.TrellisIdentityGate.ensure(this).then(() => { if (!this.__trellisIdentityGate.pendingOpen && !this.getCurrentFile()) this.checkDrafts(); }); } // NEW: never discover or render recovery contents before identity readiness.
 	var startupFile = this.getCurrentFile(), startupDialog = this.dialog, startupDiscovery = {}; this.__trellisDraftDiscovery = startupDiscovery; // CHANGE: asynchronous discovery must not replace a later user-owned view.
 	try
 	{

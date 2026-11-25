@@ -58,6 +58,7 @@ function applyTaskButtonStyle(button, variant, options) {
     if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === 'function') {
         window.Trellis.ui.applyButtonStyle(button, semanticVariant, options || {});
     } else if (button.setAttribute) {
+        if (semanticVariant === 'mode') { const active = options?.active === true; button.style.cssText += ';border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;background:' + (active ? 'var(--trellis-teal-soft,#ecfeff)' : 'var(--trellis-surface-base,#fff)') + ';color:' + (active ? 'var(--trellis-teal,#155e75)' : 'var(--trellis-surface-ink,#374151)') + ';font-weight:' + (active ? '700' : '400'); button.setAttribute('data-trellis-button-variant', 'mode'); return button; } // CHANGE: isolated hosts retain the shared segment appearance.
         const activeOpen = semanticVariant === 'open' && options && options.active === true; // NEW
         const style = { open: ['#2563eb', activeOpen ? '#1e3a8a' : '#1d4ed8', activeOpen ? '#eff6ff' : '#fff'], add: ['#188038', '#166534', '#fff'], close: ['#b91c1c', '#b91c1c', '#fff'], danger: ['#b91c1c', '#fff', '#b91c1c'], neutral: ['#6b7280', '#111827', '#fff'] }[semanticVariant] || ['#6b7280', '#111827', '#fff']; // NEW
         button.setAttribute('data-trellis-button-variant', semanticVariant);
@@ -7224,6 +7225,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     function makeRoleAvatarNode(profile, size, onClick) {
         const button = document.createElement('button');
+        button.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
         button.type = 'button';
         button.className = 'trellis-task-assignee-avatar';
         button.setAttribute('aria-label', 'Go to ' + profile.name + ' — ' + profile.roleTitle);
@@ -7299,6 +7301,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             row.style.cssText = 'width:100%;display:flex;gap:7px;align-items:center;border:0;background:transparent;text-align:left;padding:4px;cursor:' + (profile.cell ? 'pointer' : 'default') + ';';
             row.appendChild(makeRoleAvatarNode(profile, 24, function (target) { closeAssigneeNamesPopover(); navigateToRoleProfile(target); }));
             const text = document.createElement('button');
+            text.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
             text.type = 'button';
             text.disabled = !profile.cell;
             text.textContent = profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)');
@@ -7333,7 +7336,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
 
         function appendAssigneeCollapsePill(stack, requestRefresh) {
-            const collapse = document.createElement('button');
+            const collapse = document.createElement('button'); collapse.dataset.trellisButtonException = 'avatar'; // CHANGE: compact assignee stack control.
             collapse.title = "Collapse the list of assigned people."; // CHANGE: explicit action tooltip.
             collapse.type = 'button';
             collapse.className = 'trellis-task-assignee-collapse';
@@ -7365,6 +7368,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (expanded) appendAssigneeCollapsePill(stack, requestRefresh);
             if (!expanded && profiles.length > 3) {
                 const more = document.createElement('button');
+                more.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
                 more.title = 'Show all ' + profiles.length + ' assigned people'; // CHANGE: explicit action tooltip.
                 more.type = 'button';
                 more.className = 'trellis-task-assignee-overflow';
@@ -7504,10 +7508,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (!stillVisible) graph.setSelectionCell(board);
         }
 
-        function toggleBoardPlanningView() {
+        function selectBoardPlanningView(mode) { // CHANGE: explicit segments use the existing board-view command.
             const b = selectedBoard();
-            if (!b) return;
-            taskCommands.setBoardPlanningView(b, getBoardViewMode(b) === 'WEEK' ? 'FULL' : 'WEEK');
+            if (!b || getBoardViewMode(b) === mode) return; // CHANGE: selecting the current view creates no edit.
+            taskCommands.setBoardPlanningView(b, mode); // CHANGE
             restoreBoardSelectionIfNeeded(b);
         }
 
@@ -7546,7 +7550,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             });
         }
 
-        const modeToggle = button('Switch to Week view', toggleBoardPlanningView);
+        const modeToggle = document.createElement('div'); modeToggle.className = 'trellis-mode-toggle'; modeToggle.setAttribute('role', 'group'); modeToggle.setAttribute('aria-label', 'Task board view'); row.appendChild(modeToggle); // CHANGE
+        const viewButtons = new Map(); // CHANGE: retain native buttons across board refreshes.
+        for (const [mode, label] of [['FULL', 'Full'], ['WEEK', 'Week']]) { // CHANGE
+            const segment = button(label, () => selectBoardPlanningView(mode), 'mode'); // CHANGE
+            segment.dataset.taskBoardView = mode; segment.title = mode === 'WEEK' ? 'Show the weekly task schedule.' : 'Show the full task board.'; // CHANGE
+            modeToggle.appendChild(segment); viewButtons.set(mode, segment); // CHANGE
+        } // CHANGE
         const columnsToggle = button('Hide/Show columns', () => { columnsExpanded = !columnsExpanded; });
         const clearBacklogBtn = button('Clear all', () => { const b = selectedBoard(); if (b) taskCommands.clearSelectedBacklog(b); }, 'danger'); // NEW
         clearBacklogBtn.title = 'Remove all cards from your selected backlog without changing any tasks.'; // NEW
@@ -7610,9 +7620,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const showBacklogControls = hasSelectedBacklog && canManageSelectedBacklog(board); // NEW
             clearBacklogBtn.style.display = showBacklogControls ? '' : 'none'; // NEW
             stagedBacklogBtn.style.display = showBacklogControls ? '' : 'none'; // NEW
-            modeToggle.textContent = mode === 'WEEK' ? 'Switch to Full view' : 'Switch to Week view';
-            modeToggle.title = mode === 'WEEK' ? 'Show the full task board.' : 'Show the weekly task schedule.'; // CHANGE
-            modeToggle.setAttribute('aria-pressed', mode === 'WEEK' ? 'true' : 'false');
+            for (const [key, segment] of viewButtons) { const active = key === mode; applyTaskButtonStyle(segment, 'mode', { compact: true, active }); segment.setAttribute('aria-pressed', String(active)); } // CHANGE
             columnsToggle.title = columnsExpanded ? 'Hide the task column visibility controls.' : 'Show controls for choosing visible task columns.'; // CHANGE
             columnsToggle.setAttribute('aria-expanded', columnsExpanded ? 'true' : 'false');
             columnsPanel.style.display = columnsExpanded ? 'block' : 'none';
@@ -8522,9 +8530,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             planningCard = card; planningSignature = signature; planning.replaceChildren(); // CHANGE
             const editable = canEditTaskPlanning(card), originalValue = card.value; // CHANGE
             const message = document.createElement('div'); message.setAttribute('role', 'status'); message.style.cssText = 'font-size:11px;max-width:320px;white-space:normal;'; // CHANGE
-            function button(label, action, parent = planning) { // CHANGE
+            function button(label, action, parent = planning, variant = 'neutral') { // CHANGE
                 const node = document.createElement('button'); node.type = 'button'; node.textContent = label; // CHANGE
-                applyTaskButtonStyle(node, 'neutral', { compact: true }); node.addEventListener('click', event => { consumeDomEvent(event); action(); }); // CHANGE
+                applyTaskButtonStyle(node, variant, { compact: true }); node.addEventListener('click', event => { consumeDomEvent(event); action(); }); // CHANGE
                 parent.appendChild(node); return node; // CHANGE
             } // CHANGE
             async function save(patch, scope) { // CHANGE
@@ -8548,12 +8556,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 const scope = document.createElement('div'); scope.className = 'trellis-task-planning-scope'; scope.setAttribute('role', 'group'); scope.setAttribute('aria-label', 'Apply planning change to'); // CHANGE
                 scope.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;'; // CHANGE
                 const note = document.createElement('div'); note.textContent = 'Apply to this occurrence or the series?'; note.style.width = '100%'; scope.appendChild(note); // CHANGE
-                button('This occurrence', () => void save(patch, 'occurrence'), scope); // CHANGE
-                const series = button('Series', () => void save(patch, 'series'), scope); // CHANGE
+                button('This occurrence', () => void save(patch, 'occurrence'), scope, "add"); // CHANGE
+                const series = button('Series', () => void save(patch, 'series'), scope, "add"); // CHANGE
                 const users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
                 series.disabled = !!info.reason || !window.USL?.scheduler?.taskPlanning || !!(users?.canManagePlanting && !users.canManagePlanting(info.source)); // CHANGE
                 if (series.disabled) series.title = info.reason || 'Source planting editing is unavailable or not permitted.'; // CHANGE
-                button('Cancel', () => { planningSignature = ''; requestRefresh(); }, scope); // CHANGE
+                button('Cancel', () => { planningSignature = ''; requestRefresh(); }, scope, "close"); // CHANGE
                 parent.appendChild(scope); scope.querySelector('button')?.focus(); // CHANGE
             } // CHANGE
             const typeLabel = document.createElement('label'); typeLabel.textContent = 'Task type'; // CHANGE
@@ -8605,9 +8613,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (!result.candidates.length && !result.selected.length) { const empty = document.createElement('div'); empty.textContent = context.taskType ? 'No matching tools. Link this task type under Helps with in Equipment.' : 'Choose a task type to see tools.'; list.appendChild(empty); } // CHANGE
             list.appendChild(estimate); updateEstimate(); // CHANGE
             const actions = document.createElement('div'); actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;'; tools.appendChild(actions); // CHANGE
-            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions).disabled = !editable; // CHANGE
-            button('No tools', () => chooseScope({ equipmentIds: [] }, tools), actions).disabled = !editable; // CHANGE
-            button('Use suggestions', () => chooseScope({ equipmentIds: null }, tools), actions).disabled = !editable; // CHANGE
+            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions, "open").disabled = !editable; // CHANGE
+            button('No tools', () => chooseScope({ equipmentIds: [] }, tools), actions, "open").disabled = !editable; // CHANGE
+            button('Use suggestions', () => chooseScope({ equipmentIds: null }, tools), actions, "open").disabled = !editable; // CHANGE
             planning.appendChild(tools); // CHANGE
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
             planningHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
@@ -8626,7 +8634,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             units.value = context.quantity?.unit || getAttr(card, 'task_quantity_basis') || context.taskType?.defaultQuantityBasis || 'tasks'; units.disabled = !editable; // CHANGE
             const amount = document.createElement('input'); amount.type = 'number'; amount.min = '0'; amount.step = 'any'; amount.setAttribute('aria-label', 'Job quantity'); amount.style.width = '80px'; amount.value = context.quantity?.value ?? getAttr(card, 'task_quantity_value') ?? ''; amount.disabled = !editable; // CHANGE
             quantity.appendChild(amount); quantity.appendChild(units); // CHANGE
-            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter a non-negative job quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity).disabled = !editable; // CHANGE
+            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter a non-negative job quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity, "add").disabled = !editable; // CHANGE
             planning.appendChild(quantity); // CHANGE
             if (getAttr(card, 'task_equipment_estimate_note')) message.textContent = getAttr(card, 'task_equipment_estimate_note'); // CHANGE
             if (!editable) message.textContent = isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'Read only — task-detail editing is not permitted.'; // CHANGE

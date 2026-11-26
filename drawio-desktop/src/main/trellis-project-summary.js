@@ -1,5 +1,6 @@
 /** Read-only project metadata, city resolution, and geographic grouping. */ // NEW
 import { inspectDiagram, hasCanvasAccess } from './trellis-share-protocol.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 
 /** Reject missing/invalid coordinates rather than treating them as zero. */ // NEW
 export function cityRecord(row) { // NEW
@@ -31,6 +32,7 @@ export function nearestDistance(origin, cities) { // NEW
 /** Accept saved XML or an already inspected diagram; count only joined users with access. */ // CHANGE
 export function projectSummary(xml, cities, sharingConfigured, now = Date.now(), actorUserId) { // CHANGE
     const diagram = typeof xml === 'string' ? inspectDiagram(xml) : xml; // CHANGE: coordinators reuse their validated state instead of parsing it twice.
+    const projectUse = globalThis.TrellisProjectLicense.fromCells(diagram.cells, cell => cell.node); // NEW: missing legacy metadata stays explicitly unset.
     const identityNode = diagram.cells.find(cell => cell.node.hasAttribute('trellis_users_diagram_id')) || diagram.cells.find(cell => cell.parentId === '0' && cell.node.hasAttribute('trellis_history_id')); // NEW
     const diagramId = identityNode?.node.getAttribute('trellis_users_diagram_id') || identityNode?.node.getAttribute('trellis_history_id') || null; // NEW
     const users = new Set((diagram.store.users || []).filter(user => !user.disabled && hasCanvasAccess(diagram, user.id, now)).map(user => user.id)); // NEW
@@ -43,5 +45,5 @@ export function projectSummary(xml, cities, sharingConfigured, now = Date.now(),
     if (projectCity) for (const module of modules) moduleCities.push(projectCity); // CHANGE: retain the existing summary wire shape with one inherited project city.
     const members = (diagram.store.users || []).filter(user => users.has(user.id)).map(user => ({ userId: user.id, identityId: user.portableIdentityId || null })); // NEW
     const userCount = new Set(members.map(member => member.identityId || member.userId)).size; // NEW
-    return { diagramId, members, userCount, classification: sharingConfigured && userCount >= 2 ? 'shared' : 'private', accessible: !actorUserId || users.has(actorUserId), moduleCities, gardenModuleCount: modules.length, locationsComplete: moduleCities.length === modules.length, pendingInvitationCount: (diagram.store.invites || []).filter(invite => invite.status === 'pending' && invite.expiresAt > now).length, updatedAt: now }; // CHANGE
+    return { diagramId, projectUse, members, userCount, classification: sharingConfigured && userCount >= 2 ? 'shared' : 'private', accessible: !actorUserId || users.has(actorUserId), moduleCities, gardenModuleCount: modules.length, locationsComplete: moduleCities.length === modules.length, pendingInvitationCount: (diagram.store.invites || []).filter(invite => invite.status === 'pending' && invite.expiresAt > now).length, updatedAt: now }; // CHANGE
 } // NEW

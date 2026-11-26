@@ -247,7 +247,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
                     const reason = 'Inventory changes are saved locally and remain pending until coordinator contact is restored.', recoveryPath = await preserve(input.xml, reason, input.editorDrafts || []); // CHANGE
                     return { ok: false, code: 'PEER_DEPENDENCY_PENDING', submissionStatus: 'awaiting', localComplete: false, inventoryPending: true, reason, recoveryPath, collaboration: publicState(state, actor.sessionId) }; // CHANGE
                 } // CHANGE
-                if (input.xml) { // CHANGE
+                if (input.xml) { validateActor(actor, input.xml); // CHANGE: invitation acceptance must bind the native authenticated identity.
                     const parsed = inspectDiagram(input.xml); // NEW
                     for (const cell of parsed.cells) { const raw = cell.node.getAttribute('trellis_references_json'); if (raw && !globalThis.TrellisReferenceCore.externalReference(JSON.parse(raw))) throw new Error('New-format projects require content-addressed reference snapshots.'); } // NEW
                     const previousReferences = await references.hydrate(input.baseXml); referenceView = await references.hydrate(input.xml); // NEW

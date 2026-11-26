@@ -1,0 +1,454 @@
+TAP version 13
+# Subtest: accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+ok 1 - accepted agreement references expose only source routing, retain immutable generations and survive directory restart
+  ---
+  duration_ms: 1303.2682
+  type: 'test'
+  ...
+# Subtest: community administrators cannot publish another origin reference and private reference fields fail before acceptance
+ok 2 - community administrators cannot publish another origin reference and private reference fields fail before acceptance
+  ---
+  duration_ms: 1081.5881
+  type: 'test'
+  ...
+# Subtest: a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+ok 3 - a verified source successor relays routing as a system without acquiring personal community membership or administrator powers
+  ---
+  duration_ms: 1168.1883
+  type: 'test'
+  ...
+# Subtest: remote community decisions survive restart and retry through device streams without personal credentials
+ok 4 - remote community decisions survive restart and retry through device streams without personal credentials
+  ---
+  duration_ms: 823.1714
+  type: 'test'
+  ...
+# Subtest: community health and accepted publication reuse exact-file transport announcements without publishing private positions
+ok 5 - community health and accepted publication reuse exact-file transport announcements without publishing private positions
+  ---
+  duration_ms: 513.8627
+  type: 'test'
+  ...
+# Subtest: remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+ok 6 - remote stale bases and revoked community authority produce terminal outcomes without blocking other streams
+  ---
+  duration_ms: 1006.4394
+  type: 'test'
+  ...
+# Subtest: community registration remains pinned and ordinary device refresh never reads retained journal files
+ok 7 - community registration remains pinned and ordinary device refresh never reads retained journal files
+  ---
+  duration_ms: 251.6663
+  type: 'test'
+  ...
+# Subtest: device evidence refresh continues after the creator loses personal community membership
+ok 8 - device evidence refresh continues after the creator loses personal community membership
+  ---
+  duration_ms: 385.7784
+  type: 'test'
+  ...
+# Subtest: accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+ok 9 - accepted administrator replacement hands directory authority to the eligible device and verifies portable ancestry
+  ---
+  duration_ms: 1190.9401
+  type: 'test'
+  ...
+# Subtest: an eligible community administrator may take over only after sixty seconds of verified silence
+ok 10 - an eligible community administrator may take over only after sixty seconds of verified silence
+  ---
+  duration_ms: 855.258
+  type: 'test'
+  ...
+# Subtest: competing directory takeovers preserve the losing signed directory and select the stable device ID
+ok 11 - competing directory takeovers preserve the losing signed directory and select the stable device ID
+  ---
+  duration_ms: 6920.7202
+  type: 'test'
+  ...
+# Subtest: accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+ok 12 - accepted project backup requires role-bound consent and rejects replay of withdrawn consent
+  ---
+  duration_ms: 442.334
+  type: 'test'
+  ...
+# Subtest: accepted unbind retires backup authority and stale consent cannot revive reattachment
+ok 13 - accepted unbind retires backup authority and stale consent cannot revive reattachment
+  ---
+  duration_ms: 550.2448
+  type: 'test'
+  ...
+# Subtest: directory reconciliation routes losing descendant commands into shared review before and after restart
+ok 14 - directory reconciliation routes losing descendant commands into shared review before and after restart
+  ---
+  duration_ms: 3243.5973
+  type: 'test'
+  ...
+# Subtest: garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+ok 15 - garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent
+  ---
+  duration_ms: 215.2589
+  type: 'test'
+  ...
+# Subtest: authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+ok 16 - authorized public seed advertisements survive checkpoints and exact-operation retries without private fields
+  ---
+  duration_ms: 123.4932
+  type: 'test'
+  ...
+# Subtest: community administration and another garden scope cannot publish or withdraw seed advertisements
+ok 17 - community administration and another garden scope cannot publish or withdraw seed advertisements
+  ---
+  duration_ms: 108.7397
+  type: 'test'
+  ...
+# Subtest: public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+ok 18 - public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices
+  ---
+  duration_ms: 62.2111
+  type: 'test'
+  ...
+# Subtest: CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+ok 19 - CSA advertisement needs publication authority, a valid calendar and only advertised share fields
+  ---
+  duration_ms: 219.1581
+  type: 'test'
+  ...
+# Subtest: current discovery removes advertisements when the source loses trading authority or leaves the community
+ok 20 - current discovery removes advertisements when the source loses trading authority or leaves the community
+  ---
+  duration_ms: 257.7764
+  type: 'test'
+  ...
+# Subtest: incremental community decisions match legacy domain semantics without retaining the accepted journal
+ok 21 - incremental community decisions match legacy domain semantics without retaining the accepted journal
+  ---
+  duration_ms: 97.8033
+  type: 'test'
+  ...
+# Subtest: restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+ok 22 - restart uses a checkpoint and bounded tail after covered community decisions become unavailable
+  ---
+  duration_ms: 1155.4497
+  type: 'test'
+  ...
+# Subtest: invalid author and stale community bases cannot borrow checkpoint authority
+ok 23 - invalid author and stale community bases cannot borrow checkpoint authority
+  ---
+  duration_ms: 103.7234
+  type: 'test'
+  ...
+# Subtest: an interrupted head publication repairs the next exact decision and does not duplicate it
+ok 24 - an interrupted head publication repairs the next exact decision and does not duplicate it
+  ---
+  duration_ms: 152.0414
+  type: 'test'
+  ...
+# Subtest: signed rollback and caller mutations cannot replace accepted community state
+ok 25 - signed rollback and caller mutations cannot replace accepted community state
+  ---
+  duration_ms: 123.0108
+  type: 'test'
+  ...
+# Subtest: portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+ok 26 - portable directory evidence verifies the bounded tail and rejects tampering or a substituted trust anchor
+  ---
+  duration_ms: 255.812
+  type: 'test'
+  ...
+# Subtest: cancellation after an immutable decision stops publication and restart recovers the preserved intent
+ok 27 - cancellation after an immutable decision stops publication and restart recovers the preserved intent
+  ---
+  duration_ms: 170.2974
+  type: 'test'
+  ...
+# Subtest: authoritative evidence can remove its relaying member without admitting future personal commands
+ok 28 - authoritative evidence can remove its relaying member without admitting future personal commands
+  ---
+  duration_ms: 160.4044
+  type: 'test'
+  ...
+# Subtest: minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+ok 29 - minimal valid public source proofs remain byte-verifiable through directory checkpoint and restart without a display name
+  ---
+  duration_ms: 180.8398
+  type: 'test'
+  ...
+# Subtest: scoped private source authority cannot replace public community membership or initialize public discovery
+ok 30 - scoped private source authority cannot replace public community membership or initialize public discovery
+  ---
+  duration_ms: 20.3471
+  type: 'test'
+  ...
+# Subtest: community city updates survive checkpoint evidence and restart while missing locations are rejected
+ok 31 - community city updates survive checkpoint evidence and restart while missing locations are rejected
+  ---
+  duration_ms: 94.3197
+  type: 'test'
+  ...
+# Subtest: optional creation diagnostics preserve durable completion even when the observer fails
+ok 32 - optional creation diagnostics preserve durable completion even when the observer fails
+  ---
+  duration_ms: 4495.937
+  type: 'test'
+  ...
+# Subtest: creation timing reports waiting behind existing maintenance separately from creation work
+ok 33 - creation timing reports waiting behind existing maintenance separately from creation work
+  ---
+  duration_ms: 3137.8451
+  type: 'test'
+  ...
+# Subtest: focused creation publishes only its own community and immediately exposes membership and routing
+ok 34 - focused creation publishes only its own community and immediately exposes membership and routing
+  ---
+  duration_ms: 4698.2022
+  type: 'test'
+  ...
+# Subtest: community maintenance reads one catalog at library size 1
+ok 35 - community maintenance reads one catalog at library size 1
+  ---
+  duration_ms: 6178.6586
+  type: 'test'
+  ...
+# Subtest: community maintenance reads one catalog at library size 5
+ok 36 - community maintenance reads one catalog at library size 5
+  ---
+  duration_ms: 4787.5038
+  type: 'test'
+  ...
+# Subtest: focused creation retains original intent after configuration interruption and resumes on restart
+ok 37 - focused creation retains original intent after configuration interruption and resumes on restart
+  ---
+  duration_ms: 2047.8022
+  type: 'test'
+  ...
+# Subtest: focused creation retains original intent after identity interruption and resumes on restart
+ok 38 - focused creation retains original intent after identity interruption and resumes on restart
+  ---
+  duration_ms: 2185.4289
+  type: 'test'
+  ...
+# Subtest: focused creation returns waiting for a pending binding and existing maintenance completes the same intent
+ok 39 - focused creation returns waiting for a pending binding and existing maintenance completes the same intent
+  ---
+  duration_ms: 2033.5756
+  type: 'test'
+  ...
+# Subtest: the production Exchange adapter publishes through real authenticated accepted state, resolves exact IDs, and stays closed for unfinished workflows
+ok 40 - the production Exchange adapter publishes through real authenticated accepted state, resolves exact IDs, and stays closed for unfinished workflows
+  ---
+  duration_ms: 11889.4047
+  type: 'test'
+  ...
+# Subtest: manual protocol delivery continues after a transient record disappears
+ok 41 - manual protocol delivery continues after a transient record disappears
+  ---
+  duration_ms: 25.4245
+  type: 'test'
+  ...
+# Subtest: discovery reads current verified state on every explicit call without retaining a service snapshot
+ok 42 - discovery reads current verified state on every explicit call without retaining a service snapshot
+  ---
+  duration_ms: 2080.2959
+  type: 'test'
+  ...
+# Subtest: a failed first discovery read is retryable and browsing does not wait for background maintenance
+ok 43 - a failed first discovery read is retryable and browsing does not wait for background maintenance
+  ---
+  duration_ms: 1918.5384
+  type: 'test'
+  ...
+# Subtest: signed city summaries support directory distances and unchanged polls retain their evidence revision
+ok 44 - signed city summaries support directory distances and unchanged polls retain their evidence revision
+  ---
+  duration_ms: 2671.5578
+  type: 'test'
+  ...
+# Subtest: create, admit, describe, detach, archive, and restart preserve existing gardens
+ok 45 - create, admit, describe, detach, archive, and restart preserve existing gardens
+  ---
+  duration_ms: 4981.087
+  type: 'test'
+  ...
+# Subtest: community evidence rejects forged coordinator and forged administrator changes
+ok 46 - community evidence rejects forged coordinator and forged administrator changes
+  ---
+  duration_ms: 1632.1042
+  type: 'test'
+  ...
+# Subtest: a garden cannot be admitted to two communities and cancelled admission keeps garden access
+ok 47 - a garden cannot be admitted to two communities and cancelled admission keeps garden access
+  ---
+  duration_ms: 4221.7194
+  type: 'test'
+  ...
+# Subtest: private envelopes authenticate channel context and exclude unrelated devices
+ok 48 - private envelopes authenticate channel context and exclude unrelated devices
+  ---
+  duration_ms: 483.837
+  type: 'test'
+  ...
+# Subtest: metadata channels survive pause/resume and daemon restart without sharing identity catalogs
+ok 49 - metadata channels survive pause/resume and daemon restart without sharing identity catalogs
+  ---
+  duration_ms: 1473.168
+  type: 'test'
+  ...
+# Subtest: a member discovers another garden and receives approved scoped access without an invite or automatic download
+ok 50 - a member discovers another garden and receives approved scoped access without an invite or automatic download
+  ---
+  duration_ms: 19725.4387
+  type: 'test'
+  ...
+# Subtest: device-only garden revocation retains community membership and requires a new invitation on that device
+ok 51 - device-only garden revocation retains community membership and requires a new invitation on that device
+  ---
+  duration_ms: 5452.3356
+  type: 'test'
+  ...
+# Subtest: pending requests survive last-garden removal and a private approval restores membership
+ok 52 - pending requests survive last-garden removal and a private approval restores membership
+  ---
+  duration_ms: 28498.8712
+  type: 'test'
+  ...
+# Subtest: dual approval admits another administrator’s garden and succession rejects new records from a removed admin
+ok 53 - dual approval admits another administrator’s garden and succession rejects new records from a removed admin
+  ---
+  duration_ms: 9795.6919
+  type: 'test'
+  ...
+# Subtest: deleting the last garden archives its community without recreating the project
+ok 54 - deleting the last garden archives its community without recreating the project
+  ---
+  duration_ms: 1933.6949
+  type: 'test'
+  ...
+# Subtest: joining a later garden bootstraps the complete directory without downloading its other gardens
+ok 55 - joining a later garden bootstraps the complete directory without downloading its other gardens
+  ---
+  duration_ms: 7059.3361
+  type: 'test'
+  ...
+# Subtest: paired devices read private pending-request history through the identity vault and revoked devices cannot reopen it
+ok 56 - paired devices read private pending-request history through the identity vault and revoked devices cannot reopen it
+  ---
+  duration_ms: 16121.9442
+  type: 'test'
+  ...
+# Subtest: pending requests remain deliverable when the target is moved
+ok 57 - pending requests remain deliverable when the target is moved
+  ---
+  duration_ms: 16661.8181
+  type: 'test'
+  ...
+# Subtest: pending requests remain deliverable when the target is deleted
+ok 58 - pending requests remain deliverable when the target is deleted
+  ---
+  duration_ms: 8483.5598
+  type: 'test'
+  ...
+# Subtest: pending requests remain deliverable when the target is denied
+ok 59 - pending requests remain deliverable when the target is denied
+  ---
+  duration_ms: 9013.1644
+  type: 'test'
+  ...
+# Subtest: checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals
+not ok 60 - checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals
+  ---
+  duration_ms: 20818.5556
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-communities.test.mjs:531:1'
+  failureType: 'testCodeFailure'
+  error: 'Cached browsing exceeded its one-second regression bound.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-communities.test.mjs:553:145)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# 100 gardens / 300 identities: directory replay 4850 ms
+# Validated cached listing average: 1480 ms
+# Subtest: incremental community service creates, updates, admits and detaches without processing retained journals
+ok 61 - incremental community service creates, updates, admits and detaches without processing retained journals
+  ---
+  duration_ms: 9123.5694
+  type: 'test'
+  ...
+# Subtest: device approvals use bounded signed streams and identical retries retain their original membership result
+ok 62 - device approvals use bounded signed streams and identical retries retain their original membership result
+  ---
+  duration_ms: 3364.9567
+  type: 'test'
+  ...
+# Subtest: a queued membership command rechecks the submitting administrator against current accepted policy
+ok 63 - a queued membership command rechecks the submitting administrator against current accepted policy
+  ---
+  duration_ms: 3870.613
+  type: 'test'
+  ...
+# Subtest: a remote approved device cannot borrow another roster administrator for membership commands
+ok 64 - a remote approved device cannot borrow another roster administrator for membership commands
+  ---
+  duration_ms: 2800.0077
+  type: 'test'
+  ...
+# Subtest: automatic community backup provisions a device-only replica, takes over and loses authority on departure
+not ok 65 - automatic community backup provisions a device-only replica, takes over and loses authority on departure
+  ---
+  duration_ms: 28962.3678
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-communities.test.mjs:615:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-communities.test.mjs:664:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: device approval rechecks invitation expiry after the reply was created
+ok 66 - device approval rechecks invitation expiry after the reply was created
+  ---
+  duration_ms: 1906.0823
+  type: 'test'
+  ...
+# Subtest: transport configuration failure after membership publication remains pending and finishes without duplicate approval
+ok 67 - transport configuration failure after membership publication remains pending and finishes without duplicate approval
+  ---
+  duration_ms: 2574.0103
+  type: 'test'
+  ...
+# Subtest: an offline follower verifies the handoff before applying a successor-signed membership update
+ok 68 - an offline follower verifies the handoff before applying a successor-signed membership update
+  ---
+  duration_ms: 10355.7308
+  type: 'test'
+  ...
+# Subtest: remote garden administrators submit backup approval through accepted streams and detachment retires the replica
+ok 69 - remote garden administrators submit backup approval through accepted streams and detachment retires the replica
+  ---
+  duration_ms: 16247.868
+  type: 'test'
+  ...
+1..69
+# tests 69
+# suites 0
+# pass 67
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 284335.3805

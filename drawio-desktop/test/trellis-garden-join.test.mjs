@@ -8,6 +8,13 @@ import { createGardenJoinService, parseGardenInvitation } from '../src/main/trel
 import { encodeBlock } from '../src/main/trellis-share-protocol.js'; // NEW
 const invite = overrides => ({ protocolVersion: 5, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: 'trellis-v5-share', filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // CHANGE
 const block = overrides => encodeBlock('INVITE', invite(overrides)); // NEW
+
+test('reviewed profile omissions survive join restart and preparation without changing invitation email', async t => { // NEW
+    const f = await fixture(t), projectProfile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Volunteer', email: '', phone: '555', aboutMe: 'I grow food.' }); // NEW
+    const request = await f.service.start({ text: block(), displayName: 'Volunteer', projectProfile }); await f.ready(); // NEW
+    const restarted = f.make(), ready = await restarted.prepare({ id: request.id }, 1); // NEW
+    assert.deepEqual(ready.projectProfile, projectProfile); assert.equal(ready.email, 'member@example.org'); assert.equal(ready.projectProfile.email, ''); // NEW
+}); // NEW
 const xml = (identityId = '', diagramId = 'diagram') => '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_access_open="1" trellis_users_diagram_id="' + diagramId + '" trellis_users_json="' + JSON.stringify({ usersEnabled: true, users: identityId ? [{ id: 'member', name: 'Member', portableIdentityId: identityId }] : [], invites: [{ id: 'invitation', pendingUserId: 'member', status: 'pending' }] }).replace(/"/g, '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel>'; // CHANGE
 
 async function fixture(t, options = {}) { // NEW

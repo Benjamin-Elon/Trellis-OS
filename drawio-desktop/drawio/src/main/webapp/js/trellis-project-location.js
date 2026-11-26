@@ -1,7 +1,7 @@
 /** Project climate ownership, compact crop provenance and descriptive community geography. */ // NEW
 (function (root) { // NEW
     'use strict'; // NEW
-    const ATTR = 'trellis_project_location_json', locations = new WeakMap(); // NEW
+    const ATTR = 'trellis_project_location_json', CATALOG = 'trellis_project_city_catalog_json', locations = new WeakMap(); // CHANGE: editable city records are separate from active calculation snapshots.
     const attr = (cell, name) => cell?.getAttribute?.(name) ?? cell?.value?.getAttribute?.(name) ?? ''; // NEW
 
     /** Read cached pages without changing the selected page. */ // NEW
@@ -21,7 +21,16 @@
     /** Settings claims and writes name the same identity object, including off-page metadata. */ // NEW
     function metadata(ui) { // NEW
         const graph = ui.editor.graph, entries = cells(ui); // NEW
-        return entries.find(({ cell }) => attr(cell, ATTR)) || entries.find(({ cell }) => attr(cell, 'trellis_project_name') || attr(cell, 'trellis_users_diagram_id')) || { cell: graph.getDefaultParent?.() || graph.getModel().getRoot(), page: ui.currentPage }; // NEW
+        return entries.find(({ cell }) => attr(cell, ATTR) || attr(cell, CATALOG)) || entries.find(({ cell }) => attr(cell, 'trellis_project_name') || attr(cell, 'trellis_users_diagram_id')) || { cell: graph.getDefaultParent?.() || graph.getModel().getRoot(), page: ui.currentPage }; // CHANGE
+    } // NEW
+    /** Existing city catalogs retain their own metadata target, including on another page. */ // NEW
+    function catalogMetadata(ui) { return cells(ui).find(({ cell }) => attr(cell, CATALOG)) || metadata(ui); } // NEW
+    /** Ordinary local diagrams acquire the same stable metadata identity used by project declarations. */ // NEW
+    function metadataNode(ui, cell) { // NEW
+        const node = cell.value?.nodeType === 1 ? cell.value.cloneNode(true) : root.mxUtils.createXmlDocument().createElement('object'); // NEW
+        if (typeof cell.value === 'string') node.setAttribute('label', cell.value); // NEW
+        if (!node.hasAttribute('trellis_users_diagram_id') && !node.hasAttribute('trellis_history_id')) node.setAttribute('trellis_history_id', ui.editor.graph.__trellisUsers?.getDiagramKey?.(false) || root.crypto.randomUUID()); // NEW
+        return node; // NEW
     } // NEW
 
     /** Validate climate bytes before exposing their compact reference to a crop. */ // NEW
@@ -38,6 +47,8 @@
     /** Keep the city and its accepted weather together; no ambient database lookup is permitted. */ // NEW
     function capture(cityId, store) { // NEW
         const C = root.TrellisReferenceCore, snapshot = C.project(store); // NEW
+        const retired = snapshot.entities.filter(entity => entity.retired); // NEW: reference projection includes audit rows that cannot enter a new climate snapshot.
+        if (retired.length) for (const [table, rows] of Object.entries(snapshot.tables)) if (table === 'Cities' || /^CityWeather/.test(table)) snapshot.tables[table] = rows.filter(row => !retired.some(entity => entity.table === table && Object.entries(entity.key).every(([key, value]) => row[key] === value))); // CHANGE: active-only catalogs keep the existing fast path.
         const city = snapshot.tables.Cities?.find(row => String(row.city_id) === String(cityId)); // NEW
         if (!city) throw new Error('Choose a project city from the captured reference catalog.'); // NEW
         const tables = Object.fromEntries(Object.keys(snapshot.schema).map(table => [table, table === 'Cities' ? [city] : /^CityWeather/.test(table) ? snapshot.tables[table].filter(row => String(row.city_id) === String(cityId)) : []])); // NEW
@@ -76,7 +87,7 @@
     } // NEW
 
     function read(ui) { return documentLocation(ui)?.current || null; } // NEW
-    function canEdit(ui) { const users = ui.editor.graph.__trellisUsers; return !users?.isEnabled?.() || !!users.getCurrentUser?.()?.admin; } // NEW
+    function canEdit(ui) { const users = ui.editor.graph.__trellisUsers, file = ui.getCurrentFile?.(); return file?.isEditable?.() !== false && (!users?.isEnabled?.() || !!users.getCurrentUser?.()?.admin); } // NEW
 
     /** Append immutable climate versions once; changing the current city cannot rewrite old crop pointers. */ // NEW
     function record(value, previous = null) { // NEW
@@ -92,7 +103,7 @@
         if (!canEdit(ui)) throw new Error('Only a project administrator may change the project city.'); // NEW
         const graph = ui.editor.graph, model = graph.getModel(), entry = metadata(ui); // NEW
         const next = record(value, documentLocation(ui)?.record); // NEW
-        const node = entry.cell.value?.nodeType === 1 ? entry.cell.value.cloneNode(true) : root.mxUtils.createXmlDocument().createElement('object'); // NEW
+        const node = metadataNode(ui, entry.cell); // CHANGE
         node.setAttribute(ATTR, JSON.stringify(next)); // NEW
         const change = new root.mxValueChange(model, entry.cell, node), execute = change.execute; // NEW
         change.execute = function () { // NEW: native undo changes the selected city, never deletes climate referenced by saved crops.
@@ -110,6 +121,45 @@
         model.execute(change); // NEW
     } // NEW
 
+    /** Keep only city/weather rows while retaining the established reference schema. */ // NEW
+    function cityCatalog(store) { // NEW
+        const C = root.TrellisReferenceCore, snapshot = C.project(store); // NEW
+        snapshot.tables = Object.fromEntries(Object.entries(snapshot.tables).map(([name, rows]) => [name, name === 'Cities' || /^CityWeather/.test(name) ? rows : []])); // NEW
+        return C.capture(snapshot, null, { source: 'project-city-catalog' }); // NEW
+    } // NEW
+    /** Read without migrating or dirtying an older project. Duplicate owners are rejected. */ // NEW
+    function readCatalog(ui) { // NEW
+        const entries = cells(ui).filter(({ cell }) => attr(cell, CATALOG)); // NEW
+        if (entries.length > 1) throw new Error('The project has more than one city catalog.'); // NEW
+        if (!entries.length) return null; // NEW
+        if (!attr(entries[0].cell, 'trellis_users_diagram_id') && !attr(entries[0].cell, 'trellis_history_id')) throw new Error('Project city data must belong to document identity metadata.'); // NEW
+        const store = JSON.parse(attr(entries[0].cell, CATALOG)); root.TrellisReferenceCore.validate(store); return store; // NEW
+    } // NEW
+    /** Overlay the captured city, including its weather, without importing garden drafts. */ // NEW
+    function includeCity(store, location) { // NEW
+        if (!location) return store; // NEW
+        const C = root.TrellisReferenceCore, snapshot = C.project(store), climate = C.project(location.references), id = String(location.city.city_id); // NEW
+        for (const [name, rows] of Object.entries(climate.tables)) if (name === 'Cities' || /^CityWeather/.test(name)) { // NEW
+            snapshot.schema[name] ||= climate.schema[name]; snapshot.tables[name] = (snapshot.tables[name] || []).filter(row => String(row.city_id) !== id).concat(rows); // NEW
+        } // NEW
+        return C.capture(snapshot, store, { source: 'project-city' }); // NEW
+    } // NEW
+    /** Seed lazily from defaults; the project's captured climate wins ID collisions. */ // NEW
+    function prepareCatalog(ui, defaults) { return readCatalog(ui) || includeCity(cityCatalog(defaults), read(ui)); } // NEW
+    /** Join a caller-owned transaction; never activate climate as a side effect of city-editor Save. */ // NEW
+    function writeCatalog(ui, store) { // NEW
+        if (!canEdit(ui)) throw new Error('Only a project administrator may edit project city data.'); // NEW
+        root.TrellisReferenceCore.validate(store); // NEW
+        const model = ui.editor.graph.getModel(), entry = catalogMetadata(ui), node = metadataNode(ui, entry.cell); // CHANGE
+        node.setAttribute(CATALOG, JSON.stringify(store)); model.setValue(entry.cell, node); // NEW
+        if (entry.page && entry.page !== ui.currentPage) entry.page.needsUpdate = true; // NEW
+    } // NEW
+    /** Reference IDs can differ even when climate bytes are identical. */ // NEW
+    function sameClimate(left, right) { // CHANGE: portable entity IDs are provenance, not climate data.
+        if (!left || !right) return false; // NEW
+        const C = root.TrellisReferenceCore, a = C.project(left.references), b = C.project(right.references); // NEW
+        return C.equal({ schema: a.schema, tables: a.tables }, { schema: b.schema, tables: b.tables }); // NEW
+    } // NEW
     function forCrop(ui, crop) { return validate(crop?.calculationLocation || read(ui), ui); } // NEW
 
     /** Community geography describes a network; it never supplies crop climate inputs. */ // NEW
@@ -120,5 +170,5 @@
         return { kind: 'city', cityId: value.cityId.trim(), name: value.name.trim(), region: (value.region || '').trim(), country: value.country.trim() }; // CHANGE
     } // NEW
     function homeLabel(value) { const location = homeLocation(value); return [location.name, location.region, location.country].filter(Boolean).join(', '); } // NEW
-    root.TrellisProjectLocation = Object.freeze({ ATTR, cells, capture, validate, validateRecord, record, read, write, metadata, canEdit, forCrop, homeLocation, homeLabel }); // NEW
+    root.TrellisProjectLocation = Object.freeze({ ATTR, CATALOG, cells, capture, validate, validateRecord, record, read, write, metadata, catalogMetadata, canEdit, forCrop, homeLocation, homeLabel, cityCatalog, readCatalog, prepareCatalog, includeCity, writeCatalog, sameClimate }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

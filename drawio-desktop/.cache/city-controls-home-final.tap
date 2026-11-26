@@ -1,0 +1,34 @@
+TAP version 13
+# Subtest: Add garden creates and configures once, retains admission failure, and retries the same garden
+ok 1 - Add garden creates and configures once, retains admission failure, and retries the same garden
+  ---
+  duration_ms: 1641.2995
+  type: 'test'
+  ...
+# Subtest: community home-city groups and pending requests stay distinct from the gardens own cities
+ok 2 - community home-city groups and pending requests stay distinct from the gardens own cities
+  ---
+  duration_ms: 559.0216
+  type: 'test'
+  ...
+# Subtest: account creation retains fields while a failed city catalog retries and rejects a missing city
+ok 3 - account creation retains fields while a failed city catalog retries and rejects a missing city
+  ---
+  duration_ms: 318.9002
+  type: 'test'
+  ...
+# Subtest: failed home-city settings save preserves the selected city and search draft
+ok 4 - failed home-city settings save preserves the selected city and search draft
+  ---
+  duration_ms: 438.7207
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12365.0693

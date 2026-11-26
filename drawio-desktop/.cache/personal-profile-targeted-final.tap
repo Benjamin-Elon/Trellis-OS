@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: structured role profiles hide empty rows, preserve card edits and escape personal text
+ok 1 - structured role profiles hide empty rows, preserve card edits and escape personal text
+  ---
+  duration_ms: 989.9957
+  type: 'test'
+  ...
+# Subtest: explicit profile fill upgrades a legacy card without splitting or replacing its free-form contact
+ok 2 - explicit profile fill upgrades a legacy card without splitting or replacing its free-form contact
+  ---
+  duration_ms: 175.8246
+  type: 'test'
+  ...
+# Subtest: reviewed profile omissions survive join restart and preparation without changing invitation email
+ok 3 - reviewed profile omissions survive join restart and preparation without changing invitation email
+  ---
+  duration_ms: 354.3283
+  type: 'test'
+  ...
+# Subtest: creation, rename, duplication and local deletion retain stable catalog identities
+ok 4 - creation, rename, duplication and local deletion retain stable catalog identities
+  ---
+  duration_ms: 15857.9834
+  type: 'test'
+  ...
+# Subtest: project creators retain the explicitly reviewed profile with separate public contact and membership email
+ok 5 - project creators retain the explicitly reviewed profile with separate public contact and membership email
+  ---
+  duration_ms: 2629.9854
+  type: 'test'
+  ...
+# Subtest: approved profiles persist through normalization and seed only newly created garden role cards
+ok 6 - approved profiles persist through normalization and seed only newly created garden role cards
+  ---
+  duration_ms: 635.4825
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19633.741

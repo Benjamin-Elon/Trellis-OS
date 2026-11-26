@@ -4,6 +4,8 @@ require('../../src/main/trellis-asset-scheme.cjs'); // NEW
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, Tray, dialog } = require('electron'); // NEW
+const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+const quitFixture = createFixtureQuit(app, dialog); // NEW
 let loginItem = { openAtLogin: false }; app.setLoginItemSettings = value => { loginItem = { ...value }; }; app.getLoginItemSettings = () => ({ ...loginItem }); // NEW: fixture creation cannot change the user's OS sign-in registration.
 const profile = path.resolve(process.env.TRELLIS_STARTUP_PROFILE || ''); // NEW
 if (path.dirname(profile) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('trellis-responsive-startup-')) throw new Error('A disposable startup profile is required.'); // NEW
@@ -13,7 +15,7 @@ const started = performance.now() - (process.env.TRELLIS_STARTUP_STARTED_AT ? Da
 const phases = {}; // NEW
 const startedWall = Number(process.env.TRELLIS_STARTUP_STARTED_AT) || Date.now(); // CHANGE
 /** Record readiness in the renderer even when the observer's own setup or IPC response is delayed. */ // NEW
-const observeSource = `(()=>{if(window.startupBeats)return;window.startupParts={};window.startupBeats={last:performance.now(),maximum:0,observe:false};new PerformanceObserver(list=>{window.startupLongTasks=(window.startupLongTasks||[]).concat(list.getEntries().map(entry=>({start:entry.startTime,duration:entry.duration})));}).observe({type:'longtask',buffered:true});setInterval(()=>{const t=performance.now();if(startupBeats.observe)startupBeats.maximum=Math.max(startupBeats.maximum,t-startupBeats.last);startupBeats.last=t;const image=document.querySelector('.trellis-splash-bg-image'),actions=document.querySelector('.trellis-splash-actions');const conditions={background:image?.complete&&image.naturalWidth>0,controls:actions?.getBoundingClientRect().height>0&&[...actions.querySelectorAll('button')].every(button=>!button.disabled),login:document.querySelector('.trellis-splash-login-status')?.textContent==='Logged in as Startup Fixture'};for(const key of Object.keys(conditions))if(conditions[key]&&!startupParts[key])startupParts[key]=Date.now();if(!window.startupShellReadyAt&&Object.values(conditions).every(Boolean))window.startupShellReadyAt=Date.now();},100);})()`; // CHANGE
+const observeSource = `(()=>{if(window.startupBeats)return;window.startupParts={};window.startupBeats={last:performance.now(),maximum:0,observe:false};new PerformanceObserver(list=>{window.startupLongTasks=(window.startupLongTasks||[]).concat(list.getEntries().map(entry=>({start:entry.startTime,duration:entry.duration})));}).observe({type:'longtask',buffered:true});setInterval(()=>{const t=performance.now();if(startupBeats.observe)startupBeats.maximum=Math.max(startupBeats.maximum,t-startupBeats.last);startupBeats.last=t;const image=document.querySelector('.trellis-splash-bg-image'),actions=document.querySelector('.trellis-splash-actions');const conditions={background:image?.complete&&image.naturalWidth>0,controls:actions?.getBoundingClientRect().height>0&&[...actions.querySelectorAll('button')].every(button=>!button.disabled),login:document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent==='Startup Fixture'};for(const key of Object.keys(conditions))if(conditions[key]&&!startupParts[key])startupParts[key]=Date.now();if(!window.startupShellReadyAt&&Object.values(conditions).every(Boolean))window.startupShellReadyAt=Date.now();},100);})()`; // CHANGE
 const originalMenu = Tray.prototype.setContextMenu; // NEW
 Tray.prototype.setContextMenu = function(menu) { if (trayMs === null) trayMs = performance.now() - started; return originalMenu.call(this, menu); }; // NEW
 const heartbeat = setInterval(() => { const time = performance.now(); if (shellMs !== null) maxMainGapMs = Math.max(maxMainGapMs, time - lastBeat); lastBeat = time; }, 100); // NEW
@@ -21,8 +23,12 @@ const deadline = setTimeout(() => void finish(1, { error: 'Native startup fixtur
 async function finish(code, result) { // NEW
     if (finished) return; finished = true; clearInterval(heartbeat); clearTimeout(deadline); // NEW
     fs.writeFileSync(output, JSON.stringify({ code, shellMs, trayMs, maxMainGapMs, phases, ...result }, null, 2)); console.log('RESPONSIVE_STARTUP:', JSON.stringify({ code, shellMs, trayMs, maxMainGapMs, phases, ...result })); // CHANGE
-    dialog.showMessageBoxSync = () => 0; app.once('will-quit', event => { event.preventDefault(); app.exit(code); }); app.quit(); // NEW
+    clearInterval(parentControl); quitFixture(code); // CHANGE: approve disposable documents and preserve failures through normal Quit.
 } // NEW
+const stopFile = process.env.TRELLIS_STARTUP_STOP_FILE; // NEW
+if (stopFile && (path.dirname(path.resolve(stopFile)) !== profile || !path.basename(stopFile).endsWith('.quit'))) throw new Error('Invalid startup fixture stop path.'); // NEW
+const parentControl = stopFile ? setInterval(() => { if (fs.existsSync(stopFile)) void finish(1, { error: 'Parent requested shutdown.' }); }, 100) : null; // NEW
+app.once('quit', () => clearInterval(parentControl)); // NEW
 async function evaluate(expression) { // NEW
     const response = await window.webContents.debugger.sendCommand('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); // NEW
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text); return response.result.value; // NEW
@@ -53,7 +59,7 @@ void (async () => { // NEW
         const garden = await evaluate("trellisGardenLibrary.create({name:'Startup regression garden'})"); // NEW
         fs.writeFileSync(path.join(profile, 'garden.json'), JSON.stringify(garden)); await finish(0, { seeded: true }); return; // NEW
     } // NEW
-    await until("document.querySelector('.trellis-splash-login-status')?.textContent==='Logged in as Startup Fixture'"); // NEW
+    await until("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent==='Startup Fixture'"); // CHANGE
     while (trayMs === null) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
     await evaluate(observeSource); shellMs = (await evaluate('window.startupShellReadyAt')) - startedWall || performance.now() - started; lastBeat = performance.now(); await evaluate('startupBeats.observe=true;startupBeats.last=performance.now();true'); // CHANGE
     phases.renderer = await evaluate("({parts:window.startupParts,file:!!window.startupUi?.getCurrentFile(),palettes:document.querySelectorAll('.geSidebarContainer .geSidebar').length,longTasks:window.startupLongTasks,resources:performance.getEntriesByType('resource').filter(entry=>entry.duration>200).map(entry=>({name:entry.name.split('/').at(-1),start:entry.startTime,duration:entry.duration}))})"); for (const key of Object.keys(phases.renderer.parts || {})) phases.renderer.parts[key] -= startedWall; // CHANGE

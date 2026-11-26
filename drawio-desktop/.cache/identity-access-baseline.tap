@@ -1,0 +1,57 @@
+TAP version 13
+# Subtest: existing Users grant-management and unowned-module claims remain valid
+not ok 1 - existing Users grant-management and unowned-module claims remain valid
+  ---
+  duration_ms: 118.9334
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:330:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:335:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: visitor invitation acceptance preserves Users-generated role setup atomically
+not ok 2 - visitor invitation acceptance preserves Users-generated role setup atomically
+  ---
+  duration_ms: 2192.5811
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:350:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:359:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3644.6301

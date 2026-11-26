@@ -1,0 +1,29 @@
+TAP version 13
+# Subtest: Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+not ok 1 - Home login survives process restart, canceled logout preserves drafts, and completed logout forgets access
+  ---
+  duration_ms: 182213.2833
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-identity-login-electron.test.cjs:9:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Electron create failed or exited before completing (1):
+    
+    Identity login production smoke timed out: create / Home and preload / 
+    
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    ChildProcess.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-identity-login-electron.test.cjs:23:235)
+    Object.onceWrapper (node:events:634:26)
+    ChildProcess.emit (node:events:519:28)
+    ChildProcess._handle.onexit (node:internal/child_process:293:12)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 182355.6379

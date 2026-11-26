@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: administrator recovery reuses the unique account and preserves owner-workspace and agreement bindings
+ok 1 - administrator recovery reuses the unique account and preserves owner-workspace and agreement bindings
+  ---
+  duration_ms: 1.5457
+  type: 'test'
+  ...
+# Subtest: scoped access managers cannot re-enable suspended accounts
+ok 2 - scoped access managers cannot re-enable suspended accounts
+  ---
+  duration_ms: 0.7832
+  type: 'test'
+  ...
+# Subtest: recovery preserves pending invitation checks and new requests create one non-admin account
+ok 3 - recovery preserves pending invitation checks and new requests create one non-admin account
+  ---
+  duration_ms: 1.8027
+  type: 'test'
+  ...
+# Subtest: paired request submission chooses a currently approved source garden and excludes detached or stale bindings
+ok 4 - paired request submission chooses a currently approved source garden and excludes detached or stale bindings
+  ---
+  duration_ms: 0.6183
+  type: 'test'
+  ...
+# Subtest: access requests retain reviewed contact omissions and preserve an existing approved profile
+ok 5 - access requests retain reviewed contact omissions and preserve an existing approved profile
+  ---
+  duration_ms: 1.512
+  type: 'test'
+  ...
+# Subtest: personal profiles and role cards render, crop, serialize and undo in Chromium
+ok 6 - personal profiles and role cards render, crop, serialize and undo in Chromium
+  ---
+  duration_ms: 26684.042
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 27307.067

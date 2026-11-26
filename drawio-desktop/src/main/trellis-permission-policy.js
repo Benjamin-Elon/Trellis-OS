@@ -1,5 +1,6 @@
 /** XML adapter for the shared pure policy. Parsing and rich-text validation stay outside permission decisions. */ // NEW
 import '../../drawio/src/main/webapp/js/trellis-permission-core.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate reviewed snapshots at the accepted policy boundary too.
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom'; // CHANGE
 import { policy } from './trellis-input-policy.js'; // NEW
 import { inspectDiagram } from './trellis-share-protocol.js'; // NEW

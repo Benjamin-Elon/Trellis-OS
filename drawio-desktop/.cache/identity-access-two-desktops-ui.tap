@@ -1,0 +1,26 @@
+TAP version 13
+# Subtest: two desktops join from Home, resume approval across restart, and reopen through portable identity
+not ok 1 - two desktops join from Home, resume approval across restart, and reopen through portable identity
+  ---
+  duration_ms: 98115.4195
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-join-electron.test.cjs:9:1'
+  failureType: 'testCodeFailure'
+  error: 'identity choice timed out: {"session":{"identityId":"f6c6f2fe-2fd3-4163-9910-87f2e38f1fa4","username":"Join Owner","deviceId":"13ccfbcb-b524-4748-801b-43bd0085397c","passwordConflict":false,"generation":1},"guide":"\\n\\n\\n\\n\\n‫קובץ‬‫ערוך‬‫תצוגה‬‫ארגן‬‫תוספות‬‫עזרה‬Loading shapes…+‫צורות נוספות‬?FullWeekHide/Show columnsClear allUse staged backlog<>TodayEnd DayEnd WeekEdit HoursAdd BreakSet Module MarginsAdd Main Task BoardChange HoursAdd BreakOpen DayClose DayEditGuideAssign toTODODOINGDONEAllocate to Start DatesAdd to backlogRemove from backlogReset DatesClear Note0 changed objectsView options ▾LoginDiagram unsaved · History 451 BHistoryTrellis OSPlan Gardens. Grow Communities.Welcome to TrellisYour garden planning starts with your own identity.Let’s get you startedNo identity is installed on this device. Create one or connect an existing identity to get started.Create identityConnect existing identityYour identity works offline on this device.License information & supportEach person accepts the Trellis terms using their own identity. A project’s use category is recorded separately in Garden Settings. Written approval is still required before commercial use of Trellis plugin files.Explore Trellis Contact Benjamin Quit TrellisShow harvest sizeShow linksShow structure side lengthsShow authorshipNight modeShow help?Side lengths are always shown while editing a footprint.","context":{"documentGeneration":0,"diagramPath":null,"diagramId":"diagram_mwx28wxw_6dzts28v","userId":""}}'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-join-electron.test.cjs:52:15)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-join-electron.test.cjs:59:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98220.2818

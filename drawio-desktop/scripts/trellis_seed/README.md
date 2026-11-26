@@ -46,6 +46,20 @@ they are excluded from garden exports, identity pairing, and synchronization. <!
 The standalone seeder never reads them. Saved values are never returned to the <!-- NEW -->
 dialog, and saving a key does not call a provider or verify API permissions. <!-- NEW -->
 
+City Manager can find a city and generate its data directly inside desktop Trellis. <!-- NEW -->
+It uses the current profile's optional OpenAI key for benchmark labels; weather works without it. <!-- NEW -->
+The desktop path requires no Python installation. NASA monthly temperatures and the 5°C-base <!-- NEW -->
+GDD approximation follow this seeder's arithmetic, checked with the shared monthly parity fixture. <!-- NEW -->
+Desktop history choices are the last 3 (default), 5, or 10 complete calendar years. <!-- NEW -->
+Daily ERA5-Land history supplies frost estimates, with hemisphere-aware half-year seasons and <!-- NEW -->
+non-leap dates. Incomplete seasons are excluded; frost-free seasons and small sample counts <!-- NEW -->
+are reported. Percentiles describe seasons with frost rather than unconditional frost risk. <!-- NEW -->
+These are intentional differences from the older Python daily summarizer. Daily rows are <!-- NEW -->
+discarded after calculation. Daily, forecast, or label failures appear as warnings; incomplete <!-- NEW -->
+NASA history prevents generation. Generation only fills an editable form; saving retains <!-- NEW -->
+city, monthly history, forecast and provenance in the project catalog. Settings OK activates <!-- NEW -->
+the saved climate for future calculations; existing planting snapshots remain unchanged. <!-- NEW -->
+
 After reinstalling Windows, changing Windows accounts, or moving to another <!-- NEW -->
 computer, enter keys again. For a damaged entry, remove it and save a replacement. <!-- NEW -->
 If OS encryption is unavailable, repair the Windows session or OS secret store; <!-- NEW -->

@@ -1,0 +1,3586 @@
+TAP version 13
+# Subtest: net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+ok 1 - net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+  ---
+  duration_ms: 1233.4547
+  type: 'test'
+  ...
+# Subtest: request-driven holds survive idle periods; legacy records retain idle expiry
+ok 2 - request-driven holds survive idle periods; legacy records retain idle expiry
+  ---
+  duration_ms: 8.1449
+  type: 'test'
+  ...
+# Subtest: local rollback retains independent objects and closes over a multi-object action
+ok 3 - local rollback retains independent objects and closes over a multi-object action
+  ---
+  duration_ms: 9.3566
+  type: 'test'
+  ...
+# Subtest: dead-session cleanup preserves a live local window and keeps recovery data private
+ok 4 - dead-session cleanup preserves a live local window and keeps recovery data private
+  ---
+  duration_ms: 1551.46
+  type: 'test'
+  ...
+# Subtest: explicit views save independent local edits without displaying or reverting signed peer changes
+ok 5 - explicit views save independent local edits without displaying or reverting signed peer changes
+  ---
+  duration_ms: 3202.8338
+  type: 'test'
+  ...
+# Subtest: independent peer edits converge regardless of arrival order without whole-file overwrite
+ok 6 - independent peer edits converge regardless of arrival order without whole-file overwrite
+  ---
+  duration_ms: 70.8396
+  type: 'test'
+  ...
+# Subtest: concurrent higher authority fences the losing transaction; equal rank uses stable order
+ok 7 - concurrent higher authority fences the losing transaction; equal rank uses stable order
+  ---
+  duration_ms: 28.809
+  type: 'test'
+  ...
+# Subtest: viewing never holds objects and heartbeats do not renew edit activity
+ok 8 - viewing never holds objects and heartbeats do not renew edit activity
+  ---
+  duration_ms: 1.3391
+  type: 'test'
+  ...
+# Subtest: a thousand presence records reuse unchanged hold authority without extending its deadline
+ok 9 - a thousand presence records reuse unchanged hold authority without extending its deadline
+  ---
+  duration_ms: 73.2283
+  type: 'test'
+  ...
+# Subtest: action-local authority parsing is shared across targets and invalidated by policy changes
+ok 10 - action-local authority parsing is shared across targets and invalidated by policy changes
+  ---
+  duration_ms: 2.8622
+  type: 'test'
+  ...
+# Subtest: ordinary edits in a wide model do not reparse policy for each unchanged protected field
+ok 11 - ordinary edits in a wide model do not reparse policy for each unchanged protected field
+  ---
+  duration_ms: 555.0764
+  type: 'test'
+  ...
+# Subtest: release request deadline never extends, finishing edits survive, and cooldown protects the requester
+ok 12 - release request deadline never extends, finishing edits survive, and cooldown protects the requester
+  ---
+  duration_ms: 35.2615
+  type: 'test'
+  ...
+# Subtest: missing predecessors wait and stale base versions cannot overwrite newer objects
+ok 13 - missing predecessors wait and stale base versions cannot overwrite newer objects
+  ---
+  duration_ms: 15.7742
+  type: 'test'
+  ...
+# Subtest: group actions reject atomically and generated plant tiles use their planting lock
+ok 14 - group actions reject atomically and generated plant tiles use their planting lock
+  ---
+  duration_ms: 15.3461
+  type: 'test'
+  ...
+# Subtest: saved causal handoffs preserve previous edits; stale lock generations cannot write
+ok 15 - saved causal handoffs preserve previous edits; stale lock generations cannot write
+  ---
+  duration_ms: 158.2416
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: accepted preserves complete groups within the open session
+ok 16 - signed conflict resolution: accepted preserves complete groups within the open session
+  ---
+  duration_ms: 1753.0531
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: mine preserves complete groups within the open session
+ok 17 - signed conflict resolution: mine preserves complete groups within the open session
+  ---
+  duration_ms: 1832.7991
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: non-conflicting preserves complete groups within the open session
+ok 18 - signed conflict resolution: non-conflicting preserves complete groups within the open session
+  ---
+  duration_ms: 1355.8841
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: later preserves complete groups within the open session
+ok 19 - signed conflict resolution: later preserves complete groups within the open session
+  ---
+  duration_ms: 901.2186
+  type: 'test'
+  ...
+# Subtest: resolution rechecks the accepted base on every race and current live editing access
+ok 20 - resolution rechecks the accepted base on every race and current live editing access
+  ---
+  duration_ms: 1845.0016
+  type: 'test'
+  ...
+# Subtest: revoking the author after review prevents applying a preserved proposal
+ok 21 - revoking the author after review prevents applying a preserved proposal
+  ---
+  duration_ms: 1230.7647
+  type: 'test'
+  ...
+# Subtest: membership queries use verified snapshots without materializing or overwriting external drafts
+ok 22 - membership queries use verified snapshots without materializing or overwriting external drafts
+  ---
+  duration_ms: 1037.606
+  type: 'test'
+  ...
+# Subtest: retrying a failed private checkpoint does not republish an accepted local save
+ok 23 - retrying a failed private checkpoint does not republish an accepted local save
+  ---
+  duration_ms: 1899.1554
+  type: 'test'
+  ...
+# Subtest: an originating window adopts its project rename while another window remains pending
+ok 24 - an originating window adopts its project rename while another window remains pending
+  ---
+  duration_ms: 1432.5912
+  type: 'test'
+  ...
+# Subtest: revoked explicit views receive live policy without receiving canvas contents
+ok 25 - revoked explicit views receive live policy without receiving canvas contents
+  ---
+  duration_ms: 1513.8941
+  type: 'test'
+  ...
+# Subtest: compressed multiple pages use page-specific cell identities and preserve independent edits
+ok 26 - compressed multiple pages use page-specific cell identities and preserve independent edits
+  ---
+  duration_ms: 212.5256
+  type: 'test'
+  ...
+# Subtest: three independent sessions converge and undo is another version-checked transaction
+ok 27 - three independent sessions converge and undo is another version-checked transaction
+  ---
+  duration_ms: 198.9765
+  type: 'test'
+  ...
+# Subtest: bound form activity renews a hold, while revoked users cannot save
+ok 28 - bound form activity renews a hold, while revoked users cannot save
+  ---
+  duration_ms: 1124.4999
+  type: 'test'
+  ...
+# Subtest: expired and replaced renderer generations preserve drafts instead of silently reacquiring
+ok 29 - expired and replaced renderer generations preserve drafts instead of silently reacquiring
+  ---
+  duration_ms: 1146.6417
+  type: 'test'
+  ...
+# Subtest: late stale activity cannot defeat a fresh concurrent claim after abandonment
+ok 30 - late stale activity cannot defeat a fresh concurrent claim after abandonment
+  ---
+  duration_ms: 2.6128
+  type: 'test'
+  ...
+# Subtest: a different approved device cannot borrow a session to release or edit its hold
+ok 31 - a different approved device cannot borrow a session to release or edit its hold
+  ---
+  duration_ms: 8.4804
+  type: 'test'
+  ...
+# Subtest: active team grants participate in arbitration; archived teams do not
+ok 32 - active team grants participate in arbitration; archived teams do not
+  ---
+  duration_ms: 4.2097
+  type: 'test'
+  ...
+# Subtest: a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+ok 33 - a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+  ---
+  duration_ms: 75.8708
+  type: 'test'
+  ...
+# Subtest: existing Users grant-management and unowned-module claims remain valid
+not ok 34 - existing Users grant-management and unowned-module claims remain valid
+  ---
+  duration_ms: 12.0613
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:330:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:335:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+ok 35 - generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+  ---
+  duration_ms: 6.2208
+  type: 'test'
+  ...
+# Subtest: visitor invitation acceptance preserves Users-generated role setup atomically
+not ok 36 - visitor invitation acceptance preserves Users-generated role setup atomically
+  ---
+  duration_ms: 1035.5431
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:350:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:357:136)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: initial identity self-link permits no role, credential, foreign-account or subsequent identity changes
+not ok 37 - initial identity self-link permits no role, credential, foreign-account or subsequent identity changes
+  ---
+  duration_ms: 4.9778
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:364:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:368:16)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an existing visitor can claim and save only its initial identity linkage in protected project metadata
+not ok 38 - an existing visitor can claim and save only its initial identity linkage in protected project metadata
+  ---
+  duration_ms: 1256.0671
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:375:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The roster change is not authorized.
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-collaboration.test.mjs:380:199)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: cached verification cannot freeze hold expiry or make current authorization stale
+ok 39 - cached verification cannot freeze hold expiry or make current authorization stale
+  ---
+  duration_ms: 2707.5697
+  type: 'test'
+  ...
+# Subtest: only adjacent queued refreshes coalesce; an intervening action retains its ordering
+ok 40 - only adjacent queued refreshes coalesce; an intervening action retains its ordering
+  ---
+  duration_ms: 1336.5597
+  type: 'test'
+  ...
+# Subtest: mixed permission failures preserve the complete draft without publishing an authorized subset
+ok 41 - mixed permission failures preserve the complete draft without publishing an authorized subset
+  ---
+  duration_ms: 2919.7653
+  type: 'test'
+  ...
+# Subtest: permission rejection precedes partial conflict handling and preserves the original complete proposal
+ok 42 - permission rejection precedes partial conflict handling and preserves the original complete proposal
+  ---
+  duration_ms: 2943.8243
+  type: 'test'
+  ...
+# Subtest: verified projection notifications preserve genuine external changes and identify their recovery copy
+ok 43 - verified projection notifications preserve genuine external changes and identify their recovery copy
+  ---
+  duration_ms: 2427.7781
+  type: 'test'
+  ...
+# Subtest: library roots and reusable launch options stay Parchment while Night mode is enabled
+ok 44 - library roots and reusable launch options stay Parchment while Night mode is enabled
+  ---
+  duration_ms: 599.6007
+  type: 'test'
+  ...
+# Subtest: closing the library dismisses its detached inventory menu and resets its launcher
+ok 45 - closing the library dismisses its detached inventory menu and resets its launcher
+  ---
+  duration_ms: 229.8789
+  type: 'test'
+  ...
+# Subtest: confirmed removals retain red accessible labels and restricted controls in their original community
+ok 46 - confirmed removals retain red accessible labels and restricted controls in their original community
+  ---
+  duration_ms: 313.3492
+  type: 'test'
+  ...
+# Subtest: single-use recovery uses the existing role and note form, persists request status, and stays red after approval
+ok 47 - single-use recovery uses the existing role and note form, persists request status, and stays red after approval
+  ---
+  duration_ms: 320.3655
+  type: 'test'
+  ...
+# Subtest: synchronized dismissal suppresses discovery and late responses, while a subsequent cycle remains visible
+ok 48 - synchronized dismissal suppresses discovery and late responses, while a subsequent cycle remains visible
+  ---
+  duration_ms: 541.8065
+  type: 'test'
+  ...
+# Subtest: red communities retain revoked gardens and remove all management controls, with restoration fenced against stale loss responses
+ok 49 - red communities retain revoked gardens and remove all management controls, with restoration fenced against stale loss responses
+  ---
+  duration_ms: 303.9749
+  type: 'test'
+  ...
+# Subtest: red cached entries remain visible offline without a distance filter
+ok 50 - red cached entries remain visible offline without a distance filter
+  ---
+  duration_ms: 223.7731
+  type: 'test'
+  ...
+# Subtest: refresh dots follow community, managed and standalone sources independently, including folded discovery rows
+ok 51 - refresh dots follow community, managed and standalone sources independently, including folded discovery rows
+  ---
+  duration_ms: 217.7119
+  type: 'test'
+  ...
+# Subtest: dot-only status transitions preserve unchanged rows, menus, focus and scroll, and section reloads leave unrelated rows green
+ok 52 - dot-only status transitions preserve unchanged rows, menus, focus and scroll, and section reloads leave unrelated rows green
+  ---
+  duration_ms: 104.7969
+  type: 'test'
+  ...
+# Subtest: individual metadata failures stay yellow without blocking updated neighbors or ordinary not-downloaded records
+ok 53 - individual metadata failures stay yellow without blocking updated neighbors or ordinary not-downloaded records
+  ---
+  duration_ms: 575.5566
+  type: 'test'
+  ...
+# Subtest: a local-folder refresh cannot mark retained managed rows green before their source has loaded
+ok 54 - a local-folder refresh cannot mark retained managed rows green before their source has loaded
+  ---
+  duration_ms: 196.2904
+  type: 'test'
+  ...
+# Subtest: a discovery placeholder becomes last-known when its project source completes even if access requests remain pending
+ok 55 - a discovery placeholder becomes last-known when its project source completes even if access requests remain pending
+  ---
+  duration_ms: 170.3168
+  type: 'test'
+  ...
+# Subtest: restored and revisited dots reset to checking, failures retain yellow labels and empty success removes obsolete indicators
+ok 56 - restored and revisited dots reset to checking, failures retain yellow labels and empty success removes obsolete indicators
+  ---
+  duration_ms: 379.2436
+  type: 'test'
+  ...
+# Subtest: persisted communities and projects display before identity listing and open before live library loading finishes
+ok 57 - persisted communities and projects display before identity listing and open before live library loading finishes
+  ---
+  duration_ms: 225.5365
+  type: 'test'
+  ...
+# Subtest: failed refreshes retain arbitrarily old cached rows and timestamps, while storage failures fall back to memory
+ok 58 - failed refreshes retain arbitrarily old cached rows and timestamps, while storage failures fall back to memory
+  ---
+  duration_ms: 350.2704
+  type: 'test'
+  ...
+# Subtest: corrupt, unsupported and cross-identity caches are ignored and logout hides persisted identity rows
+ok 59 - corrupt, unsupported and cross-identity caches are ignored and logout hides persisted identity rows
+  ---
+  duration_ms: 790.7998
+  type: 'test'
+  ...
+# Subtest: revoked cached selection reports access removal without reading a file or replacing the current document
+ok 60 - revoked cached selection reports access removal without reading a file or replacing the current document
+  ---
+  duration_ms: 175.1211
+  type: 'test'
+  ...
+# Subtest: late confirmed revocation discards unsaved work and returns once, while stale community data cannot restore access
+ok 61 - late confirmed revocation discards unsaved work and returns once, while stale community data cannot restore access
+  ---
+  duration_ms: 290.3608
+  type: 'test'
+  ...
+# Subtest: sharing notifications affect only the current document and identity generation, and offline status never discards work
+ok 62 - sharing notifications affect only the current document and identity generation, and offline status never discards work
+  ---
+  duration_ms: 195.6927
+  type: 'test'
+  ...
+# Subtest: every visit refreshes grouped project paths and availability before community loading finishes
+ok 63 - every visit refreshes grouped project paths and availability before community loading finishes
+  ---
+  duration_ms: 194.311
+  type: 'test'
+  ...
+# Subtest: signed-out standalone projects survive restart and blocked storage still permits fresh browsing
+ok 64 - signed-out standalone projects survive restart and blocked storage still permits fresh browsing
+  ---
+  duration_ms: 254.2059
+  type: 'test'
+  ...
+# Subtest: snapshot of 0 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 65 - snapshot of 0 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 171.4579
+  type: 'test'
+  ...
+# Subtest: snapshot of 1 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 66 - snapshot of 1 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 177.2834
+  type: 'test'
+  ...
+# Subtest: snapshot of 10 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 67 - snapshot of 10 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 397.3327
+  type: 'test'
+  ...
+# Subtest: snapshot of 11 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 68 - snapshot of 11 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 439.1537
+  type: 'test'
+  ...
+# Subtest: snapshot of 50 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 69 - snapshot of 50 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 623.0291
+  type: 'test'
+  ...
+# Subtest: snapshot of 51 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 70 - snapshot of 51 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 547.7607
+  type: 'test'
+  ...
+# Subtest: sections load independently, suppress repeat clicks, retain failed rows and timestamp, and retry explicitly
+ok 71 - sections load independently, suppress repeat clicks, retain failed rows and timestamp, and retry explicitly
+  ---
+  duration_ms: 114.7397
+  type: 'test'
+  ...
+# Subtest: pending initial requests survive closure and reopen without duplication or detached UI updates
+ok 72 - pending initial requests survive closure and reopen without duplication or detached UI updates
+  ---
+  duration_ms: 103.0326
+  type: 'test'
+  ...
+# Subtest: identity snapshots survive logout and return, while obsolete generations cannot publish
+ok 73 - identity snapshots survive logout and return, while obsolete generations cannot publish
+  ---
+  duration_ms: 173.4813
+  type: 'test'
+  ...
+# Subtest: community Reload refreshes discovery explicitly and unjoined rows omit active counts
+ok 74 - community Reload refreshes discovery explicitly and unjoined rows omit active counts
+  ---
+  duration_ms: 177.6301
+  type: 'test'
+  ...
+# Subtest: section-only reload moves changed categories and preserves unrelated garden DOM
+ok 75 - section-only reload moves changed categories and preserves unrelated garden DOM
+  ---
+  duration_ms: 92.478
+  type: 'test'
+  ...
+# Subtest: separate windows own independent identity snapshots
+ok 76 - separate windows own independent identity snapshots
+  ---
+  duration_ms: 116.4236
+  type: 'test'
+  ...
+# Subtest: managed projects publish before local Trash recovery and standalone scans
+ok 77 - managed projects publish before local Trash recovery and standalone scans
+  ---
+  duration_ms: 63.9157
+  type: 'test'
+  ...
+# Subtest: community reload transfers gardens in both directions while preserving unrelated project metadata
+ok 78 - community reload transfers gardens in both directions while preserving unrelated project metadata
+  ---
+  duration_ms: 105.8646
+  type: 'test'
+  ...
+# Subtest: window unload releases all snapshots and suppresses pending publication
+ok 79 - window unload releases all snapshots and suppresses pending publication
+  ---
+  duration_ms: 38.8164
+  type: 'test'
+  ...
+# Subtest: a successful targeted edit stays immediate and survives an older pending section response
+ok 80 - a successful targeted edit stays immediate and survives an older pending section response
+  ---
+  duration_ms: 102.7686
+  type: 'test'
+  ...
+# Subtest: shared reload transfers a restored garden out of cached Trash
+ok 81 - shared reload transfers a restored garden out of cached Trash
+  ---
+  duration_ms: 71.3418
+  type: 'test'
+  ...
+# Subtest: trash reload transfers a restored garden out of cached Trash
+ok 82 - trash reload transfers a restored garden out of cached Trash
+  ---
+  duration_ms: 83.7167
+  type: 'test'
+  ...
+# Subtest: Trash reload moves a known community garden out of accessible cached rows
+ok 83 - Trash reload moves a known community garden out of accessible cached rows
+  ---
+  duration_ms: 79.2296
+  type: 'test'
+  ...
+# Subtest: city groups order by distance, retain unknown locations, and deduplicate people across gardens
+ok 84 - city groups order by distance, retain unknown locations, and deduplicate people across gardens
+  ---
+  duration_ms: 65.3064
+  type: 'test'
+  ...
+# Subtest: community membership folds remember choices and search overrides them temporarily
+ok 85 - community membership folds remember choices and search overrides them temporarily
+  ---
+  duration_ms: 180.2852
+  type: 'test'
+  ...
+# Subtest: popover outside clicks preserve their target action and Escape restores trigger focus
+ok 86 - popover outside clicks preserve their target action and Escape restores trigger focus
+  ---
+  duration_ms: 82.7042
+  type: 'test'
+  ...
+# Subtest: User settings city picker searches geography, preserves drafts on refresh and saves the new origin
+ok 87 - User settings city picker searches geography, preserves drafts on refresh and saves the new origin
+  ---
+  duration_ms: 77.2114
+  type: 'test'
+  ...
+# Subtest: community headings, restricted discovery, and ungrouped migration preserve private gardens and search
+ok 88 - community headings, restricted discovery, and ungrouped migration preserve private gardens and search
+  ---
+  duration_ms: 99.1037
+  type: 'test'
+  ...
+# Subtest: request forms retain typed notes during refresh and report server errors without losing input
+ok 89 - request forms retain typed notes during refresh and report server errors without losing input
+  ---
+  duration_ms: 75.8422
+  type: 'test'
+  ...
+# Subtest: personal access requests remain visible when no community membership remains
+ok 90 - personal access requests remain visible when no community membership remains
+  ---
+  duration_ms: 74.4851
+  type: 'test'
+  ...
+# Subtest: Join on Home opens the browser guide; signed-out preview preserves native paste defaults and asks for identity
+ok 91 - Join on Home opens the browser guide; signed-out preview preserves native paste defaults and asks for identity
+  ---
+  duration_ms: 73.8045
+  type: 'test'
+  ...
+# Subtest: pending invitations survive guide closure, ignore project filters and update to ready without navigating
+ok 92 - pending invitations survive guide closure, ignore project filters and update to ready without navigating
+  ---
+  duration_ms: 129.9449
+  type: 'test'
+  ...
+# Subtest: Open project completes under the watched file, retries PIN proof without reloading and saves before library registration
+not ok 93 - Open project completes under the watched file, retries PIN proof without reloading and saves before library registration
+  ---
+  duration_ms: 148.1008
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-home.test.cjs:441:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(pin)
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-home.test.cjs:449:153)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: identity switching clears invitation drafts and ignores late preview and request results
+ok 94 - identity switching clears invitation drafts and ignores late preview and request results
+  ---
+  duration_ms: 89.9114
+  type: 'test'
+  ...
+# Subtest: splash Exchange owns one shared controller and releases it when replaced or removed; the library has no Exchange
+ok 95 - splash Exchange owns one shared controller and releases it when replaced or removed; the library has no Exchange
+  ---
+  duration_ms: 103.5503
+  type: 'test'
+  ...
+# Subtest: signed-out splash Exchange opens an interactive login prompt with keyboard and outside dismissal
+ok 96 - signed-out splash Exchange opens an interactive login prompt with keyboard and outside dismissal
+  ---
+  duration_ms: 41.1026
+  type: 'test'
+  ...
+# Subtest: Exchange login reuses the identity screen, retries failure, waits for licensing, and opens once above the splash
+ok 97 - Exchange login reuses the identity screen, retries failure, waits for licensing, and opens once above the splash
+  ---
+  duration_ms: 82.8638
+  type: 'test'
+  ...
+# Subtest: abandoning the splash during login or an availability read cannot open Exchange later
+ok 98 - abandoning the splash during login or an availability read cannot open Exchange later
+  ---
+  duration_ms: 79.2452
+  type: 'test'
+  ...
+# Subtest: splash unread badge and identity updates preserve the compact label and icon
+ok 99 - splash unread badge and identity updates preserve the compact label and icon
+  ---
+  duration_ms: 21.843
+  type: 'test'
+  ...
+# Subtest: a splash constructed before the inventories plugin binds once when that plugin becomes ready
+ok 100 - a splash constructed before the inventories plugin binds once when that plugin becomes ready
+  ---
+  duration_ms: 27.8914
+  type: 'test'
+  ...
+# Subtest: Home closes clean and untouched blank documents without saving and flushes references first
+ok 101 - Home closes clean and untouched blank documents without saving and flushes references first
+  ---
+  duration_ms: 12.4124
+  type: 'test'
+  ...
+# Subtest: Home commits active editing and saves the entire modified document before closing
+ok 102 - Home commits active editing and saves the entire modified document before closing
+  ---
+  duration_ms: 12.9091
+  type: 'test'
+  ...
+# Subtest: canceled and failed Home saves keep the document and allow a later retry
+ok 103 - canceled and failed Home saves keep the document and allow a later retry
+  ---
+  duration_ms: 30.9397
+  type: 'test'
+  ...
+# Subtest: Home requests share one save and late callbacks cannot close a replacement or changed document
+ok 104 - Home requests share one save and late callbacks cannot close a replacement or changed document
+  ---
+  duration_ms: 39.3233
+  type: 'test'
+  ...
+# Subtest: Home refuses in-flight saves, renames, retirement, and closing without touching the document
+ok 105 - Home refuses in-flight saves, renames, retirement, and closing without touching the document
+  ---
+  duration_ms: 78.0174
+  type: 'test'
+  ...
+# Subtest: reference persistence failures abort Home before saving or closing
+ok 106 - reference persistence failures abort Home before saving or closing
+  ---
+  duration_ms: 11.953
+  type: 'test'
+  ...
+# Subtest: Home operates only on its own window and does not replace an existing splash
+ok 107 - Home operates only on its own window and does not replace an existing splash
+  ---
+  duration_ms: 23.3273
+  type: 'test'
+  ...
+# Subtest: personal suffix controls preserve the shared prefix and expose server validation errors
+ok 108 - personal suffix controls preserve the shared prefix and expose server validation errors
+  ---
+  duration_ms: 93.2262
+  type: 'test'
+  ...
+# Subtest: two open editors update handles without replacing their unsaved documents and cancel safely while saving
+ok 109 - two open editors update handles without replacing their unsaved documents and cancel safely while saving
+  ---
+  duration_ms: 24.0314
+  type: 'test'
+  ...
+# Subtest: splash combines library actions after licensing and attaches exactly three actions once
+ok 110 - splash combines library actions after licensing and attaches exactly three actions once
+  ---
+  duration_ms: 19.5946
+  type: 'test'
+  ...
+# Subtest: splash preserves base Create and Open actions when either desktop bridge is unavailable
+ok 111 - splash preserves base Create and Open actions when either desktop bridge is unavailable
+  ---
+  duration_ms: 23.4677
+  type: 'test'
+  ...
+# Subtest: splash identity status follows login and logout without exposing identity forms
+ok 112 - splash identity status follows login and logout without exposing identity forms
+  ---
+  duration_ms: 29.5676
+  type: 'test'
+  ...
+# Subtest: missing and malformed files never replace the current document or hide the dialog
+ok 113 - missing and malformed files never replace the current document or hide the dialog
+  ---
+  duration_ms: 36.1643
+  type: 'test'
+  ...
+# Subtest: unsaved navigation cancellation leaves draft and document untouched
+ok 114 - unsaved navigation cancellation leaves draft and document untouched
+  ---
+  duration_ms: 13.8578
+  type: 'test'
+  ...
+# Subtest: desktop opening reuses the current garden without a prompt, read, or reload
+ok 115 - desktop opening reuses the current garden without a prompt, read, or reload
+  ---
+  duration_ms: 13.0337
+  type: 'test'
+  ...
+# Subtest: rapid desktop openings share no prompts or queued navigation, and retry works after Cancel
+ok 116 - rapid desktop openings share no prompts or queued navigation, and retry works after Cancel
+  ---
+  duration_ms: 33.9621
+  type: 'test'
+  ...
+# Subtest: changes to an already dirty garden during verification invalidate the discard approval
+ok 117 - changes to an already dirty garden during verification invalidate the discard approval
+  ---
+  duration_ms: 24.4733
+  type: 'test'
+  ...
+# Subtest: document changes and renewed label editing during a file read preserve the current garden
+ok 118 - document changes and renewed label editing during a file read preserve the current garden
+  ---
+  duration_ms: 28.9243
+  type: 'test'
+  ...
+# Subtest: busy saves, renames, retirement, loading, and dialogs reject desktop opens without stacking notices
+ok 119 - busy saves, renames, retirement, loading, and dialogs reject desktop opens without stacking notices
+  ---
+  duration_ms: 114.1956
+  type: 'test'
+  ...
+# Subtest: New reuses Garden Projects from Trash and focuses visible garden creation without discarding
+ok 120 - New reuses Garden Projects from Trash and focuses visible garden creation without discarding
+  ---
+  duration_ms: 67.1284
+  type: 'test'
+  ...
+# Subtest: desktop IPC installs once and reports opening failures without replacing the garden
+ok 121 - desktop IPC installs once and reports opening failures without replacing the garden
+  ---
+  duration_ms: 18.0907
+  type: 'test'
+  ...
+# Subtest: native invitation opens wait for existing dialogs and the picker uses the same review without joining
+ok 122 - native invitation opens wait for existing dialogs and the picker uses the same review without joining
+  ---
+  duration_ms: 65.6104
+  type: 'test'
+  ...
+# Subtest: Browse opening failures show an error dialog and restore focus without replacing library state
+ok 123 - Browse opening failures show an error dialog and restore focus without replacing library state
+  ---
+  duration_ms: 443.1709
+  type: 'test'
+  ...
+# Subtest: Browse picker cancellation is silent and malformed page errors are visible
+ok 124 - Browse picker cancellation is silent and malformed page errors are visible
+  ---
+  duration_ms: 51.7682
+  type: 'test'
+  ...
+# Subtest: creation retains the explicit reminder copy action after identity controls are replaced
+ok 125 - creation retains the explicit reminder copy action after identity controls are replaced
+  ---
+  duration_ms: 93.2657
+  type: 'test'
+  ...
+# Subtest: Home opens the full account panel directly and invitation updates preserve an active password form
+ok 126 - Home opens the full account panel directly and invitation updates preserve an active password form
+  ---
+  duration_ms: 29.2677
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on escape
+ok 127 - Home clears password drafts on escape
+  ---
+  duration_ms: 24.0606
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on outside
+ok 128 - Home clears password drafts on outside
+  ---
+  duration_ms: 27.274
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on username
+ok 129 - Home clears password drafts on username
+  ---
+  duration_ms: 32.1535
+  type: 'test'
+  ...
+# Subtest: Home loads and saves the existing home city without opening the library and retries read errors
+ok 130 - Home loads and saves the existing home city without opening the library and retries read errors
+  ---
+  duration_ms: 28.885
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after dismiss
+ok 131 - Home ignores a late settings read after dismiss
+  ---
+  duration_ms: 27.5243
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after detach
+ok 132 - Home ignores a late settings read after detach
+  ---
+  duration_ms: 17.3316
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after identity
+ok 133 - Home ignores a late settings read after identity
+  ---
+  duration_ms: 18.6705
+  type: 'test'
+  ...
+# Subtest: Home bounds the account panel and repositions it on scroll and resize
+ok 134 - Home bounds the account panel and repositions it on scroll and resize
+  ---
+  duration_ms: 13.9094
+  type: 'test'
+  ...
+# Subtest: Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+ok 135 - Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+  ---
+  duration_ms: 17.7241
+  type: 'test'
+  ...
+# Subtest: Home and library account triggers open directly while Messages retains badges and returns to its originating account
+ok 136 - Home and library account triggers open directly while Messages retains badges and returns to its originating account
+  ---
+  duration_ms: 144.7908
+  type: 'test'
+  ...
+# Subtest: account actions replace their views without duplicating controls, devices, or library state
+ok 137 - account actions replace their views without duplicating controls, devices, or library state
+  ---
+  duration_ms: 141.8977
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on escape while dismissal preserves its target
+ok 138 - account password drafts clear on escape while dismissal preserves its target
+  ---
+  duration_ms: 93.249
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on outside while dismissal preserves its target
+ok 139 - account password drafts clear on outside while dismissal preserves its target
+  ---
+  duration_ms: 158.1207
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on username while dismissal preserves its target
+ok 140 - account password drafts clear on username while dismissal preserves its target
+  ---
+  duration_ms: 157.7267
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on cancel while dismissal preserves its target
+ok 141 - account password drafts clear on cancel while dismissal preserves its target
+  ---
+  duration_ms: 133.9696
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on focus while dismissal preserves its target
+ok 142 - account password drafts clear on focus while dismissal preserves its target
+  ---
+  duration_ms: 103.2318
+  type: 'test'
+  ...
+# Subtest: background account refresh preserves a password draft and its focus
+ok 143 - background account refresh preserves a password draft and its focus
+  ---
+  duration_ms: 129.5947
+  type: 'test'
+  ...
+# Subtest: submitted password changes survive dismissal and report completion without reopening or duplicate submission
+ok 144 - submitted password changes survive dismissal and report completion without reopening or duplicate submission
+  ---
+  duration_ms: 99.3579
+  type: 'test'
+  ...
+# Subtest: failed password submissions retain an open form and can be retried to resolve conflicts
+ok 145 - failed password submissions retain an open form and can be retried to resolve conflicts
+  ---
+  duration_ms: 99.8443
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after logout
+ok 146 - obsolete account work is ignored after logout
+  ---
+  duration_ms: 126.7115
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after identity
+ok 147 - obsolete account work is ignored after identity
+  ---
+  duration_ms: 100.511
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after generation
+ok 148 - obsolete account work is ignored after generation
+  ---
+  duration_ms: 138.4557
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after library
+ok 149 - obsolete account work is ignored after library
+  ---
+  duration_ms: 112.6354
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at open
+ok 150 - device approval handles native file dialogs and cancellation at open
+  ---
+  duration_ms: 73.5169
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at save
+ok 151 - device approval handles native file dialogs and cancellation at save
+  ---
+  duration_ms: 63.863
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at none
+ok 152 - device approval handles native file dialogs and cancellation at none
+  ---
+  duration_ms: 44.0224
+  type: 'test'
+  ...
+# Subtest: device lists handle empty, failed, and successful reads and retain removal confirmation
+ok 153 - device lists handle empty, failed, and successful reads and retain removal confirmation
+  ---
+  duration_ms: 68.8835
+  type: 'test'
+  ...
+# Subtest: account invalidation during the open dialog prevents subsequent file operations
+ok 154 - account invalidation during the open dialog prevents subsequent file operations
+  ---
+  duration_ms: 115.8137
+  type: 'test'
+  ...
+# Subtest: account invalidation during the save dialog prevents subsequent file operations
+ok 155 - account invalidation during the save dialog prevents subsequent file operations
+  ---
+  duration_ms: 92.6453
+  type: 'test'
+  ...
+# Subtest: dismissed device reads cannot repopulate the overview and logout remains directly available
+ok 156 - dismissed device reads cannot repopulate the overview and logout remains directly available
+  ---
+  duration_ms: 50.2505
+  type: 'test'
+  ...
+# Subtest: Log in defaults to remembered login, sends true, and retains a failure notice
+ok 157 - Log in defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 51.377
+  type: 'test'
+  ...
+# Subtest: Log in defaults to remembered login, sends false, and retains a failure notice
+ok 158 - Log in defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 58.1745
+  type: 'test'
+  ...
+# Subtest: Create identity defaults to remembered login, sends true, and retains a failure notice
+ok 159 - Create identity defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 62.4381
+  type: 'test'
+  ...
+# Subtest: Create identity defaults to remembered login, sends false, and retains a failure notice
+ok 160 - Create identity defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 62.2043
+  type: 'test'
+  ...
+# Subtest: Connect existing identity defaults to remembered login, sends true, and retains a failure notice
+ok 161 - Connect existing identity defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 50.9194
+  type: 'test'
+  ...
+# Subtest: Connect existing identity defaults to remembered login, sends false, and retains a failure notice
+ok 162 - Connect existing identity defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 280.0534
+  type: 'test'
+  ...
+# Subtest: login button sends the checkbox value and authentication failure leaves the form usable
+ok 163 - login button sends the checkbox value and authentication failure leaves the form usable
+  ---
+  duration_ms: 99.0227
+  type: 'test'
+  ...
+# Subtest: canceling approved-setup selection does not authenticate or change the checkbox
+ok 164 - canceling approved-setup selection does not authenticate or change the checkbox
+  ---
+  duration_ms: 84.131
+  type: 'test'
+  ...
+# Subtest: received identity invalidation returns settings to login and preserves the unsaved document
+not ok 165 - received identity invalidation returns settings to login and preserves the unsaved document
+  ---
+  duration_ms: 107.9678
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-home.test.cjs:1117:1'
+  failureType: 'testCodeFailure'
+  error: 'root.Trellis.users.clearSession is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    eval (eval at fixture (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-home.test.cjs:557:12), <anonymous>:414:159)
+    C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-home.test.cjs:558:194
+    Array.map (<anonymous>)
+    Object.emitStatus (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-home.test.cjs:558:178)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-garden-home.test.cjs:1122:104)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: a delayed identity-list response cannot erase an opened login form
+ok 166 - a delayed identity-list response cannot erase an opened login form
+  ---
+  duration_ms: 92.2309
+  type: 'test'
+  ...
+# Subtest: tabs preserve mounted creation drafts, scroll, keyboard navigation and a single selected panel
+ok 167 - tabs preserve mounted creation drafts, scroll, keyboard navigation and a single selected panel
+  ---
+  duration_ms: 106.2158
+  type: 'test'
+  ...
+# Subtest: last garden tab survives reopening, storage failure and identity changes without remembering Trash
+ok 168 - last garden tab survives reopening, storage failure and identity changes without remembering Trash
+  ---
+  duration_ms: 313.7888
+  type: 'test'
+  ...
+# Subtest: search appears above five entries, remembers each tab query and clears filters when the list shrinks
+ok 169 - search appears above five entries, remembers each tab query and clears filters when the list shrinks
+  ---
+  duration_ms: 184.9691
+  type: 'test'
+  ...
+# Subtest: explicit New reveals Private gardens from Trash without discarding its mounted library
+ok 170 - explicit New reveals Private gardens from Trash without discarding its mounted library
+  ---
+  duration_ms: 66.2501
+  type: 'test'
+  ...
+# Subtest: combined splash action opens the library once and preserves local access, creation gates, focus and origin
+ok 171 - combined splash action opens the library once and preserves local access, creation gates, focus and origin
+  ---
+  duration_ms: 302.8634
+  type: 'test'
+  ...
+# Subtest: shared rows, private sources, deduplication, and Unknown seeds render without distance bands
+ok 172 - shared rows, private sources, deduplication, and Unknown seeds render without distance bands
+  ---
+  duration_ms: 84.0733
+  type: 'test'
+  ...
+# Subtest: availability refresh preserves search input, row focus, expanded details, scroll, and login form input
+ok 173 - availability refresh preserves search input, row focus, expanded details, scroll, and login form input
+  ---
+  duration_ms: 86.5986
+  type: 'test'
+  ...
+# Subtest: a failed identity library does not hide signed-out-capable local browsing
+ok 174 - a failed identity library does not hide signed-out-capable local browsing
+  ---
+  duration_ms: 66.2828
+  type: 'test'
+  ...
+# Subtest: Shared, Private, and Quickstart project creation use the restored admin
+ok 175 - Shared, Private, and Quickstart project creation use the restored admin
+  ---
+  duration_ms: 269.3541
+  type: 'test'
+  ...
+# Subtest: starter creation retries when the active account differs from the restored admin
+ok 176 - starter creation retries when the active account differs from the restored admin
+  ---
+  duration_ms: 25.8137
+  type: 'test'
+  ...
+# Subtest: starter initialization waits for coordinator readiness and cancels after a document change
+ok 177 - starter initialization waits for coordinator readiness and cancels after a document change
+  ---
+  duration_ms: 188.0962
+  type: 'test'
+  ...
+# Subtest: creation stays covered through storage, tool readiness and settings preparation, then releases native input
+ok 178 - creation stays covered through storage, tool readiness and settings preparation, then releases native input
+  ---
+  duration_ms: 101.5344
+  type: 'test'
+  ...
+# Subtest: creation timeout retries the same unresolved storage request and never navigates after returning to Projects
+ok 179 - creation timeout retries the same unresolved storage request and never navigates after returning to Projects
+  ---
+  duration_ms: 233.2409
+  type: 'test'
+  ...
+# Subtest: a timed-out Settings preparation cannot mount late or overlap its retry
+ok 180 - a timed-out Settings preparation cannot mount late or overlap its retry
+  ---
+  duration_ms: 52.411
+  type: 'test'
+  ...
+# Subtest: leaving failed starter preparation closes only its document and leaves obsolete drafts untouched
+ok 181 - leaving failed starter preparation closes only its document and leaves obsolete drafts untouched
+  ---
+  duration_ms: 54.5258
+  type: 'test'
+  ...
+# Subtest: retrying a downloaded starter reuses its loaded file without downloading or reading it again
+ok 182 - retrying a downloaded starter reuses its loaded file without downloading or reading it again
+  ---
+  duration_ms: 25.3256
+  type: 'test'
+  ...
+# Subtest: starter opening ignores obsolete draft selection and leaves old files untouched
+ok 183 - starter opening ignores obsolete draft selection and leaves old files untouched
+  ---
+  duration_ms: 36.5489
+  type: 'test'
+  ...
+# Subtest: starter confirmation retries diagram and library failures independently
+ok 184 - starter confirmation retries diagram and library failures independently
+  ---
+  duration_ms: 169.6568
+  type: 'test'
+  ...
+# Subtest: reopening a configured pending starter completes only the library flag
+ok 185 - reopening a configured pending starter completes only the library flag
+  ---
+  duration_ms: 135.9132
+  type: 'test'
+  ...
+# Subtest: community creation waits for its new starter garden to finish setup
+ok 186 - community creation waits for its new starter garden to finish setup
+  ---
+  duration_ms: 235.0382
+  type: 'test'
+  ...
+# Subtest: community progress handles keyboard submission, captures values, prevents duplicates and announces success before refresh
+ok 187 - community progress handles keyboard submission, captures values, prevents duplicates and announces success before refresh
+  ---
+  duration_ms: 180.6576
+  type: 'test'
+  ...
+# Subtest: community timing separates the native response from the refreshed display and ignores observer failures
+ok 188 - community timing separates the native response from the refreshed display and ignores observer failures
+  ---
+  duration_ms: 127.8358
+  type: 'test'
+  ...
+# Subtest: community linking wait stops foreground progress without implying another community approval
+ok 189 - community linking wait stops foreground progress without implying another community approval
+  ---
+  duration_ms: 124.6732
+  type: 'test'
+  ...
+# Subtest: community progress failure restores original disabled states, retains the draft and supports retry
+ok 190 - community progress failure restores original disabled states, retains the draft and supports retry
+  ---
+  duration_ms: 164.7858
+  type: 'test'
+  ...
+# Subtest: community progress ignores late success after dismissal
+ok 191 - community progress ignores late success after dismissal
+  ---
+  duration_ms: 226.6815
+  type: 'test'
+  ...
+# Subtest: community progress ignores late failure after dismissal
+ok 192 - community progress ignores late failure after dismissal
+  ---
+  duration_ms: 168.1158
+  type: 'test'
+  ...
+# Subtest: community progress ignores late success after identity
+ok 193 - community progress ignores late success after identity
+  ---
+  duration_ms: 177.2103
+  type: 'test'
+  ...
+# Subtest: community progress ignores late failure after identity
+ok 194 - community progress ignores late failure after identity
+  ---
+  duration_ms: 252.6765
+  type: 'test'
+  ...
+# Subtest: new first garden restores the same progress form after settings and retries without another garden
+ok 195 - new first garden restores the same progress form after settings and retries without another garden
+  ---
+  duration_ms: 356.5774
+  type: 'test'
+  ...
+# Subtest: creation cancellation does not create, and a failed opening retries without duplicate creation
+ok 196 - creation cancellation does not create, and a failed opening retries without duplicate creation
+  ---
+  duration_ms: 133.3345
+  type: 'test'
+  ...
+# Subtest: constructor-time detached splash status remains registered until mounting
+ok 197 - constructor-time detached splash status remains registered until mounting
+  ---
+  duration_ms: 23.2476
+  type: 'test'
+  ...
+# Subtest: closing a browser before a read finishes preserves the document and suppresses late read errors
+ok 198 - closing a browser before a read finishes preserves the document and suppresses late read errors
+  ---
+  duration_ms: 39.8913
+  type: 'test'
+  ...
+# Subtest: closing during creation keeps the previous document and opening the retained pending project seeds it once
+ok 199 - closing during creation keeps the previous document and opening the retained pending project seeds it once
+  ---
+  duration_ms: 227.8566
+  type: 'test'
+  ...
+# Subtest: Reload removes cached old projects while current projects remain visible and open normally
+ok 200 - Reload removes cached old projects while current projects remain visible and open normally
+  ---
+  duration_ms: 198.0403
+  type: 'test'
+  ...
+# Subtest: an older empty project is opened without starter initialization
+ok 201 - an older empty project is opened without starter initialization
+  ---
+  duration_ms: 102.2184
+  type: 'test'
+  ...
+# Subtest: delete removes the active row, exposes Trash, restores it, and omits the old device controls
+ok 202 - delete removes the active row, exposes Trash, restores it, and omits the old device controls
+  ---
+  duration_ms: 129.7335
+  type: 'test'
+  ...
+# Subtest: leaving requires a selected connected successor and remains visible while acknowledgement is pending
+ok 203 - leaving requires a selected connected successor and remains visible while acknowledgement is pending
+  ---
+  duration_ms: 79.5914
+  type: 'test'
+  ...
+# Subtest: cancelling deletion keeps the unsaved file and Save and move to Trash saves before the mutation
+ok 204 - cancelling deletion keeps the unsaved file and Save and move to Trash saves before the mutation
+  ---
+  duration_ms: 92.1359
+  type: 'test'
+  ...
+# Subtest: remote retirement omits unfinished content, detects intervening edits, and unfreezes on cancellation
+ok 205 - remote retirement omits unfinished content, detects intervening edits, and unfreezes on cancellation
+  ---
+  duration_ms: 62.0608
+  type: 'test'
+  ...
+# Subtest: library, identity, creation, and dynamic menu buttons reuse the production semantic contract
+ok 206 - library, identity, creation, and dynamic menu buttons reuse the production semantic contract
+  ---
+  duration_ms: 204.83
+  type: 'test'
+  ...
+# Subtest: community creation and destructive community submissions have explicit variants
+ok 207 - community creation and destructive community submissions have explicit variants
+  ---
+  duration_ms: 153.8329
+  type: 'test'
+  ...
+# Subtest: lifecycle prompts retain functional host button fallbacks before the shared helper loads
+ok 208 - lifecycle prompts retain functional host button fallbacks before the shared helper loads
+  ---
+  duration_ms: 63.8643
+  type: 'test'
+  ...
+# Subtest: modal cancellation preserves the library, traps focus, and resolves refreshed origins
+ok 209 - modal cancellation preserves the library, traps focus, and resolves refreshed origins
+  ---
+  duration_ms: 415.5777
+  type: 'test'
+  ...
+# Subtest: confirmation focus containment includes only its active Quickstart companion
+ok 210 - confirmation focus containment includes only its active Quickstart companion
+  ---
+  duration_ms: 101.9308
+  type: 'test'
+  ...
+# Subtest: cancelling after the originating project disappears falls back to library search
+ok 211 - cancelling after the originating project disappears falls back to library search
+  ---
+  duration_ms: 167.3334
+  type: 'test'
+  ...
+# Subtest: cancelled or identity-invalidated membership responses cannot modify another dialog
+ok 212 - cancelled or identity-invalidated membership responses cannot modify another dialog
+  ---
+  duration_ms: 218.2107
+  type: 'test'
+  ...
+# Subtest: membership failures and ineligible actions stay cancellable without exposing a destructive button
+ok 213 - membership failures and ineligible actions stay cancellable without exposing a destructive button
+  ---
+  duration_ms: 192.577
+  type: 'test'
+  ...
+# Subtest: pending mutations block duplicate submission and dismissal; bridge failures remain retryable
+ok 214 - pending mutations block duplicate submission and dismissal; bridge failures remain retryable
+  ---
+  duration_ms: 175.215
+  type: 'test'
+  ...
+# Subtest: save failures preserve the dirty editor; discard skips saving before moving to Trash
+ok 215 - save failures preserve the dirty editor; discard skips saving before moving to Trash
+  ---
+  duration_ms: 178.8591
+  type: 'test'
+  ...
+# Subtest: a delayed save cannot authorize a mutation after the identity changes
+ok 216 - a delayed save cannot authorize a mutation after the identity changes
+  ---
+  duration_ms: 97.4675
+  type: 'test'
+  ...
+# Subtest: a delayed bridge completion cannot close the editor after identity invalidation
+ok 217 - a delayed bridge completion cannot close the editor after identity invalidation
+  ---
+  duration_ms: 90.8551
+  type: 'test'
+  ...
+# Subtest: editor changes invalidate an unsubmitted prompt and a delayed save cannot retire a replacement document
+ok 218 - editor changes invalidate an unsubmitted prompt and a delayed save cannot retire a replacement document
+  ---
+  duration_ms: 144.2886
+  type: 'test'
+  ...
+# Subtest: retiring the current editor suppresses its automatic splash and leaves only the library
+ok 219 - retiring the current editor suppresses its automatic splash and leaves only the library
+  ---
+  duration_ms: 142.4749
+  type: 'test'
+  ...
+# Subtest: standalone Trash works while signed out and names its device-only consequences
+ok 220 - standalone Trash works while signed out and names its device-only consequences
+  ---
+  duration_ms: 72.1184
+  type: 'test'
+  ...
+# Subtest: permanent deletion uses explicit modal confirmation and retains local and paired-device copy
+ok 221 - permanent deletion uses explicit modal confirmation and retains local and paired-device copy
+  ---
+  duration_ms: 170.5975
+  type: 'test'
+  ...
+# Subtest: quickstart highlights communities after loading and reuses open dialogs without losing drafts or focus
+ok 222 - quickstart highlights communities after loading and reuses open dialogs without losing drafts or focus
+  ---
+  duration_ms: 122.5495
+  type: 'test'
+  ...
+# Subtest: both community paths preselect the requested project and record only successful submission
+ok 223 - both community paths preselect the requested project and record only successful submission
+  ---
+  duration_ms: 301.9259
+  type: 'test'
+  ...
+# Subtest: community guide requests are cleared on identity changes
+ok 224 - community guide requests are cleared on identity changes
+  ---
+  duration_ms: 175.0123
+  type: 'test'
+  ...
+# Subtest: switching community paths during a descriptor read retains its completion and pending project selection
+ok 225 - switching community paths during a descriptor read retains its completion and pending project selection
+  ---
+  duration_ms: 175.4402
+  type: 'test'
+  ...
+# Subtest: directory reviews page safely and redo preserves the form until durable acceptance
+ok 226 - directory reviews page safely and redo preserves the form until durable acceptance
+  ---
+  duration_ms: 173.8654
+  type: 'test'
+  ...
+# Subtest: loading shows measured stage progress, survives the switch, and waits for access readiness
+ok 227 - loading shows measured stage progress, survives the switch, and waits for access readiness
+  ---
+  duration_ms: 32.6554
+  type: 'test'
+  ...
+# Subtest: canceling a slow verification immediately restores the editor and ignores late progress and results
+ok 228 - canceling a slow verification immediately restores the editor and ignores late progress and results
+  ---
+  duration_ms: 54.3645
+  type: 'test'
+  ...
+# Subtest: identity invalidation and unload cancel pending opening without waiting for verification
+ok 229 - identity invalidation and unload cancel pending opening without waiting for verification
+  ---
+  duration_ms: 45.6124
+  type: 'test'
+  ...
+# Subtest: a stalled final stage keeps waiting and displays its slow notice without a timeout
+ok 230 - a stalled final stage keeps waiting and displays its slow notice without a timeout
+  ---
+  duration_ms: 29.7393
+  type: 'test'
+  ...
+# Subtest: fileLoaded internal failures clear the card and never report a successful opening
+ok 231 - fileLoaded internal failures clear the card and never report a successful opening
+  ---
+  duration_ms: 44.9577
+  type: 'test'
+  ...
+# Subtest: download and opening use one card and canceling leaves the library mounted
+ok 232 - download and opening use one card and canceling leaves the library mounted
+  ---
+  duration_ms: 152.329
+  type: 'test'
+  ...
+# Subtest: download continues into the same card and validates saved data without touching drafts
+ok 233 - download continues into the same card and validates saved data without touching drafts
+  ---
+  duration_ms: 66.8362
+  type: 'test'
+  ...
+# Subtest: garden opening suppresses native drafts and never consults the obsolete draft chooser
+ok 234 - garden opening suppresses native drafts and never consults the obsolete draft chooser
+  ---
+  duration_ms: 33.3415
+  type: 'test'
+  ...
+# Subtest: ordinary files opened from the library retain native draft recovery
+ok 235 - ordinary files opened from the library retain native draft recovery
+  ---
+  duration_ms: 57.1134
+  type: 'test'
+  ...
+# Subtest: join request groups expose only the fields for the selected invitation type
+ok 236 - join request groups expose only the fields for the selected invitation type
+  ---
+  duration_ms: 389.3488
+  type: 'test'
+  ...
+# Subtest: project Duplicate waits for download and refresh restores availability
+ok 237 - project Duplicate waits for download and refresh restores availability
+  ---
+  duration_ms: 55.8476
+  type: 'test'
+  ...
+# Subtest: Add garden creates and configures once, retains admission failure, and retries the same garden
+ok 238 - Add garden creates and configures once, retains admission failure, and retries the same garden
+  ---
+  duration_ms: 229.1268
+  type: 'test'
+  ...
+# Subtest: canceling new garden admission before replacement creates nothing and preserves its form
+ok 239 - canceling new garden admission before replacement creates nothing and preserves its form
+  ---
+  duration_ms: 181.3375
+  type: 'test'
+  ...
+# Subtest: community home-city groups and pending requests stay distinct from the gardens own cities
+ok 240 - community home-city groups and pending requests stay distinct from the gardens own cities
+  ---
+  duration_ms: 193.6608
+  type: 'test'
+  ...
+# Subtest: community search threshold counts gardens and explicit guide routing reveals Communities without reads on selection
+ok 241 - community search threshold counts gardens and explicit guide routing reveals Communities without reads on selection
+  ---
+  duration_ms: 150.3702
+  type: 'test'
+  ...
+# Subtest: a queued city disclosure event preserves keyboard focus on a search result
+ok 242 - a queued city disclosure event preserves keyboard focus on a search result
+  ---
+  duration_ms: 58.9384
+  type: 'test'
+  ...
+# Subtest: account creation retains fields while a failed city catalog retries and rejects a missing city
+ok 243 - account creation retains fields while a failed city catalog retries and rejects a missing city
+  ---
+  duration_ms: 97.5947
+  type: 'test'
+  ...
+# Subtest: failed home-city settings save preserves the selected city and search draft
+ok 244 - failed home-city settings save preserves the selected city and search draft
+  ---
+  duration_ms: 126.0319
+  type: 'test'
+  ...
+# Subtest: whole emails and nested quoting parse one invitation; incomplete, ambiguous and expired inputs fail
+ok 245 - whole emails and nested quoting parse one invitation; incomplete, ambiguous and expired inputs fail
+  ---
+  duration_ms: 17.7274
+  type: 'test'
+  ...
+# Subtest: preview has no transport side effects or secrets; requests resume across restarts without duplicate registration
+ok 246 - preview has no transport side effects or secrets; requests resume across restarts without duplicate registration
+  ---
+  duration_ms: 159.4819
+  type: 'test'
+  ...
+# Subtest: a journal written before an interrupted registration reconstructs the same approval exchange
+ok 247 - a journal written before an interrupted registration reconstructs the same approval exchange
+  ---
+  duration_ms: 116.1473
+  type: 'test'
+  ...
+# Subtest: readiness requires approval and a valid matching diagram; unavailable peers do not imply approval
+ok 248 - readiness requires approval and a valid matching diagram; unavailable peers do not imply approval
+  ---
+  duration_ms: 153.4129
+  type: 'test'
+  ...
+# Subtest: first opening verifies the exact approved join before library registration and rechecks authority
+ok 249 - first opening verifies the exact approved join before library registration and rechecks authority
+  ---
+  duration_ms: 49.8903
+  type: 'test'
+  ...
+# Subtest: completion secrets require the watched project, linkage must be saved, and catalog failure retries without losing progress
+ok 250 - completion secrets require the watched project, linkage must be saved, and catalog failure retries without losing progress
+  ---
+  duration_ms: 203.5387
+  type: 'test'
+  ...
+# Subtest: session-only secrets give a restart notice and repasting restores completion inputs
+ok 251 - session-only secrets give a restart notice and repasting restores completion inputs
+  ---
+  duration_ms: 262.9956
+  type: 'test'
+  ...
+# Subtest: requests cannot cross identities or a changed login generation
+ok 252 - requests cannot cross identities or a changed login generation
+  ---
+  duration_ms: 41.3763
+  type: 'test'
+  ...
+# Subtest: existing-member invitations are distinguished without creating a second collaborator
+ok 253 - existing-member invitations are distinguished without creating a second collaborator
+  ---
+  duration_ms: 197.3683
+  type: 'test'
+  ...
+# Subtest: repasting repairs a damaged local journal and completed requests still honor lost project access
+ok 254 - repasting repairs a damaged local journal and completed requests still honor lost project access
+  ---
+  duration_ms: 80.5126
+  type: 'test'
+  ...
+# Subtest: a fresh invitation replaces an unapproved request and supersedes its old journal without another registration
+ok 255 - a fresh invitation replaces an unapproved request and supersedes its old journal without another registration
+  ---
+  duration_ms: 156.9697
+  type: 'test'
+  ...
+# Subtest: selected garden preparation coalesces verification, reports failures, and permits retry
+ok 256 - selected garden preparation coalesces verification, reports failures, and permits retry
+  ---
+  duration_ms: 4780.1957
+  type: 'test'
+  ...
+# Subtest: cached managed selections resolve the current path by ID and never fall through to standalone opening
+ok 257 - cached managed selections resolve the current path by ID and never fall through to standalone opening
+  ---
+  duration_ms: 3855.7365
+  type: 'test'
+  ...
+# Subtest: confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+ok 258 - confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+  ---
+  duration_ms: 2241.7582
+  type: 'test'
+  ...
+# Subtest: old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+ok 259 - old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 10310.8745
+  type: 'test'
+  ...
+# Subtest: old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+ok 260 - old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 9685.3267
+  type: 'test'
+  ...
+# Subtest: old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+ok 261 - old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 18518.6326
+  type: 'test'
+  ...
+# Subtest: old protocol undefined registrations without a catalog stay hidden whether available or missing
+ok 262 - old protocol undefined registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 1255.5567
+  type: 'test'
+  ...
+# Subtest: old protocol 1 registrations without a catalog stay hidden whether available or missing
+ok 263 - old protocol 1 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 1839.0228
+  type: 'test'
+  ...
+# Subtest: old protocol 2 registrations without a catalog stay hidden whether available or missing
+ok 264 - old protocol 2 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 2147.8068
+  type: 'test'
+  ...
+# Subtest: application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+ok 265 - application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+  ---
+  duration_ms: 1410.137
+  type: 'test'
+  ...
+# Subtest: a current catalog descriptor cannot expose an old local registration
+ok 266 - a current catalog descriptor cannot expose an old local registration
+  ---
+  duration_ms: 1568.6045
+  type: 'test'
+  ...
+# Subtest: dialog listing benchmark reports cold warm and long-history work
+ok 267 - dialog listing benchmark reports cold warm and long-history work # SKIP
+  ---
+  duration_ms: 1.504
+  type: 'test'
+  ...
+# Subtest: listing batches trust and registry reads without journal replay or filesystem writes
+ok 268 - listing batches trust and registry reads without journal replay or filesystem writes
+  ---
+  duration_ms: 6480.2675
+  type: 'test'
+  ...
+# Subtest: a newer verified directory loss blocks an older local replica and a direct opening attempt
+ok 269 - a newer verified directory loss blocks an older local replica and a direct opening attempt
+  ---
+  duration_ms: 4391.4168
+  type: 'test'
+  ...
+# Subtest: library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+ok 270 - library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+  ---
+  duration_ms: 2305.431
+  type: 'test'
+  ...
+# Subtest: shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+ok 271 - shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+  ---
+  duration_ms: 2336.6861
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at private read
+ok 272 - project copy fences identity logout at private read
+  ---
+  duration_ms: 963.2551
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at destination setup
+ok 273 - project copy fences identity logout at destination setup
+  ---
+  duration_ms: 1011.886
+  type: 'test'
+  ...
+# Subtest: forged rename actor fields cannot elevate a regular identity-linked member
+not ok 274 - forged rename actor fields cannot elevate a regular identity-linked member
+  ---
+  duration_ms: 1005.9084
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-library.test.mjs:249:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The roster change is not authorized.
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    saveProject (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:159:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:254:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: suffix metadata is signed, identity-isolated, and survives Trash and restore
+ok 275 - suffix metadata is signed, identity-isolated, and survives Trash and restore
+  ---
+  duration_ms: 2466.9406
+  type: 'test'
+  ...
+# Subtest: paired identity metadata carries suffix changes between controllers without changing the shared name
+ok 276 - paired identity metadata carries suffix changes between controllers without changing the shared name
+  ---
+  duration_ms: 1296.4935
+  type: 'test'
+  ...
+# Subtest: accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+ok 277 - accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+  ---
+  duration_ms: 2315.6175
+  type: 'test'
+  ...
+# Subtest: library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+ok 278 - library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+  ---
+  duration_ms: 3404.4255
+  type: 'test'
+  ...
+# Subtest: coordinator replacement retains the identity library worker and follows the new local project
+ok 279 - coordinator replacement retains the identity library worker and follows the new local project
+  ---
+  duration_ms: 1024.2937
+  type: 'test'
+  ...
+# Subtest: creation, rename, duplication and local deletion retain stable catalog identities
+ok 280 - creation, rename, duplication and local deletion retain stable catalog identities
+  ---
+  duration_ms: 1569.5352
+  type: 'test'
+  ...
+# Subtest: registry listing works stopped, and source changes/missing assets preserve the original
+ok 281 - registry listing works stopped, and source changes/missing assets preserve the original
+  ---
+  duration_ms: 615.7118
+  type: 'test'
+  ...
+# Subtest: local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+ok 282 - local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+  ---
+  duration_ms: 374.1731
+  type: 'test'
+  ...
+# Subtest: summaries reclassify joined users, persist locations, and retain details after local removal
+not ok 283 - summaries reclassify joined users, persist locations, and retain details after local removal
+  ---
+  duration_ms: 1876.1763
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-library.test.mjs:364:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The roster change is not authorized.
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    saveProject (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:159:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:370:114)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+ok 284 - reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+  ---
+  duration_ms: 1614.6733
+  type: 'test'
+  ...
+# Subtest: signed project descriptors with unsupported protocols are isolated from valid library entries
+ok 285 - signed project descriptors with unsupported protocols are isolated from valid library entries
+  ---
+  duration_ms: 1757.7333
+  type: 'test'
+  ...
+# Subtest: an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+ok 286 - an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+  ---
+  duration_ms: 2824.6826
+  type: 'test'
+  ...
+# Subtest: signed location snapshots survive a missing city catalog and revoked project access removes the row
+not ok 287 - signed location snapshots survive a missing city catalog and revoked project access removes the row
+  ---
+  duration_ms: 5230.9979
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-library.test.mjs:416:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The roster change is not authorized.
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    saveProject (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:159:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:424:220)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: starter completion survives later empty saves and verifies the registered saved project
+ok 288 - starter completion survives later empty saves and verifies the registered saved project
+  ---
+  duration_ms: 5533.8181
+  type: 'test'
+  ...
+# Subtest: Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+ok 289 - Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+  ---
+  duration_ms: 18172.3778
+  type: 'test'
+  ...
+# Subtest: purge persists a terminal record and stale catalog/download records cannot resurrect the project
+ok 290 - purge persists a terminal record and stale catalog/download records cannot resurrect the project
+  ---
+  duration_ms: 11231.8128
+  type: 'test'
+  ...
+# Subtest: a project without a download can enter Trash and restore its unavailable library entry
+ok 291 - a project without a download can enter Trash and restore its unavailable library entry
+  ---
+  duration_ms: 6704.6428
+  type: 'test'
+  ...
+# Subtest: stale sole-user metadata cannot delete another member’s project
+not ok 292 - stale sole-user metadata cannot delete another member’s project
+  ---
+  duration_ms: 3657.9367
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-garden-library.test.mjs:501:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The roster change is not authorized.
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    saveProject (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:159:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-garden-library.test.mjs:506:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+ok 293 - standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+  ---
+  duration_ms: 1766.5997
+  type: 'test'
+  ...
+# Subtest: paired lifecycle metadata converges and keeps late catalog updates out of the active list
+ok 294 - paired lifecycle metadata converges and keeps late catalog updates out of the active list
+  ---
+  duration_ms: 5516.9624
+  type: 'test'
+  ...
+# Subtest: Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+ok 295 - Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+  ---
+  duration_ms: 17671.0989
+  type: 'test'
+  ...
+# Subtest: authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+ok 296 - authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+  ---
+  duration_ms: 7762.2244
+  type: 'test'
+  ...
+# Subtest: standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+ok 297 - standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+  ---
+  duration_ms: 2956.0804
+  type: 'test'
+  ...
+# Subtest: preparation observers share work, receive its latest progress, and detach independently
+ok 298 - preparation observers share work, receive its latest progress, and detach independently
+  ---
+  duration_ms: 1412.3393
+  type: 'test'
+  ...
+# Subtest: opening a retained previous filename prepares the current registered projection
+ok 299 - opening a retained previous filename prepares the current registered projection
+  ---
+  duration_ms: 1513.8527
+  type: 'test'
+  ...
+# Subtest: recipe sources include readable standalone projects and recheck access and revisions on load
+ok 300 - recipe sources include readable standalone projects and recheck access and revisions on load
+  ---
+  duration_ms: 1010.1645
+  type: 'test'
+  ...
+# Subtest: invitation role ceiling is the intersection of the sender’s selected areas
+ok 301 - invitation role ceiling is the intersection of the sender’s selected areas
+  ---
+  duration_ms: 75.1687
+  type: 'test'
+  ...
+# Subtest: pending grants match the invited person and cleanup survives loss of the sender’s access
+not ok 302 - pending grants match the invited person and cleanup survives loss of the sender’s access
+  ---
+  duration_ms: 8.8926
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:50:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:58:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: only the garden owner or project admin may change personal coordination eligibility
+not ok 303 - only the garden owner or project admin may change personal coordination eligibility
+  ---
+  duration_ms: 3.9049
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:73:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:76:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: browser and main cores agree on action permissions for every existing user category
+ok 304 - browser and main cores agree on action permissions for every existing user category
+  ---
+  duration_ms: 168.7359
+  type: 'test'
+  ...
+# Subtest: a coordination rank cannot authorize changing another user’s planting or task
+not ok 305 - a coordination rank cannot authorize changing another user’s planting or task
+  ---
+  duration_ms: 118.2507
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:101:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:108:16)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: team membership is authoritative even when stale derived mirrors remain stored
+not ok 306 - team membership is authoritative even when stale derived mirrors remain stored
+  ---
+  duration_ms: 38.9035
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:112:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:117:16)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: combined changes reject atomically and a proposal cannot grant itself authority
+ok 307 - combined changes reject atomically and a proposal cannot grant itself authority
+  ---
+  duration_ms: 25.4148
+  type: 'test'
+  ...
+# Subtest: pure snapshots and repeated queries never mutate their inputs or use wall-clock time
+ok 308 - pure snapshots and repeated queries never mutate their inputs or use wall-clock time
+  ---
+  duration_ms: 17.6224
+  type: 'test'
+  ...
+# Subtest: resident permission facts match full snapshots and invalidate changed, removed and reparented objects
+ok 309 - resident permission facts match full snapshots and invalidate changed, removed and reparented objects
+  ---
+  duration_ms: 8.1779
+  type: 'test'
+  ...
+# Subtest: comments retain author restrictions even for administrators and combined metadata edits
+not ok 310 - comments retain author restrictions even for administrators and combined metadata edits
+  ---
+  duration_ms: 4.8965
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:146:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:152:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: generated children require an authorized planting and cannot borrow a foreign parent
+not ok 311 - generated children require an authorized planting and cannot borrow a foreign parent
+  ---
+  duration_ms: 2.1581
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:156:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:158:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: model attribute changes cannot bypass object permission checks
+ok 312 - model attribute changes cannot bypass object permission checks
+  ---
+  duration_ms: 2.8821
+  type: 'test'
+  ...
+# Subtest: delayed project saves retain authored comments while rejecting future timestamps and impersonation
+not ok 313 - delayed project saves retain authored comments while rejecting future timestamps and impersonation
+  ---
+  duration_ms: 2.3106
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:170:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:173:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: access fields require real scopes and the last active administrator is retained
+not ok 314 - access fields require real scopes and the last active administrator is retained
+  ---
+  duration_ms: 8.2293
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:179:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:187:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: new-object comments require the actual author and ordinary creation permission
+not ok 315 - new-object comments require the actual author and ordinary creation permission
+  ---
+  duration_ms: 22.1142
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:193:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:196:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: nested XML value changes cannot bypass permission checks with unchanged attributes
+not ok 316 - nested XML value changes cannot bypass permission checks with unchanged attributes
+  ---
+  duration_ms: 4.3674
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:202:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:207:59)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: generated presentation cannot authorize hidden model or XML payload changes
+not ok 317 - generated presentation cannot authorize hidden model or XML payload changes
+  ---
+  duration_ms: 3.4145
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:213:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:223:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: standalone first-save wrapping preserves object authority and journal validation
+not ok 318 - standalone first-save wrapping preserves object authority and journal validation
+  ---
+  duration_ms: 3.0175
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:231:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:233:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: cached pending creation evidence expires with invitations and cannot retain revoked policy
+ok 319 - cached pending creation evidence expires with invitations and cannot retain revoked policy
+  ---
+  duration_ms: 6.1522
+  type: 'test'
+  ...
+# Subtest: task planning attributes use task-detail permissions and cannot authorize a foreign task or planting
+not ok 320 - task planning attributes use task-detail permissions and cannot authorize a foreign task or planting
+  ---
+  duration_ms: 3.3466
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:251:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:258:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: inventory and Exchange permissions belong only to the current garden owner despite legacy grants
+ok 321 - inventory and Exchange permissions belong only to the current garden owner despite legacy grants
+  ---
+  duration_ms: 7.1834
+  type: 'test'
+  ...
+# Subtest: new task movement initialization requires authorized native creation and cannot bless an existing task
+ok 322 - new task movement initialization requires authorized native creation and cannot bless an existing task
+  ---
+  duration_ms: 33.9226
+  type: 'test'
+  ...
+# Subtest: combined task completion and quantity correction require both existing permissions on the same task
+not ok 323 - combined task completion and quantity correction require both existing permissions on the same task
+  ---
+  duration_ms: 19.8695
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:291:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:300:16)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: canvas inventory edits require the previous current owner, including mixed ownership transfers
+not ok 324 - canvas inventory edits require the previous current owner, including mixed ownership transfers
+  ---
+  duration_ms: 8.813
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:307:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:313:16)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: administrators cannot remove another owner inventory by deleting its garden
+not ok 325 - administrators cannot remove another owner inventory by deleting its garden
+  ---
+  duration_ms: 5.2147
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-permissions.test.mjs:321:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-permissions.test.mjs:325:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: comment model guard rejects spoofed authors and admin rewrites through both native change forms
+ok 326 - comment model guard rejects spoofed authors and admin rewrites through both native change forms
+  ---
+  duration_ms: 1009.174
+  type: 'test'
+  ...
+# Subtest: comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+ok 327 - comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+  ---
+  duration_ms: 779.9869
+  type: 'test'
+  ...
+# Subtest: disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+ok 328 - disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+  ---
+  duration_ms: 381.9427
+  type: 'test'
+  ...
+# Subtest: task comments reuse task-detail grants while retaining their own author guard
+ok 329 - task comments reuse task-detail grants while retaining their own author guard
+  ---
+  duration_ms: 338.8916
+  type: 'test'
+  ...
+# Subtest: native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+ok 330 - native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+  ---
+  duration_ms: 332.3747
+  type: 'test'
+  ...
+# Subtest: task-detail grants permit authored alerts but object access and other authors remain protected
+ok 331 - task-detail grants permit authored alerts but object access and other authors remain protected
+  ---
+  duration_ms: 338.0446
+  type: 'test'
+  ...
+# Subtest: project-name edits require an admin even when a regular user owns the metadata cell
+ok 332 - project-name edits require an admin even when a regular user owns the metadata cell
+  ---
+  duration_ms: 55.2042
+  type: 'test'
+  ...
+# Subtest: disabled diagrams do not prompt or block edits
+ok 333 - disabled diagrams do not prompt or block edits
+  ---
+  duration_ms: 60.3698
+  type: 'test'
+  ...
+# Subtest: toolbar login enables users and keeps the first admin logged in for this diagram
+not ok 334 - toolbar login enables users and keeps the first admin logged in for this diagram
+  ---
+  duration_ms: 41.3811
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:405:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"))
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:409:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: public diagram key API preserves remembered-login diagram identity
+ok 335 - public diagram key API preserves remembered-login diagram identity
+  ---
+  duration_ms: 22.5078
+  type: 'test'
+  ...
+# Subtest: users toolbar button is inserted beside an existing ChangeMap History button
+ok 336 - users toolbar button is inserted beside an existing ChangeMap History button
+  ---
+  duration_ms: 14.5923
+  type: 'test'
+  ...
+# Subtest: enable users creates the first admin and persists usersEnabled
+ok 337 - enable users creates the first admin and persists usersEnabled
+  ---
+  duration_ms: 23.7615
+  type: 'test'
+  ...
+# Subtest: management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+ok 338 - management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+  ---
+  duration_ms: 43.9598
+  type: 'test'
+  ...
+# Subtest: accepted visible edits merge actor metadata into the same undoable edit
+ok 339 - accepted visible edits merge actor metadata into the same undoable edit
+  ---
+  duration_ms: 37.0002
+  type: 'test'
+  ...
+# Subtest: created planting ownership metadata is included in the creation undo edit
+ok 340 - created planting ownership metadata is included in the creation undo edit
+  ---
+  duration_ms: 27.8073
+  type: 'test'
+  ...
+# Subtest: direct actor stamping mutates XML without model setValue calls
+ok 341 - direct actor stamping mutates XML without model setValue calls
+  ---
+  duration_ms: 22.4997
+  type: 'test'
+  ...
+# Subtest: logged-out enabled diagrams reject edits
+not ok 342 - logged-out enabled diagrams reject edits
+  ---
+  duration_ms: 48.603
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:517:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /Log in before editing this diagram\./. Input:
+    
+    'Change rejectedYour Trellis identity needs project membership before editing.Project access'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'Change rejectedYour Trellis identity needs project membership before editing.Project access'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:528:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: permission rejected edits show a cursor popover with request access
+ok 343 - permission rejected edits show a cursor popover with request access
+  ---
+  duration_ms: 51.873
+  type: 'test'
+  ...
+# Subtest: rejected edit popover clamps to the viewport and replaces prior notices
+ok 344 - rejected edit popover clamps to the viewport and replaces prior notices
+  ---
+  duration_ms: 51.6445
+  type: 'test'
+  ...
+# Subtest: rejected edit popover auto-dismiss pauses while hovered or focused
+ok 345 - rejected edit popover auto-dismiss pauses while hovered or focused
+  ---
+  duration_ms: 29.1293
+  type: 'test'
+  ...
+# Subtest: rejected edit popover login action opens auth dialog
+not ok 346 - rejected edit popover login action opens auth dialog
+  ---
+  duration_ms: 45.926
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:601:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:609:38)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: rejected edit popover falls back to status when no host is available
+ok 347 - rejected edit popover falls back to status when no host is available
+  ---
+  duration_ms: 14.0614
+  type: 'test'
+  ...
+# Subtest: enabled diagram load changes are allowed while logged out but later edits are rejected
+not ok 348 - enabled diagram load changes are allowed while logged out but later edits are rejected
+  ---
+  duration_ms: 76.7063
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:624:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"))
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:635:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: direct setGraphXml load changes are allowed and then show the auth gate
+not ok 349 - direct setGraphXml load changes are allowed and then show the auth gate
+  ---
+  duration_ms: 23.3506
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:641:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"))
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:650:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: auth gate failed login stays inline without a host editor alert
+not ok 350 - auth gate failed login stays inline without a host editor alert
+  ---
+  duration_ms: 56.5899
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:653:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'querySelectorAll')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    inputByPlaceholder (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:318:32)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:660:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: auth gate successful login closes silently and leaves no stale failed alert
+not ok 351 - auth gate successful login closes silently and leaves no stale failed alert
+  ---
+  duration_ms: 16.1153
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:669:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'querySelectorAll')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    inputByPlaceholder (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:318:32)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:676:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: repeated auth gate triggers reuse one overlay
+not ok 352 - repeated auth gate triggers reuse one overlay
+  ---
+  duration_ms: 39.9202
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:689:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:695:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: logged-out enabled diagrams show an opaque auth gate until login succeeds
+not ok 353 - logged-out enabled diagrams show an opaque auth gate until login succeeds
+  ---
+  duration_ms: 23.9819
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:703:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"))
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:708:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: remembered login restores on file load and logout forgets it
+not ok 354 - remembered login restores on file load and logout forgets it
+  ---
+  duration_ms: 29.653
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:717:1'
+  failureType: 'testCodeFailure'
+  error: 'users.rememberLogin is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:722:24)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: remembered login is ignored when the stored user is disabled
+not ok 355 - remembered login is ignored when the stored user is disabled
+  ---
+  duration_ms: 16.1398
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:732:1'
+  failureType: 'testCodeFailure'
+  error: 'users.rememberLogin is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:737:24)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: logged-in toolbar button toggles a user panel below the button
+not ok 356 - logged-in toolbar button toggles a user panel below the button
+  ---
+  duration_ms: 64.2448
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:744:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:769:45)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: admin roster management supports PIN reset disable reactivate and last-admin guards
+not ok 357 - admin roster management supports PIN reset disable reactivate and last-admin guards
+  ---
+  duration_ms: 34.5457
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:775:1'
+  failureType: 'testCodeFailure'
+  error: 'users.resetUserPin is not a function'
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:780:24)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: admin roster PIN reset uses an inline form without native prompt
+not ok 358 - admin roster PIN reset uses an inline form without native prompt
+  ---
+  duration_ms: 31.4198
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:797:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:805:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: canonical visitor invitation persists exactly its scoped role grant
+ok 359 - canonical visitor invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 115.1806
+  type: 'test'
+  ...
+# Subtest: canonical gardener invitation persists exactly its scoped role grant
+ok 360 - canonical gardener invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 25.0133
+  type: 'test'
+  ...
+# Subtest: canonical coordinator invitation persists exactly its scoped role grant
+ok 361 - canonical coordinator invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 48.4665
+  type: 'test'
+  ...
+# Subtest: admin panel shows one Users roster and a separate pending invitations section
+ok 362 - admin panel shows one Users roster and a separate pending invitations section
+  ---
+  duration_ms: 103.05
+  type: 'test'
+  ...
+# Subtest: people access panel title and filters search roster invites and access rows by name or email
+ok 363 - people access panel title and filters search roster invites and access rows by name or email
+  ---
+  duration_ms: 310.2449
+  type: 'test'
+  ...
+# Subtest: selected access summarizes scope labels and hides editor for multiple selections
+ok 364 - selected access summarizes scope labels and hides editor for multiple selections
+  ---
+  duration_ms: 103.0278
+  type: 'test'
+  ...
+# Subtest: visitor grant keeps regular users view-only
+ok 365 - visitor grant keeps regular users view-only
+  ---
+  duration_ms: 45.9289
+  type: 'test'
+  ...
+# Subtest: team grants create derived mirrors and merge more permissively than individual grants
+ok 366 - team grants create derived mirrors and merge more permissively than individual grants
+  ---
+  duration_ms: 39.4371
+  type: 'test'
+  ...
+# Subtest: archived team sections keep grants but do not grant effective access
+ok 367 - archived team sections keep grants but do not grant effective access
+  ---
+  duration_ms: 32.9989
+  type: 'test'
+  ...
+# Subtest: team permission mode renders linked scopes and applies team radio grants
+ok 368 - team permission mode renders linked scopes and applies team radio grants
+  ---
+  duration_ms: 90.6373
+  type: 'test'
+  ...
+# Subtest: team permission mode exposes active state and dispatches lifecycle events
+ok 369 - team permission mode exposes active state and dispatches lifecycle events
+  ---
+  duration_ms: 82.1635
+  type: 'test'
+  ...
+# Subtest: team permission mode seeds subjects from selected scope grants and expands badge clicks
+ok 370 - team permission mode seeds subjects from selected scope grants and expands badge clicks
+  ---
+  duration_ms: 88.9485
+  type: 'test'
+  ...
+# Subtest: team permission action labels and scope-derived role checks follow the current selection
+ok 371 - team permission action labels and scope-derived role checks follow the current selection
+  ---
+  duration_ms: 62.0727
+  type: 'test'
+  ...
+# Subtest: access request from inaccessible child resolves to nearest shareable scope
+ok 372 - access request from inaccessible child resolves to nearest shareable scope
+  ---
+  duration_ms: 34.7564
+  type: 'test'
+  ...
+# Subtest: duplicate pending access request updates level note and timestamp
+ok 373 - duplicate pending access request updates level note and timestamp
+  ---
+  duration_ms: 23.2762
+  type: 'test'
+  ...
+# Subtest: denied access request persists with note and can be reopened
+ok 374 - denied access request persists with note and can be reopened
+  ---
+  duration_ms: 27.763
+  type: 'test'
+  ...
+# Subtest: approving access request creates grant and removes request
+ok 375 - approving access request creates grant and removes request
+  ---
+  duration_ms: 29.5373
+  type: 'test'
+  ...
+# Subtest: approval creates unread requester message and supports read and dismiss lifecycle
+ok 376 - approval creates unread requester message and supports read and dismiss lifecycle
+  ---
+  duration_ms: 36.7326
+  type: 'test'
+  ...
+# Subtest: denial creates requester message while denied request remains reopenable
+ok 377 - denial creates requester message while denied request remains reopenable
+  ---
+  duration_ms: 27.8588
+  type: 'test'
+  ...
+# Subtest: already-granted access request cleanup still creates requester message
+ok 378 - already-granted access request cleanup still creates requester message
+  ---
+  duration_ms: 33.1388
+  type: 'test'
+  ...
+# Subtest: selected access panel shows requester approval response without no-access contradiction
+ok 379 - selected access panel shows requester approval response without no-access contradiction
+  ---
+  duration_ms: 54.4582
+  type: 'test'
+  ...
+# Subtest: deleted scope response remains visible as unavailable in requester messages
+ok 380 - deleted scope response remains visible as unavailable in requester messages
+  ---
+  duration_ms: 34.9136
+  type: 'test'
+  ...
+# Subtest: requester access messages are private to the requester
+ok 381 - requester access messages are private to the requester
+  ---
+  duration_ms: 44.9684
+  type: 'test'
+  ...
+# Subtest: messages dialog renders access request and response sections with response actions
+ok 382 - messages dialog renders access request and response sections with response actions
+  ---
+  duration_ms: 2.3432
+  type: 'test'
+  ...
+# Subtest: incoming access request count is visible only to owner or admin
+ok 383 - incoming access request count is visible only to owner or admin
+  ---
+  duration_ms: 22.0418
+  type: 'test'
+  ...
+# Subtest: disabled requester and deleted scope access requests cannot be approved
+ok 384 - disabled requester and deleted scope access requests cannot be approved
+  ---
+  duration_ms: 56.8961
+  type: 'test'
+  ...
+# Subtest: selected access panel shows request access action and requester status
+ok 385 - selected access panel shows request access action and requester status
+  ---
+  duration_ms: 61.7598
+  type: 'test'
+  ...
+# Subtest: permission diagnostics stay quiet unless explicitly enabled
+ok 386 - permission diagnostics stay quiet unless explicitly enabled
+  ---
+  duration_ms: 28.1044
+  type: 'test'
+  ...
+# Subtest: permission diagnostics do not throw when console is unavailable
+ok 387 - permission diagnostics do not throw when console is unavailable
+  ---
+  duration_ms: 16.8542
+  type: 'test'
+  ...
+# Subtest: trellis debug surface reports users status and toggles debug flags
+ok 388 - trellis debug surface reports users status and toggles debug flags
+  ---
+  duration_ms: 48.2296
+  type: 'test'
+  ...
+# Subtest: admin remains allowed for bed-fit relevant child geometry and style changes
+ok 389 - admin remains allowed for bed-fit relevant child geometry and style changes
+  ---
+  duration_ms: 23.6304
+  type: 'test'
+  ...
+# Subtest: admin planting creation allows generated plant tile churn in the same edit
+ok 390 - admin planting creation allows generated plant tile churn in the same edit
+  ---
+  duration_ms: 25.3575
+  type: 'test'
+  ...
+# Subtest: admin summary lifecycle other-owned planting follows existing permissions
+ok 391 - admin summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 19.6289
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle owned planting follows existing permissions
+ok 392 - gardener summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 33.7411
+  type: 'test'
+  ...
+# Subtest: coordinator summary lifecycle other-owned planting follows existing permissions
+ok 393 - coordinator summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 26.9491
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle other-owned planting follows existing permissions
+ok 394 - visitor summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 62.8351
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle owned planting follows existing permissions
+ok 395 - visitor summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 84.305
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle other-owned planting follows existing permissions
+ok 396 - gardener summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 28.5672
+  type: 'test'
+  ...
+# Subtest: gardener can initialize summaries of a planting created in the same edit before ownership stamping
+ok 397 - gardener can initialize summaries of a planting created in the same edit before ownership stamping
+  ---
+  duration_ms: 29.5155
+  type: 'test'
+  ...
+# Subtest: attached summaries use their current planting even without child-change history
+ok 398 - attached summaries use their current planting even without child-change history
+  ---
+  duration_ms: 56.3785
+  type: 'test'
+  ...
+# Subtest: isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+ok 399 - isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+  ---
+  duration_ms: 28.6313
+  type: 'test'
+  ...
+# Subtest: every summary parent in a mixed planting edit must be authorized
+ok 400 - every summary parent in a mixed planting edit must be authorized
+  ---
+  duration_ms: 44.217
+  type: 'test'
+  ...
+# Subtest: summary histories referencing a non-planting parent reject even for admins
+ok 401 - summary histories referencing a non-planting parent reject even for admins
+  ---
+  duration_ms: 32.9314
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected owner attribute permissions
+ok 402 - summary lifecycle does not bypass protected owner attribute permissions
+  ---
+  duration_ms: 23.8074
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected accessGrants attribute permissions
+ok 403 - summary lifecycle does not bypass protected accessGrants attribute permissions
+  ---
+  duration_ms: 77.7667
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected roleUser attribute permissions
+ok 404 - summary lifecycle does not bypass protected roleUser attribute permissions
+  ---
+  duration_ms: 33.0194
+  type: 'test'
+  ...
+# Subtest: ordinary detached children remain rejected alongside authorized summary rebuilding
+ok 405 - ordinary detached children remain rejected alongside authorized summary rebuilding
+  ---
+  duration_ms: 25.004
+  type: 'test'
+  ...
+# Subtest: gardener grant creates and manages only owned planting groups
+ok 406 - gardener grant creates and manages only owned planting groups
+  ---
+  duration_ms: 60.1803
+  type: 'test'
+  ...
+# Subtest: gardener planting creation allows initialization edits and generated plant tile churn
+ok 407 - gardener planting creation allows initialization edits and generated plant tile churn
+  ---
+  duration_ms: 42.8785
+  type: 'test'
+  ...
+# Subtest: gardener cannot create or delete garden beds in a granted module
+ok 408 - gardener cannot create or delete garden beds in a granted module
+  ---
+  duration_ms: 50.0195
+  type: 'test'
+  ...
+# Subtest: generated plant tile churn still requires a valid planting context
+ok 409 - generated plant tile churn still requires a valid planting context
+  ---
+  duration_ms: 21.6052
+  type: 'test'
+  ...
+# Subtest: generated plant tile initialization rejects outside the created planting context
+ok 410 - generated plant tile initialization rejects outside the created planting context
+  ---
+  duration_ms: 34.1294
+  type: 'test'
+  ...
+# Subtest: created planting context does not allow manual plant tile initialization
+ok 411 - created planting context does not allow manual plant tile initialization
+  ---
+  duration_ms: 50.4044
+  type: 'test'
+  ...
+# Subtest: planting context does not allow ordinary or manual orphan child changes
+ok 412 - planting context does not allow ordinary or manual orphan child changes
+  ---
+  duration_ms: 21.3945
+  type: 'test'
+  ...
+# Subtest: owner can transfer ownership to an active user
+ok 413 - owner can transfer ownership to an active user
+  ---
+  duration_ms: 34.7078
+  type: 'test'
+  ...
+# Subtest: regular granted users cannot add delete move reparent or change protected access attributes
+ok 414 - regular granted users cannot add delete move reparent or change protected access attributes
+  ---
+  duration_ms: 57.8486
+  type: 'test'
+  ...
+# Subtest: owner and admin can add delete and move within owned scopes
+ok 415 - owner and admin can add delete and move within owned scopes
+  ---
+  duration_ms: 45.8724
+  type: 'test'
+  ...
+# Subtest: unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+ok 416 - unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+  ---
+  duration_ms: 23.0782
+  type: 'test'
+  ...
+# Subtest: gardener grant allows only owned linked or created manual task edits
+ok 417 - gardener grant allows only owned linked or created manual task edits
+  ---
+  duration_ms: 62.0834
+  type: 'test'
+  ...
+# Subtest: coordinator grant can manage access but cannot transfer ownership
+ok 418 - coordinator grant can manage access but cannot transfer ownership
+  ---
+  duration_ms: 24.9006
+  type: 'test'
+  ...
+# Subtest: coordinator preset manages all content and access
+ok 419 - coordinator preset manages all content and access
+  ---
+  duration_ms: 49.6945
+  type: 'test'
+  ...
+# Subtest: access editor exposes presets without granular capability checkboxes
+ok 420 - access editor exposes presets without granular capability checkboxes
+  ---
+  duration_ms: 122.0591
+  type: 'test'
+  ...
+# Subtest: child access view shows inherited coordinator without writing grants
+ok 421 - child access view shows inherited coordinator without writing grants
+  ---
+  duration_ms: 72.4726
+  type: 'test'
+  ...
+# Subtest: ordinary child cells cannot receive direct access grants
+ok 422 - ordinary child cells cannot receive direct access grants
+  ---
+  duration_ms: 50.7807
+  type: 'test'
+  ...
+# Subtest: direct named child grants remain distinguishable from inherited parent access
+ok 423 - direct named child grants remain distinguishable from inherited parent access
+  ---
+  duration_ms: 67.7891
+  type: 'test'
+  ...
+# Subtest: coordinator can create and delete garden beds in a granted module
+ok 424 - coordinator can create and delete garden beds in a granted module
+  ---
+  duration_ms: 32.8823
+  type: 'test'
+  ...
+# Subtest: linked role cards do not bypass gardener task ownership rules
+ok 425 - linked role cards do not bypass gardener task ownership rules
+  ---
+  duration_ms: 55.3007
+  type: 'test'
+  ...
+# Subtest: garden grant creates a garden-scoped role card and links it to garden task boards
+ok 426 - garden grant creates a garden-scoped role card and links it to garden task boards
+  ---
+  duration_ms: 73.7312
+  type: 'test'
+  ...
+# Subtest: user can have separate active role cards in multiple gardens
+ok 427 - user can have separate active role cards in multiple gardens
+  ---
+  duration_ms: 23.8551
+  type: 'test'
+  ...
+# Subtest: removing garden access unlinks the user but preserves the role card
+ok 428 - removing garden access unlinks the user but preserves the role card
+  ---
+  duration_ms: 35.1375
+  type: 'test'
+  ...
+# Subtest: rechecking garden access restores the archived role card without duplicating profile data in archive
+ok 429 - rechecking garden access restores the archived role card without duplicating profile data in archive
+  ---
+  duration_ms: 23.6002
+  type: 'test'
+  ...
+# Subtest: admin roster garden access view does not repair missing companion teams
+ok 430 - admin roster garden access view does not repair missing companion teams
+  ---
+  duration_ms: 69.8906
+  type: 'test'
+  ...
+# Subtest: admin roster shows one garden access dropdown per user with checkbox rows
+ok 431 - admin roster shows one garden access dropdown per user with checkbox rows
+  ---
+  duration_ms: 145.0262
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkbox creates archives and restores role cards
+ok 432 - garden access dropdown checkbox creates archives and restores role cards
+  ---
+  duration_ms: 152.4119
+  type: 'test'
+  ...
+# Subtest: People & Access can toggle collaboration without changing a Gardener’s human role
+ok 433 - People & Access can toggle collaboration without changing a Gardener’s human role
+  ---
+  duration_ms: 140.0887
+  type: 'test'
+  ...
+# Subtest: garden access popover filters by garden name and preserves search after checkbox changes
+ok 434 - garden access popover filters by garden name and preserves search after checkbox changes
+  ---
+  duration_ms: 152.076
+  type: 'test'
+  ...
+# Subtest: restored garden role keeps task assignment ids and relinks boards
+ok 435 - restored garden role keeps task assignment ids and relinks boards
+  ---
+  duration_ms: 35.8631
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkboxes keep multiple gardens independent for one user
+ok 436 - garden access dropdown checkboxes keep multiple gardens independent for one user
+  ---
+  duration_ms: 167.7104
+  type: 'test'
+  ...
+# Subtest: pending invite creates regular pending user grants and email draft
+ok 437 - pending invite creates regular pending user grants and email draft
+  ---
+  duration_ms: 16.0137
+  type: 'test'
+  ...
+# Subtest: pending garden invite creates no role card until acceptance
+ok 438 - pending garden invite creates no role card until acceptance
+  ---
+  duration_ms: 54.575
+  type: 'test'
+  ...
+# Subtest: duplicate invite email is rejected for pending users
+ok 439 - duplicate invite email is rejected for pending users
+  ---
+  duration_ms: 50.7448
+  type: 'test'
+  ...
+# Subtest: pending invite stores selected preset capabilities
+ok 440 - pending invite stores selected preset capabilities
+  ---
+  duration_ms: 54.6315
+  type: 'test'
+  ...
+# Subtest: a mixed garden and bed invitation applies coordination only to the whole garden
+ok 441 - a mixed garden and bed invitation applies coordination only to the whole garden
+  ---
+  duration_ms: 52.4901
+  type: 'test'
+  ...
+# Subtest: accept invite activates pending regular user and prevents token reuse
+not ok 442 - accept invite activates pending regular user and prevents token reuse
+  ---
+  duration_ms: 63.049
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:2484:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /No active invite/. Input:
+    
+    'This project account is not an active member of your Trellis identity.'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'This project account is not an active member of your Trellis identity.'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:2500:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+not ok 443 - guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+  ---
+  duration_ms: 69.6082
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:2503:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(saved.pinHash)
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:2510:98)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: existing members prove their own PIN once; wrong PIN, foreign identity, stale login and mismatched invite cannot link
+not ok 444 - existing members prove their own PIN once; wrong PIN, foreign identity, stale login and mismatched invite cannot link
+  ---
+  duration_ms: 65.6426
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:2515:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:2519:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+ok 445 - a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+  ---
+  duration_ms: 43.0922
+  type: 'test'
+  ...
+# Subtest: revoking a pending invite removes its grants and immediately requests the open garden's save
+ok 446 - revoking a pending invite removes its grants and immediately requests the open garden's save
+  ---
+  duration_ms: 131.8996
+  type: 'test'
+  ...
+# Subtest: a revoke save callback cannot report into a replacement garden
+ok 447 - a revoke save callback cannot report into a replacement garden
+  ---
+  duration_ms: 68.9716
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an untitled garden
+ok 448 - revoking an invite keeps the local edit without prompting to save an untitled garden
+  ---
+  duration_ms: 91.7456
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an read-only garden
+ok 449 - revoking an invite keeps the local edit without prompting to save an read-only garden
+  ---
+  duration_ms: 80.6611
+  type: 'test'
+  ...
+# Subtest: resend invite rotates code and expiry
+ok 450 - resend invite rotates code and expiry
+  ---
+  duration_ms: 15.5687
+  type: 'test'
+  ...
+# Subtest: regular non-owner cannot invite selected scopes
+ok 451 - regular non-owner cannot invite selected scopes
+  ---
+  duration_ms: 61.2392
+  type: 'test'
+  ...
+# Subtest: expired invitation queries are pure and an authorized invitation command cleans pending grants
+not ok 452 - expired invitation queries are pure and an authorized invitation command cleans pending grants
+  ---
+  duration_ms: 31.5833
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:2637:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input was expected to not match the regular expression /user_mwx0i3ox_g27e5ge/. Input:
+    
+    '[{"preset":"visitor","capabilities":[],"userId":"user_mwx0i3ox_g27e5ge"}]'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '[{"preset":"visitor","capabilities":[],"userId":"user_mwx0i3ox_g27e5ge"}]'
+  operator: 'doesNotMatch'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:2653:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+ok 453 - Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+  ---
+  duration_ms: 425.2118
+  type: 'test'
+  ...
+# Subtest: the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+ok 454 - the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+  ---
+  duration_ms: 172.8045
+  type: 'test'
+  ...
+# Subtest: retained invite delivery retries and copies one full Unicode message without changing the pending invite
+ok 455 - retained invite delivery retries and copies one full Unicode message without changing the pending invite
+  ---
+  duration_ms: 59.5038
+  type: 'test'
+  ...
+# Subtest: email result failures and rejections keep the prepared invitation available for retry
+ok 456 - email result failures and rejections keep the prepared invitation available for retry
+  ---
+  duration_ms: 66.4378
+  type: 'test'
+  ...
+# Subtest: preparation failure never exposes partial invitation text and retry keeps the original code
+ok 457 - preparation failure never exposes partial invitation text and retry keeps the original code
+  ---
+  duration_ms: 65.6938
+  type: 'test'
+  ...
+# Subtest: clipboard failure selects complete text and preserves editor isolation and native input defaults
+ok 458 - clipboard failure selects complete text and preserves editor isolation and native input defaults
+  ---
+  duration_ms: 155.8473
+  type: 'test'
+  ...
+# Subtest: closing during preparation stops email launch and delayed focus without revoking the invite
+ok 459 - closing during preparation stops email launch and delayed focus without revoking the invite
+  ---
+  duration_ms: 120.7584
+  type: 'test'
+  ...
+# Subtest: closing during email launch or clipboard copy never reopens the view or steals focus
+ok 460 - closing during email launch or clipboard copy never reopens the view or steals focus
+  ---
+  duration_ms: 416.373
+  type: 'test'
+  ...
+# Subtest: People & Access Resend renews once and uses the same retained delivery and stable retries
+ok 461 - People & Access Resend renews once and uses the same retained delivery and stable retries
+  ---
+  duration_ms: 155.2376
+  type: 'test'
+  ...
+# Subtest: slow invitation preparation reports its stage without retrying or enabling incomplete copy
+ok 462 - slow invitation preparation reports its stage without retrying or enabling incomplete copy
+  ---
+  duration_ms: 53.3552
+  type: 'test'
+  ...
+# Subtest: retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+ok 463 - retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+  ---
+  duration_ms: 45.4474
+  type: 'test'
+  ...
+# Subtest: native sowing completion, correction and reopen update the garden balance before save
+ok 464 - native sowing completion, correction and reopen update the garden balance before save
+  ---
+  duration_ms: 136.2144
+  type: 'test'
+  ...
+1..464
+# tests 464
+# suites 0
+# pass 419
+# fail 44
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 189851.2382

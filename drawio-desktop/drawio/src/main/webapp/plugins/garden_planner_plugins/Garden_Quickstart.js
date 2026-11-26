@@ -111,6 +111,13 @@
             root.dispatchEvent(new root.CustomEvent('trellisQuickstartHelpChanged', { detail: { showHelp: getShowHelp() } }));
         }
         function setShowHelp(value) { if (disposed) return; preferences.showHelp = value !== false; persist(); applyShowHelp(); } // CHANGE
+        /** Preference UI edits only personal switches, preserving progress, completion and saved guide positions. */ // NEW
+        function setPreferences(value) { // NEW
+            if (disposed) return; // NEW
+            if (typeof value.readAloud === 'boolean') { preferences.readAloud = value.readAloud; speechWarning = ''; stopSpeech(); } // NEW
+            if (typeof value.suppressed === 'boolean') { preferences.suppressed = value.suppressed; if (preferences.suppressed && offering) close(); } // NEW
+            persist(); schedule(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartPreferencesChanged')); // NEW
+        } // NEW
         /** Explicit surface registrations avoid guessing a workflow from translated labels or private field values. */ // NEW
         function addHelp(host, section, context = {}) {
             if (disposed || !host) return null; // CHANGE
@@ -931,6 +938,8 @@
         /** Repeated native fields may share a semantic group; the owning scope bounds every lookup. */ // NEW
         function groupTargets(names, container) { // NEW
             if (!container) return []; // NEW
+            const settingsField = container.matches('.trellis-settings-dialog') ? names.map(name => container.querySelector('[' + TARGET + '="' + name + '"]')).find(node => node?.closest('[role=tabpanel]')) : null; // CHANGE
+            if (settingsField?.closest('[role=tabpanel]').hidden) container.dispatchEvent(new root.CustomEvent('trellisSettingsReveal', { detail: { target: settingsField } })); // NEW: reveal the owning tab without remounting its draft.
             return [...new Set(names.flatMap(name => { // NEW
                 const direct = fieldTarget(name, container), selector = '[data-quickstart-controls~="' + name + '"]', aliases = [...(container.matches?.(selector) ? [container] : []), ...container.querySelectorAll(selector)]; // CHANGE
                 return [direct, ...aliases].filter(node => node && visible(node) && !node.matches(':disabled') && node.getAttribute('aria-disabled') !== 'true'); // CHANGE
@@ -1232,7 +1241,7 @@
             const label = element('label'), input = element('input', null, label); // CHANGE
             input.type = 'checkbox'; input.dataset.quickstartFocus = 'read-aloud'; // CHANGE
             label.appendChild(document.createTextNode(' Read instructions aloud')); // CHANGE
-            input.addEventListener('change', () => { preferences.readAloud = input.checked; speechWarning = ''; stopSpeech(); persist(); schedule(); }); // CHANGE
+            input.addEventListener('change', () => { preferences.readAloud = input.checked; speechWarning = ''; stopSpeech(); persist(); schedule(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartPreferencesChanged')); }); // CHANGE
             return label; // NEW
         } // NEW
         /** Refresh guidance without interrupting native interactions on controls that still apply. */ // CHANGE
@@ -1346,7 +1355,7 @@
             observedModel?.removeListener?.(contextChanged); for (const unsubscribe of subscriptions) if (typeof unsubscribe === 'function') unsubscribe();
             managementNotice?.remove(); managementNotice = null; style.remove(); helpStyle.remove();
         }
-        const api = { show, close: () => contextual ? closeContext() : close(), dispose, addHelp, getShowHelp, setShowHelp, capture, record, recordPlanAction, beginProjectJoin, endProjectJoin, getCompanion, refresh: schedule, getState: () => ({ active, offering, identity, preferences, section: contextual?.section || null, management: [...managementRows.values()].flat(), progress: progress(), completion: completions() }) }; // CHANGE
+        const api = { show, close: () => contextual ? closeContext() : close(), dispose, addHelp, getShowHelp, setShowHelp, getPreferences: () => ({ readAloud: !!preferences.readAloud, suppressed: !!preferences.suppressed }), setPreferences, capture, record, recordPlanAction, beginProjectJoin, endProjectJoin, getCompanion, refresh: schedule, getState: () => ({ active, offering, identity, preferences, section: contextual?.section || null, management: [...managementRows.values()].flat(), progress: progress(), completion: completions() }) }; // CHANGE
         graph.__trellisQuickstart = api; root.Trellis = root.Trellis || {}; root.Trellis.quickstart = api;
         ui.actions.addAction('trellisQuickstart', show).label = 'Quickstart';
         const help = ui.menus?.get('help') || ui.menus?.get('extras');

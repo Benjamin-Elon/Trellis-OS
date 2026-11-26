@@ -1,0 +1,9 @@
+
+{"char":false,"open":true,"active":"INPUT","events":[{"type":"keydown","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keyup","key":"ArrowDown","tag":"BUTTON","text":"Buenos Aires"},{"type":"keydown","key":"Enter","tag":"INPUT","text":""},{"type":"keyup","key":"Enter","tag":"INPUT","text":""}]}
+
+Error: Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.
+    at node:electron/js2c/renderer_init:2:19937
+    at IpcRendererInternal.<anonymous> (node:electron/js2c/renderer_init:2:14272)
+    at IpcRendererInternal.emit (node:events:519:28)
+    at Object.onMessage (node:electron/js2c/renderer_init:2:13350)
+

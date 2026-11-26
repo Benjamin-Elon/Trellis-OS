@@ -24,8 +24,34 @@ function fixture(t) { // NEW
     w.Draw = { loadPlugin() {} }; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE: exercise the real shared style contract.
     w.eval(source); const ui = { getCurrentFile: () => null }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);
     const click = label => { const control = [...w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.textContent.trim().startsWith(label)); assert.ok(control, 'missing button: ' + label); control.click(); };
-    return { w, controller, anchor, click, calls, listeners, identity: value => { identity = value; } };
+    return { w, ui, controller, anchor, click, calls, listeners, identity: value => { identity = value; } }; // CHANGE
 } // NEW
+
+test('summary subscriptions publish cached attention, source failures and resets without accepting late results', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; // CHANGE
+    const stop = f.w.TrellisMemberHub.subscribeSummary(f.ui, value => updates.push(value)); assert.equal(updates.at(-1).count, 1); // CHANGE
+    f.w.trellisMemberHub.summary = async () => { throw Error('Offline source'); }; await f.controller.refresh(); // CHANGE
+    assert.equal(updates.at(-1).complete, false); assert.equal(f.w.TrellisMemberHub.attentionLabel(updates.at(-1)), '1+'); // CHANGE
+    let finish; f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; }); const pending = f.controller.refresh(); // CHANGE
+    f.identity(null); f.listeners.lock(); assert.equal(updates.at(-1), null); const afterReset = updates.length; // CHANGE
+    finish({ identityId: 'alex', count: 99, complete: true, canManageAccess: true }); await pending; assert.equal(updates.length, afterReset); // CHANGE
+    stop(); f.listeners.lock(); assert.equal(updates.length, afterReset); // CHANGE
+}); // CHANGE
+
+test('an identity read started before locking cannot restore attention after reset', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    let finish; f.w.trellisIdentity.getSession = () => new Promise(resolve => { finish = resolve; }); const reading = f.listeners.identity(); // CHANGE
+    f.identity(null); f.listeners.lock(); const afterReset = updates.length; finish({ identityId: 'alex', username: 'Alex', generation: 1 }); await reading; // CHANGE
+    assert.equal(updates.length, afterReset); assert.equal(updates.at(-1), null); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+}); // CHANGE
+
+test('combined menu return callbacks stay out of editor and notification openings and dismissal restores focus', async t => { // CHANGE
+    const f = fixture(t); await settle(); let returned = 0; const origin = f.w.document.createElement('button'); f.w.document.body.append(origin); // CHANGE
+    await f.controller.open({ view: 'inbox', anchor: origin, onBack: () => { returned++; } }); f.click('← Member hub'); await settle(); assert.equal(returned, 1); assert.equal(f.controller.getState().visible, false); // CHANGE
+    await f.controller.open({ view: 'inbox', anchor: origin, onBack: () => { returned++; } }); f.w.document.querySelector('.trellis-member-close').click(); assert.equal(f.w.document.activeElement, origin); // CHANGE
+    f.anchor.click(); await settle(); f.click('Messages'); await settle(); f.click('← Member hub'); await settle(); assert.equal(returned, 1); assert.equal(f.controller.getState().view, 'account'); // CHANGE
+    await f.controller.open({ view: 'inbox', anchor: origin, onBack: () => { returned++; } }); await f.controller.open({ view: 'inbox' }); f.click('← Member hub'); await settle(); assert.equal(returned, 1); assert.equal(f.controller.getState().view, 'account'); // CHANGE
+}); // CHANGE
 
 test('regular members enter grouped Messages, expand and return without losing draft or editor state', async t => { // NEW
     const f = fixture(t); await settle(); f.anchor.click(); await settle();

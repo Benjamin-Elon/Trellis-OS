@@ -49,7 +49,7 @@ and desktop file APIs through the narrow preload bridge.
 
 No renderer API permits arbitrary Syncthing REST calls, arbitrary configuration,
 or retrieval of credentials. Mutation requests are bound to a window's watched
-file and diagram identity. Users/PIN permissions remain soft workflow enforcement;
+file and diagram identity. Project members are resolved from the authenticated Trellis identity and verified accepted roster; <!-- CHANGE -->
 an approved device still receives the full XML and can tamper with it externally.
 The existing generic filesystem bridge and diagram asset relocation also reject
 private service-profile paths, including directory aliases. Local recovery
@@ -120,12 +120,12 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
 5. The recipient chooses **Extras > Join a garden project** (also available from the
    login gate), pastes the block, and returns the prepared device-approval reply.
 6. An admin pastes that reply in **Garden project sync**. After approval and synchronization,
-   the recipient opens the arrived file and uses **Accept Invite** for name/PIN.
+   the recipient opens the arrived file and accepts the invitation with their Trellis identity. <!-- CHANGE -->
    Opening a pending/missing file is blocked rather than creating a blank project.
 
 Admins can issue separate one-time device-setup invitations for existing users
-with an email and effective access. This never creates a second account or resets
-its PIN. Ordinary invitation resends invalidate device replies carrying the old
+with an email and effective access. This reuses the existing membership and requires
+the same authenticated Trellis identity. <!-- CHANGE --> Ordinary invitation resends invalidate device replies carrying the old
 token fingerprint. New Users invitations still expire after 14 days.
 
 ## Membership

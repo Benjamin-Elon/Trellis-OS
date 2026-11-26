@@ -36,6 +36,7 @@ import { createSyncthingService } from './trellis-syncthing-service.js'; // NEW
 import { createSharingTray, createSharingGroup, setSharingStartup } from './trellis-sharing-tray.js'; // NEW
 import { assertSharingFileAccess } from './trellis-sharing-files.js'; // NEW: generic filesystem IPC must not expose service credentials.
 import { createIdentityService } from './trellis-identity-service.js'; // NEW
+import { createCityDataService } from './trellis-city-data-service.js'; // NEW: desktop weather generation requires no Python runtime.
 import { createGardenLibraryService } from './trellis-garden-library-service.js'; // NEW
 import { createGardenJoinService, invitationFileExtension, isInvitationFile, readGardenInvitationFile } from './trellis-garden-join-service.js'; // CHANGE
 import { createGmailTransport } from './trellis-gmail.js'; // NEW
@@ -78,6 +79,16 @@ const assetBroker = createAssetBroker({ currentContext: id => sharingWindowPaths
 const identityTransports = new Map(); // NEW: each identity has a separate daemon and registry.
 let identityService = null, gardenLibraryService = null, gardenJoinService = null, gardenCommunityService = null, fieldService = null, inventoryService = null, exchangeService = null, memberHubService = null, identityRefreshTimer = null; // CHANGE
 let inviteMailService = null; // NEW
+let cityDataService = null; // NEW
+/** Lazy construction binds weather jobs to the existing authenticated identity service. */ // NEW
+async function getCityDataService() { // NEW
+    const identities = await getIdentityService(); // NEW
+    cityDataService ||= createCityDataService({ identities, readConfig: async () => { // NEW
+        const config = JSON.parse(await readBounded(path.resolve(__dirname, '../../trellis_seed.config.json'), 65536)); // NEW
+        return { openai_model: config.openai_model, openai_reasoning_effort: config.openai_reasoning_effort }; // NEW: only nonsecret model settings enter generation.
+    } }); // NEW
+    return cityDataService; // NEW
+} // NEW
 
 try {
 	const drawioUserDataPath = path.join(app.getPath('appData'), 'draw.io'); // CHANGE: preserve the existing legacy runtime profile.
@@ -1382,7 +1393,7 @@ app.on('open-file', function (event, filePath) { // CHANGE: register directly so
 }); // CHANGE
 
 app.on('web-contents-created', (event, contents) => {
-    const assetOwner = contents.id; contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { assetBroker.revoke(assetOwner); assetContexts.delete(assetOwner); } }); contents.once('destroyed', () => { assetBroker.revoke(assetOwner); assetContexts.delete(assetOwner); }); // NEW: navigation revokes even same-file capabilities.
+    const assetOwner = contents.id; contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { assetBroker.revoke(assetOwner); assetContexts.delete(assetOwner); cityDataService?.cancel(assetOwner); } }); contents.once('destroyed', () => { assetBroker.revoke(assetOwner); assetContexts.delete(assetOwner); cityDataService?.cancel(assetOwner); }); // CHANGE: navigation and renderer destruction also cancel weather jobs.
 	// Disable navigation
 	contents.on('will-navigate', (event, navigationUrl) => {
 		event.preventDefault()
@@ -2734,8 +2745,21 @@ async function discardWindowDraft(win, approval) { // NEW
 	if (!reply.snapshotValid) throw new Error('The document changed during Quit. Review it and try again.'); // NEW
 	if (reply.draftCleanupWarning) log.warn('Trellis draft cleanup: a recovery draft may remain.', reply.draftCleanupWarning); // NEW: report cleanup failures without another dialog or blocking close.
 } // NEW
-/** Stop every owned transport in parallel, then release local watchers, databases, and tray. */ // NEW
+/** Remove the committed tray independently; failed native destruction is retried at final exit. */ // NEW
+function disposeSharingTray(reason) { // NEW
+	if (!sharingTray) return; // NEW
+	log.info('Trellis tray:', { phase: 'disposing', pid: process.pid, reason }); // NEW
+	try { // NEW
+		sharingTray.dispose(); sharingTray = null; // NEW
+		log.info('Trellis tray:', { phase: 'disposed', pid: process.pid, reason }); // NEW
+	} catch (error) { // NEW
+		log.error('Trellis tray:', { phase: 'cleanup failed', pid: process.pid, reason, error: error.message }); // NEW
+		try { if (sharingTray.tray.isDestroyed()) { sharingTray = null; log.info('Trellis tray:', { phase: 'disposed', pid: process.pid, reason }); } } catch (inspectionError) { log.error('Trellis tray inspection:', inspectionError.message); } // NEW: preserve the controller for retry if native inspection also fails.
+	} // NEW
+} // NEW
+/** Remove the tray once Quit commits, then stop transports and release local resources. */ // CHANGE
 async function stopTrellisResources({ deadline }) { // NEW
+	disposeSharingTray('committed shutdown'); // NEW: an earlier resource failure or stall cannot skip native tray cleanup.
 	inviteMailService?.clear(); // NEW: cancel outstanding OAuth listeners and unused reviews.
 	clearInterval(identityRefreshTimer); identityRefreshTimer = null; await memberHubService?.stop(); // CHANGE
 	const services = [sharingService, ...identityTransports.values()].filter(Boolean); // NEW
@@ -2744,7 +2768,6 @@ async function stopTrellisResources({ deadline }) { // NEW
 	for (const win of windowsRegistry) fileWatchRegistry.unwatchWindow(win); // NEW
 	historyService?.close(); // NEW: close the single history owner before application exit.
 	for (const [id, db] of dbRegistry) { try { db.close(); } catch (error) { log.warn('Database shutdown:', error.message); } dbRegistry.delete(id); dbRegistryPaths.delete(id); } // NEW
-	sharingTray?.dispose(); sharingTray = null; // NEW
 	if (results.some(result => result.status === 'rejected')) throw new Error('An owned transport did not finish shutdown. See the shutdown log for its termination outcome.'); // NEW: do not proceed to installer launch after unverified termination.
 } // NEW
 
@@ -2753,12 +2776,14 @@ function logCollaborationTiming(sample) { // NEW
 	const { phase, durationMs, sequence, checkpointSequence, acceptedTailBytes, code, retryable } = sample; // NEW
 	if (phase?.startsWith('peer ')) log.info('Trellis peer:', { phase, durationMs, code }); // CHANGE: no document, identity, or proposal content is logged.
 	else if (phase === 'checkpoint-error') log.warn('Trellis checkpoint:', { phase, code, retryable }); // NEW
+	else if (phase?.startsWith('activity-') || phase === 'editing-loss-cleanup') log.info('Trellis editing activity:', { phase, durationMs, code }); // CHANGE: diagnose heartbeat interruptions and cleanup without logging draft contents or object identities.
 	else if (phase === 'checkpoint' || phase === 'read' && durationMs >= 250) log.info('Trellis verification:', { phase, durationMs, sequence, checkpointSequence, acceptedTailBytes }); // NEW
 } // NEW
 async function getSharingService() { // NEW: single service for all application windows.
 	assertTrellisRunning(); // NEW
 	if (!sharingService) {
-		sharingService = createSyncthingService({ historyService: getHistoryService, listCities: async () => (await gardenLibraryService?.cities())?.cities || [], beforeProjectionRename: prepareProjectionRename, userDataPath: app.getPath('userData'), documentsPath: app.getPath('documents'), privatePaths: [path.join(app.getPath('userData'), 'trellis-sharing'), path.join(app.getPath('userData'), 'trellis-identities')], beforeStart: async () => { for (const identity of configuredIdentities) await gardenLibraryService?.fenceTransport(identity.id); }, binaryRoot: app.isPackaged ? path.join(process.resourcesPath, 'syncthing') : path.join(__dirname, '../../vendor/syncthing'), setStartup: enabled => setSharingStartup(app, enabled, store), canStart: () => lifecycle.acceptsWork, onCollaborationTiming: logCollaborationTiming, onLifecycle: entry => log.info('Syncthing lifecycle:', entry) }); // CHANGE // CHANGE: explicit asset import cannot copy identity credentials.
+		sharingService = createSyncthingService({ getIdentitySession: () => identityService?.session(), // CHANGE: renderer project authors belong to the native identity.
+ historyService: getHistoryService, listCities: async () => (await gardenLibraryService?.cities())?.cities || [], beforeProjectionRename: prepareProjectionRename, userDataPath: app.getPath('userData'), documentsPath: app.getPath('documents'), privatePaths: [path.join(app.getPath('userData'), 'trellis-sharing'), path.join(app.getPath('userData'), 'trellis-identities')], beforeStart: async () => { for (const identity of configuredIdentities) await gardenLibraryService?.fenceTransport(identity.id); }, binaryRoot: app.isPackaged ? path.join(process.resourcesPath, 'syncthing') : path.join(__dirname, '../../vendor/syncthing'), setStartup: enabled => setSharingStartup(app, enabled, store), canStart: () => lifecycle.acceptsWork, onCollaborationTiming: logCollaborationTiming, onLifecycle: entry => log.info('Syncthing lifecycle:', entry) }); // CHANGE // CHANGE: explicit asset import cannot copy identity credentials.
 		sharingService.onStatus(status => {
 			sharingEvents.emit('status'); maybeFinishBackground(); // CHANGE
 			for (const win of windowsRegistry) if (canNotifyWindow(win)) win.webContents.send('trellisShareStatus', sharingService.listStatus(win.webContents.id)); // CHANGE: exclude each window's current actor from its count.
@@ -2822,7 +2847,7 @@ async function getIdentityService() { // NEW
 			transportFactory: async (identityId, profileRoot) => {
 				assertTrellisRunning(); // NEW
 				if (!identityTransports.has(identityId)) {
-					const service = createSyncthingService({ historyService: getHistoryService, listCities: async () => (await gardenLibraryService?.cities())?.cities || [], beforeProjectionRename: prepareProjectionRename, userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), privatePaths: [root, path.join(app.getPath('userData'), 'trellis-sharing')], beforeStart: () => gardenLibraryService?.fenceTransport(identityId), documentsPath: app.getPath('documents'), canvasesRoot: path.join(app.getPath('documents'), 'Trellis', 'Garden Library', identityId), binaryRoot: app.isPackaged ? path.join(process.resourcesPath, 'syncthing') : path.join(__dirname, '../../vendor/syncthing'), setStartup: enabled => setSharingStartup(app, enabled, store), canStart: () => lifecycle.acceptsWork, onCollaborationTiming: logCollaborationTiming, onLifecycle: entry => log.info('Syncthing lifecycle:', entry) }); // CHANGE // CHANGE
+					const service = createSyncthingService({ identityId, getIdentitySession: () => identityService?.session(), historyService: getHistoryService, listCities: async () => (await gardenLibraryService?.cities())?.cities || [], beforeProjectionRename: prepareProjectionRename, userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), privatePaths: [root, path.join(app.getPath('userData'), 'trellis-sharing')], beforeStart: () => gardenLibraryService?.fenceTransport(identityId), documentsPath: app.getPath('documents'), canvasesRoot: path.join(app.getPath('documents'), 'Trellis', 'Garden Library', identityId), binaryRoot: app.isPackaged ? path.join(process.resourcesPath, 'syncthing') : path.join(__dirname, '../../vendor/syncthing'), setStartup: enabled => setSharingStartup(app, enabled, store), canStart: () => lifecycle.acceptsWork, onCollaborationTiming: logCollaborationTiming, onLifecycle: entry => log.info('Syncthing lifecycle:', entry) }); // CHANGE // CHANGE
 					service.onStatus(() => { sharingEvents.emit('status'); maybeFinishBackground(); for (const win of windowsRegistry) if (canNotifyWindow(win)) { win.webContents.send('trellisIdentityStatus', { session: identityService.session() }); win.webContents.send('trellisShareStatus', service.listStatus(win.webContents.id)); } }); // CHANGE: managed gardens reuse existing sharing status and conflict UI.
 					identityTransports.set(identityId, service);
 					service.onActivity(() => { if (identityService?.session()?.identityId !== identityId) return; for (const win of windowsRegistry) if (canNotifyWindow(win)) { const snapshot = service.activityForCaller(win.webContents.id); if (snapshot) win.webContents.send('trellisShareActivity', snapshot); } }); // NEW
@@ -2956,7 +2981,8 @@ async function ensureSharingTray() { // CHANGE
 			const tray = await createSharingTray({ app, Tray, Menu: menu, nativeImage, service: sharingGroup, store, iconPath: path.join(codeDir, 'images/window-icon.png'), openWindow: diagramPath => { // CHANGE
 				requestEditorOpen(diagramPath); // CHANGE: tray navigation shares the same editor and replacement safeguards.
 			} }); // NEW
-			if (!lifecycle.acceptsWork) tray.dispose(); else sharingTray = tray; // NEW: delayed native tray creation cannot survive shutdown.
+			log.info('Trellis tray:', { phase: 'created', pid: process.pid, reason: 'configured sharing' }); // NEW
+			sharingTray = tray; if (!lifecycle.acceptsWork) disposeSharingTray('late creation'); // CHANGE: retain failed late disposal for final-exit retries.
 		} catch (error) { log.error('Sharing tray unavailable:', error.message); void quitWithoutTray(); } // CHANGE
 	})().finally(() => { sharingTrayCreation = null; }); // CHANGE
 	return sharingTrayCreation; // CHANGE
@@ -2969,6 +2995,8 @@ app.on('before-quit', event => { // CHANGE: approve every document before stoppi
 	if (lifecycle.state === 'ready to exit') return; // NEW
 	event.preventDefault(); void lifecycle.requestQuit('explicit quit'); // CHANGE
 }); // CHANGE
+app.on('will-quit', () => disposeSharingTray('will-quit')); // NEW: synchronous fallback after approved shutdown.
+app.on('quit', () => disposeSharingTray('quit')); // NEW: app.exit bypasses will-quit but still emits quit.
 
 async function openTrellisEmailDraft(args) { // CHANGE: await the email-specific handoff without changing other external links.
 	const source = args || {};
@@ -3128,6 +3156,13 @@ ipcMain.on("rendererReq", async (event, args) => {
 				ret = await getTrellisSyncthingShareInfo(args, event.sender.id); // CHANGE
 				break;
 			case 'trellisShare': { // NEW: narrow sharing methods; never proxy arbitrary REST requests.
+				if (args.method === 'editingDiagnostic') { // CHANGE: logging stays available even when the sharing service is stalled.
+					const payload = args.payload || {}, phases = ['activity-heartbeat-delayed', 'activity-publication-stalled', 'activity-publication-failed', 'editing-loss-cleanup']; // CHANGE
+					if (!phases.includes(payload.phase)) throw new Error('Unsupported editing diagnostic.'); // CHANGE
+					const durationMs = Number.isFinite(payload.durationMs) && payload.durationMs >= 0 ? Math.min(payload.durationMs, 86400000) : undefined; // CHANGE
+					const code = ['ACTIVITY_FAILED', 'HOLD_LOST', 'SESSION_OFFLINE', 'HANDOFF_EXPIRED', 'ACCESS_CHANGED', 'CONCURRENT_EDITOR'].includes(payload.code) ? payload.code : undefined; // CHANGE
+					logCollaborationTiming({ phase: payload.phase, durationMs, code }); ret = { ok: true }; break; // CHANGE: never log arbitrary renderer text or object identities.
+				} // CHANGE
 				const service = await getScopedSharingService(event.sender.id); // CHANGE: managed identity gardens use their own service.
 				const callerId = event.sender.id;
 				const payload = args.payload || {};
@@ -3148,6 +3183,11 @@ ipcMain.on("rendererReq", async (event, args) => {
 				if (['setupCanvas', 'reshareCanvas', 'joinCanvas', 'recovery'].includes(args.method)) await ensureSharingTray(service);
 				break;
 			}
+			case 'trellisCityData': { // NEW: fixed provider operations, never arbitrary URL or credential access.
+                const service = await getCityDataService(); // NEW
+                ret = await service.request(event.sender.id, args.method, args.payload || {}, status => { if (!event.sender.isDestroyed() && validateSender(event.senderFrame)) event.sender.send('trellisCityDataProgress', status); }); // NEW
+                break; // NEW
+            } // NEW
 			case 'trellisApiKeys': { // NEW: fixed operations, validated sender, and authenticated identity queue.
 				if (!['status', 'save', 'remove'].includes(args.method)) throw new Error('Unsupported API key operation.');
 				ret = await (await getIdentityService()).apiKeys(args.method, args.payload || {});
@@ -3158,7 +3198,7 @@ ipcMain.on("rendererReq", async (event, args) => {
 				if (args.method === 'getSession') ret = identities.session();
 				else if (args.method === 'lock') ret = await lockIdentitySafely();
 				else if (args.method === 'getDevices') ret = (await identities.requireSession(true)).devices.map(device => ({ id: device.id, name: device.name, kind: device.kind }));
-				else if (['getStartupState', 'acceptLicense', 'list', 'create', 'unlock', 'changePassword', 'createPairRequest', 'approvePairRequest', 'importSetup', 'removeDevice'].includes(args.method)) ret = await identities[args.method](payload); // CHANGE
+				else if (['getProfile', 'saveProfile', 'getStartupState', 'acceptLicense', 'list', 'create', 'unlock', 'changePassword', 'createPairRequest', 'approvePairRequest', 'importSetup', 'removeDevice'].includes(args.method)) ret = await identities[args.method](payload); // CHANGE
 				else throw new Error('Unsupported identity operation.');
 				break;
 			}
@@ -3223,11 +3263,11 @@ ipcMain.on("rendererReq", async (event, args) => {
 					if (!payload.path || path.resolve(payload.path) !== path.resolve(sharingWindowPaths.get(event.sender.id) || '')) throw new Error('Import the currently opened, saved diagram.');
 					await assertSharingFileAccess(payload.path, path.join(app.getPath('userData'), 'trellis-identities'));
 				}
-				if (!['prepareOpen', 'recipeSources', 'recipeSource', 'referenceTemplates', 'sendReferenceProposal', 'list', 'create', 'completeStarter', 'importCurrent', 'rename', 'setSuffix', 'duplicate', 'download', 'setOffline', 'removeLocal', 'listLocal', 'cities', 'getReferenceCity', 'setReferenceCity', 'actions', 'trash', 'restore', 'purge', 'leave', 'listTrash', 'dismissAccessNotice'].includes(args.method)) throw new Error('Unsupported Garden library operation.'); // CHANGE
+				if (!['prepareOpen', 'preview', 'recipeSources', 'recipeSource', 'referenceTemplates', 'sendReferenceProposal', 'list', 'create', 'completeStarter', 'importCurrent', 'rename', 'setSuffix', 'duplicate', 'download', 'setOffline', 'removeLocal', 'listLocal', 'cities', 'getReferenceCity', 'setReferenceCity', 'actions', 'trash', 'restore', 'purge', 'leave', 'listTrash', 'dismissAccessNotice'].includes(args.method)) throw new Error('Unsupported Garden library operation.'); // CHANGE
                 const observation = progressController ? { signal: progressController.signal, onProgress: sample => { // NEW
                     if (!progressController.signal.aborted && !event.sender.isDestroyed()) event.sender.send('trellisGardenOpenProgress', { requestId, stage: 'check', completed: sample.completed, total: sample.total, batch: sample.batch, message: sample.message }); // NEW
                 } } : {}; // NEW
-				ret = await gardenLibraryService[args.method](payload, event.sender.id, observation); if (!['list', 'listLocal', 'listTrash', 'getReferenceCity', 'cities', 'prepareOpen', 'accessNotices'].includes(args.method)) memberHubService?.invalidate(identityService.session()?.identityId); // CHANGE // CHANGE: progress stays bound to the originating window.
+				ret = await gardenLibraryService[args.method](payload, event.sender.id, observation); if (!['list', 'listLocal', 'listTrash', 'getReferenceCity', 'cities', 'prepareOpen', 'preview', 'accessNotices'].includes(args.method)) memberHubService?.invalidate(identityService.session()?.identityId); // CHANGE: read-only previews never invalidate other library consumers.
 				for (const project of [...(ret?.gardens || []), ret?.entry].filter(Boolean)) if (project.summary?.members) { const { members, ...summary } = project.summary; project.summary = summary; } // NEW: private portable rosters never cross the renderer bridge, including creation and Trash responses.
 				break;
 			}

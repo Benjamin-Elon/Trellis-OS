@@ -2,6 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), vm = require('node:vm'); // NEW
 const { spawn } = require('node:child_process'), { parse } = require('@babel/parser'); // NEW
+const { PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
 const project = path.resolve(__dirname, '..'), protectedMessage = 'This file is inside Trellis’s application folder. Copy it to Documents or another folder, then open the copy.'; // NEW
 
 /** Execute the actual main-process functions without starting a user application profile. */ // NEW
@@ -28,10 +29,10 @@ test('external files retain successful reads, malformed-content rejection and fi
         f.state.error = new Error(message); await assert.rejects(f.read(filename, 'utf-8'), error => error === f.state.error); // NEW
     } // NEW
 }); // NEW
-test('Browse failures use native stacked error dialogs and an external two-page file opens', { timeout: 195000 }, async () => { // NEW
+test('Browse failures use native stacked error dialogs and an external two-page file opens', { timeout: 140000 + PARENT_SHUTDOWN_MS + 3 * OUTER_MARGIN_MS }, async () => { // NEW
     const env = { ...process.env, TRELLIS_FILE_OPEN_TEST: '1' }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     const child = spawn(process.execPath, [path.join(project, 'scripts/run-production-smoke.cjs')], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); // NEW
     let output = ''; child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; }); // NEW
-    const deadline = setTimeout(() => child.kill(), 180000); // NEW: the existing parent owns bounded process-tree cleanup.
+    const deadline = setTimeout(() => child.kill(), 140000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS); // NEW: the existing parent owns bounded process-tree cleanup.
     try { const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); }); assert.equal(code, 0, output); assert.match(output, /FILE_OPEN_RESULT:passed/); } finally { clearTimeout(deadline); } // NEW
 }); // NEW

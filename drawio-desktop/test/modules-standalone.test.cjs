@@ -312,6 +312,7 @@ function makeHarness() {
         }
     };
 
+    vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-profile.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return {
         dom,
@@ -1549,15 +1550,15 @@ test("empty canvas click renders root module overlay buttons", () => {
     const harness = makeHarness();
     fireGraphClick(harness, { clientX: 120, clientY: 150, graphX: 200, graphY: 230 });
     const buttons = overlayButtons(harness.document);
-    assert.deepEqual(buttons.map(button => button.textContent), ["Add Module", "Create a new garden", "Add team workspace", "Add task workspace", "Add roadmap"]); // CHANGE
-    assert.equal(buttons[1].title, 'Create a garden with companion team, task, and roadmap workspaces.'); // NEW
+    assert.deepEqual(buttons.map(button => button.textContent), ["Project Settings…", "Add Module", "Create a new garden", "Add team workspace", "Add task workspace", "Add roadmap"]); // CHANGE
+    assert.equal(buttons[2].title, 'Create a garden with companion team, task, and roadmap workspaces.'); // NEW
     assert.equal(harness.document.querySelector(".trellis-root-module-overlay").style.display, "flex");
 });
 
 test("overlay buttons create the selected module type at stored click point and hide", async () => {
     const harness = makeHarness();
     fireGraphClick(harness, { clientX: 130, clientY: 160, graphX: 210, graphY: 240 });
-    overlayButtons(harness.document)[1].dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true }));
+    overlayButtons(harness.document).find(button => button.textContent === "Create a new garden").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 5));
     const mod = harness.root.children[0];
     assert.equal(mod.geometry.x, 210);
@@ -2276,7 +2277,7 @@ test("new role cards use v2 compact roster profile geometry", () => {
         assert.match(cell.style, /(?:^|;)overflow=hidden(?:;|$)/);
         assert.match(cell.style, /(?:^|;)connectable=0(?:;|$)/); // CHANGE
     });
-    assert.deepEqual(fieldLabels.map(cell => cell.value), ["Photo", "Name", "Role / title", "Description / notes", "Contact info"]);
+    assert.deepEqual(fieldLabels.map(cell => cell.value), ["Photo", "Name", "Role / title", "Description / notes", "Contact info", "About me", "Email", "Phone", "Website"]);
     assert.equal(fieldLabels.every(cell => /(?:^|;)editable=0(?:;|$)/.test(cell.style)), true);
     assert.equal(fieldLabels.some(cell => styleHas(cell, "role_name=1") || styleHas(cell, "role_title=1")), false);
     assert.ok(headerSeparator);
@@ -2453,3 +2454,25 @@ test("clicking an existing role avatar replaces it with a native image", async (
     assert.doesNotMatch(role.style, /;base64,/); // NEW
     assert.doesNotMatch(String(role.value), /<img/i);
 });
+
+
+test('structured role profiles hide empty rows, preserve card edits and escape personal text', () => { // NEW
+    const h = makeHarness(), api = h.graph.__trellisModules, { role, nameRow, contactRow } = createRoleFixture(h); // NEW
+    h.model.setVisible = (cell, value) => { cell.visible = value; }; // NEW
+    h.model.beginUpdate(); api.applyRoleProfile(role, { displayName: 'Alice', aboutMe: '<script>alert(1)</script>\nSecond line', email: '', phone: '+1 555', website: 'https://example.test' }); h.model.endUpdate(); // NEW
+    const field = flag => role.children.find(cell => styleHas(cell, flag + '=1')); // NEW
+    assert.equal(nameRow.value, 'Alice'); assert.equal(field('role_email').visible, false); assert.equal(field('role_email_label').visible, false); assert.equal(field('role_phone').visible !== false, true); assert.equal(field('role_about_me').value.includes('<script>'), false); assert.match(field('role_about_me').value, /&lt;script&gt;/); assert.ok(role.geometry.height > 250); // NEW
+    h.model.setValue(nameRow, 'Custom project name'); h.model.setValue(field('role_phone'), 'Custom number'); const legacy = 'Ask at the gate'; h.model.setValue(contactRow, legacy); // NEW
+    h.model.beginUpdate(); api.applyRoleProfile(role, { displayName: 'Changed private name', aboutMe: 'Changed introduction', email: 'contact@example.test', phone: 'Changed number' }, true); h.model.endUpdate(); // NEW
+    assert.equal(nameRow.value, 'Custom project name'); assert.equal(field('role_phone').value, 'Custom number'); assert.equal(contactRow.value, legacy); assert.equal(field('role_email').value, 'contact@example.test'); // NEW
+    h.model.beginUpdate(); api.applyRoleProfile(role, { displayName: 'Custom project name', aboutMe: '', email: '', phone: '', website: '' }, false); h.model.endUpdate(); // NEW
+    assert.equal(field('role_about_me').visible, false); assert.equal(field('role_phone').visible, false); assert.equal(contactRow.value, legacy); assert.equal(role.geometry.alternateBounds.width, 180); assert.equal(role.geometry.alternateBounds.height, 64); // NEW
+    h.dom.window.close(); // NEW
+}); // NEW
+
+test('explicit profile fill upgrades a legacy card without splitting or replacing its free-form contact', () => { // NEW
+    const h = makeHarness(), team = h.graph.__trellisModules.createModuleAtPoint({ x: 50, y: 60 }, 'team'), role = new TestCell('Legacy Role', new TestGeometry(10, 20, 260, 250), 'role_card=1;'); role.vertex = true; h.model.add(team, role); // NEW
+    const name = new TestCell('Legacy Name', new TestGeometry(70, 76, 174, 24), 'role_name=1;'), contact = new TestCell('Phone or email: ask Pat', new TestGeometry(10, 208, 234, 32), 'role_contact=1;'); name.vertex = contact.vertex = true; h.model.add(role, name); h.model.add(role, contact); // NEW
+    h.graph.__trellisModules.applyRoleProfile(role, { displayName: 'Other name', email: 'pat@example.test', aboutMe: 'Volunteer' }, true); // NEW
+    assert.equal(contact.value, 'Phone or email: ask Pat'); assert.equal(name.value, 'Legacy Name'); assert.equal(role.children.find(cell => styleHas(cell, 'role_email=1')).value, 'pat@example.test'); assert.equal(role.value, 'Legacy Role'); h.dom.window.close(); // NEW
+}); // NEW

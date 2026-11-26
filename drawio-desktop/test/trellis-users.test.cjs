@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -25,7 +26,7 @@ function nativeCommentEdit(harness, raw, attribute = false) { // CHANGE
 } // CHANGE
 
 test('comment model guard rejects spoofed authors and admin rewrites through both native change forms', t => { // CHANGE
-    const h = commentPolicyHarness(t); h.users.enableUsers('Alice', '1234'); h.users.stampCreatedOwner(h.module); const alice = h.users.getCurrentUser(), bob = h.users.createUser('Bob', '5678', false).user; // CHANGE
+    const h = commentPolicyHarness(t); identityFixture.seedProject(h.users, 'Alice'); h.users.stampCreatedOwner(h.module); const alice = h.users.getCurrentUser(), bob = identityFixture.addMember(h.users, 'Bob', false).user; // CHANGE
     const encode = item => JSON.stringify({ version: 1, comments: [item] }); // CHANGE
     for (const attribute of [false, true]) { // CHANGE
         h.card.removeAttribute('trellis_comments_json'); // CHANGE
@@ -40,14 +41,14 @@ test('comment model guard rejects spoofed authors and admin rewrites through bot
 }); // CHANGE
 
 test('comment model guard enforces retention and rejects malformed data and combined ownership bypasses', t => { // CHANGE
-    const h = commentPolicyHarness(t); h.users.enableUsers('Alice', '1234'); const alice = h.users.getCurrentUser(), now = Date.now(), old = commentRecord(alice, now - h.core.COMMENT_RETENTION_MS - 10000); // CHANGE
+    const h = commentPolicyHarness(t); identityFixture.seedProject(h.users, 'Alice'); const alice = h.users.getCurrentUser(), now = Date.now(), old = commentRecord(alice, now - h.core.COMMENT_RETENTION_MS - 10000); // CHANGE
     const encode = item => JSON.stringify({ version: 1, comments: [item] }); // CHANGE
     const recent = { ...old, resolvedAt: now - 1000, resolvedByUserId: alice.id, resolvedByName: alice.name }; h.card.setAttribute('trellis_comments_json', encode(recent)); // CHANGE
     assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, '')), false); // CHANGE
     const retained = { ...recent, resolvedAt: now - h.core.COMMENT_RETENTION_MS }; h.card.setAttribute('trellis_comments_json', encode(retained)); // CHANGE
     assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, '')), true); // CHANGE
     h.card.setAttribute('trellis_comments_json', '{"version":9,"comments":[]}'); assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, '')), false); // CHANGE
-    const bob = h.users.createUser('Bob', '5678', false).user, other = commentRecord(bob, now - 1000); h.card.setAttribute('trellis_comments_json', encode(other)); // CHANGE
+    const bob = identityFixture.addMember(h.users, 'Bob', false).user, other = commentRecord(bob, now - 1000); h.card.setAttribute('trellis_comments_json', encode(other)); // CHANGE
     const previous = h.card.value.cloneNode(true); h.card.setAttribute(h.users.attrs.owner, alice.id); h.card.setAttribute('trellis_comments_json', encode({ ...other, html: '<p>Changed by owner transfer</p>', updatedAt: Date.now() })); // CHANGE
     assert.equal(h.users._test.changeAllowed({ constructor: { name: 'mxValueChange' }, cell: h.card, previous, value: h.card.value }), false); // CHANGE
 }); // CHANGE
@@ -61,18 +62,18 @@ test('disabled Users reject comment mutations at the model boundary while ordina
 }); // CHANGE
 
 test('task comments reuse task-detail grants while retaining their own author guard', t => { // CHANGE
-    const h = commentPolicyHarness(t); h.users.enableUsers('Alice', '1234'); h.module.style = 'module=1'; h.users.stampCreatedOwner(h.module); // CHANGE
-    const bob = h.users.createUser('Bob', '5678', false).user; h.card.setAttribute('kanban_card', '1'); // CHANGE
+    const h = commentPolicyHarness(t); identityFixture.seedProject(h.users, 'Alice'); h.module.style = 'module=1'; h.users.stampCreatedOwner(h.module); // CHANGE
+    const bob = identityFixture.addMember(h.users, 'Bob', false).user; h.card.setAttribute('kanban_card', '1'); // CHANGE
     const board = appendChild(h.module, makeXmlCell(h.document, 'comment-board', { board_key: 'KANBAN_BOARD' })), lane = appendChild(board, makeXmlCell(h.document, 'comment-lane', { lane_key: 'TODO' })); // CHANGE
     h.module.children.splice(h.module.children.indexOf(h.card), 1); appendChild(lane, h.card); // CHANGE
     const planting = appendChild(h.module, makeXmlCell(h.document, 'comment-planting', { tiler_group: '1', [h.users.attrs.owner]: bob.id })); linkCells(planting, h.card); // CHANGE
-    assert.equal(h.users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); h.users.logout(); h.users.login('Bob', '5678'); // CHANGE
+    assert.equal(h.users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); h.users.clearSession(); identityFixture.signIn(h.users, 'Bob'); // CHANGE
     assert.equal(h.users.canEditTaskDetails(h.card), true); assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, JSON.stringify({ version: 1, comments: [commentRecord(bob, Date.now())] }))), true); // CHANGE
 }); // CHANGE
 
 test('native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade', t => { // CHANGE
-    const h = commentPolicyHarness(t); h.users.enableUsers('Alice', '1234'); h.users.stampCreatedOwner(h.module); // CHANGE
-    const bob = h.users.createUser('Bob', '5678', false).user, item = commentRecord(bob, Date.now() - 2000, { isAlert: false }), encode = records => JSON.stringify({ version: 2, comments: records }); // CHANGE
+    const h = commentPolicyHarness(t); identityFixture.seedProject(h.users, 'Alice'); h.users.stampCreatedOwner(h.module); // CHANGE
+    const bob = identityFixture.addMember(h.users, 'Bob', false).user, item = commentRecord(bob, Date.now() - 2000, { isAlert: false }), encode = records => JSON.stringify({ version: 2, comments: records }); // CHANGE
     for (const attribute of [false, true]) { // CHANGE
         const before = encode([item]); h.card.setAttribute('trellis_comments_json', before); // CHANGE
         assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode([{ ...item, isAlert: true }]), attribute)), true, 'admins may flag another author without changing text'); // CHANGE
@@ -87,18 +88,18 @@ test('native alert flags use comment moderation and reject disguised rewrites, c
 }); // CHANGE
 
 test('task-detail grants permit authored alerts but object access and other authors remain protected', t => { // CHANGE
-    const h = commentPolicyHarness(t); h.users.enableUsers('Alice', '1234'); h.module.style = 'module=1'; h.users.stampCreatedOwner(h.module); // CHANGE
-    const alice = h.users.getCurrentUser(), bob = h.users.createUser('Bob', '5678', false).user; h.card.setAttribute('kanban_card', '1'); // CHANGE
+    const h = commentPolicyHarness(t); identityFixture.seedProject(h.users, 'Alice'); h.module.style = 'module=1'; h.users.stampCreatedOwner(h.module); // CHANGE
+    const alice = h.users.getCurrentUser(), bob = identityFixture.addMember(h.users, 'Bob', false).user; h.card.setAttribute('kanban_card', '1'); // CHANGE
     const board = appendChild(h.module, makeXmlCell(h.document, 'alerts-board', { board_key: 'KANBAN_BOARD' })), lane = appendChild(board, makeXmlCell(h.document, 'alerts-lane', { lane_key: 'TODO' })); // CHANGE
     h.module.children.splice(h.module.children.indexOf(h.card), 1); appendChild(lane, h.card); // CHANGE
     const planting = appendChild(h.module, makeXmlCell(h.document, 'alerts-planting', { tiler_group: '1', [h.users.attrs.owner]: bob.id })); linkCells(planting, h.card); // CHANGE
-    assert.equal(h.users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); h.users.logout(); h.users.login('Bob', '5678'); // CHANGE
+    assert.equal(h.users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); h.users.clearSession(); identityFixture.signIn(h.users, 'Bob'); // CHANGE
     const encode = item => JSON.stringify({ version: 2, comments: [item] }), own = commentRecord(bob, Date.now(), { isAlert: true }); // CHANGE
     assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode(own))), true); // CHANGE
     h.card.setAttribute('trellis_comments_json', encode(own)); assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode({ ...own, isAlert: false }), true)), true); // CHANGE
     const other = commentRecord(alice, Date.now() - 1000, { isAlert: false }); h.card.setAttribute('trellis_comments_json', encode(other)); // CHANGE
     assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode({ ...other, isAlert: true }))), false, 'a task editor cannot flag another author without ownership or admin rights'); // CHANGE
-    h.card.setAttribute('trellis_comments_json', encode(own)); h.users.logout(); assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode({ ...own, isAlert: false }))), false); // CHANGE
+    h.card.setAttribute('trellis_comments_json', encode(own)); h.users.clearSession(); assert.equal(h.users._test.changeAllowed(nativeCommentEdit(h, encode({ ...own, isAlert: false }))), false); // CHANGE
 }); // CHANGE
 
 class TestCell {
@@ -286,8 +287,9 @@ function loadUsersPlugin(options = {}) {
             ui.lastDialogArgs = { node, width, height, modal, closable };
         },
         fileLoaded(file) { ui.loadedFile = file; (editorListeners.get("fileLoaded") || []).forEach(fn => fn()); },
-        getCurrentFile() { return ui.currentFile || null; }
+        getCurrentFile() { return ui.currentFile === null ? null : ui.currentFile || ui.fixtureFile; } // CHANGE
     };
+    ui.fixtureFile = {}; // CHANGE: authentication gates exercise an opened document.
     const testConsole = Object.prototype.hasOwnProperty.call(options, "console") ? options.console : console;
     const context = {
         window: dom.window, document, console: testConsole, Promise, Error, String, Number, Math, Date, Set, Map, JSON,
@@ -297,8 +299,11 @@ function loadUsersPlugin(options = {}) {
         mxEvent: { CHANGE: "change" },
         mxUtils: { createXmlDocument() { return document.implementation.createDocument("", "", null); } }
     };
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-personal-profile.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(projectRoot, "drawio/src/main/webapp/js/trellis-permission-core.js"), "utf8"), context); // NEW
+    if (options.identityBridge) context.window.trellisIdentity = options.identityBridge; // CHANGE: exercise real native status subscriptions.
     vm.runInNewContext(fs.readFileSync(pluginPath, "utf8"), context, { filename: pluginPath });
+    identityFixture.register(context.window.Trellis.users, context.window, graph); // CHANGE
     const loginButton = document.querySelector(".trellis-users-login-button");
     if (loginButton) loginButton.getBoundingClientRect = () => ({ left: 850, right: 910, top: 10, bottom: 34, width: 60, height: 24 });
     return { context, document, graph, model, layer, module, card, outside, actions, ui, toolbarContainer, editorListeners, flushTimers, pendingTimers, get lastDialog() { return ui.lastDialog; } };
@@ -317,7 +322,7 @@ function inputByPlaceholder(document, text) {
 }
 
 function authOverlays(document) {
-    return Array.from(document.querySelectorAll(".trellis-users-auth-overlay"));
+    return Array.from(document.querySelectorAll(".trellis-users-access-unavailable"));
 }
 
 function resetUiNotifications(harness) {
@@ -334,7 +339,7 @@ function rejectedPopover(document) {
     return document.querySelector(".trellis-users-rejected-edit-popover");
 }
 test('project-name edits require an admin even when a regular user owns the metadata cell', () => { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Alice', '1234'); users.createUser('Bob', '5678', false); users.logout(); users.login('Bob', '5678'); // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); identityFixture.addMember(users, 'Bob', false); users.clearSession(); identityFixture.signIn(users, 'Bob'); // NEW
     h.layer.value.setAttribute('trellis_owner_user_id', users.getCurrentUser().id); // NEW
     const previous = h.layer.value.cloneNode(true); h.layer.value.setAttribute('trellis_project_name', 'Forged name'); let undone = false; // NEW
     h.model.fireChange({ changes: [{ constructor: { name: 'mxValueChange' }, cell: h.layer, previous, value: h.layer.value }], undo() { undone = true; } }); // NEW
@@ -390,33 +395,25 @@ test("disabled diagrams do not prompt or block edits", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
     assert.equal(users.isEnabled(), false);
-    assert.equal(harness.document.querySelector(".trellis-users-auth-overlay"), null);
+    assert.equal(harness.document.querySelector(".trellis-users-access-unavailable"), null);
     assert.ok(harness.document.querySelector(".trellis-users-login-button"));
     assert.equal(users.canEditCell(harness.card), true);
-    assert.equal(users.login("Alice", "1234").ok, false);
+    assert.equal(identityFixture.signIn(users, "Unknown").ok, false); // CHANGE
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() { undone = true; } });
     assert.equal(undone, false);
     assert.ok(harness.actions.trellisUsers);
 });
 
-test("toolbar login enables users and keeps the first admin logged in for this diagram", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    harness.document.querySelector(".trellis-users-login-button").click();
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
-    inputByPlaceholder(harness.document, "Admin name").value = "Alice";
-    inputByPlaceholder(harness.document, "PIN").value = "1234";
-    harness.document.querySelector(".trellis-users-auth-overlay input[type='checkbox']").checked = true;
-    buttonByText(harness.document, "Enable Users").click();
-    assert.equal(users.isEnabled(), true);
-    assert.equal(users.isLoggedIn(), true);
-    assert.equal(harness.document.querySelector(".trellis-users-auth-overlay"), null);
-    const key = users._test.getDiagramLoginKey(false);
-    assert.equal(harness.context.window.localStorage.getItem("trellis_users_remembered_login_v1:" + key), users.getCurrentUser().id);
-});
+test('project authentication APIs are removed and identity memberships contain no credentials', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // CHANGE
+    for (const name of ['login', 'logout', 'enableUsers', 'createUser', 'resetUserPin', 'rememberLogin', 'restoreRememberedLogin', 'forgetRememberedLogin', 'linkPortableIdentity', 'acceptInvite', 'showAuthDialog']) assert.equal(users[name], undefined, name); // CHANGE
+    const result = identityFixture.seedProject(users, 'Alice'); assert.equal(result.ok, true); // CHANGE
+    assert.equal(users.getCurrentUser().portableIdentityId, 'identity-Alice'); // CHANGE
+    const member = users._test.readStore().users[0]; assert.equal(Object.hasOwn(member, 'pinHash'), false); assert.equal(Object.hasOwn(member, 'pinSalt'), false); // CHANGE
+}); // CHANGE
 
-test("public diagram key API preserves remembered-login diagram identity", () => {
+test("public diagram key API preserves stable document identity", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
     assert.equal(typeof users.getDiagramKey, "function");
@@ -439,7 +436,7 @@ test("users toolbar button is inserted beside an existing ChangeMap History butt
 test("enable users creates the first admin and persists usersEnabled", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    const result = users.enableUsers("Alice", "1234");
+    const result = identityFixture.seedProject(users, "Alice");
     assert.equal(result.ok, true);
     assert.equal(users.isEnabled(), true);
     assert.equal(users.isLoggedIn(), true);
@@ -453,23 +450,23 @@ test("enable users creates the first admin and persists usersEnabled", () => {
 test('management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct', () => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
     h.module.style = 'module=1'; h.module.value.setAttribute('garden_module', '1');
-    assert.equal(users.enableUsers('Alice', '1234').ok, true); users.stampCreatedOwner(h.module);
-    const alice = users.getCurrentUser(), bob = users.createUser('Bob', '5678', true).user;
+    assert.equal(identityFixture.seedProject(users, 'Alice').ok, true); users.stampCreatedOwner(h.module);
+    const alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', true).user;
     const owner = users.getManagementSummary(); assert.equal(owner.complete, true); assert.equal(owner.admin, true); assert.equal(owner.ownedGardens.length, 1); assert.equal(owner.ownedGardens[0].selfCreated, true);
     assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }).ok, true);
-    assert.equal(users.setUserAdmin(bob.id, false).ok, true); users.logout(); assert.equal(users.login('Bob', '5678').ok, true);
+    assert.equal(users.setUserAdmin(bob.id, false).ok, true); users.clearSession(); assert.equal(identityFixture.signIn(users, 'Bob').ok, true);
     const before = h.layer.value.outerHTML + h.module.value.outerHTML;
     const manager = users.getManagementSummary(); assert.equal(manager.complete, true); assert.equal(manager.admin, false); assert.equal(manager.scopes.length, 1); assert.equal(manager.scopes[0].id, h.module.id); assert.equal(manager.ownedGardens.length, 0);
     assert.equal(h.layer.value.outerHTML + h.module.value.outerHTML, before);
-    users.logout(); assert.equal(users.login('Alice', '1234').ok, true); assert.equal(users.getCurrentUser().id, alice.id);
-    assert.equal(users.removeScopeGrant(h.module, bob.id).ok, true); users.logout(); assert.equal(users.login('Bob', '5678').ok, true);
+    users.clearSession(); assert.equal(identityFixture.signIn(users, 'Alice').ok, true); assert.equal(users.getCurrentUser().id, alice.id);
+    assert.equal(users.removeScopeGrant(h.module, bob.id).ok, true); users.clearSession(); assert.equal(identityFixture.signIn(users, 'Bob').ok, true);
     assert.equal(users.getManagementSummary().scopes.length, 0);
 });
 
 test("accepted visible edits merge actor metadata into the same undoable edit", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const edit = { changes: [{ constructor: { name: "mxGeometryChange" }, cell: harness.card }] };
     harness.model.fireChange(edit);
     assert.equal(edit.changes.length, 2);
@@ -485,7 +482,7 @@ test("accepted visible edits merge actor metadata into the same undoable edit", 
 test("created planting ownership metadata is included in the creation undo edit", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const planting = makeXmlCell(harness.document, "planting", { label: "Planting", tiler_group: "1" });
     appendChild(harness.module, planting);
     const edit = { changes: [{ constructor: { name: "mxChildChange" }, child: planting, parent: harness.module }] };
@@ -504,7 +501,7 @@ test("created planting ownership metadata is included in the creation undo edit"
 test("direct actor stamping mutates XML without model setValue calls", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const preInsert = new TestCell("pre-insert", "Pre Insert");
     harness.model.setValueCalls = 0;
     assert.equal(users.stampActorDirect(preInsert, "created"), true);
@@ -515,16 +512,16 @@ test("direct actor stamping mutates XML without model setValue calls", () => {
 test("logged-out enabled diagrams reject edits", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     fireGraphPointer(harness, 100, 120);
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() { undone = true; } });
     assert.equal(undone, true);
     const popover = rejectedPopover(harness.document);
     assert.ok(popover);
-    assert.match(popover.textContent, /Log in before editing this diagram\./);
-    assert.ok(buttonByTextIn(popover, "Log in"));
+    assert.match(popover.textContent, /identity needs project membership/);
+    assert.ok(buttonByTextIn(popover, "Project access"));
     assert.equal(harness.lastDialog, null);
     assert.equal(popover.style.zIndex, "2000000000");
 });
@@ -532,12 +529,12 @@ test("logged-out enabled diagrams reject edits", () => {
 test("permission rejected edits show a cursor popover with request access", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     fireGraphPointer(harness, 200, 210);
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxGeometryChange" }, cell: harness.card }], undo() { undone = true; } });
@@ -556,8 +553,8 @@ test("permission rejected edits show a cursor popover with request access", () =
 test("rejected edit popover clamps to the viewport and replaces prior notices", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     fireGraphPointer(harness, 1015, 760);
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() {} });
     let popover = rejectedPopover(harness.document);
@@ -576,8 +573,8 @@ test("rejected edit popover clamps to the viewport and replaces prior notices", 
 test("rejected edit popover auto-dismiss pauses while hovered or focused", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() {} });
     let popover = rejectedPopover(harness.document);
     assert.ok(popover);
@@ -596,17 +593,17 @@ test("rejected edit popover auto-dismiss pauses while hovered or focused", () =>
     assert.equal(rejectedPopover(harness.document), null);
 });
 
-test("rejected edit popover login action opens auth dialog", () => {
+test("rejected edit popover opens project access guidance", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() {} });
     const popover = rejectedPopover(harness.document);
     assert.ok(popover);
-    buttonByTextIn(popover, "Log in").click();
+    buttonByTextIn(popover, "Project access").click();
     assert.equal(rejectedPopover(harness.document), null);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
 });
 
 test("rejected edit popover falls back to status when no host is available", () => {
@@ -622,15 +619,15 @@ test("rejected edit popover falls back to status when no host is available", () 
 test("enabled diagram load changes are allowed while logged out but later edits are rejected", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     let loadUndone = false;
     harness.ui.openingFile = true;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxChildChange" }, child: harness.module, parent: harness.layer }], undo() { loadUndone = true; } });
     harness.ui.openingFile = false;
     harness.ui.fileLoaded({});
     assert.equal(loadUndone, false);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
     let editUndone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() { editUndone = true; } });
     assert.equal(editUndone, true);
@@ -639,110 +636,59 @@ test("enabled diagram load changes are allowed while logged out but later edits 
 test("direct setGraphXml load changes are allowed and then show the auth gate", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
+    identityFixture.seedProject(users, "Alice");
+    users.clearSession();
     harness.ui.setGraphXmlUndone = false;
     harness.ui.editor.setGraphXml(harness.document.createElement("mxGraphModel"));
     assert.equal(harness.ui.setGraphXmlCalls, 1);
     assert.equal(harness.ui.setGraphXmlUndone, false);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
 });
 
-test("auth gate failed login stays inline without a host editor alert", () => { // CHANGE
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
-    resetUiNotifications(harness);
-    const overlay = harness.document.querySelector(".trellis-users-auth-overlay");
-    inputByPlaceholder(overlay, "Name").value = "Alice";
-    inputByPlaceholder(overlay, "PIN").value = "bad";
-    buttonByTextIn(overlay, "Login").click();
-    assert.equal(authOverlays(harness.document).length, 1);
-    assert.match(harness.document.querySelector(".trellis-users-auth-overlay").textContent, /Unknown user or incorrect PIN\./);
-    assert.deepEqual(harness.ui.alerts, []);
-    assert.equal(harness.ui.dialog, null);
-});
+test('missing membership shows access guidance without credential fields or editor alerts', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    identityFixture.signIn(users, 'Unknown'); resetUiNotifications(h); users.showAccessUnavailable(); // CHANGE
+    const overlay = h.document.querySelector('.trellis-users-access-unavailable'); assert.ok(overlay); assert.equal(h.graph.enabled, false); // CHANGE
+    assert.equal(overlay.querySelector('input'), null); assert.ok(buttonByTextIn(overlay, 'Return Home')); assert.ok(buttonByTextIn(overlay, 'Join a garden project')); // CHANGE
+    assert.deepEqual(h.ui.alerts, []); // CHANGE
+}); // CHANGE
 
-test("auth gate successful login closes silently and leaves no stale failed alert", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
-    resetUiNotifications(harness);
-    const overlay = harness.document.querySelector(".trellis-users-auth-overlay");
-    inputByPlaceholder(overlay, "Name").value = "Alice";
-    inputByPlaceholder(overlay, "PIN").value = "bad";
-    buttonByTextIn(overlay, "Login").click();
-    inputByPlaceholder(overlay, "Name").value = "Alice";
-    inputByPlaceholder(overlay, "PIN").value = "1234";
-    buttonByTextIn(overlay, "Login").click();
-    assert.equal(harness.document.querySelector(".trellis-users-auth-overlay"), null);
-    assert.equal(harness.graph.enabled, true);
-    assert.equal(harness.document.querySelector(".trellis-users-login-button").textContent, "Alice");
-    assert.deepEqual(harness.ui.alerts, []);
-    assert.equal(harness.ui.dialog, null);
-});
+test('authenticated identity membership closes access guidance and restores editing', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); users.clearSession(); // CHANGE
+    identityFixture.signIn(users, 'Alice'); assert.equal(h.graph.enabled, true); assert.equal(h.document.querySelector('.trellis-users-access-unavailable'), null); // CHANGE
+    assert.equal(h.document.querySelector('.trellis-users-login-button').textContent, 'Alice'); // CHANGE
+}); // CHANGE
 
-test("repeated auth gate triggers reuse one overlay", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
-    resetUiNotifications(harness);
-    assert.equal(authOverlays(harness.document).length, 1);
-    users._test.applyAuthGateIfNeeded("Log in again.");
-    harness.ui.fileLoaded({});
-    harness.ui.editor.setGraphXml(harness.document.createElement("mxGraphModel"));
-    assert.equal(authOverlays(harness.document).length, 1);
-    assert.match(harness.document.querySelector(".trellis-users-auth-overlay").textContent, /Log in to open this diagram\./);
-});
+test('repeated missing-membership notices reuse one access surface', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); users.clearSession(); // CHANGE
+    users._test.applyAuthGateIfNeeded(); users.showAccessUnavailable(); assert.equal(h.document.querySelectorAll('.trellis-users-access-unavailable').length, 1); // CHANGE
+}); // CHANGE
 
-test("logged-out enabled diagrams show an opaque auth gate until login succeeds", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.logout();
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
-    assert.equal(harness.graph.enabled, false);
-    assert.equal(users.login("Alice", "bad").ok, false);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
-    assert.equal(users.login("Alice", "1234").ok, true);
-    assert.equal(harness.document.querySelector(".trellis-users-auth-overlay"), null);
-    assert.equal(harness.graph.enabled, true);
-});
+test('foreign identities remain blocked until an accepted member identity is active', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    assert.equal(identityFixture.signIn(users, 'Unknown').ok, false); assert.equal(h.graph.enabled, false); // CHANGE
+    assert.equal(identityFixture.signIn(users, 'Alice').ok, true); assert.equal(h.graph.enabled, true); // CHANGE
+}); // CHANGE
 
-test("remembered login restores on file load and logout forgets it", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    const alice = users.getCurrentUser();
-    assert.equal(users.rememberLogin(alice.id, true).ok, true);
-    harness.ui.fileLoaded({});
-    assert.equal(users.isLoggedIn(), true);
-    assert.equal(users.getCurrentUser().id, alice.id);
-    users.logout();
-    const key = users._test.getDiagramLoginKey(false);
-    assert.equal(harness.context.window.localStorage.getItem("trellis_users_remembered_login_v1:" + key), null);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
-});
+test('stale remembered project users cannot authenticate without a Trellis identity', async () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); const alice = users.getCurrentUser(); // CHANGE
+    h.context.window.localStorage.setItem('trellis_users_remembered_login_v1:' + users.getDiagramKey(), alice.id); // CHANGE
+    h.context.window.trellisIdentity.getSession = async () => null; users.clearSession(); h.ui.fileLoaded({}); await users.whenLoginRestored(); // CHANGE
+    assert.equal(users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); // CHANGE
+}); // CHANGE
 
-test("remembered login is ignored when the stored user is disabled", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    const bob = users.createUser("Bob", "5678", false).user;
-    assert.equal(users.rememberLogin(bob.id, true).ok, true);
-    users.setUserDisabled(bob.id, true);
-    harness.ui.fileLoaded({});
-    assert.equal(users.isLoggedIn(), false);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
-});
+test('disabled members and conflicting identity bindings cannot restore project access', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    const bob = identityFixture.addMember(users, 'Bob', false).user; users.setUserDisabled(bob.id, true); // CHANGE
+    assert.equal(identityFixture.signIn(users, 'Bob').ok, false); // CHANGE
+    identityFixture.signIn(users, 'Alice'); const store = users._test.readStore(); store.users.push({ ...store.users[0], id: 'conflicting-member' }); users._test.writeStore(store); // CHANGE
+    assert.equal(identityFixture.signIn(users, 'Alice').ok, false); assert.equal(users.getCurrentUser(), null); // CHANGE
+}); // CHANGE
 
 test("logged-in toolbar button toggles a user panel below the button", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const button = harness.document.querySelector(".trellis-users-login-button");
     assert.equal(button.textContent, "Alice");
     button.click();
@@ -764,56 +710,25 @@ test("logged-in toolbar button toggles a user panel below the button", () => {
     buttonByText(harness.document, "Close").click();
     assert.equal(panel.style.display, "none");
     button.click();
-    buttonByText(harness.document, "Logout").click();
+    users.clearSession(); // CHANGE: only the identity owns user-facing logout.
     assert.equal(users.isLoggedIn(), false);
     assert.equal(harness.document.querySelector(".trellis-users-account-menu"), null);
-    assert.ok(harness.document.querySelector(".trellis-users-auth-overlay"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
 });
 
-test("admin roster management supports PIN reset disable reactivate and last-admin guards", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    const bob = users.createUser("Bob", "5678", false).user;
-    assert.equal(users.resetUserPin(bob.id, "9999").ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, false);
-    assert.equal(users.login("Bob", "9999").ok, true);
-    assert.equal(users.setUserAdmin(bob.id, true).ok, false);
-    users.logout();
-    users.login("Alice", "1234");
-    assert.equal(users.setUserAdmin(bob.id, true).ok, true);
-    const alice = users.getCurrentUser();
-    assert.equal(users.setUserDisabled(alice.id, true).ok, true);
-    assert.equal(users.isLoggedIn(), false);
-    users.login("Bob", "9999");
-    assert.equal(users.setUserAdmin(bob.id, false).ok, false);
-    assert.equal(users.setUserDisabled(bob.id, true).ok, false);
-    assert.equal(users.setUserDisabled(alice.id, false).ok, true);
-});
+test('identity-bound administrator controls retain suspension and last-administrator guards', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); const alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', false).user; // CHANGE
+    assert.equal(users.setUserAdmin(alice.id, false).ok, false); assert.equal(users.setUserDisabled(alice.id, true).ok, false); // CHANGE
+    assert.equal(users.setUserDisabled(bob.id, true).ok, true); assert.equal(identityFixture.signIn(users, 'Bob').ok, false); // CHANGE
+    identityFixture.signIn(users, 'Alice'); assert.equal(users.setUserDisabled(bob.id, false).ok, true); assert.equal(users.setUserAdmin(bob.id, true).ok, true); // CHANGE
+    assert.equal(users.setUserAdmin(alice.id, false).ok, true); assert.equal(identityFixture.signIn(users, 'Bob').ok, true); // CHANGE
+}); // CHANGE
 
-test("admin roster PIN reset uses an inline form without native prompt", () => {
-    const harness = loadUsersPlugin();
-    const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    users.createUser("Bob", "5678", false);
-    harness.context.window.prompt = function () { throw new Error("prompt() is not supported"); };
-    harness.actions.trellisUsers.funct();
-    const firstPinButtons = Array.from(harness.document.querySelectorAll("button")).filter(button => button.textContent === "PIN");
-    assert.equal(firstPinButtons.length, 2);
-    assert.doesNotThrow(() => firstPinButtons[1].click());
-    assert.ok(inputByPlaceholder(harness.document, "New PIN"));
-    buttonByText(harness.document, "Cancel").click();
-    assert.equal(inputByPlaceholder(harness.document, "New PIN"), undefined);
-    const secondPinButtons = Array.from(harness.document.querySelectorAll("button")).filter(button => button.textContent === "PIN");
-    assert.doesNotThrow(() => secondPinButtons[1].click());
-    inputByPlaceholder(harness.document, "New PIN").value = "9999";
-    buttonByText(harness.document, "Save").click();
-    assert.equal(inputByPlaceholder(harness.document, "New PIN"), undefined);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, false);
-    assert.equal(users.login("Bob", "9999").ok, true);
-});
+test('access administration exposes membership controls without PIN or project logout controls', () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); identityFixture.addMember(users, 'Bob', false); // CHANGE
+    h.actions.trellisUsers.funct(); assert.ok(buttonByText(h.document, 'Disable')); assert.ok(buttonByText(h.document, 'Admin')); // CHANGE
+    assert.equal(h.document.querySelector('input[type=password]'), null); assert.equal(buttonByText(h.document, 'PIN'), undefined); assert.equal(buttonByText(h.document, 'Logout'), undefined); // CHANGE
+}); // CHANGE
 
 for (const [preset, capabilities] of [ // CHANGE: verify invitation roles against persisted production grants.
     ['visitor', []], // CHANGE
@@ -821,7 +736,7 @@ for (const [preset, capabilities] of [ // CHANGE: verify invitation roles agains
     ['coordinator', ['create_plantings', 'edit_task_details', 'manage_access', 'manage_own_plantings', 'manage_scope_content', 'move_tasks']] // CHANGE
 ]) test('canonical ' + preset + ' invitation persists exactly its scoped role grant', t => { // CHANGE
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // CHANGE
-    users.enableUsers('Alice', '1234'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // CHANGE
+    identityFixture.seedProject(users, 'Alice'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // CHANGE
     const result = users.createPendingInvite({ email: 'recipient@example.com', scopeCellIds: [h.module.id], preset }); // CHANGE
     assert.equal(result.ok, true); assert.equal(result.invite.preset, preset); // CHANGE
     const grants = JSON.parse(h.module.getAttribute(users.attrs.accessGrants)); // CHANGE
@@ -830,18 +745,18 @@ for (const [preset, capabilities] of [ // CHANGE: verify invitation roles agains
     assert.match(result.emailDraft.subject, /garden project/); assert.doesNotMatch(result.emailDraft.body, /garden canvas/); // CHANGE
 }); // CHANGE
 
-test("admin panel shows one Users roster and a separate pending invitations section", () => { // CHANGE
+test("admin panel shows one Users roster and a separate pending invitations section", async () => { // CHANGE
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bobInvite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
     assert.equal(bobInvite.ok, true);
-    users.logout();
-    assert.equal(users.acceptInvite({ email: "bob@example.com", code: bobInvite.code, name: "Bob", pin: "5678" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Alice", "1234").ok, true);
+    users.clearSession();
+    assert.equal((await identityFixture.acceptInvite(users, { email: "bob@example.com", code: bobInvite.code, name: "Bob", pin: "5678" })).ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Alice").ok, true);
     assert.equal(users.createPendingInvite({ email: "carol@example.com", scopeCellIds: [harness.module.id] }).ok, true);
     harness.actions.trellisUsers.funct();
     const roster = peopleSection(harness.document, "Users"); // CHANGE
@@ -854,19 +769,19 @@ test("admin panel shows one Users roster and a separate pending invitations sect
     assert.equal(buttonByText(harness.document, "Add local user"), undefined); // CHANGE: new collaborators use invitations.
 });
 
-test("people access panel title and filters search roster invites and access rows by name or email", () => {
+test("people access panel title and filters search roster invites and access rows by name or email", async () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bobInvite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
-    users.logout();
-    const accepted = users.acceptInvite({ email: "bob@example.com", code: bobInvite.code, name: "Bob", pin: "5678" });
+    users.clearSession();
+    const accepted = (await identityFixture.acceptInvite(users, { email: "bob@example.com", code: bobInvite.code, name: "Bob", pin: "5678" }));
     assert.equal(accepted.ok, true);
-    users.logout();
-    assert.equal(users.login("Alice", "1234").ok, true);
-    const dana = users.createUser("Dana", "2468", false).user;
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Alice").ok, true);
+    const dana = identityFixture.addMember(users, "Dana", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: accepted.user.id, preset: "visitor" }).ok, true);
     assert.equal(users.setScopeGrant(harness.module, { userId: dana.id, preset: "visitor" }).ok, true);
     assert.equal(users.createPendingInvite({ email: "carol@example.com", scopeCellIds: [harness.module.id] }).ok, true);
@@ -899,12 +814,12 @@ test("people access panel title and filters search roster invites and access row
 test("selected access summarizes scope labels and hides editor for multiple selections", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bed = appendChild(harness.module, makeXmlCell(harness.document, "bed", { garden_bed: "1", label: "North Bed" }));
     const board = appendChild(harness.module, makeXmlCell(harness.document, "board", { board_key: "KANBAN_BOARD", label: "Harvest Board" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(board, { userId: bob.id, preset: "gardener" }).ok, true);
     harness.graph.setSelectionCell(bed);
     harness.actions.trellisUsers.funct();
@@ -925,13 +840,13 @@ test("selected access summarizes scope labels and hides editor for multiple sele
 test("visitor grant keeps regular users view-only", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "visitor" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     assert.equal(users.canEditCell(harness.card), false);
     assert.equal(users.canAddCell(harness.module), false);
     assert.equal(users.canDeleteCell(harness.card), false);
@@ -954,9 +869,9 @@ test("visitor grant keeps regular users view-only", () => {
 test("team grants create derived mirrors and merge more permissively than individual grants", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     const teamModule = appendChild(harness.layer, makeXmlCell(harness.document, "team-module", { label: "Team Module", team_module: "1" }));
     const team = appendChild(teamModule, makeTeamSectionCell(harness, users, "team-alpha", "Alpha"));
     const role = appendChild(team, new TestCell("role-bob", makeXmlCell(harness.document, "role-value", { label: "Bob Role", [users.attrs.roleUser]: bob.id }).value, "shape=swimlane;role_card=1;"));
@@ -978,9 +893,9 @@ test("team grants create derived mirrors and merge more permissively than indivi
 test("archived team sections keep grants but do not grant effective access", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     const teamModule = appendChild(harness.layer, makeXmlCell(harness.document, "archive-team-module", { label: "Team Module", team_module: "1" }));
     const team = appendChild(teamModule, makeTeamSectionCell(harness, users, "team-archive", "Archive Team"));
     appendChild(team, new TestCell("role-archive-bob", makeXmlCell(harness.document, "role-archive-value", { label: "Bob Role", [users.attrs.roleUser]: bob.id }).value, "shape=swimlane;role_card=1;"));
@@ -997,7 +912,7 @@ test("archived team sections keep grants but do not grant effective access", () 
 test("team permission mode renders linked scopes and applies team radio grants", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("linkedTo", "permission-team-module");
     const teamModule = appendChild(harness.layer, makeXmlCell(harness.document, "permission-team-module", { label: "Team Module", team_module: "1", linkedTo: "module" }));
@@ -1024,7 +939,7 @@ test("team permission mode renders linked scopes and applies team radio grants",
 test("team permission mode exposes active state and dispatches lifecycle events", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("linkedTo", "permission-team-module");
     const teamModule = appendChild(harness.layer, makeXmlCell(harness.document, "permission-team-module", { label: "Team Module", team_module: "1", linkedTo: "module" }));
@@ -1047,7 +962,7 @@ test("team permission mode exposes active state and dispatches lifecycle events"
 test("team permission mode seeds subjects from selected scope grants and expands badge clicks", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.graph.getView = () => ({ getState: cell => cell === harness.module ? { x: 20, y: 30, width: 180, height: 120 } : null });
     harness.module.setAttribute("linkedTo", "permission-team-module");
@@ -1074,10 +989,10 @@ test("team permission mode seeds subjects from selected scope grants and expands
 test("team permission action labels and scope-derived role checks follow the current selection", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("linkedTo", "permission-team-module");
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     const teamModule = appendChild(harness.layer, makeXmlCell(harness.document, "permission-team-module", { label: "Team Module", team_module: "1", linkedTo: "module" }));
     appendChild(teamModule, makeTeamSectionCell(harness, users, "team-permission", "Permission Team"));
     const role = appendChild(teamModule, new TestCell("role-bob", makeXmlCell(harness.document, "role-value", { label: "Bob Role", [users.attrs.roleUser]: bob.id }).value, "shape=swimlane;role_card=1;"));
@@ -1102,14 +1017,14 @@ test("team permission action labels and scope-derived role checks follow the cur
 test("access request from inaccessible child resolves to nearest shareable scope", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bed = appendChild(harness.module, makeXmlCell(harness.document, "request-bed", { garden_bed: "1", label: "North Bed" }));
     const child = appendChild(bed, makeXmlCell(harness.document, "request-child", { label: "Locked Planting" }));
-    const bob = users.createUser("Bob", "5678", false).user;
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     assert.equal(users.canEditCell(child), false);
     const result = users.requestAccess(child, { requestedPreset: "gardener", note: "Need to tend this bed." });
     assert.equal(result.ok, true);
@@ -1123,12 +1038,12 @@ test("access request from inaccessible child resolves to nearest shareable scope
 test("duplicate pending access request updates level note and timestamp", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
-    users.logout();
-    users.login("Bob", "5678");
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     users.requestAccess(harness.card, { requestedPreset: "visitor", note: "First ask" });
     const first = users._test.readStore().accessRequests[0];
     users.requestAccess(harness.card, { requestedPreset: "coordinator", note: "Updated ask" });
@@ -1144,19 +1059,19 @@ test("duplicate pending access request updates level note and timestamp", () => 
 test("denied access request persists with note and can be reopened", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const requested = users.requestAccess(harness.card, { requestedPreset: "gardener", note: "Need access" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     const denied = users.denyAccessRequest(requested.id, "Not this week.");
     assert.equal(denied.ok, true);
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     assert.equal(users.getAccessRequestForCurrentUser(harness.card).status, "denied");
     assert.equal(users.getAccessRequestForCurrentUser(harness.card).decisionNote, "Not this week.");
     const reopened = users.requestAccess(harness.card, { requestedPreset: "coordinator", note: "Updated reason" });
@@ -1169,15 +1084,15 @@ test("denied access request persists with note and can be reopened", () => {
 test("approving access request creates grant and removes request", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
-    users.logout();
-    users.login("Bob", "5678");
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     const approved = users.approveAccessRequest(request.id, { preset: "gardener" });
     assert.equal(approved.ok, true);
     assert.equal(users._test.readStore().accessRequests.length, 0);
@@ -1187,15 +1102,15 @@ test("approving access request creates grant and removes request", () => {
 test("approval creates unread requester message and supports read and dismiss lifecycle", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     const approved = users.approveAccessRequest(request.id, { preset: "gardener", decisionNote: "Welcome to the bed." });
     assert.equal(approved.ok, true);
     let store = users._test.readStore();
@@ -1203,8 +1118,8 @@ test("approval creates unread requester message and supports read and dismiss li
     assert.equal(store.accessMessages.length, 1);
     assert.equal(store.accessMessages[0].decision, "approved");
     assert.equal(store.accessMessages[0].note, "Welcome to the bed.");
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     let messages = users.listAccessMessages({ scopeCell: harness.module });
     assert.equal(messages.length, 1);
     assert.equal(messages[0].decision, "approved");
@@ -1226,20 +1141,20 @@ test("approval creates unread requester message and supports read and dismiss li
 test("denial creates requester message while denied request remains reopenable", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "coordinator", note: "Need full access." }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     const denied = users.denyAccessRequest(request.id, "Not this season.");
     assert.equal(denied.ok, true);
     assert.equal(users._test.readStore().accessRequests.length, 1);
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const messages = users.listAccessMessages({ scopeCell: harness.module });
     assert.equal(messages.length, 1);
     assert.equal(messages[0].decision, "denied");
@@ -1251,15 +1166,15 @@ test("denial creates requester message while denied request remains reopenable",
 test("already-granted access request cleanup still creates requester message", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
-    users.logout();
-    users.login("Bob", "5678");
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
     const approved = users.approveAccessRequest(request.id, { preset: "gardener", decisionNote: "Already done." });
     assert.equal(approved.ok, true);
@@ -1274,18 +1189,18 @@ test("already-granted access request cleanup still creates requester message", (
 test("selected access panel shows requester approval response without no-access contradiction", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.approveAccessRequest(request.id, { preset: "gardener", decisionNote: "Welcome to the bed." }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     harness.graph.setSelectionCell(harness.card);
     harness.actions.trellisUsers.funct();
     assert.match(harness.document.body.textContent, /Your effective access: Gardener/);
@@ -1298,21 +1213,21 @@ test("selected access panel shows requester approval response without no-access 
 test("deleted scope response remains visible as unavailable in requester messages", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bed = appendChild(harness.module, makeXmlCell(harness.document, "message-deleted-bed", { garden_bed: "1", label: "Old Bed" }));
     const child = appendChild(bed, makeXmlCell(harness.document, "message-deleted-child", { label: "Child" }));
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(child, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.denyAccessRequest(request.id, "Bed is gone.").ok, true);
     bed.parent = null;
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const messages = users.listAccessMessages({ scopeCell: harness.module });
     assert.equal(messages.length, 1);
     assert.equal(messages[0].scopeLabel, "Old Bed");
@@ -1322,28 +1237,28 @@ test("deleted scope response remains visible as unavailable in requester message
 test("requester access messages are private to the requester", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.createUser("Cara", "9999", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    identityFixture.addMember(users, "Cara", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const bobRequest = users.requestAccess(harness.card, { requestedPreset: "visitor" }).request;
-    users.logout();
-    users.login("Cara", "9999");
+    users.clearSession();
+    identityFixture.signIn(users, "Cara");
     const caraRequest = users.requestAccess(harness.card, { requestedPreset: "gardener" }).request;
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.denyAccessRequest(bobRequest.id, "No.").ok, true);
     assert.equal(users.denyAccessRequest(caraRequest.id, "Later.").ok, true);
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const bobMessages = users.listAccessMessages({ scopeCell: harness.module });
     assert.equal(bobMessages.length, 1);
     assert.equal(bobMessages[0].preset, "visitor");
-    users.logout();
-    users.login("Cara", "9999");
+    users.clearSession();
+    identityFixture.signIn(users, "Cara");
     const caraMessages = users.listAccessMessages({ scopeCell: harness.module });
     assert.equal(caraMessages.length, 1);
     assert.equal(caraMessages[0].preset, "gardener");
@@ -1361,41 +1276,41 @@ test("messages dialog renders access request and response sections with response
 test("incoming access request count is visible only to owner or admin", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const owner = users.createUser("Olive", "1111", false).user;
+    const owner = identityFixture.addMember(users, "Olive", false).user;
     users.setOwner(harness.module, owner.id);
-    users.createUser("Bob", "5678", false);
-    users.createUser("Cara", "9999", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    identityFixture.addMember(users, "Cara", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const request = users.requestAccess(harness.card, { requestedPreset: "gardener" });
     assert.equal(request.ok, true);
     assert.equal(users.incomingAccessRequestCount({ scopeCell: harness.module }), 0);
-    users.logout();
-    users.login("Cara", "9999");
+    users.clearSession();
+    identityFixture.signIn(users, "Cara");
     assert.equal(users.incomingAccessRequestCount({ scopeCell: harness.module }), 0);
-    users.logout();
-    users.login("Olive", "1111");
+    users.clearSession();
+    identityFixture.signIn(users, "Olive");
     assert.equal(users.incomingAccessRequestCount({ scopeCell: harness.module }), 1);
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.incomingAccessRequestCount({ scopeCell: harness.module }), 1);
 });
 
 test("disabled requester and deleted scope access requests cannot be approved", () => {
     const disabledHarness = loadUsersPlugin();
     const disabledUsers = disabledHarness.context.window.Trellis.users;
-    disabledUsers.enableUsers("Alice", "1234");
+    identityFixture.seedProject(disabledUsers, "Alice");
     disabledHarness.module.style = "module=1";
     disabledUsers.stampCreatedOwner(disabledHarness.module);
-    const bob = disabledUsers.createUser("Bob", "5678", false).user;
-    disabledUsers.logout();
-    disabledUsers.login("Bob", "5678");
+    const bob = identityFixture.addMember(disabledUsers, "Bob", false).user;
+    disabledUsers.clearSession();
+    identityFixture.signIn(disabledUsers, "Bob");
     const disabledRequest = disabledUsers.requestAccess(disabledHarness.card, { requestedPreset: "gardener" }).request;
-    disabledUsers.logout();
-    disabledUsers.login("Alice", "1234");
+    disabledUsers.clearSession();
+    identityFixture.signIn(disabledUsers, "Alice");
     assert.equal(disabledUsers.setUserDisabled(bob.id, true).ok, true);
     const disabledApproval = disabledUsers.approveAccessRequest(disabledRequest.id, { preset: "gardener" });
     assert.equal(disabledApproval.ok, false);
@@ -1403,17 +1318,17 @@ test("disabled requester and deleted scope access requests cannot be approved", 
 
     const deletedHarness = loadUsersPlugin();
     const deletedUsers = deletedHarness.context.window.Trellis.users;
-    deletedUsers.enableUsers("Alice", "1234");
+    identityFixture.seedProject(deletedUsers, "Alice");
     deletedHarness.module.style = "module=1";
     deletedUsers.stampCreatedOwner(deletedHarness.module);
     const bed = appendChild(deletedHarness.module, makeXmlCell(deletedHarness.document, "deleted-request-bed", { garden_bed: "1" }));
     const child = appendChild(bed, makeXmlCell(deletedHarness.document, "deleted-request-child", { label: "Child" }));
-    deletedUsers.createUser("Bob", "5678", false);
-    deletedUsers.logout();
-    deletedUsers.login("Bob", "5678");
+    identityFixture.addMember(deletedUsers, "Bob", false);
+    deletedUsers.clearSession();
+    identityFixture.signIn(deletedUsers, "Bob");
     const deletedRequest = deletedUsers.requestAccess(child, { requestedPreset: "gardener" }).request;
-    deletedUsers.logout();
-    deletedUsers.login("Alice", "1234");
+    deletedUsers.clearSession();
+    identityFixture.signIn(deletedUsers, "Alice");
     bed.parent = null;
     const deletedApproval = deletedUsers.approveAccessRequest(deletedRequest.id, { preset: "gardener" });
     assert.equal(deletedApproval.ok, false);
@@ -1423,12 +1338,12 @@ test("disabled requester and deleted scope access requests cannot be approved", 
 test("selected access panel shows request access action and requester status", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     harness.graph.setSelectionCell(harness.card);
     harness.actions.trellisUsers.funct();
     assert.ok(harness.document.querySelector(".trellis-users-request-access-button"));
@@ -1442,11 +1357,11 @@ test("permission diagnostics stay quiet unless explicitly enabled", () => {
     const fakeConsole = { groupCollapsed() { calls.push("group"); }, log() { calls.push("log"); }, table() { calls.push("table"); }, groupEnd() { calls.push("end"); } };
     const harness = loadUsersPlugin({ console: fakeConsole });
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     harness.model.fireChange({ changes: [{ constructor: { name: "mxGeometryChange" }, cell: harness.card }], undo() {} });
     assert.equal(calls.length, 0);
 });
@@ -1454,11 +1369,11 @@ test("permission diagnostics stay quiet unless explicitly enabled", () => {
 test("permission diagnostics do not throw when console is unavailable", () => {
     const harness = loadUsersPlugin({ console: undefined });
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     harness.context.window.localStorage.setItem("trellis_users_debug", "1");
     assert.doesNotThrow(function () {
         harness.model.fireChange({ changes: [{ constructor: { name: "mxGeometryChange" }, cell: harness.card }], undo() {} });
@@ -1495,7 +1410,7 @@ test("trellis debug surface reports users status and toggles debug flags", () =>
 test("admin remains allowed for bed-fit relevant child geometry and style changes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const planting = appendChild(harness.module, makeXmlCell(harness.document, "admin-planting", { tiler_group: "1" }));
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxChildChange" }, child: planting, parent: harness.module }), true);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxGeometryChange" }, cell: planting }), true);
@@ -1505,7 +1420,7 @@ test("admin remains allowed for bed-fit relevant child geometry and style change
 test("admin planting creation allows generated plant tile churn in the same edit", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const planting = appendChild(harness.module, makeXmlCell(harness.document, "admin-planting-fit", { tiler_group: "1" }));
     const generatedTile = makeXmlCell(harness.document, "generated-tile", { plant_tiler: "1", auto: "1", tile_r: "0", tile_c: "0" });
     let undone = false;
@@ -1543,14 +1458,14 @@ function summaryEditWasRejected(harness, changes) { // NEW
 /** Own the enclosing scope as admin, then optionally switch to a regular grant recipient. */ // NEW
 function summaryPermissionFixture(preset, ownPlanting = false) { // NEW
     const harness = loadUsersPlugin(), users = harness.context.window.Trellis.users; // NEW
-    users.enableUsers("Alice", "1234"); // NEW
+    identityFixture.seedProject(users, "Alice"); // NEW
     harness.module.style = "module=1"; users.stampCreatedOwner(harness.module); // NEW
     const adminId = users.getCurrentUser().id; // NEW
-    const bob = users.createUser("Bob", "5678", false).user; // NEW
+    const bob = identityFixture.addMember(users, "Bob", false).user; // NEW
     const planting = appendChild(harness.module, makeXmlCell(harness.document, "summary-planting", { tiler_group: "1", [users.attrs.owner]: ownPlanting ? bob.id : adminId })); // NEW
     if (preset) { // NEW
         assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset }).ok, true); // NEW
-        users.logout(); assert.equal(users.login("Bob", "5678").ok, true); // NEW
+        users.clearSession(); assert.equal(identityFixture.signIn(users, "Bob").ok, true); // NEW
     } // NEW
     const summary = makeXmlCell(harness.document, "temporary-summary", { lod_summary: "1", label: "× 572" }); // NEW
     return { harness, users, planting, summary, adminId }; // NEW
@@ -1627,7 +1542,7 @@ test("gardener grant creates and manages only owned planting groups", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
     assert.deepEqual(Array.from(users._test.normalizeCapabilities(null, "gardener")), ["create_plantings", "edit_task_details", "manage_own_plantings", "move_tasks"]);
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bed = appendChild(harness.module, makeXmlCell(harness.document, "bed", { garden_bed: "1" }));
@@ -1635,12 +1550,12 @@ test("gardener grant creates and manages only owned planting groups", () => {
     const lane = appendChild(board, makeXmlCell(harness.document, "grower-lane", { lane_key: "TODO" }));
     const taskCard = appendChild(lane, makeXmlCell(harness.document, "gardener-task", { kanban_card: "1", title: "Water" }));
     const alicePlanting = appendChild(bed, makeXmlCell(harness.document, "alice-planting", { tiler_group: "1", [users.attrs.owner]: users.getCurrentUser().id }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     const bobLinkedPlanting = appendChild(bed, makeXmlCell(harness.document, "bob-linked-planting", { tiler_group: "1", [users.attrs.owner]: bob.id }));
     linkCells(bobLinkedPlanting, taskCard);
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     assert.equal(users.canCreatePlanting(bed), true);
     assert.equal(users.canMoveTask(taskCard), true);
     assert.equal(users.canEditTaskDetails(taskCard), true);
@@ -1661,13 +1576,13 @@ test("gardener grant creates and manages only owned planting groups", () => {
 test("gardener planting creation allows initialization edits and generated plant tile churn", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     const planting = appendChild(harness.module, makeXmlCell(harness.document, "bob-planting-fit", { tiler_group: "1" }));
     const previousValue = planting.value.cloneNode(true);
     planting.setAttribute("label", "?");
@@ -1693,13 +1608,13 @@ test("gardener planting creation allows initialization edits and generated plant
 test("gardener cannot create or delete garden beds in a granted module", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     const createdBed = appendChild(harness.module, makeXmlCell(harness.document, "grower-created-bed", { garden_bed: "1" }));
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxChildChange" }, child: createdBed, parent: harness.module }], undo() { undone = true; } });
@@ -1714,7 +1629,7 @@ test("gardener cannot create or delete garden beds in a granted module", () => {
 test("generated plant tile churn still requires a valid planting context", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const generatedTile = makeXmlCell(harness.document, "orphan-generated-tile", { plant_tiler: "1", auto: "1", tile_r: "0", tile_c: "0" });
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxChildChange" }, child: generatedTile }], undo() { undone = true; } });
@@ -1724,15 +1639,15 @@ test("generated plant tile churn still requires a valid planting context", () =>
 test("generated plant tile initialization rejects outside the created planting context", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const existingPlanting = appendChild(harness.module, makeXmlCell(harness.document, "existing-planting", { tiler_group: "1" }));
     const generatedTile = appendChild(existingPlanting, makeXmlCell(harness.document, "existing-generated-tile", { plant_tiler: "1", auto: "1", tile_r: "0", tile_c: "0" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxGeometryChange" }, cell: generatedTile }], undo() { undone = true; } });
     assert.equal(undone, true);
@@ -1741,13 +1656,13 @@ test("generated plant tile initialization rejects outside the created planting c
 test("created planting context does not allow manual plant tile initialization", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     const planting = appendChild(harness.module, makeXmlCell(harness.document, "manual-tile-planting", { tiler_group: "1" }));
     const manualTile = appendChild(planting, makeXmlCell(harness.document, "manual-child-tile", { plant_tiler: "1", auto: "0" }));
     let undone = false;
@@ -1765,7 +1680,7 @@ test("created planting context does not allow manual plant tile initialization",
 test("planting context does not allow ordinary or manual orphan child changes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     const ordinary = makeXmlCell(harness.document, "ordinary-orphan", { label: "Ordinary" });
     const manualTile = makeXmlCell(harness.document, "manual-tile", { plant_tiler: "1", auto: "0" });
     let undone = false;
@@ -1793,13 +1708,13 @@ test("planting context does not allow ordinary or manual orphan child changes", 
 test("owner can transfer ownership to an active user", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setOwner(harness.module, bob.id).ok, true);
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     assert.equal(users.canManageAccess(harness.module), true);
     assert.equal(users.canAddCell(harness.module), true);
 });
@@ -1807,13 +1722,13 @@ test("owner can transfer ownership to an active user", () => {
 test("regular granted users cannot add delete move reparent or change protected access attributes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     users.setAccess(harness.module, { open: false, userIds: [bob.id] });
-    users.logout();
-    users.login("Bob", "5678");
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
 
     let undone = false;
     const added = appendChild(harness.module, makeXmlCell(harness.document, "added", { label: "Added" }));
@@ -1842,7 +1757,7 @@ test("regular granted users cannot add delete move reparent or change protected 
 test("owner and admin can add delete and move within owned scopes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     users.stampCreatedOwner(harness.module);
     let undone = false;
     const added = appendChild(harness.module, makeXmlCell(harness.document, "owner-added", { label: "Owner Added" }));
@@ -1867,10 +1782,10 @@ test("owner and admin can add delete and move within owned scopes", () => {
 test("unowned modules are claimed on first allowed edit and only owner or admin can delete modules", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
-    const bob = users.createUser("Bob", "5678", false).user;
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.seedProject(users, "Alice");
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     harness.module.style = "module=1";
     assert.equal(harness.module.getAttribute(users.attrs.owner), null);
     let undone = false;
@@ -1878,12 +1793,12 @@ test("unowned modules are claimed on first allowed edit and only owner or admin 
     assert.equal(undone, false);
     assert.equal(harness.module.getAttribute(users.attrs.owner), bob.id);
     assert.equal(users.canDeleteCell(harness.module), true);
-    users.logout();
-    users.login("Alice", "1234");
+    users.clearSession();
+    identityFixture.signIn(users, "Alice");
     assert.equal(users.canDeleteCell(harness.module), true);
-    const carol = users.createUser("Carol", "9999", false).user;
-    users.logout();
-    users.login("Carol", "9999");
+    const carol = identityFixture.addMember(users, "Carol", false).user;
+    users.clearSession();
+    identityFixture.signIn(users, "Carol");
     assert.equal(users.canDeleteCell(harness.module), false);
     assert.ok(carol);
 });
@@ -1891,12 +1806,12 @@ test("unowned modules are claimed on first allowed edit and only owner or admin 
 test("gardener grant allows only owned linked or created manual task edits", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const board = appendChild(harness.module, makeXmlCell(harness.document, "board", { board_key: "KANBAN_BOARD" }));
     const lane = appendChild(board, makeXmlCell(harness.document, "lane", { lane_key: "TODO" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     const bobPlanting = appendChild(harness.module, makeXmlCell(harness.document, "task-bob-planting", { tiler_group: "1", [users.attrs.owner]: bob.id }));
     const alicePlanting = appendChild(harness.module, makeXmlCell(harness.document, "task-alice-planting", { tiler_group: "1", [users.attrs.owner]: users.getCurrentUser().id }));
     const ownedLinked = appendChild(lane, makeXmlCell(harness.document, "owned-linked-task", { kanban_card: "1", title: "Water" }));
@@ -1906,7 +1821,7 @@ test("gardener grant allows only owned linked or created manual task edits", () 
     linkCells(bobPlanting, ownedLinked);
     linkCells(alicePlanting, otherLinked);
     assert.equal(users.setScopeGrant(board, { userId: bob.id, preset: "gardener" }).ok, true);
-    users.logout(); users.login("Bob", "5678");
+    users.clearSession(); identityFixture.signIn(users, "Bob");
     assert.equal(users.canMoveTask(ownedLinked), true);
     assert.equal(users.canEditTaskDetails(ownedLinked), true);
     assert.equal(users.canMoveTask(otherLinked), false);
@@ -1931,13 +1846,13 @@ test("gardener grant allows only owned linked or created manual task edits", () 
 test("coordinator grant can manage access but cannot transfer ownership", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
-    const carol = users.createUser("Carol", "9999", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
+    const carol = identityFixture.addMember(users, "Carol", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "coordinator" }).ok, true);
-    users.logout(); users.login("Bob", "5678");
+    users.clearSession(); identityFixture.signIn(users, "Bob");
     assert.equal(users.canManageAccess(harness.module), true);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: harness.card, attribute: "label" }), true);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: harness.module, attribute: users.attrs.owner }), false);
@@ -1956,15 +1871,15 @@ test("coordinator preset manages all content and access", () => {
         users.capabilities.manageScopeContent,
         users.capabilities.moveTasks
     ]);
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const board = appendChild(harness.module, makeXmlCell(harness.document, "coordinator-board", { board_key: "KANBAN_BOARD" }));
     const card = appendChild(board, makeXmlCell(harness.document, "coordinator-card", { kanban_card: "1", title: "Task" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "coordinator" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     assert.equal(users.canCreatePlanting(harness.module), true);
     const alicePlanting = appendChild(harness.module, makeXmlCell(harness.document, "coordinator-alice-planting", { tiler_group: "1", [users.attrs.owner]: users.listUsers().find(user => user.name === "Alice").id }));
     assert.equal(users.canManagePlanting(alicePlanting), true);
@@ -1977,10 +1892,10 @@ test("coordinator preset manages all content and access", () => {
 test("access editor exposes presets without granular capability checkboxes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "visitor" }).ok, true);
     harness.graph.setSelectionCell(harness.module);
     harness.actions.trellisUsers.funct();
@@ -1995,16 +1910,16 @@ test("access editor exposes presets without granular capability checkboxes", () 
 test("child access view shows inherited coordinator without writing grants", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const child = appendChild(harness.module, makeXmlCell(harness.document, "inherited-child", { label: "Child Cell" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "coordinator" }).ok, true);
     const parentGrantsBefore = harness.module.getAttribute(users.attrs.accessGrants);
     const writesBefore = harness.model.setValueCalls || 0;
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     harness.graph.setSelectionCell(child);
     harness.actions.trellisUsers.funct();
     assert.equal(accessRowByUserId(harness.document, bob.id), null);
@@ -2020,11 +1935,11 @@ test("child access view shows inherited coordinator without writing grants", () 
 test("ordinary child cells cannot receive direct access grants", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const child = appendChild(harness.module, makeXmlCell(harness.document, "direct-child-denied", { label: "Child Cell" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(child, { userId: bob.id, preset: "coordinator" }).ok, false);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: child, attribute: users.attrs.accessGrants }), false);
     assert.equal(child.getAttribute(users.attrs.accessGrants), null);
@@ -2033,11 +1948,11 @@ test("ordinary child cells cannot receive direct access grants", () => {
 test("direct named child grants remain distinguishable from inherited parent access", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const bed = appendChild(harness.module, makeXmlCell(harness.document, "direct-and-inherited-bed", { garden_bed: "1", label: "North Bed" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "coordinator" }).ok, true);
     assert.equal(users.setScopeGrant(bed, { userId: bob.id, preset: "visitor" }).ok, true);
     const parentGrantsBefore = harness.module.getAttribute(users.attrs.accessGrants);
@@ -2053,13 +1968,13 @@ test("direct named child grants remain distinguishable from inherited parent acc
 test("coordinator can create and delete garden beds in a granted module", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "coordinator" }).ok, true);
-    users.logout();
-    assert.equal(users.login("Bob", "5678").ok, true);
+    users.clearSession();
+    assert.equal(identityFixture.signIn(users, "Bob").ok, true);
     const createdBed = appendChild(harness.module, makeXmlCell(harness.document, "coordinator-created-bed", { garden_bed: "1" }));
     let undone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxChildChange" }, child: createdBed, parent: harness.module }], undo() { undone = true; } });
@@ -2074,15 +1989,15 @@ test("coordinator can create and delete garden beds in a granted module", () => 
 test("linked role cards do not bypass gardener task ownership rules", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     users.stampCreatedOwner(harness.module);
     const board = appendChild(harness.module, makeXmlCell(harness.document, "board", { board_key: "KANBAN_BOARD", linkedTo: "role-bob" }));
     const lane = appendChild(board, makeXmlCell(harness.document, "lane", { lane_key: "TODO" }));
     const card = appendChild(lane, makeXmlCell(harness.document, "task", { kanban_card: "1", title: "Water" }));
     const role = appendChild(harness.module, new TestCell("role-bob", makeXmlCell(harness.document, "role-value", { label: "Bob Role", linkedTo: "board" }).value, "shape=swimlane;role_card=1;"));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setUserRoleCard(bob.id, role).ok, true);
-    users.logout(); users.login("Bob", "5678");
+    users.clearSession(); identityFixture.signIn(users, "Bob");
     assert.equal(users.canMoveTask(card), false);
     assert.equal(users.canEditTaskDetails(card), false);
     const duplicate = appendChild(harness.module, new TestCell("role-bob-2", makeXmlCell(harness.document, "role-value-2", { label: "Bob Role 2", linkedTo: "board", [users.attrs.roleUser]: bob.id }).value, "shape=swimlane;role_card=1;"));
@@ -2095,12 +2010,12 @@ test("garden grant creates a garden-scoped role card and links it to garden task
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
     const board = appendChild(harness.module, makeXmlCell(harness.document, "garden-board", { board_key: "KANBAN_BOARD" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
     const team = harness.model.getCell(harness.module.getAttribute(users.attrs.gardenTeamModule));
     const role = team.children.find(child => String(child.style || "").includes("role_card=1"));
@@ -2118,14 +2033,14 @@ test("user can have separate active role cards in multiple gardens", () => {
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
     const secondGarden = appendChild(harness.layer, makeXmlCell(harness.document, "garden-two", { label: "Second Garden", garden_module: "1" }));
     secondGarden.style = "module=1";
     users.stampCreatedOwner(secondGarden);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
     assert.equal(users.setScopeGrant(secondGarden, { userId: bob.id, preset: "coordinator" }).ok, true);
     const firstRole = users._test.getUserGardenRoleCard(bob.id, harness.module);
@@ -2140,11 +2055,11 @@ test("removing garden access unlinks the user but preserves the role card", () =
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" });
     const role = users._test.getUserGardenRoleCard(bob.id, harness.module).cell;
     const team = harness.model.getCell(harness.module.getAttribute(users.attrs.gardenTeamModule));
@@ -2164,11 +2079,11 @@ test("rechecking garden access restores the archived role card without duplicati
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
     const team = harness.model.getCell(harness.module.getAttribute(users.attrs.gardenTeamModule));
     const role = users._test.getUserGardenRoleCard(bob.id, harness.module).cell;
@@ -2195,12 +2110,12 @@ test("admin roster garden access view does not repair missing companion teams", 
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     harness.module.setAttribute("label", "North Garden");
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     harness.module.setAttribute(users.attrs.accessGrants, JSON.stringify([{ userId: bob.id, preset: "gardener", capabilities: [] }]));
     harness.actions.trellisUsers.funct();
     openGardenAccessPopover(harness.document, bob.id);
@@ -2215,12 +2130,12 @@ test("admin roster shows one garden access dropdown per user with checkbox rows"
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     harness.module.setAttribute("label", "North Garden");
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" });
     harness.actions.trellisUsers.funct();
     const dropdown = harness.document.querySelector('.trellis-users-garden-access-dropdown[data-trellis-users-user-id="' + bob.id + '"]');
@@ -2245,12 +2160,12 @@ test("garden access dropdown checkbox creates archives and restores role cards",
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     harness.module.setAttribute("label", "North Garden");
     users.stampCreatedOwner(harness.module);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     harness.actions.trellisUsers.funct();
     openGardenAccessPopover(harness.document, bob.id);
     let row = gardenAccessRow(harness.document, bob.id, harness.module.id);
@@ -2291,9 +2206,9 @@ test("garden access dropdown checkbox creates archives and restores role cards",
 test('People & Access can toggle collaboration without changing a Gardener’s human role', t => { // CHANGE
     const h = loadUsersPlugin(); t.after(() => h.document.defaultView.close()); // CHANGE
     installGardenRoleModuleApi(h); // CHANGE
-    const users = h.context.window.Trellis.users; users.enableUsers('Alice', '1234'); // CHANGE
+    const users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
     h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
-    const bob = users.createUser('Bob', '5678', false).user; // CHANGE
+    const bob = identityFixture.addMember(users, 'Bob', false).user; // CHANGE
     assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); // CHANGE
     h.actions.trellisUsers.funct(); openGardenAccessPopover(h.document, bob.id); // CHANGE
     const checkbox = () => [...h.document.querySelectorAll('label')].find(label => label.textContent.includes('coordinate collaboration')).querySelector('input'); // CHANGE
@@ -2309,7 +2224,7 @@ test("garden access popover filters by garden name and preserves search after ch
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     harness.module.setAttribute("label", "North Garden");
@@ -2317,7 +2232,7 @@ test("garden access popover filters by garden name and preserves search after ch
     const southGarden = appendChild(harness.layer, makeXmlCell(harness.document, "south-filter-garden", { label: "South Garden", garden_module: "1" }));
     southGarden.style = "module=1";
     users.stampCreatedOwner(southGarden);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     harness.actions.trellisUsers.funct();
     let dropdown = openGardenAccessPopover(harness.document, bob.id);
     let search = dropdown.querySelector(".trellis-users-garden-access-search");
@@ -2343,13 +2258,13 @@ test("restored garden role keeps task assignment ids and relinks boards", () => 
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
     const board = appendChild(harness.module, makeXmlCell(harness.document, "assignment-board", { board_key: "KANBAN_BOARD" }));
     const task = appendChild(board, makeXmlCell(harness.document, "assigned-task", { kanban_card: "1" }));
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     assert.equal(users.setScopeGrant(harness.module, { userId: bob.id, preset: "gardener" }).ok, true);
     const role = users._test.getUserGardenRoleCard(bob.id, harness.module).cell;
     task.setAttribute("task_assignee_role_ids_json", JSON.stringify([role.id]));
@@ -2368,7 +2283,7 @@ test("garden access dropdown checkboxes keep multiple gardens independent for on
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     harness.module.setAttribute("label", "North Garden");
@@ -2376,7 +2291,7 @@ test("garden access dropdown checkboxes keep multiple gardens independent for on
     const southGarden = appendChild(harness.layer, makeXmlCell(harness.document, "south-garden", { label: "South Garden", garden_module: "1" }));
     southGarden.style = "module=1";
     users.stampCreatedOwner(southGarden);
-    const bob = users.createUser("Bob", "5678", false).user;
+    const bob = identityFixture.addMember(users, "Bob", false).user;
     harness.actions.trellisUsers.funct();
     openGardenAccessPopover(harness.document, bob.id);
     const setGardenChecked = function (garden, checked, preset) {
@@ -2401,7 +2316,7 @@ test("garden access dropdown checkboxes keep multiple gardens independent for on
 test("pending invite creates regular pending user grants and email draft", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "swimlane;module=1";
     users.stampCreatedOwner(harness.module);
     const result = users.createPendingInvite({ email: "Bob@Example.com", scopeCellIds: [harness.module.id], shareInfo: { deviceId: "DEV", folderId: "FOL", folderLabel: "Garden", folderPath: "C:/Garden" } });
@@ -2422,18 +2337,18 @@ test("pending invite creates regular pending user grants and email draft", () =>
     assert.deepEqual(grants, [{ userId: store.pendingUsers[0].id, preset: "visitor", capabilities: [] }]);
 });
 
-test("pending garden invite creates no role card until acceptance", () => {
+test("pending garden invite creates no role card until acceptance", async () => {
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     harness.module.setAttribute("garden_module", "1");
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id], preset: "gardener" });
     assert.equal(invite.ok, true);
     assert.equal(harness.model.getCell(harness.module.getAttribute(users.attrs.gardenTeamModule)), null);
-    const accepted = users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" });
+    const accepted = (await identityFixture.acceptInvite(users, { email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" }));
     assert.equal(accepted.ok, true);
     const role = users._test.getUserGardenRoleCard(accepted.user.id, harness.module);
     assert.ok(role);
@@ -2443,7 +2358,7 @@ test("pending garden invite creates no role card until acceptance", () => {
 test("duplicate invite email is rejected for pending users", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     assert.equal(users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] }).ok, true);
@@ -2455,7 +2370,7 @@ test("duplicate invite email is rejected for pending users", () => {
 test("pending invite stores selected preset capabilities", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "gardener@example.com", scopeCellIds: [harness.module.id], preset: "gardener" });
@@ -2467,7 +2382,7 @@ test("pending invite stores selected preset capabilities", () => {
 
 test('a mixed garden and bed invitation applies coordination only to the whole garden', t => { // CHANGE
     const h = loadUsersPlugin(); t.after(() => h.document.defaultView.close()); // CHANGE
-    const users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); // CHANGE
+    const users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); // CHANGE
     h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
     const bed = appendChild(h.module, makeXmlCell(h.document, 'bed', { garden_bed: '1', label: 'North Bed' })); // CHANGE
     const rejected = users.createPendingInvite({ email: 'bed@example.org', scopeCellIds: [bed.id], preset: 'gardener', coordinateCollaboration: true }); // CHANGE
@@ -2479,51 +2394,51 @@ test('a mixed garden and bed invitation applies coordination only to the whole g
     assert.equal(users.getScopeGrants(bed)[0].preset, 'gardener'); // CHANGE
 }); // CHANGE
 
-test("accept invite activates pending regular user and prevents token reuse", () => {
+test("accept invite activates pending regular user and prevents token reuse", async () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
-    users.logout();
-    const accepted = users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" });
+    users.clearSession();
+    const accepted = (await identityFixture.acceptInvite(users, { email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" }));
     assert.equal(accepted.ok, true);
     assert.equal(users.getCurrentUser().email, "bob@example.com");
     assert.equal(users.canEditCell(harness.card), false);
     assert.equal(users.canAddCell(harness.module), false);
-    users.logout();
-    const reuse = users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob 2", pin: "9999" });
+    users.clearSession();
+    const reuse = (await identityFixture.acceptInvite(users, { email: "bob@example.com", code: invite.code, name: "Bob 2", pin: "9999" }));
     assert.equal(reuse.ok, false);
-    assert.match(reuse.reason, /No active invite/);
+    assert.match(reuse.reason, /not an active member/);
 });
 
 test('guided acceptance links identity before saving, keeps the same account on retry, and restores graph access', async () => { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
-    const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }); users.logout(); // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
+    const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }); users.clearSession(); // NEW
     h.context.window.trellisIdentity = { getSession: async () => ({ identityId: 'portable', generation: 1 }) }; // NEW
     h.context.window.crypto = require('node:crypto').webcrypto; // NEW
     const input = { identityId: 'portable', generation: 1, userId: invite.invite.pendingUserId, email: 'member@example.org', code: invite.code, displayName: 'Member' }; // NEW
     const result = await users.finishIdentityJoin(input); assert.equal(result.ok, true); assert.equal(result.user.portableIdentityId, 'portable'); // NEW
-    const saved = users._test.readStore().users.find(user => user.id === result.user.id); assert.ok(saved.pinHash); assert.equal(saved.portableIdentityId, 'portable'); // NEW
-    users.logout(); assert.equal((await users.finishIdentityJoin(input)).ok, true); assert.equal(users.getCurrentUser().id, result.user.id); assert.equal(users._test.readStore().users.length, 2); // NEW
-    assert.equal(h.graph.enabled, true); assert.equal(h.document.querySelector('.trellis-users-auth-overlay'), null); // CHANGE
+    const saved = JSON.parse(h.layer.getAttribute('trellis_users_json')).users.find(user => user.id === result.user.id); assert.equal(Object.hasOwn(saved, 'pinHash'), false); assert.equal(Object.hasOwn(saved, 'pinSalt'), false); assert.equal(saved.portableIdentityId, 'portable'); // CHANGE: inspect persisted data rather than a normalization that could hide credentials.
+    users.clearSession(); assert.equal((await users.finishIdentityJoin(input)).ok, true); assert.equal(users.getCurrentUser().id, result.user.id); assert.equal(users._test.readStore().users.length, 2); // NEW
+    assert.equal(h.graph.enabled, true); assert.equal(h.document.querySelector('.trellis-users-access-unavailable'), null); // CHANGE
 }); // NEW
 
-test('existing members prove their own PIN once; wrong PIN, foreign identity, stale login and mismatched invite cannot link', async () => { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); const member = users.createUser('Member', '5678', false).user; users.logout(); // NEW
-    let session = { identityId: 'portable', generation: 1 }; h.context.window.trellisIdentity = { getSession: async () => session }; // NEW
-    const input = { identityId: 'portable', generation: 1, userId: member.id }; // NEW
-    assert.equal((await users.finishIdentityJoin(input)).needsPin, true); assert.equal((await users.finishIdentityJoin({ ...input, pin: 'wrong' })).ok, false); // NEW
-    assert.equal((await users.finishIdentityJoin({ ...input, pin: '5678' })).ok, true); assert.equal(users.getCurrentUser().id, member.id); users.logout(); // NEW
-    assert.equal((await users.finishIdentityJoin({ ...input, userId: 'not-invited', email: 'member@example.org' })).ok, false); // NEW
-    session = { identityId: 'foreign', generation: 2 }; assert.match((await users.finishIdentityJoin({ ...input, identityId: 'foreign', generation: 2, pin: '5678' })).reason, /different identity/); // NEW
-    session = { identityId: 'portable', generation: 3 }; assert.match((await users.finishIdentityJoin(input)).reason, /changed/); // NEW
-}); // NEW
+test('existing members require an unchanged identity binding and cannot claim unlinked accounts', async () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); const member = identityFixture.addMember(users, 'Member', false).user; // CHANGE
+    let session = { identityId: 'foreign', generation: 1 }; h.context.window.trellisIdentity = { getSession: async () => session }; // CHANGE
+    assert.equal((await users.finishIdentityJoin({ ...session, userId: member.id })).ok, false); // CHANGE
+    const store = users._test.readStore(); store.users.find(user => user.id === member.id).portableIdentityId = ''; users._test.writeStore(store); // CHANGE
+    assert.equal((await users.finishIdentityJoin({ ...session, userId: member.id })).ok, false); // CHANGE
+    store.users.find(user => user.id === member.id).portableIdentityId = member.portableIdentityId; users._test.writeStore(store); // CHANGE
+    session = { identityId: member.portableIdentityId, generation: 2 }; assert.equal((await users.finishIdentityJoin({ ...session, userId: member.id })).ok, true); // CHANGE
+    assert.equal((await users.finishIdentityJoin({ identityId: session.identityId, generation: 1, userId: member.id })).ok, false); // CHANGE
+}); // CHANGE // NEW
 
 test('a proven guided account survives pending native policy until saved, but revocation ends that provisional login', async () => { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Owner', '1234'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
-    const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }), policy = JSON.parse(JSON.stringify(users._test.readStore())); users.logout(); // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
+    const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }), policy = JSON.parse(JSON.stringify(users._test.readStore())); users.clearSession(); // NEW
     const key = JSON.stringify(['', h.module.id]); // CHANGE
     const attributes = Object.fromEntries([...h.module.value.attributes].map(attribute => [attribute.name, attribute.value])); // CHANGE
     const approved = { key, id: h.module.id, pageId: '', parent: JSON.stringify(['', h.layer.id]), attributes, style: h.module.style }; // CHANGE
@@ -2531,16 +2446,16 @@ test('a proven guided account survives pending native policy until saved, but re
     h.context.window.trellisIdentity = { getSession: async () => ({ identityId: 'portable', generation: 1 }) }; h.context.window.crypto = require('node:crypto').webcrypto; // NEW
     const input = { identityId: 'portable', generation: 1, userId: invite.invite.pendingUserId, email: 'member@example.org', code: invite.code, displayName: 'Member' }; // NEW
     assert.equal((await users.finishIdentityJoin(input)).ok, true); users.revalidateCurrentSession(); assert.equal(users.getCurrentUser().id, input.userId); assert.equal(users.isAdmin(), false); // NEW
-    const raw = () => JSON.parse(h.layer.getAttribute('trellis_users_json')), credential = raw().users.find(user => user.id === input.userId).pinHash; // NEW
-    assert.equal((await users.finishIdentityJoin(input)).ok, true); assert.equal(raw().users.find(user => user.id === input.userId).pinHash, credential); // NEW
+    const raw = () => JSON.parse(h.layer.getAttribute('trellis_users_json')), credential = JSON.stringify(raw().users.find(user => user.id === input.userId)); // NEW
+    assert.equal((await users.finishIdentityJoin(input)).ok, true); assert.equal(JSON.stringify(raw().users.find(user => user.id === input.userId)), credential); // NEW
     policy.invites[0].status = 'revoked'; users.revalidateCurrentSession(); assert.equal(users.getCurrentUser(), null); // NEW
 }); // NEW
 
-test("revoking a pending invite removes its grants and immediately requests the open garden's save", t => { // CHANGE
+test("revoking a pending invite removes its grants and immediately requests the open garden's save", async t => { // CHANGE
     const harness = loadUsersPlugin();
     t.after(() => harness.document.defaultView.close()); // NEW
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
@@ -2564,13 +2479,13 @@ test("revoking a pending invite removes its grants and immediately requests the 
     saves[0].error({ message: "Disk unavailable." }); // NEW
     assert.deepEqual(statuses, ["Save failed. Disk unavailable."]); // NEW
     assert.doesNotMatch(harness.module.getAttribute(users.attrs.accessGrants) || "", new RegExp(pendingId));
-    assert.equal(users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" }).ok, false);
+    assert.equal((await identityFixture.acceptInvite(users, { email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" })).ok, false);
 });
 
 test("a revoke save callback cannot report into a replacement garden", t => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
     t.after(() => h.document.defaultView.close()); // NEW
-    users.enableUsers("Alice", "1234"); // NEW
+    identityFixture.seedProject(users, "Alice"); // NEW
     h.module.style = "module=1"; // NEW
     users.stampCreatedOwner(h.module); // NEW
     assert.equal(users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [h.module.id] }).ok, true); // NEW
@@ -2590,7 +2505,7 @@ for (const [title, file] of [ // NEW
 ]) test("revoking an invite keeps the local edit without prompting to save an " + title + " garden", t => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
     t.after(() => h.document.defaultView.close()); // NEW
-    users.enableUsers("Alice", "1234"); // NEW
+    identityFixture.seedProject(users, "Alice"); // NEW
     h.module.style = "module=1"; // NEW
     users.stampCreatedOwner(h.module); // NEW
     assert.equal(users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [h.module.id] }).ok, true); // NEW
@@ -2605,7 +2520,7 @@ for (const [title, file] of [ // NEW
 test("resend invite rotates code and expiry", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
@@ -2621,21 +2536,21 @@ test("resend invite rotates code and expiry", () => {
 test("regular non-owner cannot invite selected scopes", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
-    users.createUser("Bob", "5678", false);
-    users.logout();
-    users.login("Bob", "5678");
+    identityFixture.addMember(users, "Bob", false);
+    users.clearSession();
+    identityFixture.signIn(users, "Bob");
     const result = users.createPendingInvite({ email: "carol@example.com", scopeCellIds: [harness.module.id] });
     assert.equal(result.ok, false);
     assert.match(result.reason, /role below yours/);
 });
 
-test("expired invitation queries are pure and an authorized invitation command cleans pending grants", () => {
+test("expired invitation queries are pure and an authorized invitation command cleans pending grants", async () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
-    users.enableUsers("Alice", "1234");
+    identityFixture.seedProject(users, "Alice");
     harness.module.style = "module=1";
     users.stampCreatedOwner(harness.module);
     const invite = users.createPendingInvite({ email: "bob@example.com", scopeCellIds: [harness.module.id] });
@@ -2647,7 +2562,8 @@ test("expired invitation queries are pure and an authorized invitation command c
     assert.deepEqual(users.listPendingInvites(store.invites[0].expiresAt), []); // NEW
     assert.deepEqual(users.listPendingInvites(), []); // CHANGE
     assert.equal(harness.module.getAttribute(users.attrs.accessGrants), before); assert.equal(JSON.stringify(users._test.readStore()), saved); // NEW
-    assert.equal(users.acceptInvite({ email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" }).ok, false); // CHANGE
+    assert.equal((await identityFixture.acceptInvite(users, { email: "bob@example.com", code: invite.code, name: "Bob", pin: "5678" })).ok, false); // CHANGE
+    identityFixture.signIn(users, "Alice"); users.createPendingInvite({ email: "next@example.com", scopeCellIds: [harness.module.id] }); // CHANGE: only an authorized invitation command cleans expired grants.
     assert.doesNotMatch(harness.module.getAttribute(users.attrs.accessGrants) || "", new RegExp(invite.invite.pendingUserId)); // CHANGE
 });
 
@@ -2656,7 +2572,7 @@ function inviteDeliveryFixture(t, options = {}) { // NEW
     const h = loadUsersPlugin(), win = h.context.window, users = win.Trellis.users; // NEW
     h.graph.__trellisSharing = { getInfo: () => ({ managed: true }) }; // NEW: the People & Access action requires a managed-project fixture.
     t.after(() => win.close()); // NEW
-    users.enableUsers('Alice', '1234'); // NEW
+    identityFixture.seedProject(users, 'Alice'); // NEW
     h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
     const result = users.createPendingInvite({ email: 'grower@example.com', scopeCellIds: [h.module.id] }); // NEW
     const prepared = [], launches = [], copies = []; // NEW
@@ -2931,7 +2847,7 @@ test('retained delivery rejects rotated or revoked invitations before launch or 
 
 /** Seed accounting uses the same native undo edit as the task state. */ // NEW
 test('native sowing completion, correction and reopen update the garden balance before save', () => { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; users.enableUsers('Alice', '1234'); // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'), 'utf8'), h.context); // NEW
     const S = h.context.window.TrellisSeedsCore, actor = users.getCurrentUser().id; // NEW
     h.context.mxValueChange = class mxValueChange { // NEW
@@ -2958,4 +2874,48 @@ test('native sowing completion, correction and reopen update the garden balance 
     patch({ trellis_seed_quantity: '25' }); assert.equal(S.normalize(h.module.getAttribute(S.ATTR)).items[0].seeds, 75); // NEW
     patch({ completed: null, workflow_state: 'TODO' }); assert.equal(S.normalize(h.module.getAttribute(S.ATTR)).items[0].seeds, 100); // NEW
     patch({ completed: '2026-06-01', workflow_state: 'DONE' }); assert.equal(S.normalize(h.module.getAttribute(S.ATTR)).items[0].seeds, 75); // NEW
+}); // NEW
+
+test('delayed membership restoration cannot outlive logout, a native identity change, or document replacement', async () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    const identity = { identityId: 'identity-Alice', generation: 1 }; // CHANGE
+    for (const transition of ['logout', 'identity', 'document']) { // CHANGE
+        identityFixture.signIn(users, 'Alice'); let release; // CHANGE
+        h.context.window.trellisIdentity.getSession = () => new Promise(resolve => { release = resolve; }); // CHANGE
+        const restore = users.restorePortableLogin(); // CHANGE
+        if (transition === 'logout') users.clearSession(); // CHANGE
+        if (transition === 'identity') users._test.applyIdentitySession({ identityId: 'foreign', generation: 99 }); // CHANGE
+        if (transition === 'document') { h.context.window.trellisIdentity.getSession = async () => null; h.ui.fileLoaded({}); await users.whenLoginRestored(); } // CHANGE
+        release(identity); assert.equal((await restore).ok, false); assert.equal(users.getCurrentUser(), null); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('native identity changes clear membership while unchanged heartbeats preserve open access controls', () => { // CHANGE
+    let notify; // CHANGE
+    const h = loadUsersPlugin({ identityBridge: { getSession: async () => null, onStatus: listener => { notify = listener; } } }), users = h.context.window.Trellis.users; // CHANGE
+    identityFixture.seedProject(users, 'Alice'); h.actions.trellisUsers.funct(); // CHANGE
+    const controls = [...h.document.querySelectorAll('button')].filter(button => button.textContent === 'Regular'); assert.ok(controls.length); // CHANGE
+    notify({ session: { identityId: 'identity-Alice', generation: 1 } }); // CHANGE
+    assert.ok(controls.every(control => control.isConnected)); assert.equal(users.getCurrentUser().name, 'Alice'); // CHANGE
+    notify({ session: null }); assert.equal(users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); // CHANGE
+}); // CHANGE
+
+
+test('approved profiles persist through normalization and seed only newly created garden role cards', () => { // NEW
+    const h = loadUsersPlugin(); installGardenRoleModuleApi(h); const users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // NEW
+    const bob = identityFixture.addMember(users, 'Bob', false).user, store = users._test.readStore(); store.users.find(user => user.id === bob.id).projectProfile = h.context.window.TrellisPersonalProfile.snapshot({ displayName: '<b>Bobby</b>', email: '', phone: '555', aboutMe: 'Volunteer' }); store.users.find(user => user.id === bob.id).email = 'invitation@example.test'; users._test.writeStore(store); // NEW
+    const seeds = []; h.graph.__trellisModules.applyRoleProfile = (role, profile) => { seeds.push({ role, profile }); }; // NEW
+    assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }).ok, true); const role = users._test.getUserGardenRoleCard(bob.id, h.module).cell; // NEW
+    assert.equal(seeds.length, 1); assert.equal(seeds[0].profile.phone, '555'); assert.equal(roleFieldText(role, 'role_name'), '&lt;b&gt;Bobby&lt;/b&gt;'); assert.equal(roleFieldText(role, 'role_contact'), ''); assert.equal(users.listUsers().find(user => user.id === bob.id).projectProfile.email, ''); // NEW
+    const name = role.children.find(child => String(child.style).includes('role_name=1')); h.model.setValue(name, ''); // NEW
+    assert.equal(users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }).ok, true); assert.equal(seeds.length, 1); assert.equal(roleFieldText(role, 'role_name'), ''); // NEW
+    assert.equal(users._test.readStore().users.find(user => user.id === bob.id).email, 'invitation@example.test'); // NEW
+}); // NEW
+
+
+test('invitation profile sharing keeps contact email separate and supports final display-name corrections', async () => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
+    const invite = users.createPendingInvite({ email: 'invited@example.test', scopeCellIds: [h.module.id] }), session = { identityId: 'identity-member', generation: 7, username: 'Member' }; assert.equal(invite.ok, true); h.context.window.trellisIdentity.getSession = async () => session; // NEW
+    const result = await users.finishIdentityJoin({ ...session, userId: invite.invite.pendingUserId, email: 'invited@example.test', code: invite.code, displayName: 'Corrected project name', projectProfile: h.context.window.TrellisPersonalProfile.snapshot({ displayName: 'Original display name', email: '', phone: '555', aboutMe: 'Volunteer' }) }); // NEW
+    assert.equal(result.ok, true); assert.equal(result.user.name, 'Corrected project name'); assert.equal(result.user.projectProfile.displayName, 'Corrected project name'); assert.equal(result.user.projectProfile.email, ''); assert.equal(result.user.email, 'invited@example.test'); // NEW
 }); // NEW

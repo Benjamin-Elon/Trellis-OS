@@ -1,0 +1,64 @@
+Trellis Project Library UI Mockups
+Generated with built-in imagegen.
+Primary reference: drawio-desktop/.test-artifacts/garden-dialog/11920/wide.png
+Secondary reference: output/ui-mockups/03-garden-home.png
+Sample project names and previews are illustrative.
+
+library-01-private-cards.png
+
+INITIAL PROMPT
+Use case: ui-mockup.
+Create one high-fidelity desktop app UI mockup, landscape 16:9, approximately 1672 by 941, flat front-facing screenshot, no perspective or device frame.
+Input image 1 is the PRIMARY reference: the existing Trellis Garden Projects library. Preserve its recognizable warm cream and parchment palette, dark brown typography, thin tan borders, account controls, Inventories menu, category names, project availability and status information. Input image 2 is a SECONDARY design direction: borrow its spacious aligned cards, calm visual hierarchy and compact toolbar. This is a redesign of the PROJECT LIBRARY, not the welcome screen. No full-screen garden landscape, no splash slogans, no license/support footer.
+A large cream library panel over a muted warm gray background. Top header exact title "Garden Projects", nearby blue-outline "Inventories" dropdown, right-side "Join a garden project" blue-outline button and "Benny" account dropdown, small close icon. Under header retain exact tabs "Communities", "Shared gardens", "Private gardens", "Trash", with active tab using blue text, pale blue fill and blue underline. Fixed header; clear content area. Visible "Cards" and "List" segmented view selector.
+Color semantics: blue for Open and navigation, green for Create and Add, neutral taupe for utilities, red only for removed access or destructive actions. Status indicators always pair colored dot with a text label. Thin coherent outline icons, clean readable sans-serif, clear readable all text, practical mature desktop application rather than marketing page. No cropped controls or fake analytics.
+Garden preview thumbnails must look like actual Trellis/draw.io editable garden diagrams: flat top-down schematic plans on off-white canvas, thin paths, outlined raised-bed rectangles with small green plant symbols, labels and restrained tree circles. NOT painterly illustrations, NOT photos or photorealistic gardens. All names and garden previews are illustrative sample content. Include subtle small footer text "Sample projects and previews".
+PRIVATE GARDENS — CARD VIEW. Activate "Private gardens", select Cards. Content heading "Private gardens", subtitle "Gardens you manage privately", green "+ Create private garden" button. Toolbar includes "Search gardens" field, neutral "Browse…" and "Reload" controls, subtle "6 gardens · Updated just now".
+City heading "Langley, British Columbia, Canada · ~0 km". Three equal-width project cards in a row, each with a garden diagram thumbnail occupying upper third and a tidy information area beneath: title, a green-dot "Updated" label, availability, city, aligned blue-outline "Open" button at bottom with neutral ellipsis button.
+First card "Kitchen Garden", status "Downloaded", "City: Langley, British Columbia". Second "Backyard Orchard", "Downloaded", same city. Third intentionally long title "North-facing Pollinator and Herb Garden" wraps neatly to two lines, "Local file", same city.
+Below show another city group "Victoria, British Columbia, Canada · 90 km" and a shorter second row of two cards. One "Courtyard Garden" has a neutral off-white placeholder thumbnail with leaf outline icon and exact text "Preview unavailable", availability "Not downloaded", blue-outline "Download & open" button. Other "Raised Bed Plan" has schematic thumbnail and "Downloaded" with Open.
+Balanced density; all cards fit within viewport. Show warm cream canvas and thin borders, generous but practical spacing.
+
+FINAL CORRECTION PROMPT
+Use case: precise-object-edit. This UI mockup is the edit target. Make exactly one text correction: in the upper right toolbar replace "6 gardens · Updated just now" with "5 gardens · Updated just now" because there are five visible cards. Preserve every other pixel as closely as possible: all layout, controls, names, previews, typography, colors, dimensions, and footer unchanged. No other additions or redesign.
+
+--------------------
+
+library-02-communities-cards.png
+
+INITIAL PROMPT
+Use case: ui-mockup.
+Create one high-fidelity desktop app UI mockup, landscape 16:9, approximately 1672 by 941, flat front-facing screenshot, no perspective or device frame.
+Input image 1 is the PRIMARY reference: the existing Trellis Garden Projects library. Preserve its recognizable warm cream and parchment palette, dark brown typography, thin tan borders, account controls, Inventories menu, category names, project availability and status information. Input image 2 is a SECONDARY design direction: borrow its spacious aligned cards, calm visual hierarchy and compact toolbar. This is a redesign of the PROJECT LIBRARY, not the welcome screen. No full-screen garden landscape, no splash slogans, no license/support footer.
+A large cream library panel over a muted warm gray background. Top header exact title "Garden Projects", nearby blue-outline "Inventories" dropdown, right-side "Join a garden project" blue-outline button and "Benny" account dropdown, small close icon. Under header retain exact tabs "Communities", "Shared gardens", "Private gardens", "Trash", with active tab using blue text, pale blue fill and blue underline. Fixed header; clear content area. Visible "Cards" and "List" segmented view selector.
+Color semantics: blue for Open and navigation, green for Create and Add, neutral taupe for utilities, red only for removed access or destructive actions. Status indicators always pair colored dot with a text label. Thin coherent outline icons, clean readable sans-serif, clear readable all text, practical mature desktop application rather than marketing page. No cropped controls or fake analytics.
+Garden preview thumbnails must look like actual Trellis/draw.io editable garden diagrams: flat top-down schematic plans on off-white canvas, thin paths, outlined raised-bed rectangles with small green plant symbols, labels and restrained tree circles. NOT painterly illustrations, NOT photos or photorealistic gardens. All names and garden previews are illustrative sample content. Include subtle small footer text "Sample projects and previews".
+COMMUNITIES — CARD VIEW. Activate Communities, select Cards. Content heading "Garden communities", counts "1 community · 3 users · 1 online", green-outline "Create Garden Community" button, neutral "Reload", small "Access requests" link. City group "Langley, British Columbia, Canada · ~0 km".
+Below one clearly bordered community container. Its header "Neighborhood gardens", green dot "Updated", summary "3 projects · 3 users · 1 online", collapse chevron at far right. Compact metadata beneath "Our shared neighborhood growing spaces." and "Home: Langley, British Columbia, Canada". Green-outline "Add garden" and neutral "Actions" buttons aligned in header area.
+Inside community, distinct lighter inset "Joined gardens · 2 projects" section, expanded. Two large horizontal or medium vertical cards side by side, each with top-down schematic garden plan thumbnail, title, green dot Updated, availability, people count, city, blue Open and neutral ellipsis. Exact titles "Community demonstration garden" and "Orchard and food forest". First "Downloaded · 1 online / 2 users"; second "Not downloaded · 0 online / 2 users" with blue-outline "Download & open" and neutral thumbnail fallback "Preview unavailable".
+Under joined cards, a separate bordered collapsed section "Not joined gardens · 1 project" with right chevron. Respect this nested community and membership hierarchy visibly, with enough white space without making a deep oversized empty header. All content fully visible.
+
+FINAL CORRECTION PROMPT
+Use case: precise-object-edit. This UI mockup is the edit target. Make exactly one text correction: in the Orchard and food forest card replace the small bottom label "Preview unavailable" with "Saved preview", preserving the adjacent image icon. The card already contains a cached garden preview, despite its project not being downloaded. Preserve every other pixel as closely as possible: all layout, controls, names, previews, typography, colors, dimensions, counts, and footer unchanged. No other additions or redesign.
+
+--------------------
+
+library-03-compact-list.png
+
+INITIAL PROMPT
+Use case: ui-mockup.
+Create one high-fidelity desktop app UI mockup, landscape 16:9, approximately 1672 by 941, flat front-facing screenshot, no perspective or device frame.
+Input image 1 is the PRIMARY reference: the existing Trellis Garden Projects library. Preserve its recognizable warm cream and parchment palette, dark brown typography, thin tan borders, account controls, Inventories menu, category names, project availability and status information. Input image 2 is a SECONDARY design direction: borrow its spacious aligned cards, calm visual hierarchy and compact toolbar. This is a redesign of the PROJECT LIBRARY, not the welcome screen. No full-screen garden landscape, no splash slogans, no license/support footer.
+A large cream library panel over a muted warm gray background. Top header exact title "Garden Projects", nearby blue-outline "Inventories" dropdown, right-side "Join a garden project" blue-outline button and "Benny" account dropdown, small close icon. Under header retain exact tabs "Communities", "Shared gardens", "Private gardens", "Trash", with active tab using blue text, pale blue fill and blue underline. Fixed header; clear content area. Visible "Cards" and "List" segmented view selector.
+Color semantics: blue for Open and navigation, green for Create and Add, neutral taupe for utilities, red only for removed access or destructive actions. Status indicators always pair colored dot with a text label. Thin coherent outline icons, clean readable sans-serif, clear readable all text, practical mature desktop application rather than marketing page. No cropped controls or fake analytics.
+Garden preview thumbnails must look like actual Trellis/draw.io editable garden diagrams: flat top-down schematic plans on off-white canvas, thin paths, outlined raised-bed rectangles with small green plant symbols, labels and restrained tree circles. NOT painterly illustrations, NOT photos or photorealistic gardens. All names and garden previews are illustrative sample content. Include subtle small footer text "Sample projects and previews".
+PRIVATE GARDENS — COMPACT LIST VIEW. Activate Private gardens and select List. Use exactly the same top header, tabs, typography, toolbar and colors as the card view. Content heading "Private gardens", subtitle "Gardens you manage privately", green "+ Create private garden" button. Toolbar "Search gardens" field, neutral "Browse…" and "Reload", small "6 gardens · Updated just now".
+Below make a clean compact table-like list, city-grouped, designed to scan many gardens. Columns "Garden", "Status", "Location", "Actions". No huge thumbnails: small 56px schematic thumbnails at left of garden name. Each row has aligned blue-outline Open or Download & open and neutral ellipsis on far right. Include green-dot Updated text separately from Downloaded/Local file availability.
+First group "Langley, British Columbia, Canada · ~0 km": rows "Kitchen Garden" Downloaded; "Backyard Orchard" Downloaded; a long name "North-facing Pollinator and Herb Garden" wraps gracefully across two lines, Local file.
+Second group "Victoria, British Columbia, Canada · 90 km": "Courtyard Garden" Not downloaded with a neutral small leaf thumbnail fallback and blue "Download & open"; "Raised Bed Plan" Downloaded with Open.
+Final row "School Teaching Garden", red dot "Access removed", muted "New invitation required", neutral "Remove from library" control, no Open button, neutral thumbnail. This illustrates the existing removed-access state distinctly without implying the garden is currently accessible.
+Rows with fine dividers and gentle hover-neutral surface, clear column alignment, enough breathing room, all rows visible. Retain names, hierarchy and functional statuses rather than decorative content.
+
+FINAL CORRECTION PROMPT
+Use case: precise-object-edit. This UI mockup is the edit target. Correct only the availability labels under the green Updated statuses: replace every "Downloaded (local copy)" with simply "Downloaded"; replace "Local file (not downloaded)" with simply "Local file". These are distinct availability states. Keep "Not downloaded" for Courtyard Garden unchanged. Preserve everything else as closely as possible, including every preview, row, name, tab, count, removed-access state, button, alignment, color, font, and footer. No redesign.
+

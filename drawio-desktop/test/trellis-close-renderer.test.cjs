@@ -229,9 +229,9 @@ test('preload fallback correlates startup preparation and stops matching once ed
 }); // NEW
 
 function trayFixture(createSharingTray) { // NEW
-    const context = { lifecycle: { acceptsWork: true }, sharingTray: null, sharingTrayCreation: null, backgroundFailureShown: false, // NEW
+    const context = { process: { pid: 1 }, lifecycle: { acceptsWork: true }, sharingTray: null, sharingTrayCreation: null, backgroundFailureShown: false, // CHANGE
         hasConfiguredSync: () => true, createSharingTray, sharingGroup: {}, app: {}, Tray: {}, menu: {}, nativeImage: {}, store: {}, path, codeDir: root, // NEW
-        createWindow: () => null, bindWindowLoad() {}, log: { error() {} }, quitWithoutTray: async () => { context.quits++; }, quits: 0 }; // NEW
+        createWindow: () => null, bindWindowLoad() {}, disposeSharingTray() { context.sharingTray.dispose(); context.sharingTray = null; }, log: { error() {}, info() {} }, quitWithoutTray: async () => { context.quits++; }, quits: 0 }; // NEW
     return { context, ensure: productionFunction('src/main/electron.js', 'ensureSharingTray', context) }; // NEW
 } // NEW
 test('failed native tray creation requests the agreed explanatory quit once per attempt', async () => { // NEW
@@ -242,6 +242,41 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
     let ready, disposed = false; const f = trayFixture(() => new Promise(resolve => { ready = resolve; })); // NEW
     const pending = f.ensure(); f.context.lifecycle.acceptsWork = false; ready({ dispose() { disposed = true; } }); await pending; // NEW
     assert.equal(disposed, true); assert.equal(f.context.sharingTray, null); // NEW
+}); // NEW
+
+/** Execute the actual resource-stop adapter with independent failure points and a real disposal controller. */ // NEW
+function shutdownFixture(overrides = {}) { // NEW
+    const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
+    const context = { process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
+        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, // NEW
+        sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
+    context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
+    return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW
+} // NEW
+
+test('committed shutdown removes the tray before any failing local or asynchronous cleanup', async () => { // NEW
+    for (const overrides of [{ inviteMailService: { clear() { throw Error('Mail failure'); } } }, { memberHubService: { stop: async () => { throw Error('Hub failure'); } } }, { windowsRegistry: [{}], fileWatchRegistry: { unwatchWindow() { throw Error('Watch failure'); } } }, { historyService: { close() { throw Error('History failure'); } } }]) { // NEW
+        const f = shutdownFixture(overrides); await assert.rejects(f.stop({ deadline: Date.now() + 10000 }), /failure/); // NEW
+        assert.equal(f.events[0], 'tray'); assert.equal(f.context.sharingTray, null); // NEW
+    } // NEW
+}); // NEW
+
+test('tray cleanup failure neither masks a transport error nor prevents final-exit retry', async () => { // NEW
+    let attempts = 0; const native = { isDestroyed: () => attempts >= 2 }; // NEW
+    const f = shutdownFixture({ sharingTray: { tray: native, dispose() { if (++attempts === 1) throw Error('Native failure'); } }, sharingService: { stop: async () => { throw Error('Transport failure'); } } }); // NEW
+    await assert.rejects(f.stop({ deadline: Date.now() + 10000 }), /owned transport/i); assert.ok(f.context.sharingTray); // NEW
+    const app = new (require('node:events').EventEmitter)(), source = fs.readFileSync(path.join(root, 'src/main/electron.js'), 'utf8'); // NEW
+    const ast = parser.parse(source, { sourceType: 'module' }); // NEW
+    for (const entry of ast.program.body) { // NEW
+        const call = entry.expression; if (call?.callee?.object?.name === 'app' && call.callee.property?.name === 'on' && ['will-quit', 'quit'].includes(call.arguments[0]?.value)) vm.runInNewContext(source.slice(entry.start, entry.end), { app, disposeSharingTray: f.context.disposeSharingTray }); // NEW
+    } // NEW
+    app.emit('will-quit'); app.emit('quit'); assert.equal(attempts, 2); assert.equal(f.context.sharingTray, null); // NEW
+}); // NEW
+
+test('a stalled service cannot retain an icon after Quit commits', async () => { // NEW
+    let finish; const f = shutdownFixture({ sharingService: { stop: () => new Promise(resolve => { finish = resolve; }) } }); // NEW
+    const pending = f.stop({ deadline: Date.now() + 10000 }); await Promise.resolve(); assert.equal(f.context.sharingTray, null); // NEW
+    finish(); await pending; // NEW
 }); // NEW
 
 test('sender validation rejects absent and destroyed frames without reading invalid URLs', () => { // NEW

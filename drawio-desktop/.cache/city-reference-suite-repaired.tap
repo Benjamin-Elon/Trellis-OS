@@ -1,0 +1,1175 @@
+TAP version 13
+# (node:31672) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: setup city manager stages a new city, preserves it across templates and commits it with settings
+ok 1 - setup city manager stages a new city, preserves it across templates and commits it with settings
+  ---
+  duration_ms: 4633.5875
+  type: 'test'
+  ...
+# Subtest: community city prefills first setup by exact ID and remains editable
+ok 2 - community city prefills first setup by exact ID and remains editable
+  ---
+  duration_ms: 2225.7691
+  type: 'test'
+  ...
+# Subtest: native file opening rejects older gardens on every page before replacing the active document
+ok 3 - native file opening rejects older gardens on every page before replacing the active document
+  ---
+  duration_ms: 210.0867
+  type: 'test'
+  ...
+# Subtest: older gardens cannot open a SQL view, read raw catalogs or enter the recipe library
+ok 4 - older gardens cannot open a SQL view, read raw catalogs or enter the recipe library
+  ---
+  duration_ms: 269.4985
+  type: 'test'
+  ...
+# Subtest: recipe library saves a complete native schedule, rejects stale or invalid writes and preserves existing planting snapshots
+ok 5 - recipe library saves a complete native schedule, rejects stale or invalid writes and preserves existing planting snapshots
+  ---
+  duration_ms: 1322.4589
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: recipe library native dialog edits through the shared rule form and protects dirty navigation with Discard and Cancel
+ok 6 - recipe library native dialog edits through the shared rule form and protects dirty navigation with Discard and Cancel
+  ---
+  duration_ms: 1467.8399
+  type: 'test'
+  ...
+# Subtest: recipe library copies shared native recipes as independent definitions and retains the source unchanged
+ok 7 - recipe library copies shared native recipes as independent definitions and retains the source unchanged
+  ---
+  duration_ms: 1551.133
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: recipe library creates from crop defaults and duplication retains the schedule when adapting to another crop
+not ok 8 - recipe library creates from crop defaults and duplication retains the schedule when adapting to another crop
+  ---
+  duration_ms: 12301.9138
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:166:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:174:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: recipe library imports missing native crop compatibility with explicit destination mappings
+ok 9 - recipe library imports missing native crop compatibility with explicit destination mappings
+  ---
+  duration_ms: 1422.7552
+  type: 'test'
+  ...
+# Subtest: recipe library browses another page without switching pages and captures an independent applied baseline
+ok 10 - recipe library browses another page without switching pages and captures an independent applied baseline
+  ---
+  duration_ms: 819.4106
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-02-02',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-19',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [ 'harvest_window_days' ]
+# [PlantModel.update] default_planting_method = undefined
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: explicit defaults editor saves edited plant timing in a new reference version without creating
+ok 11 - explicit defaults editor saves edited plant timing in a new reference version without creating
+  ---
+  duration_ms: 8224.4557
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-02-02',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-19',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: explicit defaults editor saves edited variety timing in a new reference version without creating
+ok 12 - explicit defaults editor saves edited variety timing in a new reference version without creating
+  ---
+  duration_ms: 11351.7183
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: explicit task recipe saves are immediate and never write legacy variety templates
+not ok 13 - explicit task recipe saves are immediate and never write legacy variety templates
+  ---
+  duration_ms: 10822.6545
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:255:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:257:86)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-02-02',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-19',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [ 'harvest_window_days' ]
+# [PlantModel.update] default_planting_method = undefined
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: explicit defaults return a saved result with a failed refreshed fit and no planting creation
+ok 14 - explicit defaults return a saved result with a failed refreshed fit and no planting creation
+  ---
+  duration_ms: 7046.3069
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: allocation accepts scoped plant defaults and named recipe while preserving unrelated drafts
+not ok 15 - allocation accepts scoped plant defaults and named recipe while preserving unrelated drafts
+  ---
+  duration_ms: 1850.461
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:282:38'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'textContent')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:189
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:89)
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:168)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: allocation accepts scoped variety defaults and named recipe while preserving unrelated drafts
+not ok 16 - allocation accepts scoped variety defaults and named recipe while preserving unrelated drafts
+  ---
+  duration_ms: 2150.37
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:282:38'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'textContent')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:189
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:89)
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:168)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: garden and project holds block immediate recipe saves until released
+not ok 17 - garden and project holds block immediate recipe saves until released
+  ---
+  duration_ms: 10469.3169
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:336:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:338:60)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an editor can assign a missing named default while pinned contexts retain prior assignments
+ok 18 - an editor can assign a missing named default while pinned contexts retain prior assignments
+  ---
+  duration_ms: 1443.2902
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [
+#   'default_planting_method',
+#   'default_planting_method_category',
+#   'days_transplant',
+#   'harvest_window_days'
+# ]
+# [PlantModel.update] default_planting_method = direct_sow.field
+# [DB RUN FAIL] {
+#   dbId: '200f94b8-a5ee-49a9-9544-aa5da41e6980',
+#   sql: 'UPDATE PlantGrowthStages SET stage_label=?, gdd_ratio=?, yield_ratio=?, spacing_ratio=?, plant_diameter_ratio=?, plant_height_ratio=?, sort_order=?, active=?, is_default=?, updated_at=? WHERE stage_id=?;',
+#   params: [ 'Mature', 1, 1, 1, 1, 1, 0, 1, 1, '2026-11-25T22:04:29.067Z', 96 ],
+#   message: 'Injected stage storage failure'
+# }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [PlantModel.update] patch keys = [
+#   'default_planting_method',
+#   'default_planting_method_category',
+#   'days_transplant',
+#   'harvest_window_days'
+# ]
+# [PlantModel.update] default_planting_method = direct_sow.field
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: failed allocation default saves publish nothing and retry as one action
+ok 19 - failed allocation default saves publish nothing and retry as one action
+  ---
+  duration_ms: 6996.0121
+  type: 'test'
+  ...
+# Subtest: concurrent first recipe saves reuse a matching value and reject a different value
+ok 20 - concurrent first recipe saves reuse a matching value and reject a different value
+  ---
+  duration_ms: 35193.5182
+  type: 'test'
+  ...
+# Subtest: native user guards permit scoped default saves and enforce current garden authority
+ok 21 - native user guards permit scoped default saves and enforce current garden authority
+  ---
+  duration_ms: 30428.1862
+  type: 'test'
+  ...
+# Subtest: creation captures climate and verified definitions without copying garden balances or children
+ok 22 - creation captures climate and verified definitions without copying garden balances or children
+  ---
+  duration_ms: 23954.6991
+  type: 'test'
+  ...
+# Subtest: SQL editor writes stay in an unsent draft and reopening a context preserves the same portable identities
+ok 23 - SQL editor writes stay in an unsent draft and reopening a context preserves the same portable identities
+  ---
+  duration_ms: 12415.3593
+  type: 'test'
+  ...
+# Subtest: owners review partial proposals, stale previews fail, and administrators without ownership cannot accept
+ok 24 - owners review partial proposals, stale previews fail, and administrators without ownership cannot accept
+  ---
+  duration_ms: 35789.5526
+  type: 'test'
+  ...
+# Subtest: creation dropdown copies reviewed settings and an empty garden through the production settings dialog
+ok 25 - creation dropdown copies reviewed settings and an empty garden through the production settings dialog
+  ---
+  duration_ms: 44041.1741
+  type: 'test'
+  ...
+# Subtest: first settings save uses the final metric preset in one undoable edit
+ok 26 - first settings save uses the final metric preset in one undoable edit
+  ---
+  duration_ms: 52092.2775
+  type: 'test'
+  ...
+# Subtest: first settings save uses the final imperial preset in one undoable edit
+ok 27 - first settings save uses the final imperial preset in one undoable edit
+  ---
+  duration_ms: 37595.7722
+  type: 'test'
+  ...
+# Subtest: cancelling first setup leaves the garden geometry and pending initialization intact
+ok 28 - cancelling first setup leaves the garden geometry and pending initialization intact
+  ---
+  duration_ms: 22492.6265
+  type: 'test'
+  ...
+# Subtest: editing initialized settings preserves exact geometry when units change
+ok 29 - editing initialized settings preserves exact geometry when units change
+  ---
+  duration_ms: 40347.5289
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# Subtest: template creation without source geometry uses the final selected unit preset
+ok 30 - template creation without source geometry uses the final selected unit preset
+  ---
+  duration_ms: 55099.9243
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: scheduler loading covers native draft restoration and reports its failure once
+ok 31 - scheduler loading covers native draft restoration and reports its failure once
+  ---
+  duration_ms: 2274.2012
+  type: 'test'
+  ...
+# Subtest: scoped scheduler reads the embedded data after the active garden changes, with no local SQLite fallback
+ok 32 - scoped scheduler reads the embedded data after the active garden changes, with no local SQLite fallback
+  ---
+  duration_ms: 63358.802
+  type: 'test'
+  ...
+# Subtest: private unsent work survives reopening and stays isolated from another active user
+ok 33 - private unsent work survives reopening and stays isolated from another active user
+  ---
+  duration_ms: 44854.5286
+  type: 'test'
+  ...
+# Subtest: selected future planting updates share the acceptance transaction and task failures roll the whole transaction back
+ok 34 - selected future planting updates share the acceptance transaction and task failures roll the whole transaction back
+  ---
+  duration_ms: 44747.8688
+  type: 'test'
+  ...
+# Subtest: production equipment defaults capture their dependencies and existing irrigation parts retain saved costs
+ok 35 - production equipment defaults capture their dependencies and existing irrigation parts retain saved costs
+  ---
+  duration_ms: 3520921.7784
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: the send dialog targets another cached page without selecting it and marks that page for serialization
+ok 36 - the send dialog targets another cached page without selecting it and marks that page for serialization
+  ---
+  duration_ms: 42277.9538
+  type: 'test'
+  ...
+# Subtest: same-user policy revalidation retains captured reference views while actor changes release them
+ok 37 - same-user policy revalidation retains captured reference views while actor changes release them
+  ---
+  duration_ms: 40135.0228
+  type: 'test'
+  ...
+# Subtest: equipment recommendations keep accepted consumer pins isolated from private drafts and later acceptance
+ok 38 - equipment recommendations keep accepted consumer pins isolated from private drafts and later acceptance
+  ---
+  duration_ms: 37271.5678
+  type: 'test'
+  ...
+# Subtest: legacy task-type links convert without writes and accepted empty links do not change pinned consumers
+ok 39 - legacy task-type links convert without writes and accepted empty links do not change pinned consumers
+  ---
+  duration_ms: 53332.4301
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: real task series planning changes use one undoable model edit and leave schedule bookings intact
+ok 40 - real task series planning changes use one undoable model edit and leave schedule bookings intact
+  ---
+  duration_ms: 56731.8848
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: named recipe defaults resolve by method, stage and variety without changing planting snapshots
+ok 41 - named recipe defaults resolve by method, stage and variety without changing planting snapshots
+  ---
+  duration_ms: 2971.033
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: scheduler sidebar actions save immediately, guard navigation and open imports without changing selection
+not ok 42 - scheduler sidebar actions save immediately, guard navigation and open imports without changing selection
+  ---
+  duration_ms: 4281.633
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:808:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:812:83)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: recipe import tree searches local communities and rejects stale sources without partial writes
+ok 43 - recipe import tree searches local communities and rejects stale sources without partial writes
+  ---
+  duration_ms: 5822.3421
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: scheduler recipe picker includes other pages and copies source snapshots into this garden
+not ok 44 - scheduler recipe picker includes other pages and copies source snapshots into this garden
+  ---
+  duration_ms: 10078.5333
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:870:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:875:83)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: review acceptance requires a current successful preview and invalidates after edits or model changes
+ok 45 - review acceptance requires a current successful preview and invalidates after edits or model changes
+  ---
+  duration_ms: 39667.3288
+  type: 'test'
+  ...
+# Subtest: conflicting reference previews never enable acceptance
+ok 46 - conflicting reference previews never enable acceptance
+  ---
+  duration_ms: 46397.1031
+  type: 'test'
+  ...
+1..46
+# tests 46
+# suites 0
+# pass 39
+# fail 7
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4503698.1981

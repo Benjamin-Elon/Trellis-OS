@@ -96,26 +96,32 @@
         };
         /** A context captures both garden and consumer pin. No ambient selection is used by its SQL calls. */
         function sqlContext(cell, options = {}) {
-            const garden = gardenFor(cell) || cell;
+            const project = options.project === true, garden = project ? cell : gardenFor(cell) || cell; // CHANGE: project city scopes use the real metadata owner, never a synthetic garden.
             if (!options.store) C.requireGarden(garden); // CHANGE: there is no shared-database fallback for older gardens.
             const base = options.store || read(garden), pin = options.manifestId || attr(cell, C.PIN) || base.current; // CHANGE
-            const draft = options.draft === true && drafts.get(draftKey(garden)); // CHANGE: scheduling never consumes an unaccepted definition draft.
+            const draft = !project && options.draft === true && drafts.get(draftKey(garden)); // CHANGE: project catalog edits never enter garden proposals.
             const store = options.store || (draft ? draft.candidate : base), manifestId = options.store ? options.manifestId || store.current : draft ? store.current : pin;
             C.validate(store, manifestId);
-            const userId = actor(), diagramRoot = model.getRoot(); let scopePromise, released = false, dirty = false, inTransaction = false, draftBase = store; // CHANGE
+            const userId = actor(), diagramRoot = model.getRoot(); let scopePromise, released = false, dirty = false, inTransaction = false, draftBase = store, captureProvenance = {}; // CHANGE: generated city saves retain source and coverage metadata.
             const handles = new Set(), delegated = new Map(); let writeContext; // CHANGE
             function permissionIdentity() { // NEW: invalidate on authority changes, not an unrelated accepted content write.
+                if (project) return C.canonical([actor(), window.TrellisProjectLocation.canEdit(ui), users()?.isEnabled?.()]); // NEW
                 const access = users()?.getAccessSummary?.(garden) || { ownerUserId: attr(garden, 'trellis_owner_user_id'), directGrants: json(garden, 'trellis_access_grants_json', []) }, account = users()?.getCurrentUser(); // NEW
                 return C.canonical([access.ownerUserId || '', !!access.directOpen, access.directGrants || [], access.directTeamGrants || [], access.inheritedAccessGrant || null, !!account?.admin, graph.__trellisSharedPolicy ? graph.__trellisSharedPolicy.teams?.[userId] || [] : access.effectiveCapabilities || []]); // NEW: derived copies and presentation labels are not authority.
             } // NEW
             const capturedPermission = permissionIdentity(); // NEW
             function guard() {
+                if (project) { if (released || diagramRoot !== model.getRoot() || actor() !== userId || capturedPermission !== permissionIdentity() || !window.TrellisProjectLocation.cells(ui).some(entry => entry.cell === garden) || options.editable && !window.TrellisProjectLocation.canEdit(ui)) throw new Error('The project or active user changed. Reopen Settings.'); return; } // NEW
                 if (released || diagramRoot !== model.getRoot() || model.getCell(garden.id) !== garden || actor() !== userId || capturedPermission !== permissionIdentity() || !editor(garden) && options.editable) throw new Error('The garden or active user changed. Reopen this dialog.'); // CHANGE: readers and writers both stop when their captured authority changes.
             }
             async function scope() { guard(); if (!scopePromise) scopePromise = request('create', { store, manifestId, editable: options.draft === true && options.editable === true }); return scopePromise; } // CHANGE
             async function captureDraft() {
                 if (!dirty) return; guard(); const { scopeId } = await scope(), result = await request('snapshot', { scopeId });
-                const candidate = C.capture(result.snapshot, options.getDraftStore?.() || draftBase, { source: 'manual', author: userId }); // CHANGE: retain scoped catalog writes and restored records across subsequent SQL writes.
+                let candidate = C.capture(result.snapshot, options.getDraftStore?.() || draftBase, { source: 'manual', ...captureProvenance, author: userId }); // CHANGE: retain scoped edits and generation provenance across SQL writes.
+                if (captureProvenance.source === 'city-generator') for (const [entity, rid] of Object.entries(candidate.manifests[candidate.current].heads)) { // NEW: extending the history window can explicitly restore previously pruned months.
+                    const binding = candidate.bindings[entity]; // NEW
+                    if (/^CityWeather/.test(binding?.table) && candidate.revisions[rid].retired && result.snapshot.tables[binding.table]?.some(row => Object.entries(binding.key).every(([key, value]) => row[key] === value))) candidate = C.retire(candidate, entity, false, { ...captureProvenance, author: userId }); // NEW
+                } // NEW
                 if (options.onCapture) await options.onCapture(candidate); else await putDraft(garden, draftBase, candidate); draftBase = candidate; dirty = false; // CHANGE: scoped setup owns its draft without importing unrelated private edits.
             }
             const bridge = {
@@ -130,6 +136,7 @@
             };
             bridge.run = bridge.exec;
             const context = { garden, store, manifestId, bridge, guard, definitionEditor: options.draft === true, filterRows(table, rows) { const retired = Object.entries(store.manifests[manifestId].heads).filter(([entity, rid]) => store.bindings[entity]?.table === table && store.revisions[rid].retired).map(([entity]) => store.bindings[entity].key); return rows.filter(row => !retired.some(key => Object.entries(key).every(([name, value]) => String(row[name]) === String(value)))); }, async release() { if (released) return; released = true; contexts.delete(context); await writeContext?.release(); if (scopePromise) await request('release', { scopeId: (await scopePromise).scopeId }); } }; // CHANGE
+            context.setProvenance = value => { guard(); captureProvenance = C.clone(value || {}); }; // NEW: trusted editor saves attach provenance without changing table schemas.
             contexts.add(context); return context;
         }
         async function query(cell, sql, params = []) {
@@ -273,7 +280,7 @@
             const missing = Object.fromEntries(C.CATALOGS.filter(kind => kind !== 'task_recipe_defaults_json' && !C.catalog(store, kind)).map(kind => [kind, C.resetInventory(kind, defaults[kind])])); store = C.putCatalogBatch(store, missing, { source: 'creation-defaults' }); // CHANGE: absent recipe assignments stay empty until explicitly saved.
             await request('validate', { store });
             if (original !== attr(cell, C.ATTR) || userId !== actor() || diagramRoot !== model.getRoot() || model.getCell(cell.id) !== cell) throw new Error('The garden changed while preparing its defaults.');
-            return { store, source, finalize(cityId) { store = C.creationSnapshot(store, cityId); this.store = store; }, apply() { // CHANGE
+            return { store, source, replaceStore(next) { C.validate(next); store = next; this.store = next; }, finalize(cityId) { store = C.creationSnapshot(store, cityId); this.store = store; }, apply() { // CHANGE: setup city drafts update the same store finalized by first save.
                 if (original !== attr(cell, C.ATTR) || !owner(cell) || userId !== actor()) throw new Error('The garden changed. Prepare its settings again.');
                 set(cell, C.ATTR, store); set(cell, 'trellis_reference_pending', '0');
                 for (const kind of C.CATALOGS) if (kind !== 'equipment_inventory_json' && C.catalog(store, kind)) set(cell, kind, C.resetInventory(kind, C.catalog(store, kind))); // CHANGE: optional assignment catalogs remain absent; inventory balances stay private.

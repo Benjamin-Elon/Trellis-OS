@@ -34,7 +34,7 @@ Draw.loadPlugin(function (ui) {
     let creationEdits = new WeakMap(), creationDraftObserver = null; // NEW: native edits retain their creation identity through Undo/Redo without serializing it.
     let refreshSaveBarrier = Promise.resolve(); // NEW: autosave waits until incoming patches are acknowledged or restored.
     let indexedPending = null, pendingKeys = new Set(), pendingStructure = false; // NEW
-    const timings = value => { try { window.TrellisSyncTiming?.({ ...value, diagramId: info?.diagramId }); } catch (_) {} }; // CHANGE: diagnostics never alter save completion. // NEW
+    const timings = value => { try { window.TrellisSyncTiming?.({ ...value, diagramId: info?.diagramId }); if (value.phase?.startsWith('activity-') || value.phase === 'editing-loss-cleanup') bridge.editingDiagnostic?.({ phase: value.phase, durationMs: value.durationMs, code: value.code })?.catch?.(() => {}); } catch (_) {} }; // CHANGE: bounded operational diagnostics also reach the normal desktop log without requiring timing instrumentation.
     const users = () => graph.__trellisUsers || window.Trellis && window.Trellis.users;
     const file = () => ui.getCurrentFile && ui.getCurrentFile();
     const history = () => graph.__trellisHistory || window.Trellis && window.Trellis.history;
@@ -231,6 +231,8 @@ Draw.loadPlugin(function (ui) {
             busy: () => [...composingFields].some(field => field.isConnected && !field.closest('[data-trellis-frozen]')), // CHANGE
             publish: async input => { if (file() !== current || generation !== contextGeneration) return; const result = await bridge.activityAction({ shareId, expectedUserId, ...input, pending: creationPendingKeys(input.pending, input.saveState) }); if (file() === current && generation === contextGeneration) adoptActivity(result.collaboration); }, // CHANGE: peers receive the same garden summary while private save tracking stays per object.
             onStatusChange: () => { if (file() === current && generation === contextGeneration && expectedUserId === context().userId) { renderSaveStatus(current); renderBadges(); updateDialog?.(); } }, // CHANGE: local save transitions also update an open sync dialog before the next peer observation.
+            report: message => { if (file() === current && generation === contextGeneration && expectedUserId === context().userId) status(message); }, // CHANGE: publication failures must not fail again through a missing reporter.
+            diagnostic: event => timings(event), // CHANGE: heartbeat timing never includes private form values.
         }); // NEW
         current.isAutosaveNow = function () { const marker = {}; this.__trellisAutomaticRequest = marker; Promise.resolve().then(() => { if (this.__trellisAutomaticRequest === marker) delete this.__trellisAutomaticRequest; }); return true; }; // CHANGE: a native no-op autosave must not misclassify a later manual Save.
         const previousChanged = current.fileChanged; // CHANGE
@@ -272,7 +274,9 @@ Draw.loadPlugin(function (ui) {
         if (bridge.activityAction) { // CHANGE
             const state = await refreshActivity(); // CHANGE
             if (claims?.size && targets.every(key => state.holds.some(hold => hold.key === key && hold.claimId === claims.get(key) && hold.sessionId === localSessionId && (!Number.isFinite(hold.expiresAt) || hold.expiresAt > Date.now())))) return; // CHANGE
-            reason = state.losses?.find(loss => targets.includes(loss.key))?.reason || reason; // CHANGE
+            const losses = (state.losses || []).filter(loss => targets.includes(loss.key) && (!claims?.size || claims.get(loss.key) === loss.claimId)); // CHANGE: a delayed callback names only its original claim generation.
+            reason = losses[0]?.reason || reason; // CHANGE
+            return discardLostHolds(targets, reason, false, losses); // CHANGE
         } // CHANGE
         return discardLostHolds(targets, reason); // CHANGE
     } // CHANGE
@@ -286,9 +290,9 @@ Draw.loadPlugin(function (ui) {
             const task = Promise.resolve().then(async () => { // CHANGE
                 if (bridge.activityAction) { const result = await bridge.activityAction({ shareId, expectedUserId, kind: 'snapshot' }); if (!valid()) return; if (!result?.ok || !result.collaboration || !Number.isSafeInteger(result.collaboration.observationRevision)) throw new Error('A fresh editing-status observation is unavailable.'); adoptActivity(result.collaboration, true); } // CHANGE
                 if (!valid() || releasingClaims.has(hold.claimId) || collaboration?.holds?.some(item => item.claimId === hold.claimId && item.sessionId === localSessionId)) return; // CHANGE
-                const reported = collaboration?.losses?.find(item => item.key === hold.key), competing = collaboration?.holds?.some(item => item.sessionId !== localSessionId && (item.key === hold.key || item.key === '*' || hold.key === '*')); // CHANGE
+                const reported = collaboration?.losses?.find(item => item.key === hold.key && item.claimId === hold.claimId), competing = collaboration?.holds?.some(item => item.sessionId !== localSessionId && (item.key === hold.key || item.key === '*' || hold.key === '*')); // CHANGE
                 const reason = reported?.reason || (competing ? 'Another concurrent editor has priority for this object.' : hold.requested && hold.expiresAt <= Date.now() ? 'The requested editing handoff deadline ended.' : 'Your editing ownership ended or access to this object changed.'); // CHANGE
-                confirmed = true; await discardLostHolds([hold.key], reason); // CHANGE
+                confirmed = true; await discardLostHolds([hold.key], reason, false, [reported || hold]); // CHANGE: retain the observed identity even when the live hold has disappeared.
             }).catch(error => { if (valid() && !confirmed) status('Editing status unconfirmed. Your draft has not been reverted. ' + error.message); }).finally(() => { if (lossChecks.get(hold.claimId) === task) lossChecks.delete(hold.claimId); }); // CHANGE
             lossChecks.set(hold.claimId, task); return task; // CHANGE
         })); // CHANGE
@@ -680,10 +684,28 @@ Draw.loadPlugin(function (ui) {
     let updateDialog = null; // NEW
     let collaborationBaseline = null, observedXml = null, localSessionId = null, acquiring = false, editingForm = null; // NEW
     let collaboration = null, collaborationSave = Promise.resolve(), contextGeneration = 0; // NEW
-    let discardQueue = Promise.resolve(), discardFailure = null, retryDiscard = null, saveFence = Promise.resolve(); const unsavedActions = [], discardingTargets = new Map(); // CHANGE
+    let discardQueue = Promise.resolve(), discardFailure = null, retryDiscard = null, saveFence = Promise.resolve(); const unsavedActions = [], discardingTargets = new Map(), lossCleanupTasks = new Map(), retiredClaims = new Set(); // CHANGE
     const coordinationAvailable = () => info?.editingAvailability?.available !== false && lastStatus?.editingAvailability?.available !== false; // NEW: connection loss alone does not disable the local coordinator.
     const isCollaborative = () => !!(info && protocol.supportedGardens.includes(info.protocolVersion) && bridge.collaborationAction); // NEW
-    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: targets => { if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: normalize all registered form targets before their claim/recovery lifecycle begins.
+    /** Verify recovery against accepted content independently of the remembered/displayed graph. */ // CHANGE
+    function editorRecoverySource(verify, descriptor) { // CHANGE
+        const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
+        if (!verify) return { localXml: ui.getFileData(), acceptedXml: collaborationBaseline || current.data }; // CHANGE
+        const valid = () => file() === current && generation === contextGeneration && actor === context().userId; // CHANGE
+        return (async () => { // CHANGE
+            await discardQueue; if (!valid()) throw new Error('The project or author changed.'); if (discardFailure) throw discardFailure; // CHANGE
+            const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; if (pageId !== descriptor.pageId) throw new Error('Open the original diagram page and retry restoration.'); // CHANGE: leaving a page does not revoke access or destroy its retained draft.
+            const result = await coordinate({ kind: 'history-state' }); // CHANGE: reuse the authenticated accepted-state reader without applying incoming content.
+            if (!valid()) throw new Error('The project or author changed.'); // CHANGE
+            if (!result?.ok || typeof result.xml !== 'string') throw new Error('Current scheduling data could not be verified.'); // CHANGE
+            if (bridge.activityAction) await refreshActivity(); if (!valid()) throw new Error('The project or author changed.'); // CHANGE
+            const key = JSON.stringify([descriptor.pageId, descriptor.targetId]), cell = resolveEditorCell(key), policy = users(); // CHANGE
+            const allowed = !!cell && (descriptor.mode === 'bed' ? !policy?.canEditCell || policy.canEditCell(cell) : !policy?.canManagePlanting || policy.canManagePlanting(cell)); // CHANGE
+            const blocked = collaboration?.holds?.some(hold => hold.sessionId !== localSessionId && (hold.key === key || hold.key === '*')); // CHANGE
+            return { localXml: ui.getFileData(), acceptedXml: result.xml, allowed, blocked: blocked ? 'Another editor holds this object. Retry when editing is available.' : '' }; // CHANGE
+        })(); // CHANGE
+    } // CHANGE
+    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, recoverySource: editorRecoverySource, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: async targets => { await discardQueue; if (discardFailure) throw discardFailure; if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: acquisition waits until terminal claims and affected actions have been retired.
     function describeStatus(state = lastStatus) { // NEW
         if (info?.localOnly || state?.localOnly) return 'Local only · Sharing off'; // CHANGE
         if (!state) return 'Not shared'; // NEW
@@ -764,7 +786,7 @@ Draw.loadPlugin(function (ui) {
     function showJoinDialog(back) { // CHANGE
         if (window.trellisGardenJoin && window.TrellisGardenHome) return window.TrellisGardenHome.showProjects(ui, { focus: 'join' }); // NEW: all desktop join entry points share the identity guide.
         const panel = showDialog('Join a garden project', typeof back === 'function' ? back : null); // CHANGE: project terminology.
-        note(panel, '1. Paste the complete invitation you received. 2. Send the generated approval reply to the sender. 3. Open the garden project after approval and download. New collaborators then use Accept Invite with the sender’s code to set their name and PIN; existing users sign in normally.'); // CHANGE: project terminology.
+        note(panel, '1. Paste the complete invitation you received. 2. Send the generated approval reply to the sender. 3. Open the garden project after approval and download. New collaborators accept the invitation with their Trellis identity; existing members use their linked identity.'); // CHANGE: project terminology.
         const invite = field(panel, 'Invitation text', true), sender = field(panel, 'Sender email (optional)'); sender.type = 'email'; // CHANGE
         const join = button('Join a garden project', async () => { // CHANGE: project terminology.
             const result = await bridge.joinCanvas({ block: invite.value.trim(), senderEmail: sender.value.trim() }); // CHANGE
@@ -1010,14 +1032,17 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
     } // CHANGE
     /** Discard only the lost dependency group after accepted saves leave the rollback set. */ // CHANGE
-    function discardLostHolds(targets, reason, insideSave = false) { // CHANGE
+    function discardLostHolds(targets, reason, insideSave = false, observedLosses = collaboration?.losses || []) { // CHANGE
         if (!targets?.length) return Promise.resolve(); // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
         const pendingSave = insideSave ? Promise.resolve() : saveFence, lossKey = JSON.stringify([...targets].sort()); // CHANGE
+        const losses = observedLosses.filter(loss => targets.includes(loss.key) && typeof loss.claimId === 'string'); // CHANGE
+        const cleanupKey = JSON.stringify([generation, actor, lossKey, losses.map(loss => loss.claimId).sort(), insideSave]); // CHANGE: a rejected in-flight save must not join the outer task waiting for that same save.
+        if (lossCleanupTasks.has(cleanupKey)) return lossCleanupTasks.get(cleanupKey); // CHANGE: heartbeat and typing confirmations share one rollback and release.
         targets.forEach(key => discardingTargets.set(key, (discardingTargets.get(key) || 0) + 1)); // CHANGE
         let discardedEditors; // CHANGE
         try { // CHANGE
-            discardedEditors = holdEditors?.discard(targets); // CHANGE: invalidate registrations before closing native controls.
+            discardedEditors = holdEditors?.discard(targets, { losses }); // CHANGE: capture an eligible private draft before invalidating native controls.
             if (graph.cellEditor?.editingCell && affectsTarget(targets, graph.cellEditor.editingCell.id)) { // CHANGE
                 stoppingForSave = true; try { graph.stopEditing?.(true); } finally { stoppingForSave = false; } // CHANGE
             } // CHANGE
@@ -1029,24 +1054,37 @@ Draw.loadPlugin(function (ui) {
         const valid = () => file() === current && generation === contextGeneration && actor === context().userId; // CHANGE
         const operation = async () => { // CHANGE
             await editorCleanup; await pendingSave; if (!valid()) return; // CHANGE
-            if (!current.isModified() && !unsavedActions.length) { discardFailures.delete(lossKey); updateDiscardFailure(); status(reason + ' Unfinished editor entries were discarded.'); return; } // CHANGE
-            const captured = ui.getFileData(), baseline = collaborationBaseline || current.data; // CHANGE
-            const result = await coordinate({ kind: 'discard-holds', baseXml: baseline, xml: captured, targets, actions: unsavedActions.map(action => action.keys) }); // CHANGE
+            if (current.isModified() || unsavedActions.length) { // CHANGE: field-only loss still reaches claim cleanup below.
+                const captured = ui.getFileData(), baseline = collaborationBaseline || current.data; // CHANGE
+                const result = await coordinate({ kind: 'discard-holds', baseXml: baseline, xml: captured, targets, actions: unsavedActions.map(action => action.keys) }); // CHANGE
+                if (!valid()) return; // CHANGE
+                if (!result?.ok || typeof result.xml !== 'string') throw new Error(result?.reason || 'Affected changes could not be discarded.'); // CHANGE
+                reconcileRejected(result, captured, current, baseline); // CHANGE
+                discardObjectDialogs(result.discardedKeys || []); // CHANGE
+                graph.__trellisObjectDetails?.discardHolds(result.discardedKeys || []); // CHANGE
+                await holdEditors?.discard(result.discardedKeys || []); // CHANGE: dependent editors cannot retain rolled-back creations.
+            } // CHANGE
             if (!valid()) return; // CHANGE
-            if (!result?.ok || typeof result.xml !== 'string') throw new Error(result?.reason || 'Affected changes could not be discarded.'); // CHANGE
-            reconcileRejected(result, captured, current, baseline); // CHANGE
-            discardObjectDialogs(result.discardedKeys || []); // CHANGE
-            graph.__trellisObjectDetails?.discardHolds(result.discardedKeys || []); // CHANGE
-            await holdEditors?.discard(result.discardedKeys || []); // CHANGE: dependent editors cannot retain rolled-back creations.
+            const expired = losses.filter(loss => !retiredClaims.has(loss.claimId) && !collaboration?.holds?.some(hold => hold.sessionId === localSessionId && hold.claimId === loss.claimId)); // CHANGE
+            if (bridge.activityAction && expired.length) { // CHANGE: ordinary release intentionally accepts only live holds; terminal cleanup must name the expired claims directly.
+                const result = await coordinate({ kind: 'release', targets: [...new Set(expired.map(loss => loss.key))], claimIds: expired.map(loss => loss.claimId) }); // CHANGE
+                if (!valid()) return; // CHANGE
+                if (!result?.ok) throw new Error(result?.reason || 'The ended editing claim could not be released.'); // CHANGE
+                expired.forEach(loss => retiredClaims.add(loss.claimId)); // CHANGE: an outer cleanup waiting for this save need not publish the same terminal release again.
+                timings({ phase: 'editing-loss-cleanup', code: losses[0]?.code || 'HOLD_LOST' }); // CHANGE: operational diagnostics contain no draft values.
+            } // CHANGE
             discardFailures.delete(lossKey); updateDiscardFailure(); // CHANGE
-            status(reason + ' Affected unsaved changes were discarded.'); // CHANGE
+            const retainedDraft = holdEditors?.recoveryReady?.(targets); // CHANGE: restoration cannot race unfinished rollback or release.
+            status(reason + (retainedDraft ? ' Scheduler draft retained for restoration.' : ' Affected unsaved changes were discarded.')); // CHANGE
         }; // CHANGE
         const task = (insideSave ? operation() : discardQueue.catch(() => {}).then(operation)).catch(error => { // CHANGE
-            if (valid()) { discardFailures.set(lossKey, { targets, reason, error }); updateDiscardFailure(); status('Discard failed. Editing is blocked. ' + error.message, () => showDiscardFailure(targets, reason)); } // CHANGE
+            if (valid()) { discardFailures.set(lossKey, { targets, reason, error, losses }); updateDiscardFailure(); status('Discard failed. Editing is blocked. ' + error.message, () => showDiscardFailure(targets, reason)); } // CHANGE
             throw error; // CHANGE
         }).finally(() => { // CHANGE
             if (valid()) for (const key of targets) { const count = discardingTargets.get(key) || 0; if (count <= 1) discardingTargets.delete(key); else discardingTargets.set(key, count - 1); } // CHANGE
+            if (lossCleanupTasks.get(cleanupKey) === task) lossCleanupTasks.delete(cleanupKey); // CHANGE
         }); // CHANGE
+        lossCleanupTasks.set(cleanupKey, task); // CHANGE
         if (!insideSave) discardQueue = task; return task; // CHANGE
     } // CHANGE
     function updateDiscardFailure() { // CHANGE
@@ -1055,11 +1093,11 @@ Draw.loadPlugin(function (ui) {
     /** Failed rollback offers a retry or a verified replacement, never draft restoration. */ // CHANGE
     function showDiscardFailure(targets, reason) { // CHANGE
         const panel = showDialog('Discarding changes is blocked'); note(panel, discardFailure?.message || reason); // CHANGE
-        button('Retry discard', async () => { await discardLostHolds(targets, reason); closeDialog(); }, panel); // CHANGE
+        button('Retry discard', async () => { await discardLostHolds(targets, reason, false, discardFailures.get(JSON.stringify([...targets].sort()))?.losses); closeDialog(); }, panel); // CHANGE
         button('Open latest saved version', openLatestSavedVersion, panel, 'danger'); // CHANGE
     } // CHANGE
     function resetFrozenEditors() { // CHANGE
-        resetGardenCreations(); activityRevision = -1; lossChecks.clear(); discardFailures.clear(); composingFields.clear(); // CHANGE
+        resetGardenCreations(); activityRevision = -1; lossChecks.clear(); lossCleanupTasks.clear(); retiredClaims.clear(); discardFailures.clear(); composingFields.clear(); // CHANGE
     } // CHANGE
     /** Serialize incoming reads and coalesce file notifications without delaying claims or saves. */ // CHANGE
     function readRemote(kind, stat) { // CHANGE
@@ -1154,7 +1192,7 @@ Draw.loadPlugin(function (ui) {
                     barrier = batch.barrier; await barrier; // CHANGE
                     if (batch.generation !== contextGeneration || saveUser !== context().userId) throw new Error('The user or document changed before saving. The previous draft was not submitted under the new user.'); // NEW
                     await current.__trellisNamingSync; // NEW: capture a draft only after a shared-name update has patched its saved baseline.
-                    await acquisitionPromise; await discardQueue.catch(() => {}); if (retryDiscard) await discardLostHolds(retryDiscard.targets, retryDiscard.reason); if (discardFailure) throw discardFailure; // CHANGE
+                    await acquisitionPromise; await discardQueue.catch(() => {}); if (retryDiscard) await discardLostHolds(retryDiscard.targets, retryDiscard.reason, false, retryDiscard.losses); if (discardFailure) throw discardFailure; // CHANGE
                     if (batch.automatic && background) { saveProgress(current, 'waiting for an editing pause', batch); await background.waitForQuiet(() => batch.automatic); } // NEW: edits during access or refresh waits also restart the five-second quiet period.
                     if (file() !== current || !isCollaborative() || batch.generation !== contextGeneration || saveUser !== context().userId) throw new Error('The project or user changed before saving.'); // CHANGE
                 } while (barrier !== batch.barrier); // NEW
@@ -1589,7 +1627,7 @@ Draw.loadPlugin(function (ui) {
         if (holds.length) { // CHANGE
             button('View blocking edit', run(() => { showObjectPopover(holds[0].key, notice); if (popover) popover.style.zIndex = '2147483150'; }), notice); // CHANGE
             if (holds.some(hold => !hold.local && hold.sessionId !== localSessionId)) button('Request release', run(async () => { const result = await coordinate({ kind: 'request', targets: holds.filter(hold => !hold.local && hold.sessionId !== localSessionId).map(hold => hold.key) }); if (!result?.ok) throw new Error(result?.reason || 'Release could not be requested.'); message.textContent = 'Release requested. Retry Save when editing is available.'; }), notice); // CHANGE
-        } else if (!actor) button('Log in', run(() => users()?.showAuthDialog?.({ blocking: false })), notice); // CHANGE
+        } else if (!actor) button('Project access', run(() => users()?.showAccessUnavailable?.()), notice); // CHANGE
         else if (error.code === 'PERMISSION_DENIED' || error.code === 'TRELLIS_EDIT_REJECTED') button('Request Access', run(() => { const cell = resolveEditorCell(targets[0], true); if (!cell) throw new Error('The object is no longer available.'); users()?.openAccessRequestDialog?.(cell); }), notice); // CHANGE
         host.prepend(notice); status(error.message || error.reason || 'Saving is blocked.', () => { if (valid()) notice.querySelector('button')?.focus(); }); // CHANGE
     } // CHANGE

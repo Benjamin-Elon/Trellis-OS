@@ -1,0 +1,92 @@
+TAP version 13
+# Subtest: reopening an unfinished garden ignores obsolete drafts and starts fresh settings
+not ok 1 - reopening an unfinished garden ignores obsolete drafts and starts fresh settings
+  ---
+  duration_ms: 34369.6892
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\garden-editor-recovery-electron.test.cjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    
+    PHASE5_HIDDEN_WINDOWS: hidden initial production constructor; suppressed show/showInactive; timing fixtures select offscreen rendering
+    PHASE5_HIDDEN_CONSTRUCTOR: {"url":"file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/src/main/electron.js","staged":"C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\.test-artifacts\\exchange-completion\\phase5\\hidden-runtime\\29548-3f8f856f-23cc-4809-93f0-fa05446bcec4\\4679fddf93f6e01cccb5df66b48144d2f140fc4ad2aef7bf5bbfdba333c1cd54.mjs","originalSha256":"90a04cb8acab9e2f722b1e5a14c6db9e845760ce229985ddf93d959a8e9f78f3","stagedSha256":"3d5f11e434661607245c725719c7d734e65044d6e10b1c98b0a50a212facdcd0","show":false,"offscreen":true,"dependencyResolution":"original parent URL; default Electron CommonJS loader"}
+    PHASE5_OFFSCREEN_FOCUS: Chromium focus/visibility emulation; no OS foreground window
+    GARDEN_SETTINGS_CLEANUP: {"code":1,"ownedChildrenAlive":0}
+    
+    Focus regression renderer: TypeError: Cannot read properties of undefined (reading 'click')
+        at <anonymous>:2:127
+    open identity connection: Error: Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.
+        at node:electron/js2c/sandbox_bundle:2:130545
+        at IpcRendererInternal.<anonymous> (node:electron/js2c/sandbox_bundle:2:124813)
+        at IpcRendererInternal.emit (node:electron/js2c/sandbox_bundle:2:45997)
+        at Object.onMessage (node:electron/js2c/sandbox_bundle:2:123872)
+    Diagnostics: C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\.test-artifacts\garden-settings-focus\29548
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    <anonymous>:2:127
+    node:electron/js2c/sandbox_bundle:2:130545
+    IpcRendererInternal.<anonymous> (node:electron/js2c/sandbox_bundle:2:124813)
+    IpcRendererInternal.emit (node:electron/js2c/sandbox_bundle:2:45997)
+    Object.onMessage (node:electron/js2c/sandbox_bundle:2:123872)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\garden-editor-recovery-electron.test.cjs:9:178)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: garden creation settings retain native input through companion initialization and city loading
+not ok 2 - garden creation settings retain native input through companion initialization and city loading
+  ---
+  duration_ms: 13562.8691
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\garden-settings-focus-electron.test.cjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    
+    PHASE5_HIDDEN_WINDOWS: hidden initial production constructor; suppressed show/showInactive; timing fixtures select offscreen rendering
+    PHASE5_HIDDEN_CONSTRUCTOR: {"url":"file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/src/main/electron.js","staged":"C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\.test-artifacts\\exchange-completion\\phase5\\hidden-runtime\\35052-5373c223-865f-4bcb-a44c-1cbf45d9c1a7\\4679fddf93f6e01cccb5df66b48144d2f140fc4ad2aef7bf5bbfdba333c1cd54.mjs","originalSha256":"90a04cb8acab9e2f722b1e5a14c6db9e845760ce229985ddf93d959a8e9f78f3","stagedSha256":"3d5f11e434661607245c725719c7d734e65044d6e10b1c98b0a50a212facdcd0","show":false,"offscreen":true,"dependencyResolution":"original parent URL; default Electron CommonJS loader"}
+    PHASE5_OFFSCREEN_FOCUS: Chromium focus/visibility emulation; no OS foreground window
+    GARDEN_SETTINGS_CLEANUP: {"code":1,"ownedChildrenAlive":0}
+    
+    Focus regression renderer: TypeError: Cannot read properties of undefined (reading 'click')
+        at <anonymous>:2:127
+    open identity connection: Error: Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.
+        at node:electron/js2c/sandbox_bundle:2:130545
+        at IpcRendererInternal.<anonymous> (node:electron/js2c/sandbox_bundle:2:124813)
+        at IpcRendererInternal.emit (node:electron/js2c/sandbox_bundle:2:45997)
+        at Object.onMessage (node:electron/js2c/sandbox_bundle:2:123872)
+    Diagnostics: C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\.test-artifacts\garden-settings-focus\35052
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    <anonymous>:2:127
+    node:electron/js2c/sandbox_bundle:2:130545
+    IpcRendererInternal.<anonymous> (node:electron/js2c/sandbox_bundle:2:124813)
+    IpcRendererInternal.emit (node:electron/js2c/sandbox_bundle:2:45997)
+    Object.onMessage (node:electron/js2c/sandbox_bundle:2:123872)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\garden-settings-focus-electron.test.cjs:11:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48383.7622

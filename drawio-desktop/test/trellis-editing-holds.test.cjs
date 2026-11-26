@@ -192,3 +192,43 @@ test('requested deadline discards without preserving or reacquiring entries', as
     assert.equal(editor.active(), false); assert.deepEqual(f.calls.filter(call => ['lose', 'discard'].includes(call[0])).map(call => call[0]), ['lose', 'discard']); // CHANGE
     await assert.rejects(editor.acquire(), /closed|blocked/); // CHANGE
 }); // CHANGE
+
+/** Drive the actual recovery buttons with detached source images and newly constructed controls. */ // CHANGE
+function recoveryFixture(t) { // CHANGE
+    let local = 'source', accepted = 'source', blocked = '', allowed = true, value = 'saved', editor, opens = 0, restores = 0, restoreGate; // CHANGE
+    const f = fixture(t, { recoverySource: verify => ({ localXml: local, acceptedXml: accepted, blocked: verify && blocked, allowed }) }); // CHANGE
+    const descriptor = { pageId: 'page', targetId: 'garden', mode: 'existing' }, recoveryKey = JSON.stringify(descriptor); // CHANGE
+    function open() { // CHANGE
+        opens++; value = 'saved'; const panel = f.window.document.createElement('section'); panel.innerHTML = '<input value="saved">'; f.window.document.body.append(panel); // CHANGE
+        editor = f.instance.register({ kind: 'planting', targets: [key('garden')], element: panel, capture: () => ({ value }), restore: () => { value = 'saved'; }, save: async () => true, discard: () => panel.remove(), recovery: { key: recoveryKey, descriptor, capture: () => ({ value }), fingerprint: xml => xml, open, async restore(draft) { restores++; if (restoreGate) await restoreGate; value = draft.value; panel.firstChild.value = value; } } }); return editor; // CHANGE
+    } // CHANGE
+    open(); // CHANGE
+    return { ...f, get editor() { return editor; }, get value() { return value; }, get opens() { return opens; }, get restores() { return restores; }, source(next) { ({ local = local, accepted = accepted, blocked = blocked, allowed = allowed } = next); }, gate(promise) { restoreGate = promise; }, // CHANGE
+        async expire(code = 'SESSION_OFFLINE') { value = 'unfinished'; await editor.acquire(); await f.instance.discard([key('garden')], { losses: [{ key: key('garden'), claimId: 'claim', code }] }); f.instance.update([], 'local'); }, // CHANGE
+        notice: () => f.window.document.querySelector('[data-trellis-draft-recovery]'), restoreButton: () => f.window.document.querySelector('[data-trellis-draft-recovery] button'), ready: () => f.instance.recoveryReady([key('garden')]) }; // CHANGE
+} // CHANGE
+async function recoveryUntil(predicate) { for (let i = 0; i < 100 && !predicate(); i++) await new Promise(resolve => setImmediate(resolve)); assert.ok(predicate(), 'recovery operation should finish'); } // CHANGE
+
+test('offline draft recovery waits for cleanup, coalesces clicks and restores dirty fields in a new editor', async t => { // CHANGE
+    const f = recoveryFixture(t); await f.expire(); assert.equal(f.editor.active(), false); assert.equal(f.restoreButton().disabled, true); // CHANGE
+    f.ready(); await recoveryUntil(() => !f.restoreButton().disabled); f.restoreButton().click(); f.restoreButton().click(); // CHANGE
+    await recoveryUntil(() => !f.notice()); assert.equal(f.opens, 2); assert.equal(f.restores, 1); assert.equal(f.value, 'unfinished'); assert.equal(f.editor.active(), true); assert.equal(f.editor.dirty(), true); assert.equal(f.calls.some(call => call[0] === 'save'), false); // CHANGE
+}); // CHANGE
+for (const change of [{ accepted: 'peer changed' }, { local: 'local dependency changed' }, { allowed: false }]) test('changed recovery sources or access explain and discard the retained draft: ' + JSON.stringify(change), async t => { // CHANGE
+    const f = recoveryFixture(t); await f.expire(); f.source(change); f.ready(); await recoveryUntil(() => f.notice()?.textContent.includes('discarded')); // CHANGE
+    assert.equal(f.opens, 1); assert.equal(f.restores, 0); assert.equal(f.notice().querySelectorAll('button').length, 1); assert.equal(f.notice().querySelector('button').textContent, 'Close'); // CHANGE
+}); // CHANGE
+test('temporary competing ownership retains an unchanged draft for a later retry', async t => { // CHANGE
+    const f = recoveryFixture(t); await f.expire(); f.source({ blocked: 'Another editor is busy.' }); f.ready(); await recoveryUntil(() => f.notice()?.textContent.includes('Another editor')); // CHANGE
+    f.source({ blocked: '' }); f.restoreButton().click(); await recoveryUntil(() => !f.notice()); assert.equal(f.value, 'unfinished'); // CHANGE
+}); // CHANGE
+test('a dependency change during restoration discards the candidate and closes its partial editor', async t => { // CHANGE
+    const f = recoveryFixture(t); let release; f.gate(new Promise(resolve => { release = resolve; })); await f.expire(); f.ready(); await recoveryUntil(() => !f.restoreButton().disabled); f.restoreButton().click(); // CHANGE
+    await recoveryUntil(() => f.restores === 1); f.source({ accepted: 'new dependency' }); release(); await recoveryUntil(() => f.notice()?.textContent.includes('discarded')); // CHANGE
+    assert.equal(f.editor.active(), false); assert.equal(f.notice().querySelector('button').disabled, false); // CHANGE
+}); // CHANGE
+for (const code of ['HANDOFF_EXPIRED', 'ACCESS_CHANGED', 'CONCURRENT_EDITOR']) test(code + ' never retains a scheduler recovery draft', async t => { const f = recoveryFixture(t); await f.expire(code); f.ready(); assert.equal(f.notice(), null); }); // CHANGE
+test('reset removes private recovery notices and a successful source save remains compatible', async t => { // CHANGE
+    const f = recoveryFixture(t); f.source({ accepted: 'older accepted source' }); f.editor.checkpoint(); await f.expire(); f.source({ accepted: 'source' }); f.ready(); await recoveryUntil(() => !f.restoreButton().disabled); // CHANGE
+    f.instance.reset(); assert.equal(f.notice(), null); assert.equal(f.restores, 0); // CHANGE
+}); // CHANGE

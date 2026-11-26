@@ -1,6 +1,7 @@
 /** Shared project name and city policy; personal suffixes never enter the document. */ // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-naming.js';
 import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW: share declaration validation with Garden Settings.
 import '../../drawio/src/main/webapp/js/trellis-reference-core.js'; // NEW // NEW
 import { inspectDiagram, activeAdmin, canonical } from './trellis-share-protocol.js'; // NEW
 export const naming = globalThis.TrellisProjectNaming; // NEW
@@ -22,6 +23,15 @@ export function withProjectName(xml, name) { // NEW
 /** Check before owner/grant and invitation exceptions: only a saved active admin qualifies. */ // NEW
 export function validateProjectNameChange(beforeXml, afterXml, actor, authorityXml = beforeXml) { // CHANGE
     const before = inspectDiagram(beforeXml), after = inspectDiagram(afterXml); // NEW
+    const standalonePage = after.document.pages.length === 1 ? after.document.pages[0].container?.getAttribute('id') || '' : ''; // NEW: ordinary first-save wrapping preserves the same metadata identity.
+    const licenses = state => state.document.pages.flatMap(page => state.cells.filter(cell => cell.node.ownerDocument === page.doc && cell.node.hasAttribute(globalThis.TrellisProjectLicense.ATTR)).map(cell => [page.container?.getAttribute('id') || standalonePage, cell.id, cell.node.getAttribute(globalThis.TrellisProjectLicense.ATTR)])); // CHANGE: identical cell IDs on different pages cannot conceal a move.
+    if (canonical(licenses(before)) !== canonical(licenses(after)) && !activeAdmin(inspectDiagram(authorityXml), actor)) throw new Error('Only an active project administrator can change project use.'); // NEW
+    globalThis.TrellisProjectLicense.fromCells(after.cells, cell => cell.node); // NEW: validate placement, cardinality, and category after every accepted edit.
+    const catalogAttr = globalThis.TrellisProjectLocation.CATALOG, catalogValues = state => state.document.pages.flatMap(page => state.cells.filter(cell => cell.node.ownerDocument === page.doc && cell.node.hasAttribute(catalogAttr)).map(cell => [page.container?.getAttribute('id') || standalonePage, cell.id, cell.node.getAttribute(catalogAttr)])); // NEW
+    if (canonical(catalogValues(before)) !== canonical(catalogValues(after)) && !activeAdmin(inspectDiagram(authorityXml), actor)) throw new Error('Only an active project administrator can edit project city data.'); // NEW
+    const catalogs = after.cells.filter(cell => cell.node.hasAttribute(catalogAttr)); // NEW
+    if (catalogs.length > 1 || catalogs.some(cell => !metadata(cell))) throw new Error('Project city data must belong to one document identity metadata record.'); // NEW
+    for (const cell of catalogs) globalThis.TrellisReferenceCore.validate(JSON.parse(cell.node.getAttribute(catalogAttr))); // NEW
     const values = state => state.document.pages.map(page => state.cells.filter(cell => cell.node.ownerDocument === page.doc && cell.node.hasAttribute(naming.PROJECT_NAME_ATTR)).map(cell => [cell.id, cell.node.getAttribute(naming.PROJECT_NAME_ATTR)])); // NEW
     if (canonical(values(before)) !== canonical(values(after)) && !activeAdmin(inspectDiagram(authorityXml), actor)) throw new Error('Only an active project administrator can change the shared project name.'); // CHANGE
     const locationValues = state => state.cells.filter(cell => cell.node.hasAttribute(globalThis.TrellisProjectLocation.ATTR)).map(cell => [cell.key || cell.id, cell.node.getAttribute(globalThis.TrellisProjectLocation.ATTR)]); // NEW

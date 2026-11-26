@@ -45,6 +45,7 @@ export function prepareDefaultSnapshot(snapshot) { // NEW
 /** Build a private, bounded-lifetime in-memory view. SQLite validates full row constraints here. */
 export function materialize(Database, store, manifestId) {
     const snapshot = referenceCore.project(store, manifestId), db = new Database(':memory:');
+    const retiredWeather = new Set(snapshot.entities.filter(entity => entity.retired && /^CityWeather/.test(entity.table)).map(entity => referenceCore.canonical([entity.table, entity.key]))); // NEW: retired history is retained for audit, excluded from active SQL weather.
     try {
         db.transaction(() => {
             for (const [name, table] of Object.entries(snapshot.schema)) {
@@ -56,7 +57,10 @@ export function materialize(Database, store, manifestId) {
                 db.exec('CREATE TABLE ' + quote(name) + ' (' + columns.join(',') + ')');
                 for (const [index, keys] of (table.normalizedUniqueKeys || []).entries()) db.exec('CREATE UNIQUE INDEX ' + quote(name + '_normalized_' + index) + ' ON ' + quote(name) + '(' + keys.map(key => "lower(trim(coalesce(" + quote(key) + ", '')))" ).join(',') + ')'); // NEW
                 const names = table.columns.map(column => column.name), insert = db.prepare('INSERT INTO ' + quote(name) + ' (' + names.map(quote).join(',') + ') VALUES (' + names.map(() => '?').join(',') + ')');
-                for (const row of snapshot.tables[name]) insert.run(names.map(column => row[column] ?? null));
+                for (const row of snapshot.tables[name]) { // CHANGE
+                    if (retiredWeather.size && /^CityWeather/.test(name) && retiredWeather.has(referenceCore.canonical([name, Object.fromEntries(table.pk.map(key => [key, row[key]]))]))) continue; // CHANGE: ordinary reference materialization avoids weather-history checks for unrelated tables.
+                    insert.run(names.map(column => row[column] ?? null)); // CHANGE
+                } // CHANGE
             }
         })();
         return db;

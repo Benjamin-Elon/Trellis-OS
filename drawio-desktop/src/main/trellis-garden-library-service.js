@@ -1,3 +1,4 @@
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 import { saveCache } from './trellis-save-cache.js'; // NEW
 import { REVISION, listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Identity-scoped catalog orchestration over the existing managed-canvas service. // NEW */
@@ -7,6 +8,7 @@ import crypto from 'node:crypto';
 import { SYNC_PROTOCOL, digest, inspectDiagram, diagramDocument, hasCanvasAccess } from './trellis-share-protocol.js'; // CHANGE
 import { cityRecord, projectSummary, nearestDistance } from './trellis-project-summary.js'; // CHANGE
 import { projectPeople } from './trellis-project-people.js'; // NEW
+import { projectPreviewModel } from './trellis-project-preview.js'; // NEW: library thumbnails expose visual cells only.
 import { createGardenLifecycle } from './trellis-garden-lifecycle.js'; // NEW
 import { createLibraryNaming } from './trellis-library-naming.js'; // NEW
 import { naming, withProjectName } from './trellis-project-naming.js'; // NEW
@@ -244,6 +246,22 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         if (input.diagramId) throw new Error('This garden project is no longer available in this identity library.'); // NEW
         return { ok: true, path: input.path }; // NEW
     } // NEW
+    /** Read an existing local projection only; previews never prepare, download or publish a garden. */ // NEW
+    async function preview(input = {}) { // NEW
+        const session = own(); let filename, workerId; // NEW
+        if (input.diagramId) { // NEW
+            const entry = await getEntry(safe(input.diagramId)), daemon = await sourceService(session.identityId, await localSource(session.identityId, entry.diagramId)); // NEW
+            const local = (await daemon.listCanvases()).find(row => row.shareId === entry.shareId && row.diagramId === entry.diagramId && row.available && !row.revoked && row.state !== 'revoked'); // NEW
+            if (!local) return { ok: true, model: null }; filename = local.path; workerId = entry.workerId; // NEW
+        } else { // NEW
+            const folder = getLocalFolder(); // NEW
+            if (typeof input.path !== 'string' || !folder || path.dirname(path.resolve(input.path)) !== path.resolve(folder) || !/\.drawio$/i.test(input.path) || /\.sync-conflict-/i.test(input.path)) throw new Error('Choose a local library garden for its preview.'); // NEW
+            filename = await fs.realpath(input.path); if (path.dirname(filename) !== await fs.realpath(folder)) throw new Error('The preview file is outside the local garden folder.'); // NEW
+            await validateLocalPath(filename); // NEW
+        } // NEW
+        const state = inspectDiagram(await readBounded(filename, LIMITS.diagram)); assertIdentitySession(session); // NEW
+        return { ok: true, model: projectPreviewModel(state, session.identityId, workerId) }; // NEW
+    } // NEW
     async function getEntry(diagramId) {
         const session = own(), entry = (await catalog(session.identityId, undefined, undefined, true)).find(item => item.diagramId === diagramId); // CHANGE
         if (!entry) throw new Error('Garden is not in this identity library.');
@@ -273,7 +291,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         else {
             daemon = await identities.transport(session.identityId);
             daemon.setContext(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, userId: user.id });
-            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }, { localOwner: { userId: user.id, identityId: session.identityId, name: session.username }, assertCurrent }); // CHANGE: verified owner setup and its accepted private import share the original identity generation.
+            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }, { localOwner: { userId: user.id, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile) }) }, assertCurrent }); // CHANGE: verified owner setup and its accepted private import share the original identity generation.
             descriptor = await daemon.libraryDescriptor(managed.shareId);
         }
         assertCurrent(); const entry = { ...descriptor, workerId: user.id, shared: !!existing, ownerIdentityId: session.identityId }; // CHANGE
@@ -287,7 +305,8 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const diagramId = uuid(), workerId = uuid();
         const name = naming.projectName(input.name || 'New garden'); // CHANGE
         if (!name) throw new Error('Enter a garden name.');
-        const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: session.username, portableIdentityId: session.identityId, admin: true, disabled: false, pinSalt: '', pinHash: '', createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] };
+        const projectProfile = input.projectProfile === undefined ? undefined : globalThis.TrellisPersonalProfile.snapshot(input.projectProfile); // NEW
+        const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, ...(projectProfile ? { projectProfile } : {}), admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
         const xml = '<mxfile><diagram id="' + uuid() + '" name="Page-1">' + '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="' + diagramId + '" trellis_history_id="' + diagramId + '" trellis_users_json="' + escape(JSON.stringify(store)) + '"><mxCell parent="0"/></object></root></mxGraphModel>' + '</diagram></mxfile>'; // CHANGE: stable page identity precedes accepted policy, editor loading and the first save.
         const daemon = await identities.transport(session.identityId);
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: workerId });
@@ -353,7 +372,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         }
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: entry.workerId });
         const copyName = naming.projectName(input.name || Array.from(local.projectName || entry.projectName || entry.name).slice(0, 115).join('') + ' copy'); // NEW
-        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
+        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile) }) }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
         assertCurrent(); // NEW: a late reply cannot publish another identity's private copy into the new session.
         const copy = { ...(await daemon.libraryDescriptor(managed.shareId)), name: copyName, projectName: copyName, workerId: entry.workerId, shared: false, ownerIdentityId: session.identityId }; // CHANGE
         await publish(copy); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
@@ -527,5 +546,5 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

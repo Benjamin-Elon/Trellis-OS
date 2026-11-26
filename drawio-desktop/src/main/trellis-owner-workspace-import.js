@@ -1,3 +1,4 @@
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 /** Explicit standalone-to-managed setup; this is not a migration of historical per-garden accounts. */ // CHANGE
 import './trellis-owner-workspace.js'; // CHANGE
 const W = globalThis.TrellisOwnerWorkspaceCore; // CHANGE
@@ -9,7 +10,7 @@ export function bindLocalOwner(parsed, owner, diagramId) { // CHANGE
     let workspace = records.length ? W.normalize(records[0].node.getAttribute(LOCAL_WORKSPACE_ATTR)) : W.empty({ projectId: 'standalone-project', ownerIdentityId: W.LOCAL_OWNER }); // CHANGE
     if (workspace.scope.ownerIdentityId !== W.LOCAL_OWNER) throw new Error('Import a standalone owner workspace through project setup.'); // CHANGE
     if (Object.keys(workspace.seeds.reservations).length || Object.keys(workspace.seeds.receipts).length) throw new Error('Standalone setup cannot import Exchange commitments or receipts.'); // CHANGE
-    const user = { id: owner.userId, name: owner.name || 'Owner', portableIdentityId: owner.identityId, admin: true, disabled: false, pinSalt: '', pinHash: '', createdAt: 0 }; // CHANGE
+    const user = { id: owner.userId, name: owner.projectProfile?.displayName || owner.name || 'Owner', ...(owner.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(owner.projectProfile) }), portableIdentityId: owner.identityId, admin: true, disabled: false, createdAt: 0 }; // CHANGE
     const layer = parsed.cells.find(cell => cell.parentId === '0') || parsed.cells[0]; if (!layer) throw new Error('The file has no project layer.'); // CHANGE
     for (const cell of parsed.cells) { // CHANGE
         cell.node.removeAttribute(LOCAL_WORKSPACE_ATTR); cell.node.removeAttribute('trellis_users_json'); // CHANGE

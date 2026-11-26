@@ -1,0 +1,1042 @@
+TAP version 13
+# Subtest: personal profiles are optional, signed, paired, isolated and bound to the current login
+ok 1 - personal profiles are optional, signed, paired, isolated and bound to the current login
+  ---
+  duration_ms: 2292.7521
+  type: 'test'
+  ...
+# Subtest: profile save failure preserves the previous value and retry never creates another identity
+ok 2 - profile save failure preserves the previous value and retry never creates another identity
+  ---
+  duration_ms: 1018.5472
+  type: 'test'
+  ...
+# Subtest: concurrent signed profile snapshots converge by the existing time and id ordering
+ok 3 - concurrent signed profile snapshots converge by the existing time and id ordering
+  ---
+  duration_ms: 2303.516
+  type: 'test'
+  ...
+# Subtest: personal acceptance follows its identity across pairing and cannot authorize a different person
+ok 4 - personal acceptance follows its identity across pairing and cannot authorize a different person
+  ---
+  duration_ms: 2448.1534
+  type: 'test'
+  ...
+# Subtest: startup requires signed identity licensing, not a device profile acknowledgement
+ok 5 - startup requires signed identity licensing, not a device profile acknowledgement
+  ---
+  duration_ms: 1311.7702
+  type: 'test'
+  ...
+# Subtest: paired setup carries licensing, and old packages require acceptance after authentication
+ok 6 - paired setup carries licensing, and old packages require acceptance after authentication
+  ---
+  duration_ms: 3132.2056
+  type: 'test'
+  ...
+# Subtest: committed creation retains its licensed identity when transport setup fails
+ok 7 - committed creation retains its licensed identity when transport setup fails
+  ---
+  duration_ms: 239.43
+  type: 'test'
+  ...
+# Subtest: creation and targeted setup protect credentials and are resumable
+ok 8 - creation and targeted setup protect credentials and are resumable
+  ---
+  duration_ms: 964.8946
+  type: 'test'
+  ...
+# Subtest: concurrent passwords retain branches and resolve with authenticated new credential
+ok 9 - concurrent passwords retain branches and resolve with authenticated new credential
+  ---
+  duration_ms: 2707.2214
+  type: 'test'
+  ...
+# Subtest: multiple identities remain separate and revoked devices cannot unlock
+ok 10 - multiple identities remain separate and revoked devices cannot unlock
+  ---
+  duration_ms: 657.3928
+  type: 'test'
+  ...
+# Subtest: signed event tampering and wrong encryption contexts fail closed
+ok 11 - signed event tampering and wrong encryption contexts fail closed
+  ---
+  duration_ms: 2.5048
+  type: 'test'
+  ...
+# Subtest: remembered creation and unlock restore across service restart without exposing secrets
+ok 12 - remembered creation and unlock restore across service restart without exposing secrets
+  ---
+  duration_ms: 481.6735
+  type: 'test'
+  ...
+# Subtest: omitted and unchecked persistence remain temporary and erase previous remembered access
+ok 13 - omitted and unchecked persistence remain temporary and erase previous remembered access
+  ---
+  duration_ms: 1229.4039
+  type: 'test'
+  ...
+# Subtest: logout precedes identity switching and serializes concurrent authentication
+ok 14 - logout precedes identity switching and serializes concurrent authentication
+  ---
+  duration_ms: 862.4478
+  type: 'test'
+  ...
+# Subtest: OS protection and credential-file write failures allow a temporary session with a notice
+ok 15 - OS protection and credential-file write failures allow a temporary session with a notice
+  ---
+  duration_ms: 409.7186
+  type: 'test'
+  ...
+# Subtest: logout deletion failure is reported and cannot claim that remembered access was removed
+ok 16 - logout deletion failure is reported and cannot claim that remembered access was removed
+  ---
+  duration_ms: 237.0553
+  type: 'test'
+  ...
+# Subtest: corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+ok 17 - corrupt, unavailable, stale and mismatched credentials fail closed during restoration
+  ---
+  duration_ms: 354.9243
+  type: 'test'
+  ...
+# Subtest: initialization waits for OS restoration exactly once across concurrent queries
+ok 18 - initialization waits for OS restoration exactly once across concurrent queries
+  ---
+  duration_ms: 264.8677
+  type: 'test'
+  ...
+# Subtest: local password changes retain the preference and remote changes revoke remembered and active sessions
+ok 19 - local password changes retain the preference and remote changes revoke remembered and active sessions
+  ---
+  duration_ms: 2135.166
+  type: 'test'
+  ...
+# Subtest: received and self device removal erase persistence while ordinary pairing preserves it
+ok 20 - received and self device removal erase persistence while ordinary pairing preserves it
+  ---
+  duration_ms: 770.2868
+  type: 'test'
+  ...
+# Subtest: main-process protection rejects unavailable encryption and the Linux plaintext backend
+ok 21 - main-process protection rejects unavailable encryption and the Linux plaintext backend
+  ---
+  duration_ms: 15.1256
+  type: 'test'
+  ...
+# Subtest: self-revocation clears access even if the transport cannot publish its new membership
+ok 22 - self-revocation clears access even if the transport cannot publish its new membership
+  ---
+  duration_ms: 376.6514
+  type: 'test'
+  ...
+# Subtest: API keys require sign-in and isolate profiles without exposing values
+ok 23 - API keys require sign-in and isolate profiles without exposing values
+  ---
+  duration_ms: 978.5385
+  type: 'test'
+  ...
+# Subtest: profile API-key filesystem failures leave the previous encrypted entry intact
+ok 24 - profile API-key filesystem failures leave the previous encrypted entry intact
+  ---
+  duration_ms: 190.0694
+  type: 'test'
+  ...
+# Subtest: queued logout and profile changes reject stale API-key writes
+ok 25 - queued logout and profile changes reject stale API-key writes
+  ---
+  duration_ms: 356.9147
+  type: 'test'
+  ...
+# Subtest: encryption failures preserve previously saved profile keys
+ok 26 - encryption failures preserve previously saved profile keys
+  ---
+  duration_ms: 296.5416
+  type: 'test'
+  ...
+# Subtest: identity creation requires a catalog home city before transport or registry writes
+ok 27 - identity creation requires a catalog home city before transport or registry writes
+  ---
+  duration_ms: 3.0241
+  type: 'test'
+  ...
+# Subtest: home-city persistence failure leaves creation retryable without registering an incomplete identity
+ok 28 - home-city persistence failure leaves creation retryable without registering an incomplete identity
+  ---
+  duration_ms: 272.4946
+  type: 'test'
+  ...
+# Subtest: paired setup includes the signed home city before the metadata transport synchronizes
+ok 29 - paired setup includes the signed home city before the metadata transport synchronizes
+  ---
+  duration_ms: 305.7994
+  type: 'test'
+  ...
+# Subtest: comment model guard rejects spoofed authors and admin rewrites through both native change forms
+ok 30 - comment model guard rejects spoofed authors and admin rewrites through both native change forms
+  ---
+  duration_ms: 723.549
+  type: 'test'
+  ...
+# Subtest: comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+ok 31 - comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+  ---
+  duration_ms: 484.3029
+  type: 'test'
+  ...
+# Subtest: disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+ok 32 - disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+  ---
+  duration_ms: 205.7711
+  type: 'test'
+  ...
+# Subtest: task comments reuse task-detail grants while retaining their own author guard
+ok 33 - task comments reuse task-detail grants while retaining their own author guard
+  ---
+  duration_ms: 301.594
+  type: 'test'
+  ...
+# Subtest: native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+ok 34 - native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+  ---
+  duration_ms: 381.0858
+  type: 'test'
+  ...
+# Subtest: task-detail grants permit authored alerts but object access and other authors remain protected
+ok 35 - task-detail grants permit authored alerts but object access and other authors remain protected
+  ---
+  duration_ms: 262.4344
+  type: 'test'
+  ...
+# Subtest: project-name edits require an admin even when a regular user owns the metadata cell
+ok 36 - project-name edits require an admin even when a regular user owns the metadata cell
+  ---
+  duration_ms: 29.1805
+  type: 'test'
+  ...
+# Subtest: disabled diagrams do not prompt or block edits
+ok 37 - disabled diagrams do not prompt or block edits
+  ---
+  duration_ms: 31.0666
+  type: 'test'
+  ...
+# Subtest: project authentication APIs are removed and identity memberships contain no credentials
+ok 38 - project authentication APIs are removed and identity memberships contain no credentials
+  ---
+  duration_ms: 33.3435
+  type: 'test'
+  ...
+# Subtest: public diagram key API preserves stable document identity
+ok 39 - public diagram key API preserves stable document identity
+  ---
+  duration_ms: 19.6719
+  type: 'test'
+  ...
+# Subtest: users toolbar button is inserted beside an existing ChangeMap History button
+ok 40 - users toolbar button is inserted beside an existing ChangeMap History button
+  ---
+  duration_ms: 24.6776
+  type: 'test'
+  ...
+# Subtest: enable users creates the first admin and persists usersEnabled
+ok 41 - enable users creates the first admin and persists usersEnabled
+  ---
+  duration_ms: 15.2674
+  type: 'test'
+  ...
+# Subtest: management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+ok 42 - management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+  ---
+  duration_ms: 62.604
+  type: 'test'
+  ...
+# Subtest: accepted visible edits merge actor metadata into the same undoable edit
+ok 43 - accepted visible edits merge actor metadata into the same undoable edit
+  ---
+  duration_ms: 36.0626
+  type: 'test'
+  ...
+# Subtest: created planting ownership metadata is included in the creation undo edit
+ok 44 - created planting ownership metadata is included in the creation undo edit
+  ---
+  duration_ms: 18.612
+  type: 'test'
+  ...
+# Subtest: direct actor stamping mutates XML without model setValue calls
+ok 45 - direct actor stamping mutates XML without model setValue calls
+  ---
+  duration_ms: 48.3853
+  type: 'test'
+  ...
+# Subtest: logged-out enabled diagrams reject edits
+ok 46 - logged-out enabled diagrams reject edits
+  ---
+  duration_ms: 31.523
+  type: 'test'
+  ...
+# Subtest: permission rejected edits show a cursor popover with request access
+ok 47 - permission rejected edits show a cursor popover with request access
+  ---
+  duration_ms: 61.4295
+  type: 'test'
+  ...
+# Subtest: rejected edit popover clamps to the viewport and replaces prior notices
+ok 48 - rejected edit popover clamps to the viewport and replaces prior notices
+  ---
+  duration_ms: 28.6976
+  type: 'test'
+  ...
+# Subtest: rejected edit popover auto-dismiss pauses while hovered or focused
+ok 49 - rejected edit popover auto-dismiss pauses while hovered or focused
+  ---
+  duration_ms: 40.2877
+  type: 'test'
+  ...
+# Subtest: rejected edit popover opens project access guidance
+ok 50 - rejected edit popover opens project access guidance
+  ---
+  duration_ms: 34.0267
+  type: 'test'
+  ...
+# Subtest: rejected edit popover falls back to status when no host is available
+ok 51 - rejected edit popover falls back to status when no host is available
+  ---
+  duration_ms: 39.3859
+  type: 'test'
+  ...
+# Subtest: enabled diagram load changes are allowed while logged out but later edits are rejected
+ok 52 - enabled diagram load changes are allowed while logged out but later edits are rejected
+  ---
+  duration_ms: 21.7642
+  type: 'test'
+  ...
+# Subtest: direct setGraphXml load changes are allowed and then show the auth gate
+ok 53 - direct setGraphXml load changes are allowed and then show the auth gate
+  ---
+  duration_ms: 53.2567
+  type: 'test'
+  ...
+# Subtest: missing membership shows access guidance without credential fields or editor alerts
+ok 54 - missing membership shows access guidance without credential fields or editor alerts
+  ---
+  duration_ms: 19.3277
+  type: 'test'
+  ...
+# Subtest: authenticated identity membership closes access guidance and restores editing
+ok 55 - authenticated identity membership closes access guidance and restores editing
+  ---
+  duration_ms: 31.5328
+  type: 'test'
+  ...
+# Subtest: repeated missing-membership notices reuse one access surface
+ok 56 - repeated missing-membership notices reuse one access surface
+  ---
+  duration_ms: 21.4211
+  type: 'test'
+  ...
+# Subtest: foreign identities remain blocked until an accepted member identity is active
+ok 57 - foreign identities remain blocked until an accepted member identity is active
+  ---
+  duration_ms: 15.5041
+  type: 'test'
+  ...
+# Subtest: stale remembered project users cannot authenticate without a Trellis identity
+ok 58 - stale remembered project users cannot authenticate without a Trellis identity
+  ---
+  duration_ms: 52.4119
+  type: 'test'
+  ...
+# Subtest: disabled members and conflicting identity bindings cannot restore project access
+ok 59 - disabled members and conflicting identity bindings cannot restore project access
+  ---
+  duration_ms: 21.4911
+  type: 'test'
+  ...
+# Subtest: logged-in toolbar button toggles a user panel below the button
+ok 60 - logged-in toolbar button toggles a user panel below the button
+  ---
+  duration_ms: 89.0304
+  type: 'test'
+  ...
+# Subtest: identity-bound administrator controls retain suspension and last-administrator guards
+ok 61 - identity-bound administrator controls retain suspension and last-administrator guards
+  ---
+  duration_ms: 26.6035
+  type: 'test'
+  ...
+# Subtest: access administration exposes membership controls without PIN or project logout controls
+ok 62 - access administration exposes membership controls without PIN or project logout controls
+  ---
+  duration_ms: 45.147
+  type: 'test'
+  ...
+# Subtest: canonical visitor invitation persists exactly its scoped role grant
+ok 63 - canonical visitor invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 67.7321
+  type: 'test'
+  ...
+# Subtest: canonical gardener invitation persists exactly its scoped role grant
+ok 64 - canonical gardener invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 15.7541
+  type: 'test'
+  ...
+# Subtest: canonical coordinator invitation persists exactly its scoped role grant
+ok 65 - canonical coordinator invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 18.1162
+  type: 'test'
+  ...
+# Subtest: admin panel shows one Users roster and a separate pending invitations section
+ok 66 - admin panel shows one Users roster and a separate pending invitations section
+  ---
+  duration_ms: 61.5002
+  type: 'test'
+  ...
+# Subtest: people access panel title and filters search roster invites and access rows by name or email
+ok 67 - people access panel title and filters search roster invites and access rows by name or email
+  ---
+  duration_ms: 168.4768
+  type: 'test'
+  ...
+# Subtest: selected access summarizes scope labels and hides editor for multiple selections
+ok 68 - selected access summarizes scope labels and hides editor for multiple selections
+  ---
+  duration_ms: 86.2098
+  type: 'test'
+  ...
+# Subtest: visitor grant keeps regular users view-only
+ok 69 - visitor grant keeps regular users view-only
+  ---
+  duration_ms: 99.5894
+  type: 'test'
+  ...
+# Subtest: team grants create derived mirrors and merge more permissively than individual grants
+ok 70 - team grants create derived mirrors and merge more permissively than individual grants
+  ---
+  duration_ms: 51.628
+  type: 'test'
+  ...
+# Subtest: archived team sections keep grants but do not grant effective access
+ok 71 - archived team sections keep grants but do not grant effective access
+  ---
+  duration_ms: 33.9477
+  type: 'test'
+  ...
+# Subtest: team permission mode renders linked scopes and applies team radio grants
+ok 72 - team permission mode renders linked scopes and applies team radio grants
+  ---
+  duration_ms: 111.9439
+  type: 'test'
+  ...
+# Subtest: team permission mode exposes active state and dispatches lifecycle events
+ok 73 - team permission mode exposes active state and dispatches lifecycle events
+  ---
+  duration_ms: 50.5511
+  type: 'test'
+  ...
+# Subtest: team permission mode seeds subjects from selected scope grants and expands badge clicks
+ok 74 - team permission mode seeds subjects from selected scope grants and expands badge clicks
+  ---
+  duration_ms: 68.0681
+  type: 'test'
+  ...
+# Subtest: team permission action labels and scope-derived role checks follow the current selection
+ok 75 - team permission action labels and scope-derived role checks follow the current selection
+  ---
+  duration_ms: 53.0689
+  type: 'test'
+  ...
+# Subtest: access request from inaccessible child resolves to nearest shareable scope
+ok 76 - access request from inaccessible child resolves to nearest shareable scope
+  ---
+  duration_ms: 34.0568
+  type: 'test'
+  ...
+# Subtest: duplicate pending access request updates level note and timestamp
+ok 77 - duplicate pending access request updates level note and timestamp
+  ---
+  duration_ms: 19.4484
+  type: 'test'
+  ...
+# Subtest: denied access request persists with note and can be reopened
+ok 78 - denied access request persists with note and can be reopened
+  ---
+  duration_ms: 29.6291
+  type: 'test'
+  ...
+# Subtest: approving access request creates grant and removes request
+ok 79 - approving access request creates grant and removes request
+  ---
+  duration_ms: 31.3769
+  type: 'test'
+  ...
+# Subtest: approval creates unread requester message and supports read and dismiss lifecycle
+ok 80 - approval creates unread requester message and supports read and dismiss lifecycle
+  ---
+  duration_ms: 29.274
+  type: 'test'
+  ...
+# Subtest: denial creates requester message while denied request remains reopenable
+ok 81 - denial creates requester message while denied request remains reopenable
+  ---
+  duration_ms: 30.7611
+  type: 'test'
+  ...
+# Subtest: already-granted access request cleanup still creates requester message
+ok 82 - already-granted access request cleanup still creates requester message
+  ---
+  duration_ms: 39.6362
+  type: 'test'
+  ...
+# Subtest: selected access panel shows requester approval response without no-access contradiction
+ok 83 - selected access panel shows requester approval response without no-access contradiction
+  ---
+  duration_ms: 63.5433
+  type: 'test'
+  ...
+# Subtest: deleted scope response remains visible as unavailable in requester messages
+ok 84 - deleted scope response remains visible as unavailable in requester messages
+  ---
+  duration_ms: 32.8049
+  type: 'test'
+  ...
+# Subtest: requester access messages are private to the requester
+ok 85 - requester access messages are private to the requester
+  ---
+  duration_ms: 49.8307
+  type: 'test'
+  ...
+# Subtest: messages dialog renders access request and response sections with response actions
+ok 86 - messages dialog renders access request and response sections with response actions
+  ---
+  duration_ms: 2.3961
+  type: 'test'
+  ...
+# Subtest: incoming access request count is visible only to owner or admin
+ok 87 - incoming access request count is visible only to owner or admin
+  ---
+  duration_ms: 36.7058
+  type: 'test'
+  ...
+# Subtest: disabled requester and deleted scope access requests cannot be approved
+ok 88 - disabled requester and deleted scope access requests cannot be approved
+  ---
+  duration_ms: 62.8976
+  type: 'test'
+  ...
+# Subtest: selected access panel shows request access action and requester status
+ok 89 - selected access panel shows request access action and requester status
+  ---
+  duration_ms: 58.3504
+  type: 'test'
+  ...
+# Subtest: permission diagnostics stay quiet unless explicitly enabled
+ok 90 - permission diagnostics stay quiet unless explicitly enabled
+  ---
+  duration_ms: 22.1277
+  type: 'test'
+  ...
+# Subtest: permission diagnostics do not throw when console is unavailable
+ok 91 - permission diagnostics do not throw when console is unavailable
+  ---
+  duration_ms: 53.9396
+  type: 'test'
+  ...
+# Subtest: trellis debug surface reports users status and toggles debug flags
+ok 92 - trellis debug surface reports users status and toggles debug flags
+  ---
+  duration_ms: 15.5949
+  type: 'test'
+  ...
+# Subtest: admin remains allowed for bed-fit relevant child geometry and style changes
+ok 93 - admin remains allowed for bed-fit relevant child geometry and style changes
+  ---
+  duration_ms: 50.1198
+  type: 'test'
+  ...
+# Subtest: admin planting creation allows generated plant tile churn in the same edit
+ok 94 - admin planting creation allows generated plant tile churn in the same edit
+  ---
+  duration_ms: 16.7899
+  type: 'test'
+  ...
+# Subtest: admin summary lifecycle other-owned planting follows existing permissions
+ok 95 - admin summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 40.3527
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle owned planting follows existing permissions
+ok 96 - gardener summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 39.1188
+  type: 'test'
+  ...
+# Subtest: coordinator summary lifecycle other-owned planting follows existing permissions
+ok 97 - coordinator summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 26.0418
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle other-owned planting follows existing permissions
+ok 98 - visitor summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 48.0184
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle owned planting follows existing permissions
+ok 99 - visitor summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 46.3108
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle other-owned planting follows existing permissions
+ok 100 - gardener summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 21.5637
+  type: 'test'
+  ...
+# Subtest: gardener can initialize summaries of a planting created in the same edit before ownership stamping
+ok 101 - gardener can initialize summaries of a planting created in the same edit before ownership stamping
+  ---
+  duration_ms: 54.3051
+  type: 'test'
+  ...
+# Subtest: attached summaries use their current planting even without child-change history
+ok 102 - attached summaries use their current planting even without child-change history
+  ---
+  duration_ms: 30.6379
+  type: 'test'
+  ...
+# Subtest: isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+ok 103 - isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+  ---
+  duration_ms: 36.2192
+  type: 'test'
+  ...
+# Subtest: every summary parent in a mixed planting edit must be authorized
+ok 104 - every summary parent in a mixed planting edit must be authorized
+  ---
+  duration_ms: 65.9197
+  type: 'test'
+  ...
+# Subtest: summary histories referencing a non-planting parent reject even for admins
+ok 105 - summary histories referencing a non-planting parent reject even for admins
+  ---
+  duration_ms: 63.2761
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected owner attribute permissions
+ok 106 - summary lifecycle does not bypass protected owner attribute permissions
+  ---
+  duration_ms: 44.1542
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected accessGrants attribute permissions
+ok 107 - summary lifecycle does not bypass protected accessGrants attribute permissions
+  ---
+  duration_ms: 37.6765
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected roleUser attribute permissions
+ok 108 - summary lifecycle does not bypass protected roleUser attribute permissions
+  ---
+  duration_ms: 36.8626
+  type: 'test'
+  ...
+# Subtest: ordinary detached children remain rejected alongside authorized summary rebuilding
+ok 109 - ordinary detached children remain rejected alongside authorized summary rebuilding
+  ---
+  duration_ms: 31.9418
+  type: 'test'
+  ...
+# Subtest: gardener grant creates and manages only owned planting groups
+ok 110 - gardener grant creates and manages only owned planting groups
+  ---
+  duration_ms: 51.3263
+  type: 'test'
+  ...
+# Subtest: gardener planting creation allows initialization edits and generated plant tile churn
+ok 111 - gardener planting creation allows initialization edits and generated plant tile churn
+  ---
+  duration_ms: 36.6327
+  type: 'test'
+  ...
+# Subtest: gardener cannot create or delete garden beds in a granted module
+ok 112 - gardener cannot create or delete garden beds in a granted module
+  ---
+  duration_ms: 45.3487
+  type: 'test'
+  ...
+# Subtest: generated plant tile churn still requires a valid planting context
+ok 113 - generated plant tile churn still requires a valid planting context
+  ---
+  duration_ms: 23.8109
+  type: 'test'
+  ...
+# Subtest: generated plant tile initialization rejects outside the created planting context
+ok 114 - generated plant tile initialization rejects outside the created planting context
+  ---
+  duration_ms: 25.0182
+  type: 'test'
+  ...
+# Subtest: created planting context does not allow manual plant tile initialization
+ok 115 - created planting context does not allow manual plant tile initialization
+  ---
+  duration_ms: 22.5503
+  type: 'test'
+  ...
+# Subtest: planting context does not allow ordinary or manual orphan child changes
+ok 116 - planting context does not allow ordinary or manual orphan child changes
+  ---
+  duration_ms: 23.5484
+  type: 'test'
+  ...
+# Subtest: owner can transfer ownership to an active user
+ok 117 - owner can transfer ownership to an active user
+  ---
+  duration_ms: 48.2686
+  type: 'test'
+  ...
+# Subtest: regular granted users cannot add delete move reparent or change protected access attributes
+ok 118 - regular granted users cannot add delete move reparent or change protected access attributes
+  ---
+  duration_ms: 51.7809
+  type: 'test'
+  ...
+# Subtest: owner and admin can add delete and move within owned scopes
+ok 119 - owner and admin can add delete and move within owned scopes
+  ---
+  duration_ms: 30.6315
+  type: 'test'
+  ...
+# Subtest: unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+ok 120 - unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+  ---
+  duration_ms: 88.7834
+  type: 'test'
+  ...
+# Subtest: gardener grant allows only owned linked or created manual task edits
+ok 121 - gardener grant allows only owned linked or created manual task edits
+  ---
+  duration_ms: 99.1949
+  type: 'test'
+  ...
+# Subtest: coordinator grant can manage access but cannot transfer ownership
+ok 122 - coordinator grant can manage access but cannot transfer ownership
+  ---
+  duration_ms: 84.0683
+  type: 'test'
+  ...
+# Subtest: coordinator preset manages all content and access
+ok 123 - coordinator preset manages all content and access
+  ---
+  duration_ms: 20.589
+  type: 'test'
+  ...
+# Subtest: access editor exposes presets without granular capability checkboxes
+ok 124 - access editor exposes presets without granular capability checkboxes
+  ---
+  duration_ms: 110.0967
+  type: 'test'
+  ...
+# Subtest: child access view shows inherited coordinator without writing grants
+ok 125 - child access view shows inherited coordinator without writing grants
+  ---
+  duration_ms: 100.6279
+  type: 'test'
+  ...
+# Subtest: ordinary child cells cannot receive direct access grants
+ok 126 - ordinary child cells cannot receive direct access grants
+  ---
+  duration_ms: 18.8882
+  type: 'test'
+  ...
+# Subtest: direct named child grants remain distinguishable from inherited parent access
+ok 127 - direct named child grants remain distinguishable from inherited parent access
+  ---
+  duration_ms: 127.832
+  type: 'test'
+  ...
+# Subtest: coordinator can create and delete garden beds in a granted module
+ok 128 - coordinator can create and delete garden beds in a granted module
+  ---
+  duration_ms: 81.5597
+  type: 'test'
+  ...
+# Subtest: linked role cards do not bypass gardener task ownership rules
+ok 129 - linked role cards do not bypass gardener task ownership rules
+  ---
+  duration_ms: 26.4156
+  type: 'test'
+  ...
+# Subtest: garden grant creates a garden-scoped role card and links it to garden task boards
+ok 130 - garden grant creates a garden-scoped role card and links it to garden task boards
+  ---
+  duration_ms: 30.7111
+  type: 'test'
+  ...
+# Subtest: user can have separate active role cards in multiple gardens
+ok 131 - user can have separate active role cards in multiple gardens
+  ---
+  duration_ms: 57.5339
+  type: 'test'
+  ...
+# Subtest: removing garden access unlinks the user but preserves the role card
+ok 132 - removing garden access unlinks the user but preserves the role card
+  ---
+  duration_ms: 37.0665
+  type: 'test'
+  ...
+# Subtest: rechecking garden access restores the archived role card without duplicating profile data in archive
+ok 133 - rechecking garden access restores the archived role card without duplicating profile data in archive
+  ---
+  duration_ms: 41.3609
+  type: 'test'
+  ...
+# Subtest: admin roster garden access view does not repair missing companion teams
+ok 134 - admin roster garden access view does not repair missing companion teams
+  ---
+  duration_ms: 56.3136
+  type: 'test'
+  ...
+# Subtest: admin roster shows one garden access dropdown per user with checkbox rows
+ok 135 - admin roster shows one garden access dropdown per user with checkbox rows
+  ---
+  duration_ms: 92.3486
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkbox creates archives and restores role cards
+ok 136 - garden access dropdown checkbox creates archives and restores role cards
+  ---
+  duration_ms: 129.5345
+  type: 'test'
+  ...
+# Subtest: People & Access can toggle collaboration without changing a Gardener’s human role
+ok 137 - People & Access can toggle collaboration without changing a Gardener’s human role
+  ---
+  duration_ms: 76.8767
+  type: 'test'
+  ...
+# Subtest: garden access popover filters by garden name and preserves search after checkbox changes
+ok 138 - garden access popover filters by garden name and preserves search after checkbox changes
+  ---
+  duration_ms: 80.9778
+  type: 'test'
+  ...
+# Subtest: restored garden role keeps task assignment ids and relinks boards
+ok 139 - restored garden role keeps task assignment ids and relinks boards
+  ---
+  duration_ms: 33.5392
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkboxes keep multiple gardens independent for one user
+ok 140 - garden access dropdown checkboxes keep multiple gardens independent for one user
+  ---
+  duration_ms: 124.4556
+  type: 'test'
+  ...
+# Subtest: pending invite creates regular pending user grants and email draft
+ok 141 - pending invite creates regular pending user grants and email draft
+  ---
+  duration_ms: 14.3295
+  type: 'test'
+  ...
+# Subtest: pending garden invite creates no role card until acceptance
+ok 142 - pending garden invite creates no role card until acceptance
+  ---
+  duration_ms: 42.3339
+  type: 'test'
+  ...
+# Subtest: duplicate invite email is rejected for pending users
+ok 143 - duplicate invite email is rejected for pending users
+  ---
+  duration_ms: 15.5245
+  type: 'test'
+  ...
+# Subtest: pending invite stores selected preset capabilities
+ok 144 - pending invite stores selected preset capabilities
+  ---
+  duration_ms: 29.7423
+  type: 'test'
+  ...
+# Subtest: a mixed garden and bed invitation applies coordination only to the whole garden
+ok 145 - a mixed garden and bed invitation applies coordination only to the whole garden
+  ---
+  duration_ms: 19.3277
+  type: 'test'
+  ...
+# Subtest: accept invite activates pending regular user and prevents token reuse
+ok 146 - accept invite activates pending regular user and prevents token reuse
+  ---
+  duration_ms: 57.9352
+  type: 'test'
+  ...
+# Subtest: guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+ok 147 - guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+  ---
+  duration_ms: 26.8076
+  type: 'test'
+  ...
+# Subtest: existing members require an unchanged identity binding and cannot claim unlinked accounts
+ok 148 - existing members require an unchanged identity binding and cannot claim unlinked accounts
+  ---
+  duration_ms: 18.2592
+  type: 'test'
+  ...
+# Subtest: a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+ok 149 - a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+  ---
+  duration_ms: 68.3169
+  type: 'test'
+  ...
+# Subtest: revoking a pending invite removes its grants and immediately requests the open garden's save
+ok 150 - revoking a pending invite removes its grants and immediately requests the open garden's save
+  ---
+  duration_ms: 97.0079
+  type: 'test'
+  ...
+# Subtest: a revoke save callback cannot report into a replacement garden
+ok 151 - a revoke save callback cannot report into a replacement garden
+  ---
+  duration_ms: 126.3144
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an untitled garden
+ok 152 - revoking an invite keeps the local edit without prompting to save an untitled garden
+  ---
+  duration_ms: 50.7009
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an read-only garden
+ok 153 - revoking an invite keeps the local edit without prompting to save an read-only garden
+  ---
+  duration_ms: 39.0446
+  type: 'test'
+  ...
+# Subtest: resend invite rotates code and expiry
+ok 154 - resend invite rotates code and expiry
+  ---
+  duration_ms: 16.0359
+  type: 'test'
+  ...
+# Subtest: regular non-owner cannot invite selected scopes
+ok 155 - regular non-owner cannot invite selected scopes
+  ---
+  duration_ms: 24.5807
+  type: 'test'
+  ...
+# Subtest: expired invitation queries are pure and an authorized invitation command cleans pending grants
+ok 156 - expired invitation queries are pure and an authorized invitation command cleans pending grants
+  ---
+  duration_ms: 26.4119
+  type: 'test'
+  ...
+# Subtest: Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+ok 157 - Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+  ---
+  duration_ms: 530.6882
+  type: 'test'
+  ...
+# Subtest: the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+ok 158 - the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+  ---
+  duration_ms: 77.791
+  type: 'test'
+  ...
+# Subtest: retained invite delivery retries and copies one full Unicode message without changing the pending invite
+ok 159 - retained invite delivery retries and copies one full Unicode message without changing the pending invite
+  ---
+  duration_ms: 72.1471
+  type: 'test'
+  ...
+# Subtest: email result failures and rejections keep the prepared invitation available for retry
+ok 160 - email result failures and rejections keep the prepared invitation available for retry
+  ---
+  duration_ms: 33.9326
+  type: 'test'
+  ...
+# Subtest: preparation failure never exposes partial invitation text and retry keeps the original code
+ok 161 - preparation failure never exposes partial invitation text and retry keeps the original code
+  ---
+  duration_ms: 51.9199
+  type: 'test'
+  ...
+# Subtest: clipboard failure selects complete text and preserves editor isolation and native input defaults
+ok 162 - clipboard failure selects complete text and preserves editor isolation and native input defaults
+  ---
+  duration_ms: 84.7935
+  type: 'test'
+  ...
+# Subtest: closing during preparation stops email launch and delayed focus without revoking the invite
+ok 163 - closing during preparation stops email launch and delayed focus without revoking the invite
+  ---
+  duration_ms: 95.5532
+  type: 'test'
+  ...
+# Subtest: closing during email launch or clipboard copy never reopens the view or steals focus
+ok 164 - closing during email launch or clipboard copy never reopens the view or steals focus
+  ---
+  duration_ms: 66.0787
+  type: 'test'
+  ...
+# Subtest: People & Access Resend renews once and uses the same retained delivery and stable retries
+ok 165 - People & Access Resend renews once and uses the same retained delivery and stable retries
+  ---
+  duration_ms: 102.9457
+  type: 'test'
+  ...
+# Subtest: slow invitation preparation reports its stage without retrying or enabling incomplete copy
+ok 166 - slow invitation preparation reports its stage without retrying or enabling incomplete copy
+  ---
+  duration_ms: 44.9952
+  type: 'test'
+  ...
+# Subtest: retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+ok 167 - retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+  ---
+  duration_ms: 77.749
+  type: 'test'
+  ...
+# Subtest: native sowing completion, correction and reopen update the garden balance before save
+ok 168 - native sowing completion, correction and reopen update the garden balance before save
+  ---
+  duration_ms: 67.4589
+  type: 'test'
+  ...
+# Subtest: delayed membership restoration cannot outlive logout, a native identity change, or document replacement
+ok 169 - delayed membership restoration cannot outlive logout, a native identity change, or document replacement
+  ---
+  duration_ms: 22.6945
+  type: 'test'
+  ...
+# Subtest: native identity changes clear membership while unchanged heartbeats preserve open access controls
+ok 170 - native identity changes clear membership while unchanged heartbeats preserve open access controls
+  ---
+  duration_ms: 19.8833
+  type: 'test'
+  ...
+# Subtest: approved profiles persist through normalization and seed only newly created garden role cards
+ok 171 - approved profiles persist through normalization and seed only newly created garden role cards
+  ---
+  duration_ms: 24.624
+  type: 'test'
+  ...
+# Subtest: invitation profile sharing keeps contact email separate and supports final display-name corrections
+ok 172 - invitation profile sharing keeps contact email separate and supports final display-name corrections
+  ---
+  duration_ms: 52.6754
+  type: 'test'
+  ...
+1..172
+# tests 172
+# suites 0
+# pass 172
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 27034.8528

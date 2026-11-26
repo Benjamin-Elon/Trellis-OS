@@ -1,0 +1,112 @@
+TAP version 13
+# Subtest: a valid remembered identity bypasses the gate and exposes its own license
+ok 1 - a valid remembered identity bypasses the gate and exposes its own license
+  ---
+  duration_ms: 175.2773
+  type: 'test'
+  ...
+# Subtest: logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+ok 2 - logged-out startup blocks Home and recovery, and Escape cannot dismiss it
+  ---
+  duration_ms: 79.5948
+  type: 'test'
+  ...
+# Subtest: an empty device offers identity creation and connection without a dead login form
+ok 3 - an empty device offers identity creation and connection without a dead login form
+  ---
+  duration_ms: 23.7722
+  type: 'test'
+  ...
+# Subtest: logged-out information and new identity forms never reuse another signers details
+ok 4 - logged-out information and new identity forms never reuse another signers details
+  ---
+  duration_ms: 48.0162
+  type: 'test'
+  ...
+# Subtest: old identities authenticate before completing licensing, and the Home wait resumes afterward
+ok 5 - old identities authenticate before completing licensing, and the Home wait resumes afterward
+  ---
+  duration_ms: 34.134
+  type: 'test'
+  ...
+# Subtest: creation stages licensing before password fields and preserves drafts on failed creation
+ok 6 - creation stages licensing before password fields and preserves drafts on failed creation
+  ---
+  duration_ms: 116.9174
+  type: 'test'
+  ...
+# Subtest: the first file request resumes once after login, while additional requests stay rejected
+ok 7 - the first file request resumes once after login, while additional requests stay rejected
+  ---
+  duration_ms: 86.3605
+  type: 'test'
+  ...
+# Subtest: resumed native startup can discover drafts and reach Home before releasing its request
+ok 8 - resumed native startup can discover drafts and reach Home before releasing its request
+  ---
+  duration_ms: 34.0814
+  type: 'test'
+  ...
+# Subtest: an empty startup yields to the first file selected while the login gate is open
+ok 9 - an empty startup yields to the first file selected while the login gate is open
+  ---
+  duration_ms: 52.4795
+  type: 'test'
+  ...
+# Subtest: duplicate submissions and navigation are blocked while login is pending
+ok 10 - duplicate submissions and navigation are blocked while login is pending
+  ---
+  duration_ms: 35.531
+  type: 'test'
+  ...
+# Subtest: forced logout discards the active draft and document, then returns to the login gate
+ok 11 - forced logout discards the active draft and document, then returns to the login gate
+  ---
+  duration_ms: 47.1655
+  type: 'test'
+  ...
+# Subtest: failed draft cleanup blocks login and opening until cleanup is retried
+ok 12 - failed draft cleanup blocks login and opening until cleanup is retried
+  ---
+  duration_ms: 33.0068
+  type: 'test'
+  ...
+# Subtest: a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+ok 13 - a lock event fences a delayed remembered-session reply without erasing logged-out form drafts
+  ---
+  duration_ms: 74.0293
+  type: 'test'
+  ...
+# Subtest: password visibility never submits the login form or changes its value
+ok 14 - password visibility never submits the login form or changes its value
+  ---
+  duration_ms: 40.9779
+  type: 'test'
+  ...
+# Subtest: footer creation submits natively and Back retains only nonsecret drafts
+ok 15 - footer creation submits natively and Back retains only nonsecret drafts
+  ---
+  duration_ms: 92.557
+  type: 'test'
+  ...
+# Subtest: connection retains selection after cancellation and failure, then imports and unlocks
+ok 16 - connection retains selection after cancellation and failure, then imports and unlocks
+  ---
+  duration_ms: 52.0648
+  type: 'test'
+  ...
+# Subtest: JSON picker preserves its default shape and optionally includes the display filename
+ok 17 - JSON picker preserves its default shape and optionally includes the display filename
+  ---
+  duration_ms: 11.2337
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2630.7505

@@ -1,3 +1,4 @@
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 import { parseJson, listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Device-local joining journal; transport approval and Users remain the access authorities. */ // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -82,7 +83,7 @@ export function createGardenJoinService({ identities, library, protect, unprotec
     async function transport(session) { const service = await identities.transport(session.identityId); check(session); return service; } // NEW
     /** Readiness verifies the approved registration and the downloaded diagram, not just its existence. */ // NEW
     async function status(session, record, service) { // NEW
-        check(session); const result = { id: record.id, ...record.project, displayName: record.displayName, senderEmail: record.senderEmail, warning: record.warning || '', state: 'waiting', reason: '' }; // NEW
+        check(session); const result = { id: record.id, ...record.project, displayName: record.displayName, ...(record.projectProfile ? { projectProfile: record.projectProfile } : {}), senderEmail: record.senderEmail, warning: record.warning || '', state: 'waiting', reason: '' }; // NEW
         const canvas = (await service.listCanvases()).find(row => row.shareId === record.project.shareId); check(session); // NEW
         const observed = service.listStatus().find(row => row.shareId === record.project.shareId); // NEW
         if (canvas?.joinInviteId && canvas.joinInviteId !== record.inviteId) return { ...result, state: 'revoked', reason: 'A newer invitation replaced this request. Resume the newer invitation.' }; // NEW
@@ -117,7 +118,7 @@ export function createGardenJoinService({ identities, library, protect, unprotec
         if (senderEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)) throw new Error('Enter a valid sender email, or leave it blank and copy the approval reply.'); // NEW
         const secret = { block: encodeBlock('INVITE', invite), code: invite.code || '' }; // NEW
         record = record || { id, identityId: session.identityId, project: summary(invite), userId: invite.pendingUserId, inviteId: invite.inviteId }; // NEW
-        Object.assign(record, { project: summary(invite), displayName, senderEmail, warning: '' }); // CHANGE: a resent invitation can renew its code and expiry without creating another request.
+        Object.assign(record, { project: summary(invite), displayName, senderEmail, warning: '', ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile) }) }); // CHANGE: preserve reviewed omissions through resume and retries. // CHANGE: a resent invitation can renew its code and expiry without creating another request.
         try { record.secrets = await protect(JSON.stringify(secret)); check(session); } catch (_) { check(session); record.secrets = null; record.warning = 'Progress is saved, but paste the invitation again after restarting Trellis because operating-system credential protection is unavailable.'; temporary.set(session.identityId + ':' + id, secret); } // NEW
         await save(session, record); // NEW: journal before transport registration so a crash can resume the same request.
         return resumeWith(session, record, service, secret.block); // CHANGE

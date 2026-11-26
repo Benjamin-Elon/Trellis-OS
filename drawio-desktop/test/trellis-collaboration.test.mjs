@@ -10,6 +10,8 @@ import { DOMParser } from '@xmldom/xmldom'; // CHANGE
 import { replay, diffObjects, applyChanges, revertDraftChanges, objects, authorityFor, rosterChangeAllowed, HOLD_MS, HANDOFF_MS, PRESENCE_MS, CLOCK_SKEW_MS } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
 import { createProjectTransport } from '../src/main/trellis-project-transport.js'; // NEW
+import '../drawio/src/main/webapp/js/trellis-reference-core.js'; // CHANGE: permission fixtures use current garden definitions.
+const gardenReferences = JSON.stringify(globalThis.TrellisReferenceCore.newStore({})); // CHANGE
 const escaped = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); // NEW
 const key = id => JSON.stringify(['', id]); // NEW
 const store = { usersEnabled: true, users: [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }, { id: 'admin', name: 'Admin', admin: true }] }; // NEW
@@ -19,6 +21,16 @@ function canvas(a = 'A', b = 'B') { // NEW
 const record = (id, kind, sessionId, userId, fields = {}) => ({ id, kind, schema: 3, sessionId, userId, deviceId: sessionId, clock: 1, parents: [], at: 1000, ...fields }); // NEW
 const claim = (id, session, user, targets, fields) => record(id, 'claim', session, user, { targets, ...fields }); // NEW
 const edit = (id, holder, before, after, fields = {}) => record(id, 'edit', holder.sessionId, holder.userId, { ...diffObjects(before, after), claimIds: [holder.id], clock: holder.clock + 1, parents: [holder.id], at: holder.at + 1, ...fields }); // NEW
+test('roster edits require unique identity bindings and cannot disable managed membership', () => { // CHANGE
+    const before = { ...store, users: store.users.map(user => ({ ...user, portableIdentityId: 'identity-' + user.id })) }; // CHANGE
+    const add = member => ({ ...before, users: [...before.users, member] }); // CHANGE
+    assert.equal(rosterChangeAllowed(before, add({ id: 'new', name: 'New', portableIdentityId: 'identity-new' }), 'admin', canvas(), 100), true); // CHANGE
+    assert.equal(rosterChangeAllowed(before, add({ id: 'new', name: 'New' }), 'admin', canvas(), 100), false); // CHANGE
+    assert.equal(rosterChangeAllowed(before, add({ id: 'new', name: 'New', portableIdentityId: 'identity-alice' }), 'admin', canvas(), 100), false); // CHANGE
+    assert.equal(rosterChangeAllowed(before, { ...before, usersEnabled: false }, 'admin', canvas(), 100), false); // CHANGE
+    assert.equal(rosterChangeAllowed(before, { ...before, users: before.users.filter(user => user.id !== 'alice') }, 'admin', canvas(), 100), false); // CHANGE
+    const empty = { ...before, users: [] }; assert.equal(rosterChangeAllowed(empty, { ...empty, users: [before.users.find(user => user.id === 'admin')] }, 'admin', canvas(), 100), false); // CHANGE: first administrators are initialized only by native project creation.
+}); // CHANGE
 test('net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches', async t => { // CHANGE
     const { a } = await peers(t), initial = canvas(); // CHANGE
     await a.journal.action(1, 'alice', { kind: 'open-view', explicitRefresh: true }); // CHANGE
@@ -159,7 +171,7 @@ async function peers(t, initialXml = canvas(), options = {}) { // CHANGE // NEW
     const keys = crypto.generateKeyPairSync('ed25519'), publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }), privateKey = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }); // NEW
     let time = 1000; const now = () => time; // NEW
     const writeAtomic = async (file, text) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }; // NEW
-    const writeImmutable = async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(value), { flag: 'wx' }); }; // NEW
+    const writeImmutable = async (file, value, options) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, options?.canonicalText ? value : JSON.stringify(value), { flag: 'wx' }); }; // CHANGE: reference snapshots preserve canonical bytes. // NEW
     const members = ['A', 'B'].map(deviceId => ({ deviceId, publicKey, userId: deviceId === 'A' ? 'alice' : 'admin' })); // NEW
     function make(id) { const entry = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'accepted'), diagramPath: path.join(root, 'accepted', 'Canvas.drawio'), members, coordinatorDeviceId: 'A', coordinatorPublicKey: publicKey }; return { entry, journal: createCollaborationStore({ capabilities: { handoff: false, takeover: false }, ...options, canvas: entry, deviceId: 'A', keys: { publicKey, privateKey }, profile: path.join(root, 'profile-' + id), writeAtomic, writeImmutable, now }) }; } // CHANGE: editing-policy clients share one coordinator; coordinator succession is exercised in its dedicated suites.
     const a = make('A'), b = make('B'); await a.journal.initialize(initialXml); // NEW
@@ -329,12 +341,12 @@ test('a rejected roster proposal cannot manufacture authority for a dependent co
 }); // NEW
 test('existing Users grant-management and unowned-module claims remain valid', () => { // NEW
     const grant = capabilities => escaped(JSON.stringify([{ userId: 'alice', capabilities }])); // NEW
-    const initial = canvas().replace('trellis_owner_user_id="alice"', 'garden_module="1" trellis_owner_user_id="bob" trellis_access_grants_json="' + grant(['manage_scope_content', 'manage_access']) + '"'); // NEW
+    const initial = canvas().replace('trellis_owner_user_id="alice"', 'garden_module="1" trellis_references_json="' + escaped(gardenReferences) + '" trellis_owner_user_id="bob" trellis_access_grants_json="' + grant(['manage_scope_content', 'manage_access']) + '"'); // NEW
     const changed = initial.replace(grant(['manage_scope_content', 'manage_access']), grant(['manage_scope_content', 'manage_access', 'create_plantings'])); // NEW
     const manager = claim('manager', 'A', 'alice', [key('a')]); // NEW
-    assert.equal(replay(initial, [manager, edit('grant-update', manager, initial, changed)], 2000).accepted.length, 1); // NEW
-    const unowned = canvas().replace('trellis_owner_user_id="alice"', 'garden_module="1"'); // NEW
-    const claimed = unowned.replace('garden_module="1"', 'garden_module="1" trellis_owner_user_id="alice"'); // NEW
+    const replayed = replay(initial, [manager, edit('grant-update', manager, initial, changed)], 2000); assert.equal(replayed.accepted.length, 1, JSON.stringify(replayed.rejected)); // NEW
+    const unowned = canvas().replace('trellis_owner_user_id="alice"', 'garden_module="1" trellis_references_json="' + escaped(gardenReferences) + '"'); // NEW
+    const claimed = unowned.replace('garden_module="1" trellis_references_json="' + escaped(gardenReferences) + '"', 'garden_module="1" trellis_references_json="' + escaped(gardenReferences) + '" trellis_owner_user_id="alice"'); // NEW
     const user = claim('user', 'A', 'alice', [key('a')]); // NEW
     assert.equal(replay(unowned, [user, edit('claim-module', user, unowned, claimed)], 2000).accepted.length, 1); // NEW
 }); // NEW
@@ -349,35 +361,35 @@ test('generated tasks, reciprocal links and nested deletions acquire their logic
 }); // NEW
 test('visitor invitation acceptance preserves Users-generated role setup atomically', async t => { // NEW
     const beforeStore = { ...store, pendingUsers: [{ id: 'guest', email: 'guest@example.org', invitedBy: 'admin' }], invites: [{ id: 'invitation', pendingUserId: 'guest', email: 'guest@example.org', createdBy: 'admin', preset: 'visitor', status: 'pending', expiresAt: 1000000, codeHash: 'verified', scopeCellIds: ['a'] }] }; // CHANGE
-    const initial = canvas().replace(escaped(JSON.stringify(store)), escaped(JSON.stringify(beforeStore))).replace('id="a" label=', 'id="a" garden_module="1" trellis_access_grants_json="' + escaped(JSON.stringify([{ userId: 'guest', preset: 'visitor' }])) + '" label=').replace('</root>', '<object id="team" team_module="1" trellis_garden_module_id="a" trellis_owner_user_id="admin"><mxCell vertex="1" parent="1"/></object></root>'); // CHANGE
-    const afterStore = { ...beforeStore, users: [...beforeStore.users, { id: 'guest', email: 'guest@example.org', name: 'Guest' }], pendingUsers: [], invites: beforeStore.invites.map(i => ({ ...i, status: 'accepted' })) }; // NEW
+    let initial = canvas().replace(escaped(JSON.stringify(store)), escaped(JSON.stringify(beforeStore))).replace('id="a" label=', 'id="a" garden_module="1" trellis_references_json="' + escaped(gardenReferences) + '" trellis_access_grants_json="' + escaped(JSON.stringify([{ userId: 'guest', preset: 'visitor' }])) + '" label=').replace('</root>', '<object id="team" team_module="1" trellis_garden_module_id="a" trellis_owner_user_id="admin"><mxCell vertex="1" parent="1"/></object></root>'); // CHANGE
+    const afterStore = { ...beforeStore, users: [...beforeStore.users, { id: 'guest', portableIdentityId: 'identity-guest', email: 'guest@example.org', name: 'Guest' }], pendingUsers: [], invites: beforeStore.invites.map(i => ({ ...i, status: 'accepted' })) }; // NEW
+    const { a } = await peers(t, initial); initial = (await a.journal.read()).xml; // CHANGE: edit the compact accepted project format.
     const after = initial.replace(escaped(JSON.stringify(beforeStore)), escaped(JSON.stringify(afterStore))).replace('</root>', '<object id="role" trellis_role_user_id="guest" trellis_role_garden_module_id="a" trellis_role_team_module_id="team"><mxCell vertex="1" parent="team" style="role_card=1;"/></object></root>'); // NEW
-    const { a } = await peers(t, initial); // NEW
     const denied = await a.journal.action(1, 'guest', { kind: 'claim', baseXml: initial, xml: after }); assert.equal(denied.ok, false); // NEW
     const claim = await a.journal.action(1, 'guest', { kind: 'claim', baseXml: initial, xml: after, usersPolicyAction: true }); assert.equal(claim.ok, true); // NEW
     const saved = await a.journal.action(1, 'guest', { kind: 'save', baseXml: initial, xml: after, claimIds: claim.collaboration.holds.map(h => h.claimId) }); // NEW
-    assert.equal(saved.ok, true); assert.ok(objects(saved.xml).has(key('role'))); // NEW
+    assert.equal(saved.ok, true, saved.reason); assert.ok(objects(saved.xml).has(key('role'))); // NEW
     const escalated = after.replace(escaped(JSON.stringify(afterStore)), escaped(JSON.stringify({ ...afterStore, users: afterStore.users.map(u => u.id === 'guest' ? { ...u, admin: true } : u) }))); // NEW
     const escalation = await a.journal.action(1, 'guest', { kind: 'save', baseXml: after, xml: escalated }); assert.equal(escalation.ok, false); // NEW
 }); // NEW
 
-test('initial identity self-link permits no role, credential, foreign-account or subsequent identity changes', () => { // NEW
+test('existing project accounts cannot claim or reassign identity bindings', () => { // NEW
     for (const existing of [undefined, '']) { // NEW
         const before = { ...store, users: store.users.map(user => user.id === 'alice' ? { ...user, ...(existing === undefined ? {} : { portableIdentityId: existing }) } : user) }; // NEW
         const linked = { ...before, users: before.users.map(user => user.id === 'alice' ? { ...user, portableIdentityId: 'portable-alice' } : user) }; // NEW
-        assert.equal(rosterChangeAllowed(before, linked, 'alice', canvas(), 100), true); // NEW
+        assert.equal(rosterChangeAllowed(before, linked, 'alice', canvas(), 100), false); // NEW
         for (const field of [{ admin: true }, { disabled: true }, { pinHash: 'changed' }, { email: 'changed@example.org' }]) { const changed = { ...linked, users: linked.users.map(user => user.id === 'alice' ? { ...user, ...field } : user) }; assert.equal(rosterChangeAllowed(before, changed, 'alice', canvas(), 100), false); } // NEW
         assert.equal(rosterChangeAllowed(before, linked, 'bob', canvas(), 100), false); // NEW
         assert.equal(rosterChangeAllowed(linked, { ...linked, users: linked.users.map(user => user.id === 'alice' ? { ...user, portableIdentityId: 'foreign' } : user) }, 'alice', canvas(), 100), false); // NEW
     } // NEW
 }); // NEW
 
-test('an existing visitor can claim and save only its initial identity linkage in protected project metadata', async t => { // NEW
+test('an existing visitor cannot save an identity claim in protected project metadata', async t => { // NEW
     const initial = canvas(), linkedStore = { ...store, users: store.users.map(user => user.id === 'alice' ? { ...user, portableIdentityId: 'portable-alice' } : user) }, linked = initial.replace(escaped(JSON.stringify(store)), escaped(JSON.stringify(linkedStore))); // NEW
     const { a } = await peers(t, initial); await a.journal.action(1, 'alice', { kind: 'open-view', explicitRefresh: true }); // NEW
     const invalid = await a.journal.action(1, 'alice', { kind: 'claim', baseXml: initial, xml: linked.replace('label="B"', 'label="Unauthorized"'), usersPolicyAction: true, explicitRefresh: true }); assert.equal(invalid.ok, false); // NEW
     const claimed = await a.journal.action(1, 'alice', { kind: 'claim', baseXml: initial, xml: linked, usersPolicyAction: true, explicitRefresh: true }); assert.equal(claimed.ok, true, claimed.reason); // NEW
-    const saved = await a.journal.action(1, 'alice', { kind: 'save', baseXml: initial, xml: linked, claimIds: claimed.collaboration.holds.map(hold => hold.claimId), explicitRefresh: true }); assert.equal(saved.ok, true, saved.reason); // NEW
+    const saved = await a.journal.action(1, 'alice', { kind: 'save', baseXml: initial, xml: linked, claimIds: claimed.collaboration.holds.map(hold => hold.claimId), explicitRefresh: true }); assert.equal(saved.ok, false); assert.match(saved.reason, /roster change/); // CHANGE
     const changed = linked.replace('portable-alice', 'foreign'), relinked = await a.journal.action(1, 'alice', { kind: 'claim', baseXml: linked, xml: changed, usersPolicyAction: true, explicitRefresh: true }); // NEW
     const denied = await a.journal.action(1, 'alice', { kind: 'save', baseXml: linked, xml: changed, claimIds: relinked.collaboration.holds.map(hold => hold.claimId), explicitRefresh: true }); assert.equal(denied.ok, false); assert.match(denied.reason, /roster change/); // NEW
 }); // NEW

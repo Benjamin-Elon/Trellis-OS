@@ -822,10 +822,11 @@ test('Garden Settings highlights related fields and migrates the old numeric pos
     const highlighted = field => field.classList.contains('trellis-quickstart-target'); // NEW
     name.value = 'My value'; await f.flush(); // CHANGE
     assert.equal(f.w.document.querySelector('.trellis-quickstart-card').parentNode, f.w.document.body); assert.ok(f.api.getCompanion(dialog)); // CHANGE
-    assert.ok(highlighted(name) && highlighted(city)); assert.match(f.text(), /Garden Settings sets the location/); // CHANGE
+    assert.ok(highlighted(name)); assert.equal(highlighted(city), false); assert.match(f.text(), /Settings separates the shared project location/); // CHANGE
+    f.press('Next'); await f.flush(); assert.ok(highlighted(city)); assert.equal(highlighted(name), false); // CHANGE
     f.press('Next'); await f.flush(); assert.ok(highlighted(units) && highlighted(width) && highlighted(length)); // CHANGE
-    f.press('Back'); await f.flush(); assert.ok(highlighted(name)); assert.equal(name.value, 'My value'); // CHANGE
-    assert.doesNotMatch(f.text(), /Garden Settings sets the location/); // NEW
+    f.press('Back'); f.press('Back'); await f.flush(); assert.ok(highlighted(name)); assert.equal(name.value, 'My value'); // CHANGE
+    assert.doesNotMatch(f.text(), /Settings separates the shared project location/); // CHANGE
     const positions = f.state().progress.positions; delete positions.settingsGroup; positions.settings = 99; // CHANGE
     f.api.refresh(); await f.flush(); assert.ok(highlighted(save)); assert.equal(positions.settingsGroup, 'settings-save'); // CHANGE
 }); // CHANGE

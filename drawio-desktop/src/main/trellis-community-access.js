@@ -1,3 +1,4 @@
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 /** Garden managers authorize access; the coordinator only validates and publishes their signed decision. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, inspectDiagram, verifyRecord, safeId, hasCanvasAccess, activeAccessTeams } from './trellis-share-protocol.js'; // NEW
 import { COMMUNITY_PRESETS, communityHash, verifyGardenEvidence, evidenceSigner } from './trellis-community-protocol.js'; // NEW
@@ -26,8 +27,8 @@ export function communityRequestAccount(state, request, manager, at) { // NEW
     const user = state.store.users.find(user => user.portableIdentityId === request.actorIdentityId); // NEW
     if (user?.disabled && !manager.admin) throw new Error('Only a project administrator may restore a suspended account.'); // NEW
     if ((!user || user.disabled) && state.store.invites?.some(invite => invite.status === 'pending' && invite.pendingUserId === (user?.id || request.data.workerId))) throw new Error('This account has a pending project invitation. Complete or revoke it first.'); // NEW
-    if (user) { if (user.disabled) user.disabled = false; return user; } // NEW
-    const created = { id: request.data.workerId, portableIdentityId: request.actorIdentityId, name: request.data.name, admin: false, disabled: false, pinSalt: '', pinHash: '', createdAt: at }; state.store.users.push(created); return created; // NEW
+    if (user) { if (user.projectProfile === undefined && request.data.projectProfile !== undefined) user.projectProfile = globalThis.TrellisPersonalProfile.snapshot(request.data.projectProfile); if (user.disabled) user.disabled = false; return user; } // CHANGE: explicit first sharing upgrades an existing membership without replacing its approved details.
+    const created = { id: request.data.workerId, portableIdentityId: request.actorIdentityId, name: request.data.name, ...(request.data.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(request.data.projectProfile) }), admin: false, disabled: false, createdAt: at }; state.store.users.push(created); return created; // NEW
 } // NEW
 export function applyCommunityAccess(previous, proposal, canvas) { // NEW
     const grant = proposal.grant, request = grant?.request, decision = grant?.decision, r = request?.payload, d = decision?.payload?.data; // NEW

@@ -44,6 +44,31 @@ async function fixture(t, options = {}) { // CHANGE
     return { root, identities, library, logs, services, legacyService, makeTransport }; // CHANGE
 }
 
+test('library previews read saved visual cells without preparing projects or exposing private metadata', async t => { // NEW
+    const f = await fixture(t), garden = await f.library.create({ name: 'Preview garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const state = inspectDiagram(await fs.readFile(garden.path, 'utf8')), doc = state.document.pages[0].doc, root = doc.getElementsByTagName('root')[0]; // NEW
+    const object = doc.createElement('object'); object.setAttribute('id', 'preview-garden'); object.setAttribute('garden_module', '1'); object.setAttribute('label', 'Herb beds'); object.setAttribute('private_note', 'hidden'); // NEW
+    const cell = doc.createElement('mxCell'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); object.appendChild(cell); root.appendChild(object); await fs.writeFile(garden.path, state.document.serialize()); // NEW
+    daemon.prepareCanvas = async () => { throw Error('Previews must not prepare or download'); }; // NEW
+    const result = await f.library.preview({ diagramId: garden.entry.diagramId, path: '/unrelated.drawio' }); assert.match(result.model, /Herb beds/); assert.doesNotMatch(result.model, /private_note|hidden|trellis_users_json/); // NEW
+    const list = daemon.listCanvases; daemon.listCanvases = async () => (await list()).map(row => ({ ...row, revoked: true })); assert.equal((await f.library.preview({ diagramId: garden.entry.diagramId })).model, null); // NEW
+    await f.identities.lock(); await assert.rejects(f.library.preview({ diagramId: garden.entry.diagramId }), /Log in/); // NEW
+}); // NEW
+
+test('standalone previews accept only configured-folder files and respect identity access', async t => { // NEW
+    let localFolder; const f = await fixture(t, { getLocalFolder: () => localFolder }); localFolder = path.join(f.root, 'local'); await fs.mkdir(localFolder); // NEW
+    const filename = path.join(localFolder, 'Herbs.drawio'), xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="bed" parent="1" value="Herbs" vertex="1"/></root></mxGraphModel>'; await fs.writeFile(filename, xml); // NEW
+    assert.match((await f.library.preview({ path: filename })).model, /Herbs/); await assert.rejects(f.library.preview({ path: path.join(f.root, 'outside.drawio') }), /local library/); // NEW
+    const blocked = xml.replace('id="0"', 'id="0" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;other&quot;,&quot;portableIdentityId&quot;:&quot;other&quot;}]}"'); await fs.writeFile(filename, blocked); assert.equal((await f.library.preview({ path: filename })).model, null); // NEW
+}); // NEW
+
+test('new projects persist identity-bound members without project credentials', async t => { // CHANGE
+    const f = await fixture(t), created = await f.library.create({ name: 'Identity member contract' }); // CHANGE
+    const roster = inspectDiagram(await fs.readFile(created.path, 'utf8')).store; assert.equal(roster.users.length, 1); // CHANGE
+    assert.equal(roster.users[0].portableIdentityId, f.identities.session().identityId); assert.equal(roster.users[0].admin, true); // CHANGE
+    assert.equal(Object.hasOwn(roster.users[0], 'pinHash'), false); assert.equal(Object.hasOwn(roster.users[0], 'pinSalt'), false); // CHANGE
+}); // CHANGE
+
 test('selected garden preparation coalesces verification, reports failures, and permits retry', async t => { // NEW
     const f = await fixture(t), garden = await f.library.create({ name: 'Selected garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const prepare = daemon.prepareCanvas; let calls = 0; daemon.prepareCanvas = async input => { calls++; if (calls === 1) throw new Error('Retryable verification failure'); return prepare(input); }; // NEW
@@ -248,7 +273,7 @@ for (const boundary of ['private read', 'destination setup']) test('project copy
 
 test('forged rename actor fields cannot elevate a regular identity-linked member', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Protected' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
-    state.store.users[0].admin = false; state.store.users.push({ id: 'other-admin', admin: true }); // NEW
+    state.store.users[0].admin = false; state.store.users.push({ id: 'other-admin', portableIdentityId: 'identity-other-admin', admin: true }); // NEW
     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // CHANGE
     const document = state.document.pages[0].doc, module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'accessible-garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('trellis_access_open', '1'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE: the disclosed creator owns the new scope; forged rename fields still confer no privilege.
     await saveProject(f, created, state.document.serialize()); // NEW
@@ -364,7 +389,7 @@ test('local listing is signed-out, direct-folder only, isolates bad diagrams and
 test('summaries reclassify joined users, persist locations, and retain details after local removal', async t => { // NEW
     const city = { city_id: 'city', city_name: 'Origin', latitude: 0, longitude: 0 }; // NEW
     const f = await fixture(t, { listCities: async () => [city] }), created = await f.library.create({ name: 'Shared fixture' }); // NEW
-    const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'joined', admin: true }); // NEW
+    const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'joined', portableIdentityId: 'identity-joined', admin: true }); // NEW
     const document = parsed.document.pages[0].doc, root = document.getElementsByTagName('root')[0], module = document.createElement('object'), cell = document.createElement('mxCell'); // NEW
     module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); module.appendChild(cell); root.appendChild(module); // CHANGE: match production creator ownership.
     document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
@@ -421,7 +446,7 @@ test('signed location snapshots survive a missing city catalog and revoked proje
     const reference = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references.newStore({})); module.setAttribute(references.ATTR, JSON.stringify(reference)); // NEW: use the current native scope contract in the revocation fixture.
     await saveProject(f, created, parsed.document.serialize()); await f.library.setReferenceCity({ cityId: 'city' }); assert.equal((await f.library.list()).gardens[0].distanceKm, 0); // NEW
     catalog = []; const cached = (await f.library.list()).gardens[0]; assert.equal(cached.moduleCities[0].name, 'Known city'); assert.equal(cached.metadataStale, true); assert.equal(cached.distanceKm, 0); // NEW
-    parsed.store.users[0].disabled = true; parsed.store.users.push({ id: 'replacement-admin', admin: true }); document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
+    parsed.store.users[0].disabled = true; parsed.store.users.push({ id: 'replacement-admin', portableIdentityId: 'identity-replacement-admin', admin: true }); document.getElementsByTagName('object')[0].setAttribute('trellis_users_json', JSON.stringify(parsed.store)); await saveProject(f, created, parsed.document.serialize()); // NEW
     const removed = await f.library.list(); assert.equal(removed.gardens.length, 0); assert.deepEqual(removed.accessRemovedDiagramIds, [created.entry.diagramId]); // CHANGE
     const notice = removed.accessNotices.find(n => n.entityId === created.entry.diagramId); assert.ok(notice); assert.equal(notice.display.name, 'Cached geography'); assert.equal(notice.display.moduleCities[0].name, 'Known city'); assert.equal(notice.request, null); // NEW
     const restarted = createGardenLibraryService({ identities: f.identities, legacyService: f.legacyService, listCities: async () => catalog }); assert.equal((await restarted.list()).accessNotices.find(n => n.entityId === created.entry.diagramId).lossId, notice.lossId); // NEW
@@ -501,7 +526,7 @@ test('a project without a download can enter Trash and restore its unavailable l
 test('stale sole-user metadata cannot delete another member’s project', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ name: 'Membership changed' }); // NEW
     assert.equal((await f.library.actions({ diagramId: created.entry.diagramId })).canDelete, true); // NEW: warm the dialog's eligibility read before membership changes.
-    const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'other', admin: true }); // NEW
+    const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'other', portableIdentityId: 'identity-other', admin: true }); // NEW
     for (const cell of parsed.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); // NEW
     await saveProject(f, created, parsed.document.serialize()); // NEW
     await assert.rejects(f.library.trash({ diagramId: created.entry.diagramId, confirm: true }), /sole|Leave|connect|Coordinator transfer/i); // CHANGE: unavailable transfer still forbids deleting another member's project.
@@ -637,3 +662,10 @@ test('recipe sources include readable standalone projects and recheck access and
     await fs.writeFile(file, teamXml.replace('trellis_team_section="1"', 'trellis_team_section="1" trellis_team_archived="1"')); assert.equal((await f.library.recipeSources()).sources.length, 0); await assert.rejects(f.library.recipeSource(teamSources.sources[0].source), /readable/); // CHANGE
     await fs.writeFile(file, xml(store)); await f.identities.lock(); assert.equal((await f.library.recipeSources()).sources.length, 1); // CHANGE: userless local projects remain usable while signed out.
 }); // CHANGE
+
+
+test('project creators retain the explicitly reviewed profile with separate public contact and membership email', async t => { // NEW
+    const f = await fixture(t), profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Garden Alice', aboutMe: 'Volunteer', email: '', phone: '555', website: 'https://example.test' }); // NEW
+    const created = await f.library.create({ name: 'Reviewed profile', projectProfile: profile }), roster = inspectDiagram(await fs.readFile(created.path, 'utf8')).store; // NEW
+    assert.equal(roster.users[0].name, 'Garden Alice'); assert.deepEqual(roster.users[0].projectProfile, profile); assert.equal(roster.users[0].email, undefined); // NEW
+}); // NEW

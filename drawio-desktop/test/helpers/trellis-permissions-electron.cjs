@@ -5,7 +5,10 @@ const { pathToFileURL } = require('node:url'), assert = require('node:assert/str
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), directory = sync.mkdtempSync(path.join(os.tmpdir(), 'trellis-permissions-native-')); // NEW
 app.setPath('userData', path.join(directory, 'browser')); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 let window; // NEW
-const evaluate = source => window.webContents.executeJavaScript(source, true); // NEW
+const evaluate = async source => { // CHANGE: retain renderer exception details for native fixture failures.
+    const result = await window.webContents.executeJavaScript('(async()=>{try{return {value:await (0,eval)(' + JSON.stringify(source) + ')}}catch(error){return {rendererError:error.stack||String(error)}}})()', true); // CHANGE
+    if (result?.rendererError) throw new Error(result.rendererError); return result?.value; // CHANGE
+}; // CHANGE // NEW
 /** Exercise the open panel with native edits and a delayed shared policy snapshot. */ // NEW
 async function checkInviteRevocationPanel() { // NEW
     const result = await evaluate(`(async () => {
@@ -15,7 +18,7 @@ async function checkInviteRevocationPanel() { // NEW
         const readDraft = () => JSON.parse(metadata.getAttribute('trellis_users_json'));
         const settle = () => new Promise(resolve => setTimeout(resolve, 0));
         delete graph.__trellisSharedPolicy;
-        assert.equal(users.login('Alice', '1111').ok, true);
+        assert.equal(identityFixture.signIn(users,'Alice').ok, true);
         const addresses = ['one@example.test', 'two@example.test'];
         const invites = addresses.map(email => {
             const result = users.createPendingInvite({ email, scopeCellIds: ['garden'] });
@@ -153,15 +156,20 @@ app.whenReady().then(async () => { // NEW
             window.xml=()=>mxUtils.getXml(new mxCodec().encode(graph.model));
             void 0;
         `); // NEW
+        await evaluate(await fs.readFile(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8') + '\n;void 0;'); // CHANGE: native permission fixtures carry current garden definitions.
+        await evaluate(sync.readFileSync(path.join(__dirname, 'project-identity-fixture.cjs'), 'utf8').replace("if (typeof module === 'object' && module.exports) module.exports = api; else globalThis.identityFixture = api;", 'globalThis.identityFixture = api;')); // CHANGE: native fixtures select authenticated identities.
         await evaluate(await fs.readFile(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8') + '\n;void 0;'); // NEW
-        const identity = await evaluate(`(()=>{window.users=Trellis.users;const owner=users.enableUsers('Alice','1111').user,bob=users.createUser('Bob','2222',false).user;window.garden=make('garden',graph.getDefaultParent(),{garden_module:'1',label:'Garden',trellis_owner_user_id:owner.id});window.own=make('own',garden,{tiler_group:'1',label:'Own'});window.foreign=make('foreign',garden,{tiler_group:'1',label:'Foreign'});if(!users.setOwner(own,bob.id).ok||!users.setOwner(foreign,owner.id).ok)throw new Error('Could not establish the permission fixture');users.setScopeGrant(garden,{userId:bob.id,preset:'gardener'});const diagramId=users.getDiagramKey({create:true});users.logout();users.login('Bob','2222');return {owner:owner.id,bob:bob.id,diagramId,xml:xml()};})()`); // NEW
+        const identity = await evaluate(`(()=>{window.users=Trellis.users;const owner=(identityFixture.register(users,window),identityFixture.seedProject(users,'Alice')).user,bob=identityFixture.addMember(users,'Bob',false).user;window.garden=make('garden',graph.getDefaultParent(),{garden_module:'1',trellis_references_json:JSON.stringify(TrellisReferenceCore.newStore({},()=>require('node:crypto').randomUUID())),label:'Garden',trellis_owner_user_id:owner.id});window.own=make('own',garden,{tiler_group:'1',label:'Own'});window.foreign=make('foreign',garden,{tiler_group:'1',label:'Foreign'});if(!users.setOwner(own,bob.id).ok||!users.setOwner(foreign,owner.id).ok)throw new Error('Could not establish the permission fixture');users.setScopeGrant(garden,{userId:bob.id,preset:'gardener'});const diagramId=users.getDiagramKey({create:true});users.clearSession();identityFixture.signIn(users,'Bob');return {owner:owner.id,bob:bob.id,diagramId,xml:xml()};})()`); // NEW
         const { createCollaborationStore } = await import(pathToFileURL(path.join(project, 'src/main/trellis-collaboration-store.js'))); // NEW
         const { inspectDiagram } = await import(pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // NEW
         const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // NEW
         const canvas = { shareId: 'permissions', diagramId: identity.diagramId, folderPath: path.join(directory, 'project'), diagramPath: path.join(directory, 'project/Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: identity.owner, publicKey: keys.publicKey }] }; // CHANGE: the test keeps a qualified device while editing as a separate Gardener.
         const writeAtomic = async (filename, text) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, text); }; // NEW
-        const journal = createCollaborationStore({ canvas, deviceId: 'device', keys, profile: path.join(directory, 'profile'), writeAtomic, writeImmutable: async (filename, value) => writeAtomic(filename, JSON.stringify(value)) }); // NEW
+        const journal = createCollaborationStore({ canvas, deviceId: 'device', keys, profile: path.join(directory, 'profile'), writeAtomic, writeImmutable: async (filename, value, options) => writeAtomic(filename, options?.canonicalText ? value : JSON.stringify(value)) }); // NEW
         await journal.initialize(identity.xml); // NEW
+        identity.xml = (await journal.read()).xml; // CHANGE: edit the compact accepted snapshot.
+        const reference = inspectDiagram(identity.xml).cells.find(cell => cell.id === 'garden').node.getAttribute('trellis_references_json'); // CHANGE
+        await evaluate('garden.value.setAttribute("trellis_references_json",' + JSON.stringify(reference) + ');void 0;'); // CHANGE: trusted fixture delivery of accepted definitions.
         ipcMain.handle('permissions-test-proposal', (_event, input) => journal.action(1, identity.bob, input)); // NEW
         const guarded = await evaluate(`(()=>{const before=xml(),value=foreign.value.cloneNode(true);value.setAttribute('label','Forbidden native edit');graph.model.setValue(foreign,value);return {same:xml()===before,label:foreign.getAttribute('label')};})()`); // NEW
         assert.deepEqual(guarded, { same: true, label: 'Foreign' }); // NEW
@@ -186,8 +194,9 @@ app.whenReady().then(async () => { // NEW
         assert.match(await evaluate('garden.getAttribute("trellis_access_grants_json")'), /gardener/, 'The displayed object remains stale while authority advances.'); // NEW
         const beforeCreation = await evaluate('xml()'); await evaluate("make('revoked-new',garden,{tiler_group:'1',label:'Revoked creation'});void 0;"); assert.equal(await evaluate('xml()'), beforeCreation); // NEW
         const inviteFolder = path.join(directory, 'invites'); // NEW
+        await fs.cp(path.join(canvas.folderPath, '.trellis/references'), path.join(inviteFolder, '.trellis/references'), { recursive: true }); // CHANGE: both isolated journals use the verified fixture definitions.
         const inviteCanvas = { ...canvas, shareId: 'invite-revocations', folderPath: inviteFolder, diagramPath: path.join(inviteFolder, 'Garden.drawio') }; // NEW
-        const inviteJournal = createCollaborationStore({ canvas: inviteCanvas, deviceId: 'device', keys, profile: path.join(directory, 'invite-profile'), writeAtomic, writeImmutable: async (filename, value) => writeAtomic(filename, JSON.stringify(value)) }); // NEW
+        const inviteJournal = createCollaborationStore({ canvas: inviteCanvas, deviceId: 'device', keys, profile: path.join(directory, 'invite-profile'), writeAtomic, writeImmutable: async (filename, value, options) => writeAtomic(filename, options?.canonicalText ? value : JSON.stringify(value)) }); // NEW
         ipcMain.handle('permissions-test-invite-save', async (_event, { baseXml, xml, unauthorized }) => { // NEW
             if (unauthorized) await inviteJournal.initialize(baseXml); // NEW
             return inviteJournal.action(unauthorized ? 1 : 2, unauthorized ? identity.bob : identity.owner, { kind: 'save', baseXml, xml }); // NEW

@@ -1,0 +1,17 @@
+TAP version 13
+# Subtest: two desktops join from Home, resume approval across restart, and reopen through portable identity
+ok 1 - two desktops join from Home, resume approval across restart, and reopen through portable identity
+  ---
+  duration_ms: 263092.0585
+  type: 'test'
+  ...
+# Production main/preload/Home/Users, real two-peer approval/download, interrupted join restart, one collaborator, library entry, and identity-based reopen passed.
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 264981.3499

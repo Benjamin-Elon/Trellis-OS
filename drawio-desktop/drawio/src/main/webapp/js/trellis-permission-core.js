@@ -443,8 +443,16 @@
     const a = before.store, // NEW
       b = after.store; // NEW
     if (equal(a, b)) return true; // NEW
-    if (!invitationRosterAllowed(before, after, actor, at)) return false; // CHANGE
-    if (!(a.users || []).length && !(a.pendingUsers || []).length && !(a.invites || []).length && (b.users || []).length <= 1 && (b.users || []).every(entry => entry.admin && !entry.disabled) && !(b.pendingUsers || []).length && !(b.invites || []).length) return true; // NEW: the existing local first-admin bootstrap. // NEW
+    if (!invitationRosterAllowed(before, after, actor, at)) return false;
+    if (a.usersEnabled && !b.usersEnabled) return false; // CHANGE: managed membership cannot be switched off through a roster edit.
+    const identities = new Set(), previous = new Map((a.users || []).map(entry => [entry.id, entry])); // CHANGE
+    if ((a.users || []).some(entry => entry.portableIdentityId && !(b.users || []).some(next => next.id === entry.id && next.portableIdentityId === entry.portableIdentityId))) return false; // CHANGE: retain verified bindings, including suspended members.
+    for (const entry of b.users || []) { // CHANGE
+      if (entry.projectProfile !== undefined) { try { if (!root.TrellisPersonalProfile || !equal(entry.projectProfile, root.TrellisPersonalProfile.snapshot(entry.projectProfile))) return false; } catch (_) { return false; } } // NEW: shared snapshots cannot smuggle private image sources or invalid contact values.
+      if (!previous.has(entry.id) && (typeof entry.portableIdentityId !== 'string' || !entry.portableIdentityId.trim()) || previous.has(entry.id) && String(previous.get(entry.id).portableIdentityId || '') !== String(entry.portableIdentityId || '')) return false; // CHANGE
+      if (entry.portableIdentityId && identities.has(entry.portableIdentityId)) return false; // CHANGE
+      if (entry.portableIdentityId) identities.add(entry.portableIdentityId); // CHANGE
+    } // CHANGE // CHANGE
     if ((a.users || []).some(entry => entry.id === actor && entry.admin && !entry.disabled)) return !(a.users || []).some(entry => entry.admin && !entry.disabled) || (b.users || []).some(entry => entry.admin && !entry.disabled); // NEW
     const fields = new Set(['users', 'pendingUsers', 'invites', 'accessRequests', 'accessMessages']), // NEW
       other = store => Object.fromEntries(Object.entries(store).filter(([key]) => !fields.has(key))); // NEW
@@ -458,18 +466,9 @@
         status: invite.status // NEW
       }, invite); // NEW
     } // NEW
-    const own = (a.users || []).find(entry => entry.id === actor && !entry.disabled), // NEW
-      next = (b.users || []).find(entry => entry.id === actor); // NEW
-    if (own && !own.portableIdentityId && next?.portableIdentityId && typeof next.portableIdentityId === 'string') { // NEW
-      const unlinked = { // NEW
-        ...next // NEW
-      }; // NEW
-      if (Object.hasOwn(own, 'portableIdentityId')) unlinked.portableIdentityId = own.portableIdentityId;else delete unlinked.portableIdentityId; // NEW
-      if (equal(unlinked, own) && equal({ // NEW
-        ...b, // NEW
-        users: a.users // NEW
-      }, a) && equal((b.users || []).filter(entry => entry.id !== actor), (a.users || []).filter(entry => entry.id !== actor))) return true; // NEW
-    } // NEW
+    // CHANGE: existing members cannot claim or reassign identity bindings.
+    const self = (a.users || []).find(entry => entry.id === actor), updatedSelf = (b.users || []).find(entry => entry.id === actor); // NEW
+    if (self && !self.disabled && self.projectProfile === undefined && updatedSelf?.projectProfile && equal(updatedSelf, { ...self, projectProfile: updatedSelf.projectProfile }) && equal({ ...b, users: (b.users || []).map(entry => entry.id === actor ? self : entry) }, a)) return true; // CHANGE: sharing cannot alter the member's name, email, disabled state or authority.
     if (!equal(a.users || [], b.users || [])) return false; // NEW
     for (const field of ['accessRequests', 'accessMessages']) { // NEW
       const old = new Map((a[field] || []).map(entry => [entry.id, entry])); // NEW
@@ -611,7 +610,9 @@
     } // CHANGE
     if (old?.attributes.trellis_managed_project_json !== next?.attributes.trellis_managed_project_json) return decision(false, 'Managed-project provenance can change only through project setup, restore or duplication.'); // CHANGE: saving/exporting a copy cannot erase its managed boundary.
     if (old?.attributes.trellis_project_location_json !== next?.attributes.trellis_project_location_json && !account?.admin) return decision(false, 'Only an administrator may change the project city.'); // NEW
+    if (old?.attributes.trellis_project_city_catalog_json !== next?.attributes.trellis_project_city_catalog_json && !account?.admin) return decision(false, 'Only an administrator may edit project city data.'); // NEW
     if (old?.attributes.trellis_project_name !== next?.attributes.trellis_project_name && !account?.admin) return decision(false, 'Only an administrator may rename the project.'); // NEW
+    if (old?.attributes.trellis_project_license_json !== next?.attributes.trellis_project_license_json && !account?.admin) return decision(false, 'Only an administrator may change project use.'); // NEW
     if (next && old?.attributes.trellis_comments_json !== next.attributes.trellis_comments_json && (old?.attributes.trellis_comments_json || next.attributes.trellis_comments_json)) { // NEW
       const editable = old ? can('edit', key) : createAllowed(key), // NEW
         nearestOwner = old && owner(before, key); // NEW

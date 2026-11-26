@@ -35,7 +35,7 @@
         "join-submit": "Optionally enter the sender’s email, then choose Request to join.", // NEW
         "join-approval": "Copy the approval reply and send it to the person who invited you.", // NEW
         "join-email-reply": "To use email, enter the sender’s address and choose Open reply email. Review and send the draft in your mail app.", // NEW
-        "settingsIntro": "Garden Settings sets the location, units, and layout defaults.", // NEW
+        "settingsIntro": "Settings separates the shared project location from each garden's units and layout defaults.", // CHANGE
         "planIntro": "In Year Planner, choose crops and plan how much to grow.", // NEW
         "irrigationIntro": "In Irrigation, build and inspect a watering network.", // NEW
         "allocationIntro": "In Allocate, turn your year plan into plantings.", // NEW
@@ -43,7 +43,8 @@
         "cropPickerIntro": "Use this picker to choose crops for the year plan.", // NEW
         "packagePickerIntro": "Use this picker to add existing crop packages to demand.", // NEW
         "shareIntro": "This window handles sharing and invitations for the project.", // NEW
-        "settings-identity": "Enter a garden name and choose its city.", // NEW
+        "settings-identity": "Enter a name for this garden on the Garden tab.", // CHANGE
+        "settings-location": "Choose the shared project city on the Project tab. City-editor Save stores city data; OK in Settings activates it for future calculations.", // NEW
         "settings-dimensions": "Choose Units, then check the default bed width and length.", // NEW
         "allocation-selection": "Choose a sow or start week, then choose a crop.", // NEW
         "allocation-needs-bed": "Add a garden bed before allocating a planting.", // NEW

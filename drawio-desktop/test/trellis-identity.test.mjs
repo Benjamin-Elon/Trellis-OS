@@ -9,6 +9,58 @@ import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'; // 
 import vm from 'node:vm'; // NEW
 import { createIdentityService } from '../src/main/trellis-identity-service.js';
 const p = globalThis.TrellisIdentityProtocol;
+
+test('personal profiles are optional, signed, paired, isolated and bound to the current login', async t => { // NEW
+    const a = await fixture(t, 'profile'), b = await fixture(t, 'profile-peer'); // NEW
+    const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }), auth = created.session; // NEW
+    assert.deepEqual(await a.service.getProfile(auth), { profile: null }); // NEW
+    const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='; // NEW
+    const profile = globalThis.TrellisPersonalProfile.normalize({ displayName: 'Alice Gardener', aboutMe: 'I grow food.\nI teach.', email: 'contact@example.test', phone: '+1 555 0100', website: 'https://garden.example.test', avatar: { version: '1', dataUrl: photo, editing: { sourceDataUrl: photo, shape: 'hexagon', centerX: 0.5, centerY: 0.5, zoom: 1 } } }); // CHANGE
+    await a.service.saveProfile({ ...auth, profile }); // NEW
+    assert.deepEqual((await a.service.getProfile(auth)).profile, profile); // NEW
+    await assert.rejects(a.service.saveProfile({ ...auth, generation: -1, profile }), /identity changed/); // NEW
+    const connected = await pair(a, b); await b.service.unlock({ identityId: connected.identityId, password: 'first-password' }); // NEW
+    assert.deepEqual((await b.service.getProfile(b.service.session())).profile, profile); // NEW
+    await a.service.lock(); await assert.rejects(a.service.saveProfile({ ...auth, profile }), /Log in/); // NEW
+    const bob = await a.service.create({ username: 'Bob', password: 'bob-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    assert.deepEqual(await a.service.getProfile(bob.session), { profile: null }); // NEW
+    await assert.rejects(a.service.getProfile(auth), /identity changed/); // NEW
+    await a.service.lock(); await a.service.unlock({ identityId: auth.identityId, password: 'first-password' }); // NEW
+    await assert.rejects(a.service.saveProfile({ ...auth, profile }), /identity changed/); // NEW
+    const directory = path.join(a.service.metadataRoot(auth.identityId), 'profiles'), [filename] = await fs.readdir(directory), record = JSON.parse(await fs.readFile(path.join(directory, filename), 'utf8')); // NEW
+    record.payload.profile.phone = 'forged'; await fs.writeFile(path.join(directory, filename), JSON.stringify(record)); // NEW
+    await assert.rejects(a.service.getProfile(a.service.session()), /signature/); // NEW
+}); // NEW
+
+test('profile save failure preserves the previous value and retry never creates another identity', async t => { // NEW
+    const f = await fixture(t, 'profile-retry'), created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    const directory = path.join(f.service.metadataRoot(created.session.identityId), 'profiles'); await fs.writeFile(directory, 'injected unavailable directory'); // NEW
+    await assert.rejects(f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Hello' } })); // NEW
+    await fs.unlink(directory); await f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Hello' } }); // NEW
+    assert.equal((await f.service.getProfile(created.session)).profile.aboutMe, 'Hello'); assert.equal((await f.service.list()).identities.length, 1); // NEW
+    const logout = f.service.lock(), obsolete = f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Obsolete' } }); await logout; await assert.rejects(obsolete, /Log in/); // NEW
+}); // NEW
+
+test('concurrent signed profile snapshots converge by the existing time and id ordering', async t => { // NEW
+    const a = await fixture(t, 'profile-concurrent'), b = await fixture(t, 'profile-concurrent-peer'); // NEW
+    const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    await pair(a, b); await b.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); await syncEvents(a, b, created.session.identityId); // NEW
+    await Promise.all([a.service.saveProfile({ ...a.service.session(), profile: { aboutMe: 'First device' } }), b.service.saveProfile({ ...b.service.session(), profile: { aboutMe: 'Second device' } })]); // NEW
+    const first = path.join(a.service.metadataRoot(created.session.identityId), 'profiles'), second = path.join(b.service.metadataRoot(created.session.identityId), 'profiles'); // NEW
+    for (const name of await fs.readdir(first)) await fs.copyFile(path.join(first, name), path.join(second, name)); // NEW
+    for (const name of await fs.readdir(second)) await fs.copyFile(path.join(second, name), path.join(first, name)); // NEW
+    assert.deepEqual(await a.service.getProfile(a.service.session()), await b.service.getProfile(b.service.session())); // NEW
+}); // NEW
+test('personal acceptance follows its identity across pairing and cannot authorize a different person', async t => { // NEW
+    const a = await fixture(t, 'personal-license'), b = await fixture(t, 'personal-license-peer'); // NEW
+    const personal = { version: '3', termsVersion: '2', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }; // NEW
+    const alice = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: personal }); // NEW
+    const connected = await pair(a, b); await b.service.unlock({ identityId: connected.identityId, password: 'first-password' }); assert.deepEqual((await b.service.getStartupState()).license, personal); // NEW
+    await a.service.lock(); assert.deepEqual(await a.service.getStartupState(), { session: null, licenseStatus: 'required', license: null }); // NEW
+    await a.service.create({ username: 'Bob', password: 'bob-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    assert.deepEqual((await a.service.getStartupState()).license, testLicense); await assert.rejects(a.service.acceptLicense({ ...alice.session, license: personal }), /identity changed/); // NEW
+    await a.service.lock(); await a.service.unlock({ identityId: alice.session.identityId, password: 'first-password' }); assert.deepEqual((await a.service.getStartupState()).license, personal); // NEW
+}); // NEW
 test('startup requires signed identity licensing, not a device profile acknowledgement', async t => { // NEW
     const f = await fixture(t, 'license'); // NEW
     assert.deepEqual(await f.service.getStartupState(), { session: null, licenseStatus: 'required', license: null }); // NEW
@@ -288,6 +340,8 @@ test('API keys require sign-in and isolate profiles without exposing values', as
     const alice = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
     const initial = await a.service.apiKeys('status');
     const saved = await a.service.apiKeys('save', { provider: 'openai', value: 'synthetic-alice-api-key', sessionToken: initial.sessionToken, identityId: 'attacker-supplied-profile' });
+    assert.equal(await a.service.cityDataKey(a.service.session()), 'synthetic-alice-api-key'); // NEW: only the main-process service can consume the current profile's key.
+    await assert.rejects(a.service.cityDataKey({ ...a.service.session(), generation: -1 }), /profile changed/); // NEW
     assert.equal(saved.identityId, alice.session.identityId);
     assert.equal(saved.providers.openai, 'configured');
     assert.equal(JSON.stringify(saved).includes('synthetic-alice-api-key'), false);

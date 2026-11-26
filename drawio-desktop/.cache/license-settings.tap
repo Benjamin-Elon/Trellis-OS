@@ -1,0 +1,186 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: a
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [USL][Scheduler] emit usl:harvestWindowsSuggested
+#   moduleCellId: b
+#   year: 2026
+#   results: [
+#     {
+#       cropId: 'crop-1',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     },
+#     {
+#       cropId: 'crop-2',
+#       harvestStart: '2026-01-31',
+#       harvestEnd: '2027-02-06',
+#       shelfLifeDays: null,
+#       requestVersion: 7,
+#       growthStageKey: 'mature'
+#     }
+#   ]
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] Weather normals unavailable; using city monthly normals no such column: weather_month
+# [Scheduler] Forecast weather unavailable; using normals only no such table: CityWeatherForecastDaily
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# (node:20040) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: production estimate bridge calculates multiple crops through captured garden and climate SQL views
+ok 1 - production estimate bridge calculates multiple crops through captured garden and climate SQL views
+  ---
+  duration_ms: 1162.7762
+  type: 'test'
+  ...
+# Subtest: project city changes only affect later crop captures across modules and saved graph reload
+ok 2 - project city changes only affect later crop captures across modules and saved graph reload
+  ---
+  duration_ms: 1115.0354
+  type: 'test'
+  ...
+# Subtest: community home locations require a city without restricting project cities
+ok 3 - community home locations require a city without restricting project cities
+  ---
+  duration_ms: 1.0875
+  type: 'test'
+  ...
+# Subtest: new template crops use the destination project city and lifecycle patches retain their captured city
+ok 4 - new template crops use the destination project city and lifecycle patches retain their captured city
+  ---
+  duration_ms: 609.1815
+  type: 'test'
+  ...
+# Subtest: Garden Settings inherits the project city and keeps it read-only for nonadministrators
+not ok 5 - Garden Settings inherits the project city and keeps it read-only for nonadministrators
+  ---
+  duration_ms: 644.2017
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\project-location-planner.test.mjs:96:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /Project city.*applies to all garden modules/u. Input:
+    
+    'Garden SettingsGarden name:Max circles per planting:Max circles in garden:Project city:City 1 - Canada / BCCanadaBCCity 1City 2Edit city data...Applies to all garden modules. Existing plantings keep their calculation city. Add a missing city using Edit city data.Units:Select units…Metric (m, cm)Imperial (ft, in)Default bed width (m):Default bed length (m):Small path width (m):Medium path width (m):Large path width (m):External margin (m):CancelOK'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'Garden SettingsGarden name:Max circles per planting:Max circles in garden:Project city:City 1 - Canada / BCCanadaBCCity 1City 2Edit city data...Applies to all garden modules. Existing plantings keep their calculation city. Add a missing city using Edit city data.Units:Select units…Metric (m, cm)Imperial (ft, in)Default bed width (m):Default bed length (m):Small path width (m):Medium path width (m):Large path width (m):External margin (m):CancelOK'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/project-location-planner.test.mjs:103:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an administrator saves the project city once without creating module overrides
+ok 6 - an administrator saves the project city once without creating module overrides
+  ---
+  duration_ms: 330.6109
+  type: 'test'
+  ...
+# Subtest: Garden Settings saves shared project use with its existing city and garden transaction
+ok 7 - Garden Settings saves shared project use with its existing city and garden transaction
+  ---
+  duration_ms: 591.3685
+  type: 'test'
+  ...
+# Subtest: project location reads the live current page root rather than a stale draw.io page cache
+ok 8 - project location reads the live current page root rather than a stale draw.io page cache
+  ---
+  duration_ms: 277.0077
+  type: 'test'
+  ...
+# Subtest: an administrator saves the shared city from a garden on another page
+ok 9 - an administrator saves the shared city from a garden on another page
+  ---
+  duration_ms: 396.2703
+  type: 'test'
+  ...
+# Subtest: project use is validated, shared in summaries, and absent on legacy projects
+ok 10 - project use is validated, shared in summaries, and absent on legacy projects
+  ---
+  duration_ms: 76.8128
+  type: 'test'
+  ...
+# Subtest: only an existing project admin can change or remove use declarations
+ok 11 - only an existing project admin can change or remove use declarations
+  ---
+  duration_ms: 19.0496
+  type: 'test'
+  ...
+# Subtest: personal acceptance validates terms version and contains no project category or organisation
+ok 12 - personal acceptance validates terms version and contains no project category or organisation
+  ---
+  duration_ms: 0.7998
+  type: 'test'
+  ...
+# Subtest: project use saves with native undo, survives reload, and rejects stale Settings drafts
+ok 13 - project use saves with native undo, survives reload, and rejects stale Settings drafts
+  ---
+  duration_ms: 540.1761
+  type: 'test'
+  ...
+# Subtest: ordinary local files acquire one stable metadata identity when project use is first saved
+ok 14 - ordinary local files acquire one stable metadata identity when project use is first saved
+  ---
+  duration_ms: 244.3617
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 13
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11179.1723

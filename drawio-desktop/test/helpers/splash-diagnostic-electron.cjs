@@ -11,10 +11,12 @@ const fs = require('node:fs'); // NEW
 const os = require('node:os'); // NEW
 const path = require('node:path'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
-const { app, contentTracing, session } = require('electron'); // NEW
+const { app, contentTracing, session, dialog } = require('electron'); // CHANGE
+const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
 const inspector = require('node:inspector'); // NEW
 const project = path.resolve(__dirname, '../..'); // NEW
 const live = process.env.TRELLIS_SPLASH_PROFILE === 'live'; // NEW: only explicit baseline/validation runs use the backed-up normal profile.
+const quitFixture = live ? null : createFixtureQuit(app, dialog); // NEW: automatic discard is restricted to disposable profiles.
 const output = path.join(project, '.test-artifacts/splash-freeze', 'run-' + Date.now() + '-' + process.pid); // NEW
 fs.mkdirSync(output, { recursive: true }); // NEW
 if (process.env.TRELLIS_SPLASH_INSPECTOR === '1') { inspector.open(0, '127.0.0.1'); fs.writeFileSync(path.join(output, 'main-inspector-url.txt'), inspector.url()); } // NEW: opt-in access for inspecting a blocked main thread from an independent process.
@@ -118,8 +120,7 @@ async function finish(code) { // NEW
     fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ code, live, profile, output, beats, maxGapMs, loggedIn, versions: process.versions }, null, 2)); // NEW
     record('finished', { code, output, beats }); // NEW
     events.end(); // NEW
-    app.once('will-quit', event => { event.preventDefault(); app.exit(code); }); // NEW
-    app.quit(); // NEW
+    if (quitFixture) quitFixture(code); else { app.once('will-quit', event => { event.preventDefault(); app.exit(code); }); app.quit(); } // CHANGE
 } // NEW
 
 app.on('browser-window-created', (_event, created) => { // NEW
@@ -153,7 +154,7 @@ async function heartbeat() { // NEW
     if (pending || finishing || !window || window.isDestroyed()) return; // NEW
     pending = true; // NEW
     try { // NEW
-        const snapshot = await evaluate("(()=>{if(window.Draw?.loadPlugin&&!window.splashDiagnosticRegistered){window.splashDiagnosticRegistered=true;Draw.loadPlugin(ui=>window.splashDiagnosticUi=ui);}return {ready:document.readyState,splash:!!document.querySelector('.trellis-splash-root'),ui:!!window.splashDiagnosticUi,actions:!!document.querySelector('.trellis-splash-actions'),home:!!window.TrellisGardenHome,plugins:window.mxSettings?.getPlugins?.(),config:localStorage.getItem('.drawio-config'),license:localStorage.getItem('trellis.licenseWizard.v2'),avatar:localStorage.getItem('trellis.splash.avatar.v1'),loggedIn:!!document.querySelector('.trellis-splash-login-status')?.textContent.startsWith('Logged in as '),nodes:document.getElementsByTagName('*').length};})()", healthySince == null ? 15000 : 3000); // CHANGE: allow startup parsing before observing the splash; retain the strict responsiveness bound afterward.
+        const snapshot = await evaluate("(()=>{if(window.Draw?.loadPlugin&&!window.splashDiagnosticRegistered){window.splashDiagnosticRegistered=true;Draw.loadPlugin(ui=>window.splashDiagnosticUi=ui);}return {ready:document.readyState,splash:!!document.querySelector('.trellis-splash-root'),ui:!!window.splashDiagnosticUi,actions:!!document.querySelector('.trellis-splash-actions'),home:!!window.TrellisGardenHome,plugins:window.mxSettings?.getPlugins?.(),config:localStorage.getItem('.drawio-config'),license:localStorage.getItem('trellis.licenseWizard.v2'),avatar:localStorage.getItem('trellis.splash.avatar.v1'),loggedIn:!!document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent,nodes:document.getElementsByTagName('*').length};})()", healthySince == null ? 15000 : 3000); // CHANGE: allow startup parsing before observing the splash; retain the strict responsiveness bound afterward.
         loggedIn = snapshot.loggedIn; // NEW: verify remembered login without writing names or credentials into logs.
         if (!live && !completedSeeded && snapshot.ui && snapshot.splash && snapshot.ready === 'complete' && process.env.TRELLIS_SPLASH_COMPLETED === '1') { // CHANGE: wait for the initial splash before replacing its license state, avoiding reentrant startup.
             await evaluate("localStorage.setItem('trellis.licenseWizard.v2',JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:new Date().toISOString(),name:'Splash diagnostic',signature:'Splash diagnostic',email:'splash@example.test'}));splashDiagnosticUi.hideDialog();splashDiagnosticUi.showSplash(true)"); // NEW

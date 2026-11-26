@@ -1,0 +1,23 @@
+TAP version 13
+# Subtest: visitor invitation acceptance preserves Users-generated role setup atomically
+not ok 1 - visitor invitation acceptance preserves Users-generated role setup atomically
+  ---
+  duration_ms: 1619.4007
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-collaboration.test.mjs:352:1'
+  failureType: 'testCodeFailure'
+  error: 'New-format projects require content-addressed reference snapshots.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/src/main/trellis-collaboration-store.js:252:205
+    async file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/src/main/trellis-collaboration-store.js:57:179
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3350.3465

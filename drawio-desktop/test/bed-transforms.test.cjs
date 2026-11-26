@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 const assert = require('node:assert/strict'); // CHANGE
 const test = require('node:test'); // CHANGE
 const fs = require('node:fs'); // CHANGE
@@ -287,11 +288,12 @@ test('production Trellis Users permits owned bed transforms and blocks restricte
         h.window.Draw.loadPlugin = callback => callback({ editor: { graph: h.graph, undoManager: h.undoManager }, actions: { get: () => null, addAction: () => ({}) }, hideDialog() {} }); // CHANGE
         h.window.eval(fs.readFileSync(path.join(root, 'drawio/src/main/webapp/js/trellis-permission-core.js'), 'utf8')); // NEW
         h.window.eval(fs.readFileSync(path.join(root, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8')); // CHANGE
-        const users = h.window.Trellis.users; assert.equal(users.enableUsers('Alice', '1234').ok, true); users.stampCreatedOwner(h.moduleCell); // CHANGE
+        identityFixture.register(h.window.Trellis.users, h.window, h.graph); // CHANGE
+        const users = h.window.Trellis.users; assert.equal(identityFixture.seedProject(users, 'Alice').ok, true); users.stampCreatedOwner(h.moduleCell); // CHANGE
         const before = world(h.group); h.graph.moveCells([h.bed], 50, 20); close(world(h.group).x, before.x + 50, 'owned x'); // CHANGE
         assert.match(h.group.style, /locked=1/); // CHANGE
-        const bob = users.createUser('Bob', '5678', false).user; assert.equal(users.setOwner(h.bed, bob.id).ok, true); // CHANGE
-        users.logout(); assert.equal(users.login('Bob', '5678').ok, true); // CHANGE
+        const bob = identityFixture.addMember(users, 'Bob', false).user; assert.equal(users.setOwner(h.bed, bob.id).ok, true); // CHANGE
+        users.clearSession(); assert.equal(identityFixture.signIn(users, 'Bob').ok, true); // CHANGE
         assert.equal(users.canEditCell(h.bed), true); assert.equal(users.canEditCell(h.group), false); // CHANGE
         h.undoManager.clear(); const restricted = saved(h); h.graph.moveCells([h.bed], 30, 10); // CHANGE
         assert.deepEqual(saved(h), restricted); assert.equal(h.undoManager.history.length, 0); // CHANGE

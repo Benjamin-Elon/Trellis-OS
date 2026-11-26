@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
@@ -10,8 +11,9 @@ function loadSummaryPermissions() { // NEW
     h.window.Draw.loadPlugin = callback => callback({ editor: { graph: h.graph, undoManager: h.undoManager }, actions: { get: () => null, addAction: () => ({}) }, hideDialog() {} }); // NEW
     h.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-permission-core.js'), 'utf8')); // NEW
     h.window.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8')); // NEW
+        identityFixture.register(h.window.Trellis.users, h.window, h.graph); // CHANGE
     h.users = h.window.Trellis.users; // NEW
-    assert.equal(h.users.enableUsers('Alice', '1234').ok, true); // NEW
+    assert.equal(identityFixture.seedProject(h.users, 'Alice').ok, true); // NEW
     h.users.stampCreatedOwner(h.moduleCell); // NEW
     h.rejected = new Set(); // NEW
     h.graph.getModel().addListener(h.window.mxEvent.CHANGE, (_sender, event) => { // NEW
@@ -93,10 +95,10 @@ for (const preset of ['gardener', 'coordinator']) { // NEW
         try { // NEW
             const group = createCollapsedGroup(h); // NEW
             const targetBed = h.bed(900, 1000, 0, 1100, 200); // NEW
-            const bob = h.users.createUser('Bob', '5678', false).user; // NEW
+            const bob = identityFixture.addMember(h.users, 'Bob', false).user; // NEW
             assert.equal(h.users.setScopeGrant(h.moduleCell, { userId: bob.id, preset }).ok, true); // NEW
             if (preset === 'gardener') assert.equal(h.users.setOwner(group, bob.id).ok, true); // NEW
-            h.users.logout(); assert.equal(h.users.login('Bob', '5678').ok, true); // NEW
+            h.users.clearSession(); assert.equal(identityFixture.signIn(h.users, 'Bob').ok, true); // NEW
             const bounds = group.geometry.clone(); bounds.width *= 0.9; // NEW
             h.graph.resizeCells([group], [bounds]); assertSummary(h, group); // NEW
             const value = group.value.cloneNode(true); value.removeAttribute(h.users.attrs.owner); // NEW
@@ -134,9 +136,9 @@ for (const preset of ['visitor', 'gardener']) { // NEW
         const h = loadSummaryPermissions(); // NEW
         try { // NEW
             const group = createCollapsedGroup(h); // NEW
-            const bob = h.users.createUser('Bob', '5678', false).user; // NEW
+            const bob = identityFixture.addMember(h.users, 'Bob', false).user; // NEW
             assert.equal(h.users.setScopeGrant(h.moduleCell, { userId: bob.id, preset }).ok, true); // NEW
-            h.users.logout(); h.users.login('Bob', '5678'); // NEW
+            h.users.clearSession(); identityFixture.signIn(h.users, 'Bob'); // NEW
             const geometry = JSON.stringify(group.geometry), value = group.value.outerHTML; // NEW
             const originalSummary = h.graph.getChildVertices(group)[0]; // NEW
             const bounds = group.geometry.clone(); bounds.width *= 0.9; // NEW
@@ -155,9 +157,9 @@ test('a mixed authorized and unauthorized summary edit rolls back the complete r
         const owned = createCollapsedGroup(h), otherValue = owned.value.cloneNode(true); // NEW
         const other = h.graph.insertVertex(h.moduleCell, null, otherValue, 1100, 200, 900, 1000, 'rotation=0;'); // NEW
         h.tiler.retileGroup(h.graph, other); // NEW
-        const bob = h.users.createUser('Bob', '5678', false).user; // NEW
+        const bob = identityFixture.addMember(h.users, 'Bob', false).user; // NEW
         h.users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'gardener' }); // NEW
-        h.users.setOwner(owned, bob.id); h.users.logout(); h.users.login('Bob', '5678'); // NEW
+        h.users.setOwner(owned, bob.id); h.users.clearSession(); identityFixture.signIn(h.users, 'Bob'); // NEW
         const model = h.graph.getModel(), serialize = () => h.window.mxUtils.getXml(new h.window.mxCodec().encode(model)); // NEW
         const before = serialize(); // NEW
         model.beginUpdate(); // NEW

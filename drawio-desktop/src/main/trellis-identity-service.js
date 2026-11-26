@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { createApiKeyStore } from './trellis-api-key-store.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW: reuse catalog normalization for mandatory home cities.
 import { licenseRecord } from './trellis-license.js'; // NEW: license acceptance belongs to the identity, not browser storage.
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: one validator for private profiles and shared snapshots.
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW: the same Web Crypto module is bundled on Android.
 const protocol = globalThis.TrellisIdentityProtocol;
 const id = () => crypto.randomUUID();
@@ -99,6 +100,38 @@ export function createIdentityService(options) {
         const directory = path.join(metadataRoot(current.identityId), 'licenses'), names = await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), records = [], budget = { used: 0, maximum: LIMITS.replay }; // NEW
         for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); await verifyLicense(record, current); records.push(record); } // NEW
         return records.sort((a, b) => a.payload.time - b.payload.time || a.payload.id.localeCompare(b.payload.id)).at(-1) || null; // NEW
+    } // NEW
+    /** Verify profile signatures against membership at their signed heads, as for licensing. */ // NEW
+    async function verifyProfile(record, current) { // NEW
+        const data = record?.payload, byId = new Map(current.records.map(item => [item.payload.id, item])), lineage = new Map(); // NEW
+        if (data?.schema !== 1 || data.kind !== 'personal-profile' || data.identityId !== current.identityId || !Array.isArray(data.identityHeads) || !data.identityHeads.length || !Number.isFinite(data.time)) throw new Error('Identity profile metadata is invalid.'); // NEW
+        validId(data.id); // NEW
+        function collect(eventId) { const event = byId.get(eventId); if (!event) throw new Error('Profile history is incomplete. Try again after synchronization.'); if (lineage.has(eventId)) return; lineage.set(eventId, event); for (const parent of event.payload.parents) collect(parent); } // NEW
+        data.identityHeads.forEach(collect); // NEW
+        const trust = await protocol.reduceEvents([...lineage.values()], current.identityId), device = trust.devices.find(item => item.id === data.author); // NEW
+        if (!device || !await protocol.verify(record, device.publicKey)) throw new Error('Identity profile signature is invalid.'); // NEW
+        return globalThis.TrellisPersonalProfile.normalize(data.profile); // NEW
+    } // NEW
+    /** Append-only signed snapshots use the existing deterministic time/id metadata ordering. */ // NEW
+    async function readProfile(current) { // NEW
+        const directory = path.join(metadataRoot(current.identityId), 'profiles'), names = await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), records = [], budget = { used: 0, maximum: LIMITS.replay }; // NEW
+        for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); await verifyProfile(record, current); records.push(record); } // NEW
+        return records.sort((a, b) => a.payload.time - b.payload.time || a.payload.id.localeCompare(b.payload.id)).at(-1) || null; // NEW
+    } // NEW
+    function checkProfileSession(input) { // NEW
+        if (input?.identityId !== active?.identityId || input?.generation !== loginGeneration) throw new Error('The active identity changed. Reopen your profile.'); // NEW
+    } // NEW
+    async function getProfile(input) { // NEW
+        return run(async () => { const current = await requireSessionState(true); checkProfileSession(input); const record = await readProfile(current); return { profile: record ? globalThis.TrellisPersonalProfile.normalize(record.payload.profile) : null }; }); // NEW
+    } // NEW
+    async function saveProfile(input) { // NEW
+        return run(async () => { // NEW
+            const current = await requireSessionState(); checkProfileSession(input); // NEW
+            const profile = globalThis.TrellisPersonalProfile.normalize(input.profile), previous = await readProfile(current); // NEW
+            const record = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, author: active.deviceId, kind: 'personal-profile', identityHeads: current.heads, time: Math.max(now(), (previous?.payload.time || 0) + 1), profile }, active.privateKey); // NEW
+            await atomic(path.join(metadataRoot(active.identityId), 'profiles', record.payload.id + '.json'), record); // NEW
+            notify(); return { ok: true, profile }; // NEW
+        }); // NEW
     } // NEW
     /** Authentication may precede licensing for an existing identity; project access may not. */ // NEW
     async function getStartupState() { // NEW
@@ -308,7 +341,7 @@ export function createIdentityService(options) {
             const records = [...current.records, addition];
             const ephemeral = await protocol.keyPair('ECDH'), shared = await protocol.sharedKey(ephemeral.privateKey, p.exchangeKey);
             let envelope;
-            try { envelope = await protocol.seal({ records, homeCity: await readHomeCity(current), license: await readLicense(current) }, shared, p.requestId + ':' + p.device.id); } // CHANGE: pairing carries verified identity profile metadata before synchronization connects.
+            try { envelope = await protocol.seal({ records, homeCity: await readHomeCity(current), license: await readLicense(current), profile: await readProfile(current) }, shared, p.requestId + ':' + p.device.id); } // CHANGE: pairing carries the signed personal profile before synchronization connects.
             finally { shared.fill(0); }
             const setup = await protocol.sign({ schema: 1, kind: 'identity-setup', requestId: p.requestId, targetDeviceId: p.device.id, identityId: active.identityId, author: active.deviceId, exchangeKey: ephemeral.publicKey, envelope, expiresAt: p.expiresAt }, active.privateKey);
             await atomic(receiptPath, { requestHash: await protocol.fingerprint(request), setup, addition }); // CHANGE: keep a public signed event for crash recovery.
@@ -342,11 +375,13 @@ export function createIdentityService(options) {
             if (!author || !target || protocol.canonical(target.publicKey) !== protocol.canonical(pending.request.device.publicKey) || !await protocol.verify(setup, author.publicKey)) throw new Error('Setup approval is invalid.');
             await verifyHomeCity(content.homeCity, current); // NEW: the encrypted package still carries independently signed profile metadata.
             if (content.license) await verifyLicense(content.license, current); // NEW: old packages remain importable and require licensing after authentication.
+            if (content.profile) await verifyProfile(content.profile, current); // NEW: older setup packages have no optional profile.
             const vaultKey = await unlockRecord(current, input.password);
             try {
                 for (const record of content.records) await writeEvent(p.identityId, record);
                 await atomic(path.join(metadataRoot(p.identityId), 'reference-city', validId(content.homeCity.payload.id) + '.json'), content.homeCity); // NEW
                 if (content.license) await atomic(path.join(metadataRoot(p.identityId), 'licenses', validId(content.license.payload.id) + '.json'), content.license); // NEW
+                if (content.profile) await atomic(path.join(metadataRoot(p.identityId), 'profiles', validId(content.profile.payload.id) + '.json'), content.profile); // NEW
                 await atomic(path.join(identityRoot(p.identityId), 'device.json'), { deviceId: p.targetDeviceId, vault: await protocol.seal(secrets.signer, vaultKey, p.identityId + ':' + p.targetDeviceId) });
                 await options.adoptTransport('pending-' + p.requestId, p.identityId, identityRoot(p.identityId));
                 transports.delete('pending-' + p.requestId);
@@ -415,5 +450,13 @@ export function createIdentityService(options) {
             return { identityId, username: active.username, sessionToken: apiKeySessionToken, providers: await apiKeyStore.status(identityId) };
         });
     }
-    return { getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, onChange: listener => events.on('change', listener) }; // CHANGE
+    /** Main-process-only city labeling credential; a queued session check precedes decryption. */ // NEW
+    async function cityDataKey(expected) { // NEW
+        return run(async () => { // NEW
+            await requireSessionState(); // NEW
+            if (expected?.identityId !== active.identityId || expected.generation !== loginGeneration) throw new Error('The active profile changed.'); // NEW
+            return apiKeyStore.read(active.identityId, 'openai'); // NEW
+        }); // NEW
+    } // NEW
+    return { getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
 }

@@ -296,16 +296,21 @@ export function createSyncthingService(options) {
         await store.refresh(); await persist(); // NEW
         return canvasListing(canvas); // CHANGE: a naming edit does not rescan unrelated canvases.
     } // NEW
-    function validateCollaborationActor(canvas, actor) { // NEW
+    function validateCollaborationActor(canvas, actor, xml) { // CHANGE // NEW
         if (typeof actor.callerId !== 'number') return; // NEW: internal library orchestration uses its separately authenticated identity owner.
-        const session = authorizeCanvas(actor.callerId, canvas); if (session.userId !== actor.userId) throw new Error('The document author changed during preparation.'); // NEW
+        const session = authorizeCanvas(actor.callerId, canvas); if (session.userId !== actor.userId) throw new Error('The document author changed during preparation.');
+        if (xml && options.getIdentitySession) { // CHANGE
+            const native = options.getIdentitySession(), users = inspectDiagram(xml).store.users || []; // CHANGE
+            const member = users.find(user => user.id === actor.userId); // CHANGE
+            if (member && (member.portableIdentityId !== native?.identityId || users.filter(user => user.portableIdentityId === native.identityId).length !== 1)) throw new Error('Project membership does not match the authenticated Trellis identity.'); // CHANGE: active authority comes from the prior accepted roster; authorized suspension can change the next state.
+        } // CHANGE // NEW
     } // NEW
     /** Expedite only freshly published coordination files; signed verification still owns acceptance. */ // CHANGE
     async function announcePublishedFiles(canvas, filenames) { // CHANGE
         await projectPublication.announce(canvas, filenames); // CHANGE: encrypted dependencies share the existing accepted-head wakeup.
     } // CHANGE
     function collaborationStore(canvas) { // NEW
-        if (!collaborationStores.has(canvas.shareId)) collaborationStores.set(canvas.shareId, createCollaborationStore({ canvas, workspaceTransport: communities, capabilities: syncCapabilities, deviceId: deviceId || canvas.localDeviceId, keys, profile, now, writeAtomic, writeImmutable: projectPublication.write, beforeCoordinatorReady: state => createExchangeVault({ canvas, transport: communities }).assertReady(state), onPublish: filenames => announcePublishedFiles(canvas, filenames), acceptMembership: (proposal, position) => acceptMembershipRequest(canvas, proposal, position), validateActor: actor => validateCollaborationActor(canvas, actor), onTiming: sample => { try { options.onCollaborationTiming?.(sample); } catch (_) {} if (sample.phase === 'verification-progress') publishPreparationProgress(canvas.shareId, sample); else if (sample.phase === 'read') publishPreparationProgress(canvas.shareId, { message: 'Preparing verified garden…' }); }, replayWorker: options.replayWorker, beforeAccept: proposal => { const vault = proposal?.kind === 'exchange-record' && (proposal.exchangeRecord?.type === 'vault' || proposal.exchangeRecord?.type === 'batch' && proposal.exchangeRecord.records?.length && proposal.exchangeRecord.records.every(record => record.type === 'vault')); if (!vault && coordinatorControllers.get(canvas.shareId)?.status().draining) throw Object.assign(new Error('Waiting for the successor to confirm coordinator handoff. Work remains preserved.'), { code: 'COORDINATOR_HANDOFF_PENDING' }); }, inventoryAvailable: () => projectExchangeAvailability(canvas).available, beforeCommit: (actor, targets) => activityService(canvas).snapshot(actor.sessionId).holds.filter(hold => (hold.sessionId !== actor.sessionId || hold.deviceId !== (deviceId || canvas.localDeviceId)) && targets.some(key => key === '*' || hold.key === '*' || key === hold.key)), onVerified: state => { if (syncCapabilities.backup) { if (canvas.backupOnly && state.backupConsents?.some(policy => policy.detached && policy.approval.payload.communityId === canvas.backupEntry?.id)) canvas.backupDeclined = true; const candidates = coordinatorCandidates(canvas, state.xml, state.backupConsents || []).filter(candidate => candidate.rank === 1), previous = backupPeers.get(canvas.shareId); backupPeers.set(canvas.shareId, candidates); if (runtimeReady && canonical(previous || []) !== canonical(candidates)) setImmediate(() => configureCanvas(canvas).catch(error => { statuses.set(canvas.shareId, { state: 'unavailable', reason: error.message }); emit(); })); } if (verifiedPolicies.get(canvas.shareId)?.xml !== state.xml) { const parsed = inspectDiagram(state.xml), pageIds = new Map(parsed.document.pages.map(page => [page.doc, page.container?.getAttribute('id') || ''])); verifiedRosters.set(canvas.shareId, parsed.store); verifiedPolicies.set(canvas.shareId, { xml: state.xml, snapshot: permissionSnapshot(parsed), ranks: new Map(), storedUsers: new Set((parsed.store.users || []).map(user => user.id)), bootstrapKeys: new Set(parsed.cells.filter(cell => cell.node.hasAttribute('trellis_users_json')).map(cell => JSON.stringify([pageIds.get(cell.node.ownerDocument), cell.id]))) }); } }, beforeMaterialize: xml => projectionNaming.reconcile(canvas, xml), prepareXml: async xml => { const parsed = inspectDiagram(xml); await relocateAssets(parsed, canvas.folderPath, canvas.folderPath, options.privatePaths || [profile]); return parsed.document.serialize(); } })); // CHANGE
+        if (!collaborationStores.has(canvas.shareId)) collaborationStores.set(canvas.shareId, createCollaborationStore({ canvas, workspaceTransport: communities, capabilities: syncCapabilities, deviceId: deviceId || canvas.localDeviceId, keys, profile, now, writeAtomic, writeImmutable: projectPublication.write, beforeCoordinatorReady: state => createExchangeVault({ canvas, transport: communities }).assertReady(state), onPublish: filenames => announcePublishedFiles(canvas, filenames), acceptMembership: (proposal, position) => acceptMembershipRequest(canvas, proposal, position), validateActor: (actor, xml) => validateCollaborationActor(canvas, actor, xml), onTiming: sample => { try { options.onCollaborationTiming?.(sample); } catch (_) {} if (sample.phase === 'verification-progress') publishPreparationProgress(canvas.shareId, sample); else if (sample.phase === 'read') publishPreparationProgress(canvas.shareId, { message: 'Preparing verified garden…' }); }, replayWorker: options.replayWorker, beforeAccept: proposal => { const vault = proposal?.kind === 'exchange-record' && (proposal.exchangeRecord?.type === 'vault' || proposal.exchangeRecord?.type === 'batch' && proposal.exchangeRecord.records?.length && proposal.exchangeRecord.records.every(record => record.type === 'vault')); if (!vault && coordinatorControllers.get(canvas.shareId)?.status().draining) throw Object.assign(new Error('Waiting for the successor to confirm coordinator handoff. Work remains preserved.'), { code: 'COORDINATOR_HANDOFF_PENDING' }); }, inventoryAvailable: () => projectExchangeAvailability(canvas).available, beforeCommit: (actor, targets) => activityService(canvas).snapshot(actor.sessionId).holds.filter(hold => (hold.sessionId !== actor.sessionId || hold.deviceId !== (deviceId || canvas.localDeviceId)) && targets.some(key => key === '*' || hold.key === '*' || key === hold.key)), onVerified: state => { if (syncCapabilities.backup) { if (canvas.backupOnly && state.backupConsents?.some(policy => policy.detached && policy.approval.payload.communityId === canvas.backupEntry?.id)) canvas.backupDeclined = true; const candidates = coordinatorCandidates(canvas, state.xml, state.backupConsents || []).filter(candidate => candidate.rank === 1), previous = backupPeers.get(canvas.shareId); backupPeers.set(canvas.shareId, candidates); if (runtimeReady && canonical(previous || []) !== canonical(candidates)) setImmediate(() => configureCanvas(canvas).catch(error => { statuses.set(canvas.shareId, { state: 'unavailable', reason: error.message }); emit(); })); } if (verifiedPolicies.get(canvas.shareId)?.xml !== state.xml) { const parsed = inspectDiagram(state.xml), pageIds = new Map(parsed.document.pages.map(page => [page.doc, page.container?.getAttribute('id') || ''])); verifiedRosters.set(canvas.shareId, parsed.store); verifiedPolicies.set(canvas.shareId, { xml: state.xml, snapshot: permissionSnapshot(parsed), ranks: new Map(), storedUsers: new Set((parsed.store.users || []).map(user => user.id)), bootstrapKeys: new Set(parsed.cells.filter(cell => cell.node.hasAttribute('trellis_users_json')).map(cell => JSON.stringify([pageIds.get(cell.node.ownerDocument), cell.id]))) }); } }, beforeMaterialize: xml => projectionNaming.reconcile(canvas, xml), prepareXml: async xml => { const parsed = inspectDiagram(xml); await relocateAssets(parsed, canvas.folderPath, canvas.folderPath, options.privatePaths || [profile]); return parsed.document.serialize(); } })); // CHANGE
         return collaborationStores.get(canvas.shareId); // NEW
     } // NEW
     function coordinatorController(canvas) { // NEW
@@ -414,7 +419,7 @@ export function createSyncthingService(options) {
         return activityServices.get(canvas.shareId); // NEW
     } // NEW
     async function activityAction(callerId, input) { // NEW
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas); // NEW
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas); // NEW
         if (input.expectedUserId && input.expectedUserId !== session.userId) throw new Error('The activity author changed before publication.'); // NEW
         if (input.kind !== 'snapshot' && (canvas.revoked || canvas.pending || canvas.projectRetired || canvas.projectFenced)) throw new Error('This project is not available for activity updates.'); // CHANGE: current loss confirmation remains readable after access changes.
         return activityService(canvas).action(callerId, session.userId, input); // NEW
@@ -426,7 +431,7 @@ export function createSyncthingService(options) {
     } // NEW
     /** Managed owner data is selected by the authenticated project context, never by a supplied owner identity. */ // CHANGE
     async function workspaceAction(callerId, input, assertSession = () => {}) { // CHANGE
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas), store = collaborationStore(canvas); // CHANGE
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas), store = collaborationStore(canvas); // CHANGE
         assertSession(); if (!input.command) { // CHANGE
             if (runtimeReady && !stopped && !stopping && !identitySync?.paused && !canvas.paused && !canvas.revoked && !canvas.localRemoved && !canvas.projectRetired && !canvas.projectFenced) await communities.publishExchangeEndpoint({ shareId: canvas.shareId }); // CHANGE: publish the approved device's bounded delivery hint even before its first owner command.
             return store.workspaceRead(callerId, session.userId, assertSession); // CHANGE
@@ -434,7 +439,7 @@ export function createSyncthingService(options) {
         if (!runtimeReady || stopped || stopping || identitySync?.paused || canvas.paused || canvas.localRemoved || canvas.revoked || canvas.projectRetired || canvas.projectFenced || !editingAvailability(canvas).available) throw Object.assign(new Error('The owner workspace is pending a verified coordinator connection. Your draft is preserved.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
         await communities.publishExchangeEndpoint({ shareId: canvas.shareId }); // CHANGE
         const recipients = await communities.submissionRecipients({ shareId: canvas.shareId }); // CHANGE
-        if (authorizeCanvas(callerId, canvas).userId !== session.userId) throw new Error('The owner identity changed. Reopen the workspace.'); // CHANGE
+        if ((await authorizeAcceptedCanvas(callerId, canvas)).userId !== session.userId) throw new Error('The owner identity changed. Reopen the workspace.'); // CHANGE
         let submission; // CHANGE
         if (input.seedRequest) { // CHANGE
             const approval = input.command.inventory, intent = await communities.sign({ schema: 1, kind: 'exchange-member-intent', actorIdentityId: approval.actorIdentityId, agreementId: approval.agreementId, operation: structuredClone(input.seedRequest) }); // CHANGE
@@ -446,7 +451,7 @@ export function createSyncthingService(options) {
     } // CHANGE
     /** Internal inventory facade: the authenticated context supplies the author, never command payload fields. */ // NEW
     async function inventoryAction(callerId, input) { // NEW
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas); // NEW
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas); // NEW
         if (input.lookup) return collaborationStore(canvas).inventoryOutcome(input.lookup); // CHANGE: exact source lookup is authenticated read-only recovery, independent of mutation readiness.
         if (!runtimeReady || stopped || identitySync?.paused || canvas.paused || canvas.localRemoved || canvas.revoked || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Connect the garden before using Exchange.'), { code: 'EXCHANGE_OFFLINE' }); // CHANGE
         const availability = editingAvailability(canvas); // NEW
@@ -455,7 +460,7 @@ export function createSyncthingService(options) {
     } // NEW
     /** A current representative reads only their accepted technical routes; private scope still requires a fresh originating-policy read. */ // NEW
     async function exchangeRoutes(callerId, input, assertSession = () => {}) { // NEW
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas); assertSession(); // NEW
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas); assertSession(); // NEW
         const available = () => { assertSession(); if (!runtimeReady || stopped || identitySync?.paused || canvas.paused || canvas.revoked || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced || !editingAvailability(canvas).available || authorizeCanvas(callerId, canvas).userId !== session.userId) throw Object.assign(new Error('Connect the authorized source garden before opening private agreements.'), { code: 'EXCHANGE_OFFLINE' }); }; // NEW
         available(); const snapshot = await collaborationStore(canvas).snapshot(), parsed = inspectDiagram(snapshot.xml), user = parsed.store.users?.find(user => user.id === session.userId && user.portableIdentityId && !user.disabled), garden = input.garden; // NEW
         if (!user || garden?.diagramId !== canvas.diagramId || !hasCanvasAccess(parsed, user.id) || !canvas.members.some(member => member.deviceId === deviceId && member.userId === user.id && member.publicKey === keys.publicKey) || !permissions.authorize(permissionSnapshot(parsed), user.id, 'manage_seed_exchange', canonical([garden.pageId || '', garden.gardenId]), now()).allowed) throw new Error('Current seed-trading authority on an approved device is required.'); // NEW
@@ -483,7 +488,7 @@ export function createSyncthingService(options) {
     async function exchangeRequest(callerId, input, assertSession = () => {}) { // NEW
         const routing = await exchangeRoutes(callerId, input, assertSession), route = routing.routes.find(route => route.agreementId === input.agreementId); // NEW
         if (!route) throw new Error('This garden has no authorized route to the private agreement.'); // NEW
-        const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas), policyKey = canonical([input.garden.pageId || '', input.garden.gardenId]); // NEW
+        const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas), policyKey = canonical([input.garden.pageId || '', input.garden.gardenId]); // NEW
         const available = () => { // NEW
             assertSession(); const current = authorizeCanvas(callerId, canvas), roster = verifiedRosters.get(canvas.shareId), policy = verifiedPolicies.get(canvas.shareId), user = roster?.users?.find(user => user.id === session.userId && user.portableIdentityId === input.identityId && !user.disabled); // NEW
             return runtimeReady && !stopped && !stopping && !identitySync?.paused && !canvas.paused && !canvas.revoked && !canvas.localRemoved && !canvas.projectRetired && !canvas.projectFenced && current.userId === session.userId && !!user && !!policy && canvas.members.some(member => member.deviceId === deviceId && member.userId === user.id && member.publicKey === keys.publicKey) && permissions.authorize(policy.snapshot, user.id, 'manage_seed_exchange', policyKey, now()).allowed && editingAvailability(canvas).available; // NEW
@@ -510,7 +515,7 @@ export function createSyncthingService(options) {
     } // NEW
     /** Main-only encrypted intake. Author, signing keys and recipients come from the authenticated accepted garden. */ // NEW
     async function exchangeSubmit(callerId, input, assertSession = () => {}) { // NEW
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas), generation = lifecycleGeneration; // NEW
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas), generation = lifecycleGeneration; // NEW
         const available = () => { // NEW
             assertSession(); const current = authorizeCanvas(callerId, canvas), availability = editingAvailability(canvas); // NEW
             if (current.userId !== session.userId || generation !== lifecycleGeneration || !runtimeReady || stopped || stopping || identitySync?.paused || canvas.paused || canvas.localRemoved || canvas.revoked || canvas.projectRetired || canvas.projectFenced || !availability.available) throw Object.assign(new Error(availability.reason || 'Connect the proposing garden before using Exchange.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
@@ -526,7 +531,7 @@ export function createSyncthingService(options) {
     } // NEW
     async function exchangeSubmissionStatus(callerId, input, assertSession = () => {}) { // CHANGE
         await initialize(); assertSession(); // CHANGE
-        const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas), store = collaborationStore(canvas); // CHANGE
+        const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas), store = collaborationStore(canvas); // CHANGE
         const state = await store.snapshot(), parsed = inspectDiagram(state.xml); // CHANGE
         const user = parsed.store.users?.find(row => row.id === session.userId && row.portableIdentityId && !row.disabled); // CHANGE
         const approvalId = seedRequestApprovalId(input.agreementId), receipt = await store.acceptedReceipt(approvalId) || await store.acceptedReceipt(safeId(input.deliveryId)); // CHANGE
@@ -553,7 +558,7 @@ export function createSyncthingService(options) {
         return { state: 'accepted', delivered: !!state.exchangeRecords?.['channel-' + digest(input.agreementId)], withdrawable: !!state.exchangeSubmissions?.[input.deliveryId] && !state.exchangeRecords?.[input.agreementId] }; // CHANGE
     } // CHANGE
     async function collaborationAction(callerId, input) { // NEW
-        await initialize(); const canvas = canvasById(input.shareId), session = authorizeCanvas(callerId, canvas); // NEW
+        await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas); // NEW
         const accountClaim = input.kind === 'claim' && input.usersPolicyAction === true && typeof input.baseXml === 'string' && typeof input.xml === 'string'; // NEW
         if (['view', 'claim', 'request', 'release'].includes(input.kind) && !accountClaim) { // CHANGE: the content validator must verify invitation role creation and identity linkage against its signed base.
             if (input.references) await collaborationStore(canvas).stageReferences(input.references); // CHANGE: private recovery can resolve definitions before the twenty-second save pause ends.
@@ -742,7 +747,7 @@ export function createSyncthingService(options) {
                     lifecycle('REST shutdown requested'); // CHANGE
                     await bounded(api('system/shutdown', 'POST', undefined, deadline - Date.now()).then(() => lifecycle('REST shutdown completed'), error => lifecycle('REST shutdown failed', { error: error.code || error.name })), deadline); // CHANGE
                 } // NEW
-                if (shutdownAvailable) await bounded(Promise.all(observations.map(observation => observation.exited)), deadline); // CHANGE // NEW
+                if (shutdownAvailable) await bounded(Promise.all(observations.map(observation => observation.exited)), deadline); // CHANGE
                 const remaining = observations.filter(observation => !observation.done); // NEW
                 if (remaining.length) { // NEW
                     forced = true; lifecycle('forced termination', { pids: remaining.map(observation => observation.process.pid) }); // CHANGE
@@ -789,16 +794,33 @@ export function createSyncthingService(options) {
         if (previous && (!context?.diagramId || previous.diagramId !== String(context.diagramId) || previous.userId !== String(context.userId || ''))) for (const activity of activityServices.values()) activity.forget(callerId); // NEW
         if (previous && (!context?.diagramId || previous.diagramId !== String(context.diagramId) || previous.userId !== String(context.userId || ''))) for (const store of collaborationStores.values()) store.forget(callerId); // NEW: document/user switches end only this window's prior generation.
         if (!context || !context.diagramId) { sessions.delete(callerId); return; } // CHANGE: unsaved canvases have identity before a filename.
-        sessions.set(callerId, { diagramPath: context.diagramPath ? path.resolve(context.diagramPath) : path.join(options.documentsPath, '.trellis-unsaved-' + safeId(context.diagramId)), diagramId: String(context.diagramId), userId: String(context.userId || '') });
+        const identity = options.getIdentitySession?.(); // CHANGE: capture native authentication rather than renderer identity fields.
+        sessions.set(callerId, { identityId: identity?.identityId, identityGeneration: identity?.generation, diagramPath: context.diagramPath ? path.resolve(context.diagramPath) : path.join(options.documentsPath, '.trellis-unsaved-' + safeId(context.diagramId)), diagramId: String(context.diagramId), userId: String(context.userId || '') });
     }
     function authorizeCanvas(callerId, canvas) {
         const session = sessions.get(callerId);
         if (!session || !samePath(session.diagramPath, canvas.diagramPath) || session.diagramId !== canvas.diagramId) throw new Error('Open this shared garden project before changing its sharing settings.'); // CHANGE: project terminology.
+        if (typeof callerId === 'number' && options.getIdentitySession) { // CHANGE
+            const active = options.getIdentitySession(); // CHANGE
+            if (!active || active.identityId !== session.identityId || active.generation !== session.identityGeneration || options.identityId && options.identityId !== active.identityId) throw new Error('The authenticated Trellis identity changed. Reopen the project.'); // CHANGE
+            const roster = verifiedRosters.get(canvas.shareId); // CHANGE
+            if (!roster?.usersEnabled || !session.userId) throw new Error('Verified project membership is required for this operation.'); // CHANGE: unverified projections, disabled membership policy, and empty authors cannot authorize renderer work.
+            if (roster && session.userId) { // CHANGE
+                const matches = (roster.users || []).filter(user => user.portableIdentityId === active.identityId), member = matches.length === 1 && matches[0]; // CHANGE
+                const pending = !matches.length && !(roster.users || []).some(user => user.id === session.userId) && (roster.pendingUsers || []).some(user => user.id === session.userId && !user.disabled) && (roster.invites || []).some(invite => invite.pendingUserId === session.userId && invite.status === 'pending' && invite.expiresAt > now()) && canvas.members.some(device => device.deviceId === (deviceId || canvas.localDeviceId) && device.userId === session.userId); // CHANGE
+                if (!(member && !member.disabled && member.id === session.userId) && !pending) throw new Error('This Trellis identity does not have active project membership.'); // CHANGE
+            } // CHANGE
+        } // CHANGE
         return session;
     }
+    /** Load accepted membership before any renderer operation; hot activity paths reuse the verified roster. */ // CHANGE
+    async function authorizeAcceptedCanvas(callerId, canvas) { // CHANGE
+        if (typeof callerId === 'number' && options.getIdentitySession && !verifiedRosters.has(canvas.shareId)) await collaborationStore(canvas).read(); // CHANGE
+        return authorizeCanvas(callerId, canvas); // CHANGE
+    } // CHANGE
     async function requireAdmin(callerId, canvas) {
-        const session = authorizeCanvas(callerId, canvas);
-        const state = await canvasState(canvas);
+        const session = await authorizeAcceptedCanvas(callerId, canvas);
+        const state = await canvasState(canvas); await authorizeAcceptedCanvas(callerId, canvas); // CHANGE: verify the freshly accepted identity binding.
         if (!activeAdmin(state, session.userId)) throw new Error('A logged-in garden project admin is required. Save account changes first.'); // CHANGE: project terminology.
         return { session, state };
     }
@@ -1186,7 +1208,7 @@ export function createSyncthingService(options) {
     }
     async function createInviteBlock(callerId, input, mailOwner) { // CHANGE: only the main process can opt into Gmail's saved invitation checks.
         const canvas = canvasById(input.shareId);
-        const session = authorizeCanvas(callerId, canvas);
+        const session = await authorizeAcceptedCanvas(callerId, canvas);
         const state = await canvasState(canvas);
         const invite = (state.store.invites || []).find(entry => entry.id === input.inviteId && entry.status === 'pending' && entry.expiresAt > now());
         const policy = permissionSnapshot(state), at = now(); // CHANGE
@@ -1441,13 +1463,13 @@ export function createSyncthingService(options) {
         return { ok: true };
     }
     async function setPausedForContext(callerId, input) { // NEW: renderer controls only its open canvas; tray may control all.
-        authorizeCanvas(callerId, canvasById(input.shareId));
+        await authorizeAcceptedCanvas(callerId, canvasById(input.shareId));
         return setPaused(input);
     }
     async function listRequests(callerId, input) {
         requireSyncCapability('peerProposals'); // NEW: report the unavailable capability instead of displaying an inactive legacy queue.
         const canvas = canvasById(input.shareId);
-        authorizeCanvas(callerId, canvas);
+        await authorizeAcceptedCanvas(callerId, canvas);
         const page = await collaborationStore(canvas).submissionPage({ id: input.requestId, before: input.before, limit: input.limit }), result = []; // CHANGE: exact-ID checks and explicit pages never scan a lifetime request directory.
         for (const entry of page.entries) if (entry.proposal?.payload.kind === 'membership') { const p = entry.proposal.payload; result.push({ id: p.id, operation: p.operation, status: entry.outcome?.status === 'accepted' ? 'applied' : entry.outcome?.status || 'pending', reason: entry.outcome?.reason || '' }); } // CHANGE
         const state = await canvasState(canvas); // NEW
@@ -1459,7 +1481,7 @@ export function createSyncthingService(options) {
         await initialize(); // CHANGE
         const canvas = registry.find(entry => entry.shareId === input.shareId) || localCanvases.find(entry => entry.shareId === input.shareId); // CHANGE
         if (!canvas) throw new Error('Unknown diagram assets.'); // CHANGE
-        authorizeCanvas(callerId, canvas);
+        await authorizeAcceptedCanvas(callerId, canvas);
         if (localCanvases.includes(canvas) && !(await localCanvasListing(canvas)).available) throw new Error('Local diagram is unavailable.'); // CHANGE
         if (!/^assets\/[a-f0-9]{16}(?:\.[a-z0-9_-]+)?$/.test(input.relativePath || '')) throw new Error('Invalid shared asset reference.');
         const filename = await fs.realpath(path.join(canvas.folderPath, input.relativePath));
@@ -1468,7 +1490,7 @@ export function createSyncthingService(options) {
         if (path.relative(root, filename).startsWith('..') || path.isAbsolute(path.relative(root, filename)) || !(await fs.stat(filename)).isFile()) throw new Error('Shared asset is outside the managed assets directory.');
         return filename;
     }
-    async function readAsset(callerId, input, image = false) { const filename = await assetPath(callerId, input); const result = await readVerifiedAsset(filename, image); authorizeCanvas(callerId, registry.find(entry => entry.shareId === input.shareId) || localCanvases.find(entry => entry.shareId === input.shareId)); return result; } // NEW
+    async function readAsset(callerId, input, image = false) { const filename = await assetPath(callerId, input); const result = await readVerifiedAsset(filename, image); await authorizeAcceptedCanvas(callerId, registry.find(entry => entry.shareId === input.shareId) || localCanvases.find(entry => entry.shareId === input.shareId)); return result; } // NEW
     /** Permit only image requests for this renderer's registered, explicitly copied assets. */
     async function isManagedAssetRequest(callerId, requestUrl) { // NEW: used only by Electron's file-request filter, not exposed over IPC.
         try {
@@ -1487,18 +1509,18 @@ export function createSyncthingService(options) {
         return historyTransports.get(canvas.shareId);
     }
     async function exportHistory(callerId, input) { // CHANGE
-        const canvas = canvasById(input.shareId); authorizeCanvas(callerId, canvas);
+        const canvas = canvasById(input.shareId); await authorizeAcceptedCanvas(callerId, canvas);
         const savedXml = await readBounded(canvas.diagramPath, LIMITS.diagram) /* CHANGE: cap actual document bytes. */;
         if (digest(savedXml) !== input.savedHash) throw new Error('History does not match the saved garden project version.'); // CHANGE: project terminology.
         for (const entry of input.entries || []) if (entry.revision?.diagramHistoryId !== canvas.diagramId || !Number.isFinite(entry.revision.timestamp)) throw new Error('Invalid shared history entry.');
         return historyTransport(canvas).publish(savedXml, (input.entries || []).map(entry => safeId(entry.revision.id)));
     }
     async function importHistory(callerId, input) { // CHANGE
-        const canvas = canvasById(input.shareId); authorizeCanvas(callerId, canvas);
+        const canvas = canvasById(input.shareId); await authorizeAcceptedCanvas(callerId, canvas);
         return input.archive === true ? historyTransport(canvas).importAll(input.knownIds || []) : historyTransport(canvas).maintain(); // CHANGE: polling reads current signed heads; explicit history browsing may request the archive.
     }
     async function historyStorage(callerId, input) { // NEW
-        const canvas = canvasById(input.shareId); authorizeCanvas(callerId, canvas);
+        const canvas = canvasById(input.shareId); await authorizeAcceptedCanvas(callerId, canvas);
         return historyTransport(canvas).statistics();
     }
     async function recovery(callerId, input) {

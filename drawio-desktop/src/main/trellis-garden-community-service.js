@@ -1,3 +1,4 @@
+import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 import { listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Community orchestration: small shared directories, private request channels, existing garden grants. */ // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -423,6 +424,7 @@ export function createGardenCommunityService({ identities, library, capabilities
     } // NEW
     async function requestAccess(input) { return run(async () => { // CHANGE
         const session = await own(); let notice = await library.accessNotices?.current(session, 'garden', input.diagramId); // CHANGE
+        const projectProfile = input.projectProfile === undefined ? undefined : globalThis.TrellisPersonalProfile.snapshot(input.projectProfile); // NEW: validate before signing or publishing any request details.
         if (input.lossId && (notice?.restored || notice?.lossId !== input.lossId) || notice && !notice.restored && notice.dismissed) throw new Error('Access status changed. Reload before requesting access.'); // NEW
         if (notice && !notice.restored && notice.request) { // NEW
             if (!notice.request.delivered) await deliverNoticeRequest(session, notice).catch(onDiagnostic); // NEW
@@ -449,7 +451,7 @@ export function createGardenCommunityService({ identities, library, capabilities
         const endpoints = [ownEndpoint, ...available.filter(e => managers.some(d => e.payload.deviceId === d.deviceId && verifyRecord(e, d.publicKey)))]; // NEW
         if (endpoints.length < 2) throw new Error('Garden managers have not published request endpoints yet. Refresh when a manager connects.'); // NEW
         const workerId = notice && !notice.restored ? (await library.getEntry(input.diagramId)).workerId : makeId(); // NEW
-        const id = notice && !notice.restored ? 'access-' + notice.lossId : makeId(), request = await signed(session.identityId, current, 'access-request', { diagramId: target.anchor.diagramId, shareId: target.anchor.shareId, name: session.username, workerId, preset: input.preset || 'gardener', note: communityText(input.note || '', 4000), devices: sourceEvidence.payload.members.find(m => m.identityId === session.identityId).devices }, id); // CHANGE
+        const id = notice && !notice.restored ? 'access-' + notice.lossId : makeId(), request = await signed(session.identityId, current, 'access-request', { diagramId: target.anchor.diagramId, shareId: target.anchor.shareId, name: projectProfile?.displayName || session.username, ...(projectProfile === undefined ? {} : { projectProfile }), workerId, preset: input.preset || 'gardener', note: communityText(input.note || '', 4000), devices: sourceEvidence.payload.members.find(m => m.identityId === session.identityId).devices }, id); // CHANGE
         if (!evidenceSigner(sourceEvidence, request)) throw new Error('This device must be approved on a community garden before requesting access.'); // NEW
         const sourceAnchor = current.gardens.find(g => g.anchor.shareId === sourceEvidence.payload.descriptor.shareId).anchor; // NEW
         const communityProof = await daemon.communities.current({ entry, operation: 'proof' }); // CHANGE: preserve the exact source-bound current-state evidence with the private request.

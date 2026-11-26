@@ -28,3 +28,11 @@ test('paired request submission chooses a currently approved source garden and e
     assert.equal(eligibleCommunityRequestSource(current, 'bob', device), eligible); eligible.payload.binding.generation = 'old-binding'; assert.equal(eligibleCommunityRequestSource(current, 'bob', device), null); // NEW
     assert.equal(eligibleCommunityRequestSource(current, 'another-identity', device), null); assert.equal(eligibleCommunityRequestSource(current, 'bob', { ...device, publicKey: 'wrong-key' }), null); // NEW
 }); // NEW
+
+
+test('access requests retain reviewed contact omissions and preserve an existing approved profile', () => { // NEW
+    const profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Garden Bob', email: '', phone: '555', aboutMe: 'Volunteer' }), incoming = { ...request, data: { ...request.data, projectProfile: profile } }, state = { store: { users: [], invites: [] } }; // NEW
+    const created = communityRequestAccount(state, incoming, { admin: false }, 10); assert.deepEqual(created.projectProfile, profile); assert.equal(created.email, undefined); // NEW
+    communityRequestAccount(state, { ...incoming, data: { ...incoming.data, projectProfile: globalThis.TrellisPersonalProfile.snapshot({ phone: 'Other' }) } }, { admin: false }, 20); assert.deepEqual(created.projectProfile, profile); // NEW
+    const oldMember = { id: 'old', name: 'Old Bob', portableIdentityId: 'bob' }, existing = { store: { users: [oldMember], invites: [] } }; communityRequestAccount(existing, incoming, { admin: false }, 10); assert.deepEqual(oldMember.projectProfile, profile); assert.equal(oldMember.name, 'Old Bob'); // NEW
+}); // NEW

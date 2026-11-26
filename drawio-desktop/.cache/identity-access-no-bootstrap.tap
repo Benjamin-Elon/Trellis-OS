@@ -1,0 +1,1511 @@
+TAP version 13
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: all module factories retain admin authorization across pending edits and an older save response
+ok 1 - all module factories retain admin authorization across pending edits and an older save response
+  ---
+  duration_ms: 11994.7497
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: selection and label completion keep automatic saves behind the shared quiet period, and manual Save bypasses it
+ok 2 - selection and label completion keep automatic saves behind the shared quiet period, and manual Save bypasses it
+  ---
+  duration_ms: 2725.608
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: failed saves retain creation proof and successful retries install accepted policy
+ok 3 - failed saves retain creation proof and successful retries install accepted policy
+  ---
+  duration_ms: 2104.5829
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: disposing a text-only editor against a clean graph releases its hold without saving
+ok 4 - disposing a text-only editor against a clean graph releases its hold without saving
+  ---
+  duration_ms: 543.4532
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: Undo removes pending creations and Redo restores their authorization before publication
+ok 5 - Undo removes pending creations and Redo restores their authorization before publication
+  ---
+  duration_ms: 654.6453
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: non-admin creation uses prior parent authority and cannot acquire a protected existing module
+ok 6 - non-admin creation uses prior parent authority and cannot acquire a protected existing module
+  ---
+  duration_ms: 1812.2039
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: rejected creation rolls back complete starter content and leaves valid native notifications
+ok 7 - rejected creation rolls back complete starter content and leaves valid native notifications
+  ---
+  duration_ms: 1999.4127
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: real garden creation publishes one summary, claims only the garden, and saves every generated object without draft writes
+ok 8 - real garden creation publishes one summary, claims only the garden, and saves every generated object without draft writes
+  ---
+  duration_ms: 4141.886
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: real manual edits leave the initial summary per object, and Undo restores untouched visibility
+ok 9 - real manual edits leave the initial summary per object, and Undo restores untouched visibility
+  ---
+  duration_ms: 3191.1922
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: creation failure exposes per-object errors, successful save retires aggregation, and reopening does not infer groups
+ok 10 - creation failure exposes per-object errors, successful save retires aggregation, and reopening does not infer groups
+  ---
+  duration_ms: 4024.6989
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: an older save cannot retire a newer garden summary or clear newer generated content
+ok 11 - an older save cannot retire a newer garden summary or clear newer generated content
+  ---
+  duration_ms: 8936.7765
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: creation Undo/Redo, peer activity and requested handoffs preserve their distinct visibility
+ok 12 - creation Undo/Redo, peer activity and requested handoffs preserve their distinct visibility
+  ---
+  duration_ms: 4432.0468
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: automatically seeded garden creation has a summary without manual holds
+ok 13 - automatically seeded garden creation has a summary without manual holds
+  ---
+  duration_ms: 3765.2862
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: creation visibility cannot cross an author switch on the same open diagram
+ok 14 - creation visibility cannot cross an author switch on the same open diagram
+  ---
+  duration_ms: 5469.1382
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: a creation accepted while locally undone stays saved when redone after completion
+ok 15 - a creation accepted while locally undone stays saved when redone after completion
+  ---
+  duration_ms: 8163.3519
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: completed selected objects release after persistence while clean panels remain open
+ok 16 - completed selected objects release after persistence while clean panels remain open
+  ---
+  duration_ms: 1194.8754
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: newer editing during an older save retains its hold and failed persistence remains retryable
+ok 17 - newer editing during an older save retains its hold and failed persistence remains retryable
+  ---
+  duration_ms: 2774.9065
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale none ownership
+ok 18 - deferred task initialization rejects stale none ownership
+  ---
+  duration_ms: 2936.2775
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale undo ownership
+ok 19 - deferred task initialization rejects stale undo ownership
+  ---
+  duration_ms: 1193.5286
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale document ownership
+ok 20 - deferred task initialization rejects stale document ownership
+  ---
+  duration_ms: 512.5425
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale page ownership
+ok 21 - deferred task initialization rejects stale page ownership
+  ---
+  duration_ms: 643.2196
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale actor ownership
+ok 22 - deferred task initialization rejects stale actor ownership
+  ---
+  duration_ms: 500.6547
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: deferred task initialization rejects stale deleted ownership
+ok 23 - deferred task initialization rejects stale deleted ownership
+  ---
+  duration_ms: 504.9034
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: task initialization joins a delayed accepted creation claim
+ok 24 - task initialization joins a delayed accepted creation claim
+  ---
+  duration_ms: 5618.3567
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: task initialization joins a delayed denied creation claim
+ok 25 - task initialization joins a delayed denied creation claim
+  ---
+  duration_ms: 3232.7529
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: task transactions inherit generated provenance and preserve an explicit manual override
+ok 26 - task transactions inherit generated provenance and preserve an explicit manual override
+  ---
+  duration_ms: 578.8924
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: new connector initialization retains prior absence across attribution and terminal changes
+ok 27 - new connector initialization retains prior absence across attribution and terminal changes
+  ---
+  duration_ms: 4235.932
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: late creation claim cannot revive work after undo
+ok 28 - late creation claim cannot revive work after undo
+  ---
+  duration_ms: 2575.2874
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: late creation claim cannot revive work after document
+ok 29 - late creation claim cannot revive work after document
+  ---
+  duration_ms: 3546.726
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# [Kanban] linksChanged: no deletedIds/impactedIds payload
+# Subtest: late creation claim cannot revive work after actor
+ok 30 - late creation claim cannot revive work after actor
+  ---
+  duration_ms: 3857.1335
+  type: 'test'
+  ...
+# [TaskManager] Kanban loaded. Use window.TaskBus.createTasks([...]).
+# Subtest: field task batches use one native commit, retain receipts across Undo and compensate failed commands
+ok 31 - field task batches use one native commit, retain receipts across Undo and compensate failed commands
+  ---
+  duration_ms: 3553.0899
+  type: 'test'
+  ...
+# Subtest: admin rotated collapsed resize keeps summary, counts, yield and one-step undo/redo
+ok 32 - admin rotated collapsed resize keeps summary, counts, yield and one-step undo/redo
+  ---
+  duration_ms: 6838.9179
+  type: 'test'
+  ...
+# Subtest: repeated summary rebuilding and bed fitting allow temporary summaries in one edit
+ok 33 - repeated summary rebuilding and bed fitting allow temporary summaries in one edit
+  ---
+  duration_ms: 5449.4143
+  type: 'test'
+  ...
+# Subtest: gardener can rebuild a permitted summary and create a collapsed planting
+ok 34 - gardener can rebuild a permitted summary and create a collapsed planting
+  ---
+  duration_ms: 5736.0515
+  type: 'test'
+  ...
+# Subtest: coordinator can rebuild a permitted summary and create a collapsed planting
+ok 35 - coordinator can rebuild a permitted summary and create a collapsed planting
+  ---
+  duration_ms: 5812.4545
+  type: 'test'
+  ...
+# Subtest: summary lifecycle transitions between detail and collapsed presentation with users enabled
+ok 36 - summary lifecycle transitions between detail and collapsed presentation with users enabled
+  ---
+  duration_ms: 2984.7997
+  type: 'test'
+  ...
+# Subtest: visitor cannot resize another user's collapsed planting
+ok 37 - visitor cannot resize another user's collapsed planting
+  ---
+  duration_ms: 2138.5604
+  type: 'test'
+  ...
+# Subtest: gardener cannot resize another user's collapsed planting
+ok 38 - gardener cannot resize another user's collapsed planting
+  ---
+  duration_ms: 2420.7095
+  type: 'test'
+  ...
+# Subtest: a mixed authorized and unauthorized summary edit rolls back the complete real transaction
+ok 39 - a mixed authorized and unauthorized summary edit rolls back the complete real transaction
+  ---
+  duration_ms: 3462.0881
+  type: 'test'
+  ...
+# Subtest: unselected content edits share Change Map facts, while maintenance and no-ops preserve them
+ok 40 - unselected content edits share Change Map facts, while maintenance and no-ops preserve them
+  ---
+  duration_ms: 818.7686
+  type: 'test'
+  ...
+# Subtest: native Undo and Redo restore both timestamps and authors without restamping
+ok 41 - native Undo and Redo restore both timestamps and authors without restamping
+  ---
+  duration_ms: 365.8004
+  type: 'test'
+  ...
+# Subtest: mixed transactions retain provenance on individual changes after scopes end
+ok 42 - mixed transactions retain provenance on individual changes after scopes end
+  ---
+  duration_ms: 200.2616
+  type: 'test'
+  ...
+# Subtest: deferred groups leave the model untouched, independent groups proceed, and Retry recalculates current inputs
+ok 43 - deferred groups leave the model untouched, independent groups proceed, and Retry recalculates current inputs
+  ---
+  duration_ms: 245.9317
+  type: 'test'
+  ...
+# Subtest: deferred automation is coalesced and canceled when its actor or object disappears
+ok 44 - deferred automation is coalesced and canceled when its actor or object disappears
+  ---
+  duration_ms: 139.1762
+  type: 'test'
+  ...
+# Subtest: attribution toggle is local per user; badges are bounded, escaped and read-only
+ok 45 - attribution toggle is local per user; badges are bounded, escaped and read-only
+  ---
+  duration_ms: 294.3707
+  type: 'test'
+  ...
+# Subtest: stacking reserves only visible chips and never adds document or undo changes
+ok 46 - stacking reserves only visible chips and never adds document or undo changes
+  ---
+  duration_ms: 371.6348
+  type: 'test'
+  ...
+# Subtest: remote apply and Change Map styling preserve recorded attribution
+ok 47 - remote apply and Change Map styling preserve recorded attribution
+  ---
+  duration_ms: 196.1153
+  type: 'test'
+  ...
+# Subtest: regeneration by another user preserves the creator and the toggle is isolated per user
+ok 48 - regeneration by another user preserves the creator and the toggle is isolated per user
+  ---
+  duration_ms: 135.1389
+  type: 'test'
+  ...
+# Subtest: local drafts block unrelated automation while a manual action can maintain its own held source
+ok 49 - local drafts block unrelated automation while a manual action can maintain its own held source
+  ---
+  duration_ms: 105.5877
+  type: 'test'
+  ...
+# Subtest: rejected edits restore attribution along with content even when rejection follows the map observer
+ok 50 - rejected edits restore attribution along with content even when rejection follows the map observer
+  ---
+  duration_ms: 92.7101
+  type: 'test'
+  ...
+# Subtest: generated presentation children use their logical parent badge and age refreshes never mutate XML
+ok 51 - generated presentation children use their logical parent badge and age refreshes never mutate XML
+  ---
+  duration_ms: 173.0829
+  type: 'test'
+  ...
+# Subtest: editing an old unowned module can assign ownership without inventing creation attribution
+ok 52 - editing an old unowned module can assign ownership without inventing creation attribution
+  ---
+  duration_ms: 90.2253
+  type: 'test'
+  ...
+# Subtest: recreating an older logical object preserves missing creation facts
+ok 53 - recreating an older logical object preserves missing creation facts
+  ---
+  duration_ms: 75.1167
+  type: 'test'
+  ...
+# Subtest: starter attribution survives maintenance and follows the first manual edit through Undo and Redo
+ok 54 - starter attribution survives maintenance and follows the first manual edit through Undo and Redo
+  ---
+  duration_ms: 360.3815
+  type: 'test'
+  ...
+# Subtest: starter suppression is per logical object and manual style, geometry, attribute and structural edits enable it
+ok 55 - starter suppression is per logical object and manual style, geometry, attribute and structural edits enable it
+  ---
+  duration_ms: 534.5589
+  type: 'test'
+  ...
+# Subtest: starter markers are metadata and persist across an XML reload and another user editing
+ok 56 - starter markers are metadata and persist across an XML reload and another user editing
+  ---
+  duration_ms: 186.6021
+  type: 'test'
+  ...
+# Subtest: rejected first edits restore suppression and remote saved state controls badge eligibility
+ok 57 - rejected first edits restore suppression and remote saved state controls badge eligibility
+  ---
+  duration_ms: 200.8352
+  type: 'test'
+  ...
+# Subtest: production garden creation suppresses attribution before selection and marks starter descendants
+ok 58 - production garden creation suppresses attribution before selection and marks starter descendants
+  ---
+  duration_ms: 751.5392
+  type: 'test'
+  ...
+# Subtest: pending local persistence is not an active draft conflict, while other sessions remain protected
+ok 59 - pending local persistence is not an active draft conflict, while other sessions remain protected
+  ---
+  duration_ms: 113.076
+  type: 'test'
+  ...
+# Subtest: an explicit parent dependency protects its geometry without treating every sibling as a target
+ok 60 - an explicit parent dependency protects its geometry without treating every sibling as a target
+  ---
+  duration_ms: 205.0117
+  type: 'test'
+  ...
+# Subtest: explicit blocker handling receives captured holds and throws before queuing or mutation
+ok 61 - explicit blocker handling receives captured holds and throws before queuing or mutation
+  ---
+  duration_ms: 134.4109
+  type: 'test'
+  ...
+# Subtest: blocker descriptions and Retry notices share plain names and safe unavailable-target fallbacks
+ok 62 - blocker descriptions and Retry notices share plain names and safe unavailable-target fallbacks
+  ---
+  duration_ms: 149.2502
+  type: 'test'
+  ...
+# Subtest: edit, saved boundary, Undo/save and Redo/save retain historical attribution
+ok 63 - edit, saved boundary, Undo/save and Redo/save retain historical attribution
+  ---
+  duration_ms: 1104.1622
+  type: 'test'
+  ...
+# Subtest: historical absent, former-user and changed-role attribution survives an authorized reversal
+ok 64 - historical absent, former-user and changed-role attribution survives an authorized reversal
+  ---
+  duration_ms: 509.1992
+  type: 'test'
+  ...
+# Subtest: conflicted entries are retired and the next independent entry is undone with notice
+ok 65 - conflicted entries are retired and the next independent entry is undone with notice
+  ---
+  duration_ms: 562.4639
+  type: 'test'
+  ...
+# Subtest: all-conflicted entries are removed without mutation or an accidental Redo
+ok 66 - all-conflicted entries are removed without mutation or an accidental Redo
+  ---
+  duration_ms: 228.8935
+  type: 'test'
+  ...
+# Subtest: remote patches do not enter or trim the local Redo stack
+ok 67 - remote patches do not enter or trim the local Redo stack
+  ---
+  duration_ms: 330.0028
+  type: 'test'
+  ...
+# Subtest: delete/restore vertices, incident edges and subtrees is one atomic native entry
+ok 68 - delete/restore vertices, incident edges and subtrees is one atomic native entry
+  ---
+  duration_ms: 495.9128
+  type: 'test'
+  ...
+# Subtest: new dependent edges and changed subtree children block the entire entry
+ok 69 - new dependent edges and changed subtree children block the entire entry
+  ---
+  duration_ms: 239.4989
+  type: 'test'
+  ...
+# Subtest: reparenting and sibling order round-trip through detached previews
+ok 70 - reparenting and sibling order round-trip through detached previews
+  ---
+  duration_ms: 849.6539
+  type: 'test'
+  ...
+# Subtest: user switch, logout and document replacement reset native session history
+ok 71 - user switch, logout and document replacement reset native session history
+  ---
+  duration_ms: 366.5972
+  type: 'test'
+  ...
+# Subtest: unavailable preflight preserves the stack and repeated shortcuts share no live mutation
+ok 72 - unavailable preflight preserves the stack and repeated shortcuts share no live mutation
+  ---
+  duration_ms: 253.9377
+  type: 'test'
+  ...
+# Subtest: late preflight replies cannot mutate after edits, user switches or document replacement
+ok 73 - late preflight replies cannot mutate after edits, user switches or document replacement
+  ---
+  duration_ms: 1094.5995
+  type: 'test'
+  ...
+# Subtest: confirmed permission denial retires an entry without applying its preview
+ok 74 - confirmed permission denial retires an entry without applying its preview
+  ---
+  duration_ms: 369.2122
+  type: 'test'
+  ...
+# Subtest: insignificant entries cannot bypass checks on the following significant action
+ok 75 - insignificant entries cannot bypass checks on the following significant action
+  ---
+  duration_ms: 459.4492
+  type: 'test'
+  ...
+# Subtest: unsupported native commands are retired without executing their inverse
+ok 76 - unsupported native commands are retired without executing their inverse
+  ---
+  duration_ms: 199.9047
+  type: 'test'
+  ...
+# Subtest: same-ID native replacements cannot execute changes against detached old cells
+ok 77 - same-ID native replacements cannot execute changes against detached old cells
+  ---
+  duration_ms: 309.7213
+  type: 'test'
+  ...
+# Subtest: native observer failures compensate the whole entry and retain its history position
+ok 78 - native observer failures compensate the whole entry and retain its history position
+  ---
+  duration_ms: 326.2567
+  type: 'test'
+  ...
+# Subtest: failed compensation uses the existing capture quarantine until document replacement
+ok 79 - failed compensation uses the existing capture quarantine until document replacement
+  ---
+  duration_ms: 297.768
+  type: 'test'
+  ...
+# Subtest: comment model guard rejects spoofed authors and admin rewrites through both native change forms
+ok 80 - comment model guard rejects spoofed authors and admin rewrites through both native change forms
+  ---
+  duration_ms: 2285.8344
+  type: 'test'
+  ...
+# Subtest: comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+ok 81 - comment model guard enforces retention and rejects malformed data and combined ownership bypasses
+  ---
+  duration_ms: 1332.4318
+  type: 'test'
+  ...
+# Subtest: disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+ok 82 - disabled Users reject comment mutations at the model boundary while ordinary edits and history replay retain host behavior
+  ---
+  duration_ms: 475.2194
+  type: 'test'
+  ...
+# Subtest: task comments reuse task-detail grants while retaining their own author guard
+ok 83 - task comments reuse task-detail grants while retaining their own author guard
+  ---
+  duration_ms: 1031.9189
+  type: 'test'
+  ...
+# Subtest: native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+ok 84 - native alert flags use comment moderation and reject disguised rewrites, combined actions and schema downgrade
+  ---
+  duration_ms: 1066.8787
+  type: 'test'
+  ...
+# Subtest: task-detail grants permit authored alerts but object access and other authors remain protected
+ok 85 - task-detail grants permit authored alerts but object access and other authors remain protected
+  ---
+  duration_ms: 751.5214
+  type: 'test'
+  ...
+# Subtest: project-name edits require an admin even when a regular user owns the metadata cell
+ok 86 - project-name edits require an admin even when a regular user owns the metadata cell
+  ---
+  duration_ms: 80.2228
+  type: 'test'
+  ...
+# Subtest: disabled diagrams do not prompt or block edits
+ok 87 - disabled diagrams do not prompt or block edits
+  ---
+  duration_ms: 113.9044
+  type: 'test'
+  ...
+# Subtest: project authentication APIs are removed and identity memberships contain no credentials
+ok 88 - project authentication APIs are removed and identity memberships contain no credentials
+  ---
+  duration_ms: 26.1625
+  type: 'test'
+  ...
+# Subtest: public diagram key API preserves stable document identity
+ok 89 - public diagram key API preserves stable document identity
+  ---
+  duration_ms: 60.4078
+  type: 'test'
+  ...
+# Subtest: users toolbar button is inserted beside an existing ChangeMap History button
+ok 90 - users toolbar button is inserted beside an existing ChangeMap History button
+  ---
+  duration_ms: 56.9786
+  type: 'test'
+  ...
+# Subtest: enable users creates the first admin and persists usersEnabled
+ok 91 - enable users creates the first admin and persists usersEnabled
+  ---
+  duration_ms: 23.3038
+  type: 'test'
+  ...
+# Subtest: management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+ok 92 - management summaries use current permissions, collapse inherited scopes and keep administrator and owner authority distinct
+  ---
+  duration_ms: 134.9124
+  type: 'test'
+  ...
+# Subtest: accepted visible edits merge actor metadata into the same undoable edit
+ok 93 - accepted visible edits merge actor metadata into the same undoable edit
+  ---
+  duration_ms: 65.0128
+  type: 'test'
+  ...
+# Subtest: created planting ownership metadata is included in the creation undo edit
+ok 94 - created planting ownership metadata is included in the creation undo edit
+  ---
+  duration_ms: 65.0894
+  type: 'test'
+  ...
+# Subtest: direct actor stamping mutates XML without model setValue calls
+ok 95 - direct actor stamping mutates XML without model setValue calls
+  ---
+  duration_ms: 30.3761
+  type: 'test'
+  ...
+# Subtest: logged-out enabled diagrams reject edits
+ok 96 - logged-out enabled diagrams reject edits
+  ---
+  duration_ms: 81.7611
+  type: 'test'
+  ...
+# Subtest: permission rejected edits show a cursor popover with request access
+ok 97 - permission rejected edits show a cursor popover with request access
+  ---
+  duration_ms: 267.5755
+  type: 'test'
+  ...
+# Subtest: rejected edit popover clamps to the viewport and replaces prior notices
+ok 98 - rejected edit popover clamps to the viewport and replaces prior notices
+  ---
+  duration_ms: 93.5031
+  type: 'test'
+  ...
+# Subtest: rejected edit popover auto-dismiss pauses while hovered or focused
+ok 99 - rejected edit popover auto-dismiss pauses while hovered or focused
+  ---
+  duration_ms: 63.3463
+  type: 'test'
+  ...
+# Subtest: rejected edit popover opens project access guidance
+ok 100 - rejected edit popover opens project access guidance
+  ---
+  duration_ms: 58.9036
+  type: 'test'
+  ...
+# Subtest: rejected edit popover falls back to status when no host is available
+ok 101 - rejected edit popover falls back to status when no host is available
+  ---
+  duration_ms: 63.728
+  type: 'test'
+  ...
+# Subtest: enabled diagram load changes are allowed while logged out but later edits are rejected
+ok 102 - enabled diagram load changes are allowed while logged out but later edits are rejected
+  ---
+  duration_ms: 61.6698
+  type: 'test'
+  ...
+# Subtest: direct setGraphXml load changes are allowed and then show the auth gate
+ok 103 - direct setGraphXml load changes are allowed and then show the auth gate
+  ---
+  duration_ms: 59.2012
+  type: 'test'
+  ...
+# Subtest: missing membership shows access guidance without credential fields or editor alerts
+ok 104 - missing membership shows access guidance without credential fields or editor alerts
+  ---
+  duration_ms: 39.8586
+  type: 'test'
+  ...
+# Subtest: authenticated identity membership closes access guidance and restores editing
+ok 105 - authenticated identity membership closes access guidance and restores editing
+  ---
+  duration_ms: 120.0167
+  type: 'test'
+  ...
+# Subtest: repeated missing-membership notices reuse one access surface
+ok 106 - repeated missing-membership notices reuse one access surface
+  ---
+  duration_ms: 151.6702
+  type: 'test'
+  ...
+# Subtest: foreign identities remain blocked until an accepted member identity is active
+ok 107 - foreign identities remain blocked until an accepted member identity is active
+  ---
+  duration_ms: 73.1586
+  type: 'test'
+  ...
+# Subtest: stale remembered project users cannot authenticate without a Trellis identity
+ok 108 - stale remembered project users cannot authenticate without a Trellis identity
+  ---
+  duration_ms: 72.1757
+  type: 'test'
+  ...
+# Subtest: disabled members and conflicting identity bindings cannot restore project access
+ok 109 - disabled members and conflicting identity bindings cannot restore project access
+  ---
+  duration_ms: 35.0034
+  type: 'test'
+  ...
+# Subtest: logged-in toolbar button toggles a user panel below the button
+ok 110 - logged-in toolbar button toggles a user panel below the button
+  ---
+  duration_ms: 202.5419
+  type: 'test'
+  ...
+# Subtest: identity-bound administrator controls retain suspension and last-administrator guards
+ok 111 - identity-bound administrator controls retain suspension and last-administrator guards
+  ---
+  duration_ms: 86.6695
+  type: 'test'
+  ...
+# Subtest: access administration exposes membership controls without PIN or project logout controls
+ok 112 - access administration exposes membership controls without PIN or project logout controls
+  ---
+  duration_ms: 118.066
+  type: 'test'
+  ...
+# Subtest: canonical visitor invitation persists exactly its scoped role grant
+ok 113 - canonical visitor invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 114.4432
+  type: 'test'
+  ...
+# Subtest: canonical gardener invitation persists exactly its scoped role grant
+ok 114 - canonical gardener invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 98.7789
+  type: 'test'
+  ...
+# Subtest: canonical coordinator invitation persists exactly its scoped role grant
+ok 115 - canonical coordinator invitation persists exactly its scoped role grant
+  ---
+  duration_ms: 28.1635
+  type: 'test'
+  ...
+# Subtest: admin panel shows one Users roster and a separate pending invitations section
+ok 116 - admin panel shows one Users roster and a separate pending invitations section
+  ---
+  duration_ms: 294.9249
+  type: 'test'
+  ...
+# Subtest: people access panel title and filters search roster invites and access rows by name or email
+ok 117 - people access panel title and filters search roster invites and access rows by name or email
+  ---
+  duration_ms: 407.454
+  type: 'test'
+  ...
+# Subtest: selected access summarizes scope labels and hides editor for multiple selections
+ok 118 - selected access summarizes scope labels and hides editor for multiple selections
+  ---
+  duration_ms: 162.1072
+  type: 'test'
+  ...
+# Subtest: visitor grant keeps regular users view-only
+ok 119 - visitor grant keeps regular users view-only
+  ---
+  duration_ms: 67.4226
+  type: 'test'
+  ...
+# Subtest: team grants create derived mirrors and merge more permissively than individual grants
+ok 120 - team grants create derived mirrors and merge more permissively than individual grants
+  ---
+  duration_ms: 39.8117
+  type: 'test'
+  ...
+# Subtest: archived team sections keep grants but do not grant effective access
+ok 121 - archived team sections keep grants but do not grant effective access
+  ---
+  duration_ms: 86.9445
+  type: 'test'
+  ...
+# Subtest: team permission mode renders linked scopes and applies team radio grants
+ok 122 - team permission mode renders linked scopes and applies team radio grants
+  ---
+  duration_ms: 146.1641
+  type: 'test'
+  ...
+# Subtest: team permission mode exposes active state and dispatches lifecycle events
+ok 123 - team permission mode exposes active state and dispatches lifecycle events
+  ---
+  duration_ms: 115.8923
+  type: 'test'
+  ...
+# Subtest: team permission mode seeds subjects from selected scope grants and expands badge clicks
+ok 124 - team permission mode seeds subjects from selected scope grants and expands badge clicks
+  ---
+  duration_ms: 150.5775
+  type: 'test'
+  ...
+# Subtest: team permission action labels and scope-derived role checks follow the current selection
+ok 125 - team permission action labels and scope-derived role checks follow the current selection
+  ---
+  duration_ms: 178.6502
+  type: 'test'
+  ...
+# Subtest: access request from inaccessible child resolves to nearest shareable scope
+ok 126 - access request from inaccessible child resolves to nearest shareable scope
+  ---
+  duration_ms: 74.6355
+  type: 'test'
+  ...
+# Subtest: duplicate pending access request updates level note and timestamp
+ok 127 - duplicate pending access request updates level note and timestamp
+  ---
+  duration_ms: 29.8157
+  type: 'test'
+  ...
+# Subtest: denied access request persists with note and can be reopened
+ok 128 - denied access request persists with note and can be reopened
+  ---
+  duration_ms: 58.3225
+  type: 'test'
+  ...
+# Subtest: approving access request creates grant and removes request
+ok 129 - approving access request creates grant and removes request
+  ---
+  duration_ms: 107.5269
+  type: 'test'
+  ...
+# Subtest: approval creates unread requester message and supports read and dismiss lifecycle
+ok 130 - approval creates unread requester message and supports read and dismiss lifecycle
+  ---
+  duration_ms: 55.7109
+  type: 'test'
+  ...
+# Subtest: denial creates requester message while denied request remains reopenable
+ok 131 - denial creates requester message while denied request remains reopenable
+  ---
+  duration_ms: 56.4063
+  type: 'test'
+  ...
+# Subtest: already-granted access request cleanup still creates requester message
+ok 132 - already-granted access request cleanup still creates requester message
+  ---
+  duration_ms: 48.0704
+  type: 'test'
+  ...
+# Subtest: selected access panel shows requester approval response without no-access contradiction
+ok 133 - selected access panel shows requester approval response without no-access contradiction
+  ---
+  duration_ms: 117.2856
+  type: 'test'
+  ...
+# Subtest: deleted scope response remains visible as unavailable in requester messages
+ok 134 - deleted scope response remains visible as unavailable in requester messages
+  ---
+  duration_ms: 41.3041
+  type: 'test'
+  ...
+# Subtest: requester access messages are private to the requester
+ok 135 - requester access messages are private to the requester
+  ---
+  duration_ms: 123.7291
+  type: 'test'
+  ...
+# Subtest: messages dialog renders access request and response sections with response actions
+ok 136 - messages dialog renders access request and response sections with response actions
+  ---
+  duration_ms: 4.1162
+  type: 'test'
+  ...
+# Subtest: incoming access request count is visible only to owner or admin
+ok 137 - incoming access request count is visible only to owner or admin
+  ---
+  duration_ms: 69.7333
+  type: 'test'
+  ...
+# Subtest: disabled requester and deleted scope access requests cannot be approved
+ok 138 - disabled requester and deleted scope access requests cannot be approved
+  ---
+  duration_ms: 117.6437
+  type: 'test'
+  ...
+# Subtest: selected access panel shows request access action and requester status
+ok 139 - selected access panel shows request access action and requester status
+  ---
+  duration_ms: 112.8738
+  type: 'test'
+  ...
+# Subtest: permission diagnostics stay quiet unless explicitly enabled
+ok 140 - permission diagnostics stay quiet unless explicitly enabled
+  ---
+  duration_ms: 50.6246
+  type: 'test'
+  ...
+# Subtest: permission diagnostics do not throw when console is unavailable
+ok 141 - permission diagnostics do not throw when console is unavailable
+  ---
+  duration_ms: 56.6159
+  type: 'test'
+  ...
+# Subtest: trellis debug surface reports users status and toggles debug flags
+ok 142 - trellis debug surface reports users status and toggles debug flags
+  ---
+  duration_ms: 79.2407
+  type: 'test'
+  ...
+# Subtest: admin remains allowed for bed-fit relevant child geometry and style changes
+ok 143 - admin remains allowed for bed-fit relevant child geometry and style changes
+  ---
+  duration_ms: 82.1887
+  type: 'test'
+  ...
+# Subtest: admin planting creation allows generated plant tile churn in the same edit
+ok 144 - admin planting creation allows generated plant tile churn in the same edit
+  ---
+  duration_ms: 26.5454
+  type: 'test'
+  ...
+# Subtest: admin summary lifecycle other-owned planting follows existing permissions
+ok 145 - admin summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 56.4319
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle owned planting follows existing permissions
+ok 146 - gardener summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 43.9642
+  type: 'test'
+  ...
+# Subtest: coordinator summary lifecycle other-owned planting follows existing permissions
+ok 147 - coordinator summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 74.9255
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle other-owned planting follows existing permissions
+ok 148 - visitor summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 46.488
+  type: 'test'
+  ...
+# Subtest: visitor summary lifecycle owned planting follows existing permissions
+ok 149 - visitor summary lifecycle owned planting follows existing permissions
+  ---
+  duration_ms: 97.8873
+  type: 'test'
+  ...
+# Subtest: gardener summary lifecycle other-owned planting follows existing permissions
+ok 150 - gardener summary lifecycle other-owned planting follows existing permissions
+  ---
+  duration_ms: 109.8807
+  type: 'test'
+  ...
+# Subtest: gardener can initialize summaries of a planting created in the same edit before ownership stamping
+ok 151 - gardener can initialize summaries of a planting created in the same edit before ownership stamping
+  ---
+  duration_ms: 70.0351
+  type: 'test'
+  ...
+# Subtest: attached summaries use their current planting even without child-change history
+ok 152 - attached summaries use their current planting even without child-change history
+  ---
+  duration_ms: 56.6706
+  type: 'test'
+  ...
+# Subtest: isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+ok 153 - isolated summaries and unrelated orphan summaries cannot borrow authorized planting context
+  ---
+  duration_ms: 35.7526
+  type: 'test'
+  ...
+# Subtest: every summary parent in a mixed planting edit must be authorized
+ok 154 - every summary parent in a mixed planting edit must be authorized
+  ---
+  duration_ms: 45.2843
+  type: 'test'
+  ...
+# Subtest: summary histories referencing a non-planting parent reject even for admins
+ok 155 - summary histories referencing a non-planting parent reject even for admins
+  ---
+  duration_ms: 43.5598
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected owner attribute permissions
+ok 156 - summary lifecycle does not bypass protected owner attribute permissions
+  ---
+  duration_ms: 42.8194
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected accessGrants attribute permissions
+ok 157 - summary lifecycle does not bypass protected accessGrants attribute permissions
+  ---
+  duration_ms: 50.5972
+  type: 'test'
+  ...
+# Subtest: summary lifecycle does not bypass protected roleUser attribute permissions
+ok 158 - summary lifecycle does not bypass protected roleUser attribute permissions
+  ---
+  duration_ms: 47.5612
+  type: 'test'
+  ...
+# Subtest: ordinary detached children remain rejected alongside authorized summary rebuilding
+ok 159 - ordinary detached children remain rejected alongside authorized summary rebuilding
+  ---
+  duration_ms: 56.8002
+  type: 'test'
+  ...
+# Subtest: gardener grant creates and manages only owned planting groups
+ok 160 - gardener grant creates and manages only owned planting groups
+  ---
+  duration_ms: 50.8881
+  type: 'test'
+  ...
+# Subtest: gardener planting creation allows initialization edits and generated plant tile churn
+ok 161 - gardener planting creation allows initialization edits and generated plant tile churn
+  ---
+  duration_ms: 40.2813
+  type: 'test'
+  ...
+# Subtest: gardener cannot create or delete garden beds in a granted module
+ok 162 - gardener cannot create or delete garden beds in a granted module
+  ---
+  duration_ms: 56.9809
+  type: 'test'
+  ...
+# Subtest: generated plant tile churn still requires a valid planting context
+ok 163 - generated plant tile churn still requires a valid planting context
+  ---
+  duration_ms: 54.9055
+  type: 'test'
+  ...
+# Subtest: generated plant tile initialization rejects outside the created planting context
+ok 164 - generated plant tile initialization rejects outside the created planting context
+  ---
+  duration_ms: 37.8666
+  type: 'test'
+  ...
+# Subtest: created planting context does not allow manual plant tile initialization
+ok 165 - created planting context does not allow manual plant tile initialization
+  ---
+  duration_ms: 41.4681
+  type: 'test'
+  ...
+# Subtest: planting context does not allow ordinary or manual orphan child changes
+ok 166 - planting context does not allow ordinary or manual orphan child changes
+  ---
+  duration_ms: 35.4298
+  type: 'test'
+  ...
+# Subtest: owner can transfer ownership to an active user
+ok 167 - owner can transfer ownership to an active user
+  ---
+  duration_ms: 40.7441
+  type: 'test'
+  ...
+# Subtest: regular granted users cannot add delete move reparent or change protected access attributes
+ok 168 - regular granted users cannot add delete move reparent or change protected access attributes
+  ---
+  duration_ms: 82.6229
+  type: 'test'
+  ...
+# Subtest: owner and admin can add delete and move within owned scopes
+ok 169 - owner and admin can add delete and move within owned scopes
+  ---
+  duration_ms: 69.5561
+  type: 'test'
+  ...
+# Subtest: unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+ok 170 - unowned modules are claimed on first allowed edit and only owner or admin can delete modules
+  ---
+  duration_ms: 68.2159
+  type: 'test'
+  ...
+# Subtest: gardener grant allows only owned linked or created manual task edits
+ok 171 - gardener grant allows only owned linked or created manual task edits
+  ---
+  duration_ms: 112.0061
+  type: 'test'
+  ...
+# Subtest: coordinator grant can manage access but cannot transfer ownership
+ok 172 - coordinator grant can manage access but cannot transfer ownership
+  ---
+  duration_ms: 56.7671
+  type: 'test'
+  ...
+# Subtest: coordinator preset manages all content and access
+ok 173 - coordinator preset manages all content and access
+  ---
+  duration_ms: 48.4163
+  type: 'test'
+  ...
+# Subtest: access editor exposes presets without granular capability checkboxes
+ok 174 - access editor exposes presets without granular capability checkboxes
+  ---
+  duration_ms: 72.2328
+  type: 'test'
+  ...
+# Subtest: child access view shows inherited coordinator without writing grants
+ok 175 - child access view shows inherited coordinator without writing grants
+  ---
+  duration_ms: 78.002
+  type: 'test'
+  ...
+# Subtest: ordinary child cells cannot receive direct access grants
+ok 176 - ordinary child cells cannot receive direct access grants
+  ---
+  duration_ms: 32.6935
+  type: 'test'
+  ...
+# Subtest: direct named child grants remain distinguishable from inherited parent access
+ok 177 - direct named child grants remain distinguishable from inherited parent access
+  ---
+  duration_ms: 203.4149
+  type: 'test'
+  ...
+# Subtest: coordinator can create and delete garden beds in a granted module
+ok 178 - coordinator can create and delete garden beds in a granted module
+  ---
+  duration_ms: 63.6626
+  type: 'test'
+  ...
+# Subtest: linked role cards do not bypass gardener task ownership rules
+ok 179 - linked role cards do not bypass gardener task ownership rules
+  ---
+  duration_ms: 40.0008
+  type: 'test'
+  ...
+# Subtest: garden grant creates a garden-scoped role card and links it to garden task boards
+ok 180 - garden grant creates a garden-scoped role card and links it to garden task boards
+  ---
+  duration_ms: 31.7308
+  type: 'test'
+  ...
+# Subtest: user can have separate active role cards in multiple gardens
+ok 181 - user can have separate active role cards in multiple gardens
+  ---
+  duration_ms: 29.5709
+  type: 'test'
+  ...
+# Subtest: removing garden access unlinks the user but preserves the role card
+ok 182 - removing garden access unlinks the user but preserves the role card
+  ---
+  duration_ms: 62.1014
+  type: 'test'
+  ...
+# Subtest: rechecking garden access restores the archived role card without duplicating profile data in archive
+ok 183 - rechecking garden access restores the archived role card without duplicating profile data in archive
+  ---
+  duration_ms: 41.7223
+  type: 'test'
+  ...
+# Subtest: admin roster garden access view does not repair missing companion teams
+ok 184 - admin roster garden access view does not repair missing companion teams
+  ---
+  duration_ms: 71.5618
+  type: 'test'
+  ...
+# Subtest: admin roster shows one garden access dropdown per user with checkbox rows
+ok 185 - admin roster shows one garden access dropdown per user with checkbox rows
+  ---
+  duration_ms: 63.9446
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkbox creates archives and restores role cards
+ok 186 - garden access dropdown checkbox creates archives and restores role cards
+  ---
+  duration_ms: 140.4005
+  type: 'test'
+  ...
+# Subtest: People & Access can toggle collaboration without changing a Gardener’s human role
+ok 187 - People & Access can toggle collaboration without changing a Gardener’s human role
+  ---
+  duration_ms: 157.9547
+  type: 'test'
+  ...
+# Subtest: garden access popover filters by garden name and preserves search after checkbox changes
+ok 188 - garden access popover filters by garden name and preserves search after checkbox changes
+  ---
+  duration_ms: 134.7833
+  type: 'test'
+  ...
+# Subtest: restored garden role keeps task assignment ids and relinks boards
+ok 189 - restored garden role keeps task assignment ids and relinks boards
+  ---
+  duration_ms: 43.536
+  type: 'test'
+  ...
+# Subtest: garden access dropdown checkboxes keep multiple gardens independent for one user
+ok 190 - garden access dropdown checkboxes keep multiple gardens independent for one user
+  ---
+  duration_ms: 154.5414
+  type: 'test'
+  ...
+# Subtest: pending invite creates regular pending user grants and email draft
+ok 191 - pending invite creates regular pending user grants and email draft
+  ---
+  duration_ms: 31.4557
+  type: 'test'
+  ...
+# Subtest: pending garden invite creates no role card until acceptance
+ok 192 - pending garden invite creates no role card until acceptance
+  ---
+  duration_ms: 81.6133
+  type: 'test'
+  ...
+# Subtest: duplicate invite email is rejected for pending users
+ok 193 - duplicate invite email is rejected for pending users
+  ---
+  duration_ms: 27.0009
+  type: 'test'
+  ...
+# Subtest: pending invite stores selected preset capabilities
+ok 194 - pending invite stores selected preset capabilities
+  ---
+  duration_ms: 37.5956
+  type: 'test'
+  ...
+# Subtest: a mixed garden and bed invitation applies coordination only to the whole garden
+ok 195 - a mixed garden and bed invitation applies coordination only to the whole garden
+  ---
+  duration_ms: 67.3059
+  type: 'test'
+  ...
+# Subtest: accept invite activates pending regular user and prevents token reuse
+ok 196 - accept invite activates pending regular user and prevents token reuse
+  ---
+  duration_ms: 79.9434
+  type: 'test'
+  ...
+# Subtest: guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+ok 197 - guided acceptance links identity before saving, keeps the same account on retry, and restores graph access
+  ---
+  duration_ms: 87.5607
+  type: 'test'
+  ...
+# Subtest: existing members require an unchanged identity binding and cannot claim unlinked accounts
+ok 198 - existing members require an unchanged identity binding and cannot claim unlinked accounts
+  ---
+  duration_ms: 44.5895
+  type: 'test'
+  ...
+# Subtest: a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+ok 199 - a proven guided account survives pending native policy until saved, but revocation ends that provisional login
+  ---
+  duration_ms: 114.7549
+  type: 'test'
+  ...
+# Subtest: revoking a pending invite removes its grants and immediately requests the open garden's save
+ok 200 - revoking a pending invite removes its grants and immediately requests the open garden's save
+  ---
+  duration_ms: 78.5512
+  type: 'test'
+  ...
+# Subtest: a revoke save callback cannot report into a replacement garden
+ok 201 - a revoke save callback cannot report into a replacement garden
+  ---
+  duration_ms: 56.8653
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an untitled garden
+ok 202 - revoking an invite keeps the local edit without prompting to save an untitled garden
+  ---
+  duration_ms: 101.1915
+  type: 'test'
+  ...
+# Subtest: revoking an invite keeps the local edit without prompting to save an read-only garden
+ok 203 - revoking an invite keeps the local edit without prompting to save an read-only garden
+  ---
+  duration_ms: 72.1548
+  type: 'test'
+  ...
+# Subtest: resend invite rotates code and expiry
+ok 204 - resend invite rotates code and expiry
+  ---
+  duration_ms: 46.0162
+  type: 'test'
+  ...
+# Subtest: regular non-owner cannot invite selected scopes
+ok 205 - regular non-owner cannot invite selected scopes
+  ---
+  duration_ms: 43.9988
+  type: 'test'
+  ...
+# Subtest: expired invitation queries are pure and an authorized invitation command cleans pending grants
+ok 206 - expired invitation queries are pure and an authorized invitation command cleans pending grants
+  ---
+  duration_ms: 103.9666
+  type: 'test'
+  ...
+# Subtest: Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+ok 207 - Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty
+  ---
+  duration_ms: 505.2221
+  type: 'test'
+  ...
+# Subtest: the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+ok 208 - the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity
+  ---
+  duration_ms: 129.9614
+  type: 'test'
+  ...
+# Subtest: retained invite delivery retries and copies one full Unicode message without changing the pending invite
+ok 209 - retained invite delivery retries and copies one full Unicode message without changing the pending invite
+  ---
+  duration_ms: 73.6435
+  type: 'test'
+  ...
+# Subtest: email result failures and rejections keep the prepared invitation available for retry
+ok 210 - email result failures and rejections keep the prepared invitation available for retry
+  ---
+  duration_ms: 61.0559
+  type: 'test'
+  ...
+# Subtest: preparation failure never exposes partial invitation text and retry keeps the original code
+ok 211 - preparation failure never exposes partial invitation text and retry keeps the original code
+  ---
+  duration_ms: 45.8494
+  type: 'test'
+  ...
+# Subtest: clipboard failure selects complete text and preserves editor isolation and native input defaults
+ok 212 - clipboard failure selects complete text and preserves editor isolation and native input defaults
+  ---
+  duration_ms: 54.7229
+  type: 'test'
+  ...
+# Subtest: closing during preparation stops email launch and delayed focus without revoking the invite
+ok 213 - closing during preparation stops email launch and delayed focus without revoking the invite
+  ---
+  duration_ms: 54.4854
+  type: 'test'
+  ...
+# Subtest: closing during email launch or clipboard copy never reopens the view or steals focus
+ok 214 - closing during email launch or clipboard copy never reopens the view or steals focus
+  ---
+  duration_ms: 65.6389
+  type: 'test'
+  ...
+# Subtest: People & Access Resend renews once and uses the same retained delivery and stable retries
+ok 215 - People & Access Resend renews once and uses the same retained delivery and stable retries
+  ---
+  duration_ms: 68.2964
+  type: 'test'
+  ...
+# Subtest: slow invitation preparation reports its stage without retrying or enabling incomplete copy
+ok 216 - slow invitation preparation reports its stage without retrying or enabling incomplete copy
+  ---
+  duration_ms: 133.073
+  type: 'test'
+  ...
+# Subtest: retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+ok 217 - retained delivery rejects rotated or revoked invitations before launch or clipboard copy
+  ---
+  duration_ms: 109.0901
+  type: 'test'
+  ...
+# Subtest: native sowing completion, correction and reopen update the garden balance before save
+ok 218 - native sowing completion, correction and reopen update the garden balance before save
+  ---
+  duration_ms: 179.7015
+  type: 'test'
+  ...
+# Subtest: delayed membership restoration cannot outlive logout, a native identity change, or document replacement
+ok 219 - delayed membership restoration cannot outlive logout, a native identity change, or document replacement
+  ---
+  duration_ms: 192.1302
+  type: 'test'
+  ...
+# Subtest: native identity changes clear membership while unchanged heartbeats preserve open access controls
+ok 220 - native identity changes clear membership while unchanged heartbeats preserve open access controls
+  ---
+  duration_ms: 83.7108
+  type: 'test'
+  ...
+1..220
+# tests 220
+# suites 0
+# pass 220
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101868.5029

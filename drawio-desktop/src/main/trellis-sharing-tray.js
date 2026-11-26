@@ -40,7 +40,7 @@ export async function createSharingTray({ app, Tray, Menu, nativeImage, iconPath
     const icon = nativeImage.createFromPath(iconPath);
     if (icon.isEmpty()) throw new Error('Sharing tray icon is unavailable.');
     const tray = new Tray(icon.resize({ width: 20, height: 20 }));
-    let disposed = false; // NEW
+    let disposed = false, unsubscribed = false, destroyed = false; // CHANGE: callback suppression and native destruction have separate lifetimes.
     function update() { // CHANGE: aggregate service notifications always rebuild the complete transport list.
         if (disposed) return; // NEW
         const statuses = service.listStatus().filter(isTrayStatusVisible); // CHANGE // NEW
@@ -59,11 +59,27 @@ export async function createSharingTray({ app, Tray, Menu, nativeImage, iconPath
     }
     function showError(error) { if (!disposed) tray.setToolTip(error.message); } // NEW: late requests cannot access a destroyed tray.
     let unsubscribe; // NEW
+    /** Attempt both cleanup steps; a failed native destruction remains retryable at final exit. */ // NEW
+    function dispose() { // NEW
+        disposed = true; // NEW: late notifications cannot access the icon, even when cleanup fails.
+        const errors = []; // NEW
+        if (!unsubscribed && unsubscribe) { // NEW
+            unsubscribed = true; // NEW: an unsubscribe which throws must never block a native retry.
+            try { unsubscribe(); } catch (error) { errors.push(error); } // NEW
+        } // NEW
+        if (!destroyed) { // NEW
+            try { if (!tray.isDestroyed?.()) tray.destroy(); destroyed = true; } catch (error) { errors.push(error); } // NEW
+        } // NEW
+        if (errors.length) throw new AggregateError(errors, errors.map(error => error.message).join('; ')); // NEW
+    } // NEW
     try { // NEW: a failed menu/subscription must not leak the partially created native tray.
         tray.on('double-click', () => openWindow()); // CHANGE
         unsubscribe = service.onStatus(update); update(); // CHANGE
-    } catch (error) { disposed = true; unsubscribe?.(); tray.destroy(); throw error; } // NEW
-    return { tray, dispose() { if (disposed) return; disposed = true; unsubscribe(); tray.destroy(); } }; // CHANGE
+    } catch (error) { // CHANGE: preserve the initialization error even when cleanup also fails.
+        try { dispose(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], error.message, { cause: error }); } // NEW
+        throw error; // NEW
+    } // CHANGE
+    return { tray, dispose }; // CHANGE
 }
 
 /** Present all current transports through the existing tray service interface. */ // NEW

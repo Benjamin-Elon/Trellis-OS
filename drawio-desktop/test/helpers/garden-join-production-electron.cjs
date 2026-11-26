@@ -5,7 +5,9 @@ const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const os = require('node:os'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
-const { app, dialog, session, ipcMain } = require('electron'); // CHANGE
+const { app, dialog, session, ipcMain } = require('electron');
+const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+const quitFixture = createFixtureQuit(app, dialog); // NEW // CHANGE
 const project = path.resolve(__dirname, '../..'), profile = path.resolve(process.env.TRELLIS_JOIN_TEST_PROFILE || ''); // NEW
 if (path.dirname(profile) !== os.tmpdir() || !path.basename(profile).startsWith('trellis-garden-join-electron-')) throw new Error('Use an isolated garden join test profile.'); // NEW
 for (const name of ['app-data', 'documents', 'session']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
@@ -17,11 +19,11 @@ const stage = text => fs.appendFileSync(path.join(profile, 'driver-stage.log'), 
 function logRegistrations() { const root = path.join(app.getPath('userData'), 'trellis-identities'); for (const id of fs.existsSync(root) ? fs.readdirSync(root) : []) { const file = path.join(root, id, 'transport/canvases.json'); if (fs.existsSync(file)) { const records = JSON.parse(fs.readFileSync(file, 'utf8')); stage('Registrations: ' + JSON.stringify(records.map(({ shareId, diagramId, folderId, folderPath, diagramPath, filename, protocolVersion, pending, members }) => ({ shareId, diagramId, folderId, folderPath, diagramPath, filename, protocolVersion, pending, memberCount: members?.length })))); } } } // NEW: diagnostics omit invitations, credentials, and signing keys.
 const nativeLog = require('electron-log'); nativeLog.hooks.push(message => { if (message.data?.[0] === 'Trellis peer:') stage('Peer timing: ' + JSON.stringify(message.data[1])); return message; }); // CHANGE: retain bounded production timing diagnostics with this fixture.
 const quit = app.quit.bind(app); app.quit = () => { stage('Quit requested: ' + new Error().stack); return quit(); }; // NEW
-ipcMain.on('rendererReq', (_event, args) => { if (['exit', 'trellisIdentity', 'windowAction'].includes(args.action)) stage('IPC: ' + args.action + ' / ' + args.method); }); // NEW
+ipcMain.on('rendererReq', (_event, args) => { if (['exit', 'trellisIdentity', 'trellisGardenLibrary', 'trellisGardenJoin', 'trellisShare', 'windowAction'].includes(args.action)) stage('IPC: ' + args.action + ' / ' + args.method); }); // CHANGE: retain operation names without invitation payloads or credentials.
 const childProcesses = require('node:child_process'), spawnProcess = childProcesses.spawn; childProcesses.spawn = (executable, args, options) => { const child = spawnProcess(executable, args, options); if (String(executable).includes('syncthing')) { nativePort = args.find(arg => arg.startsWith('--gui-address='))?.split(':').pop() || nativePort; stage('Spawn: ' + JSON.stringify(args) + ' / ' + child.pid); child.once('exit', code => stage('Child exit: ' + child.pid + ' / ' + code)); child.once('error', error => stage('Child error: ' + error.message)); } return child; }; require('node:module').syncBuiltinESMExports(); // CHANGE: observe the actual command-line GUI port; Syncthing does not save this override in config.xml.
 app.on('browser-window-created', (_event, created) => { window = created; stage('Window created'); created.hide(); created.webContents.setBackgroundThrottling(false); created.webContents.on('console-message', event => { if (event.level === 'error') stage('Renderer: ' + event.message); }); created.webContents.on('did-finish-load', () => stage('Loaded ' + created.webContents.getURL())); created.webContents.on('did-fail-load', (_event, code, description) => stage('Load failed: ' + code + ' / ' + description)); created.webContents.on('render-process-gone', (_event, details) => stage('Renderer stopped: ' + JSON.stringify(details))); }); // CHANGE
 const reply = (id, result, error) => process.stdout.write('JOIN_RPC:' + JSON.stringify({ id, result, error }) + '\n'); // NEW
-process.on('unhandledRejection', error => { stage('Unhandled: ' + error.stack); reply('ready', null, error.stack); app.quit(); }); // NEW
+process.on('unhandledRejection', error => { stage('Unhandled: ' + error.stack); reply('ready', null, error.stack); quitFixture(1); }); // NEW
 async function evaluate(code) { return window.webContents.executeJavaScript(code, true); } // NEW
 async function until(code) { // NEW
     const deadline = Date.now() + 90000; // NEW
@@ -53,17 +55,17 @@ async function run() { // NEW
     await until('!!window.Draw?.loadPlugin && !!window.TrellisGardenHome && !!window.trellisGardenJoin'); // NEW
     stage('Plugin callback'); await evaluate('new Promise(resolve => Draw.loadPlugin(ui => { window.joinTestUi = ui; resolve(); }))'); stage('License launcher'); // CHANGE
     await evaluate("(()=>{const loaded=joinTestUi.fileLoaded;joinTestUi.fileLoaded=function(){const result=loaded.apply(this,arguments);Promise.resolve(result).then(()=>{window.joinInitialFileLoaded=true});return result}})()"); // CHANGE: plugin availability precedes the host's asynchronous startup file load.
-    await until('!!window.joinInitialFileLoaded && !joinTestUi.openingFile'); // NEW: a late startup load must not replace the guide under test.
-    await evaluate("(async()=>{localStorage.setItem('trellis.licenseWizard.v2', JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:new Date().toISOString(),name:'Join Test',signature:'Join Test',email:'join@example.test'})); joinTestUi.hideDialog(false); await joinTestUi.showSplash(true)})()"); // CHANGE
-    await until("!!joinTestUi.dialog?.container.querySelector('[data-join-project]')"); stage('Ready'); reply('ready', true); // CHANGE
+    await until('!!document.querySelector(".trellis-identity-gate") || !!window.joinInitialFileLoaded && !joinTestUi.openingFile'); // CHANGE: first-run startup waits at the mandatory identity gate.
+    if (await evaluate('trellisIdentity.getSession()')) await evaluate('(async()=>{await TrellisIdentityGate.ensure(joinTestUi);await joinTestUi.showSplash(true)})()'); // CHANGE: remembered identities use the production gate; fresh profiles remain at identity creation.
+    await until("!!document.querySelector('.trellis-identity-gate') || !!joinTestUi.dialog?.container.querySelector('[data-join-project]')"); stage('Ready'); reply('ready', true); // CHANGE
 } // NEW
-const ready = run(); ready.catch(error => { stage('Startup failed: ' + error.stack); reply('ready', null, error.stack); app.quit(); }); // CHANGE
+const ready = run(); ready.catch(error => { stage('Startup failed: ' + error.stack); reply('ready', null, error.stack); quitFixture(1); }); // CHANGE
 const commands = setInterval(() => { // CHANGE: Electron's Windows GUI entry does not reliably deliver piped stdin.
         let command; try { command = JSON.parse(fs.readFileSync(path.join(profile, 'driver-command.json'), 'utf8')); } catch (_) { return; } // NEW
         if (command.id === lastCommand) return; lastCommand = command.id; stage('Command ' + command.id + ': ' + (command.kind || 'evaluate')); // NEW
+        if (command.kind === 'quit') { logRegistrations(); reply(command.id, true); quitFixture(0); return; } // CHANGE: shutdown must not wait behind a stalled renderer command.
         queue = queue.then(async () => { // NEW
             try { // NEW
-                if (command.kind === 'quit') { logRegistrations(); dialog.showMessageBoxSync = () => 1; dialog.showMessageBox = async () => ({ response: 0 }); reply(command.id, true); app.quit(); return; } // CHANGE
                 await ready; let result; // CHANGE
                 if (command.kind === 'native') result = await nativeTransport(command.peer); // NEW
                 else if (command.kind === 'capture') { const filename = path.join(profile, 'join-guide.png'); fs.writeFileSync(filename, (await window.webContents.capturePage()).toPNG()); result = filename; } // NEW

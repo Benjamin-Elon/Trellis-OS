@@ -1,0 +1,280 @@
+Generating city weather: Springfield, Illinois, United States
+  - Geocoding city
+  - Fetching NASA POWER monthly history: 2025 to 2025
+  - Labeling city for climate benchmark eligibility
+    [OpenAI] city labels: Springfield / United States / Illinois | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | requesting
+    [OpenAI] city labels: Springfield / United States / Illinois | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | received
+    [OpenAI] city labels: Springfield / United States / Illinois | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | validation ok
+  - Monthly history rows: 1
+  - Fetching 1-day forecast
+  - City weather complete
+Generating city weather: Springfield, Missouri, United States
+  - Geocoding city
+  - Fetching NASA POWER monthly history: 2025 to 2025
+  - Labeling city for climate benchmark eligibility
+    [OpenAI] city labels: Springfield / United States / Missouri | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | requesting
+    [OpenAI] city labels: Springfield / United States / Missouri | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | received
+    [OpenAI] city labels: Springfield / United States / Missouri | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | validation ok
+  - Monthly history rows: 1
+  - Fetching 1-day forecast
+  - City weather complete
+Skipping city weather already checkpointed: Springfield, Illinois, United States
+Skipping city weather already checkpointed: Springfield, Missouri, United States
+Generating city weather: Vernon, British Columbia, Canada
+  - Geocoding city
+Skipping city Vernon, British Columbia, Canada after generation error: Open-Meteo did not verify location
+Generating city weather: Campbell River, British Columbia, Canada
+  - Geocoding city
+  - Fetching NASA POWER monthly history: 2025 to 2025
+  - Labeling city for climate benchmark eligibility
+    [OpenAI] city labels: Campbell River / Canada / British Columbia | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | requesting
+    [OpenAI] city labels: Campbell River / Canada / British Columbia | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | received
+    [OpenAI] city labels: Campbell River / Canada / British Columbia | schema=trellis_city_benchmark_label | model=fake-model | effort=low | attempt=1 | validation ok
+  - Monthly history rows: 1
+  - Fetching 1-day forecast
+  - City weather complete
+Generating companion evidence: Bad / Pair
+Skipping companion Bad / Pair after generation error: OpenAI repair output failed validation:
+Companions[0] needs p1 and p2.
+CompanionEvidence[0] needs relation_id or p1/p2.
+CompanionEvidence[0] needs source_url or source_note.
+CompanionEvidence[0].provenance.field_sources.summary is required.
+Generating companion evidence: Apple / Carrot
+Generating crop 1/1: Lettuce
+  - Source/provenance references available: 13
+  - Generic maturity profiles will be generated deterministically
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | received
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | validation ok
+  - Crop row accepted: Lettuce
+  - Allowed method categories: direct_sow
+  - Allowed planting methods: direct_sow.field
+  - Generic maturity profiles generated: 5
+  - Growth stages generated: 1
+  - Nutrition rows generated: 1 mapping, 10 values
+  - Plant task templates skipped; scheduler defaults will be used
+Finished crop 1/1: Lettuce
+Generating crop 1/1: Lettuce
+  - Source/provenance references available: 13
+  - Generic maturity profiles will be generated deterministically
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | received
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | provider failed: Invalid growth-stage yield:
+PlantGrowthStages[0].yield_ratio must be a finite positive number.
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] crop row: Lettuce | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | repair validation ok
+  - Crop row accepted: Lettuce
+  - Allowed method categories: direct_sow
+  - Allowed planting methods: direct_sow.field
+  - Generic maturity profiles generated: 5
+  - Growth stages generated: 2
+  - Nutrition rows generated: 1 mapping, 10 values
+  - Plant task templates skipped; scheduler defaults will be used
+Finished crop 1/1: Lettuce
+Generating crop 1/2: Broken Crop
+  - Source/provenance references available: 13
+  - Generic maturity profiles will be generated deterministically
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | received
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | validation failed (62 issue(s))
+      - Plants[0].abbr is required.
+      - Plants[0].amount_shade_provides is required.
+      - Plants[0].annual is required.
+      - Plants[0].biennial is required.
+      - Plants[0].crop_category is required.
+      - ... 57 more
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] crop row: Broken Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=2 | repair validation failed (62 issue(s))
+      - Plants[0].abbr is required.
+      - Plants[0].amount_shade_provides is required.
+      - Plants[0].annual is required.
+      - Plants[0].biennial is required.
+      - Plants[0].crop_category is required.
+      - ... 57 more
+Skipping crop Broken Crop after generation error: OpenAI repair output failed validation:
+Plants[0].abbr is required.
+Plants[0].amount_shade_provides is required.
+Plants[0].annual is required.
+Plants[0].biennial is required.
+Plants[0].crop_category is required.
+Plants[0].days_germ is required.
+Plants[0].days_maturity is required.
+Plants[0].days_transplant is required.
+Plants[0].default_planting_method is required.
+Plants[0].default_planting_method_category is required.
+Plants[0].direct_sow is required.
+Plants[0].diseases is required.
+Plants[0].family cannot be null.
+Plants[0].fertilizer_notes is required.
+Plants[0].gdd_to_maturity is required.
+Plants[0].general_care is required.
+Plants[0].genus is required.
+Plants[0].harvest_notes is required.
+Plants[0].harvest_window_days is required.
+Plants[0].ideal_NPK is required.
+Plants[0].improve_yield is required.
+Plants[0].incompatible_with is required.
+Plants[0].killtemp_c is required.
+Plants[0].known_companions is required.
+Plants[0].lifespan_years is required.
+Plants[0].maintenance_pruning_thinning is required.
+Plants[0].nutrients is required.
+Plants[0].organic_matter is required.
+Plants[0].overwinter_ok is required.
+Plants[0].perennial is required.
+Plants[0].pests is required.
+Plants[0].planting_depth is required.
+Plants[0].preferred_soil is required.
+Plants[0].propagation is required.
+Plants[0].root_depth_cm is required.
+Plants[0].root_diam_cm is required.
+Plants[0].root_type is required.
+Plants[0].soil_ph_range is required.
+Plants[0].soil_temp_min_plant_c is required.
+Plants[0].spacing_cm is required.
+Plants[0].spacing_x_cm is required.
+Plants[0].spacing_y_cm is required.
+Plants[0].start_cooling_threshold_c is required.
+Plants[0].storage is required.
+Plants[0].succession is required.
+Plants[0].sun_hours is required.
+Plants[0].tbase_c is required.
+Plants[0].temp_range is required.
+Plants[0].tmax_c is required.
+Plants[0].tmin_c is required.
+Plants[0].topt_high_c is required.
+Plants[0].topt_low_c is required.
+Plants[0].transplant is required.
+Plants[0].veg_diameter_cm is required.
+Plants[0].veg_height_cm is required.
+Plants[0].water is required.
+Plants[0].yield_per_plant_kg is required.
+Plants[0].yield_unit is required.
+Plants[0].provenance.field_sources.default_planting_method is required.
+Plants[0].provenance.field_sources.default_planting_method_category is required.
+Plants[0].provenance.field_sources.direct_sow is required.
+Plants[0].provenance.field_sources.transplant is required.
+Generating crop 2/2: Good Crop
+  - Source/provenance references available: 13
+  - Generic maturity profiles will be generated deterministically
+    [OpenAI] crop row: Good Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] crop row: Good Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | received
+    [OpenAI] crop row: Good Crop | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | validation ok
+  - Crop row accepted: Good Crop
+  - Allowed method categories: direct_sow
+  - Allowed planting methods: direct_sow.field
+  - Generic maturity profiles generated: 5
+  - Growth stages generated: 1
+  - Nutrition rows generated: 1 mapping, 10 values
+  - Plant task templates skipped; scheduler defaults will be used
+Finished crop 2/2: Good Crop
+Skipping provider preflight checks.
+Generating city weather: Vernon, British Columbia, Canada
+  - Geocoding city
+Skipping city Vernon, British Columbia, Canada after generation error: geocode failed
+Generating sowing-window references for 2 crop(s)
+  - Sowing windows 1/2: Window Fail Crop across 1 city/cities
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | received
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - windows must be a non-empty list.
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] sowing windows: Window Fail Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - windows must be a non-empty list.
+Skipping sowing_window Window Fail Crop after generation error: OpenAI repair output failed validation:
+windows must be a non-empty list.
+  - Sowing windows 2/2: Window Good Crop across 1 city/cities
+    [OpenAI] sowing windows: Window Good Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] sowing windows: Window Good Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | received
+    [OpenAI] sowing windows: Window Good Crop | schema=trellis_sowing_windows | model=fake | effort=low | attempt=1 | validation ok
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation ok
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation ok
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation ok
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation ok
+Generating crop 1/1: Carrot
+  - Source/provenance references available: 15
+  - Generic maturity profiles will be generated deterministically
+    [OpenAI] crop row: Carrot | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] crop row: Carrot | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | received
+    [OpenAI] crop row: Carrot | schema=trellis_crop_row | model=fake | effort=low | attempt=1 | validation ok
+  - Crop row accepted: Carrot
+  - Allowed method categories: direct_sow
+  - Allowed planting methods: direct_sow.field
+  - Generic maturity profiles generated: 5
+  - Growth stages generated: 1
+  - Nutrition rows generated: 0 mapping, 0 values
+  - Plant task templates to generate: 1
+    * Template 1/1: direct_sow.field
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation ok
+  - Variety task overrides to generate: 1
+    * Override 1/1: Mid maturity / direct_sow.field
+Finished crop 1/1: Carrot
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - Instruction drafts must not contain scheduling fields.
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - Instruction drafts must not contain scheduling fields.
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - Source URLs must come from the supplied sources.
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] Task instructions: Carrot / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - Source URLs must come from the supplied sources.
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | requesting
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | received
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=1 | validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | requesting repair
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | received repair
+    [OpenAI] Task instructions: Kale / direct_sow.field | schema=trellis_task_instructions | model=fake | effort=low | attempt=2 | repair validation failed (1 issue(s))
+      - Instruction rule IDs must match the supplied rules exactly.
+.....E.........................................................................................................................
+======================================================================
+ERROR: test_native_round_trip_uses_unique_entry_and_always_cleans_up (test_credentials.CredentialTests.test_native_round_trip_uses_unique_entry_and_always_cleans_up)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis_seed\test_credentials.py", line 145, in test_native_round_trip_uses_unique_entry_and_always_cleans_up
+    store.write(target, "synthetic-native-round-trip")
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\scripts\trellis_seed\credentials.py", line 75, in write
+    raise CredentialError(f"Cannot save Windows credential (error {ctypes.get_last_error()}).")
+trellis_seed.credentials.CredentialError: Cannot save Windows credential (error 1312).
+
+----------------------------------------------------------------------
+Ran 127 tests in 10.256s
+
+FAILED (errors=1)

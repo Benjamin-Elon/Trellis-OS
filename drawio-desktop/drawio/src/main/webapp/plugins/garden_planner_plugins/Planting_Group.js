@@ -447,6 +447,16 @@ Draw.loadPlugin(function (ui) {
     }
 
     function makeCityTreePicker(cities, initialValue) {
+        if (window.TrellisGardenHome?.homeCityField) { // CHANGE: share account creation's searchable country/region/city interaction.
+            let rows = cities, value = String(initialValue || ''); // CHANGE
+            const normalize = city => ({ cityId: String(city.city_id), name: cityDisplayLabel(city), country: cityCountryLabel(city), region: cityRegionLabel(city) }); // CHANGE
+            const field = window.TrellisGardenHome.homeCityField({}, null, { label: 'Project city', placeholder: 'Select a city...', loadCities: async () => ({ cities: rows.map(normalize) }), onChange: city => { value = city.cityId; field.wrap.dispatchEvent(new Event('change', { bubbles: true })); } }); // CHANGE
+            const root = field.wrap; root.firstChild.remove(); root.classList.add('trellis-dialog-city-field'); root.style.flex = '1'; root.style.minWidth = '0'; // CHANGE
+            Object.defineProperty(root, 'value', { get: () => value, set(next) { value = String(next || ''); field.setCities(rows.map(normalize), value); } }); // CHANGE
+            root.setCities = (next, selected) => { rows = next; root.value = selected; }; // CHANGE
+            root.dispose = field.installDismissal(); root.focus = () => field.control.focus(); root.value = value; // CHANGE
+            return root; // CHANGE
+        } // CHANGE: standalone plugin hosts retain their existing picker.
         let cityRows = sortedCities(cities);
         let currentValue = String(initialValue || (cityRows[0] && cityRows[0].city_id || ""));
         let isOpen = false;
@@ -469,6 +479,7 @@ Draw.loadPlugin(function (ui) {
         panel.style.zIndex = "10000";
         panel.style.left = "0";
         panel.style.right = "0";
+        panel.style.width = '440px'; panel.style.maxWidth = 'calc(100vw - 80px)'; panel.style.boxSizing = 'border-box'; // CHANGE: standalone hosts also avoid a compressed menu.
         panel.style.top = "100%";
         panel.style.marginTop = "3px";
         panel.style.padding = "6px";
@@ -1767,8 +1778,10 @@ Draw.loadPlugin(function (ui) {
         if (lat == null || lat < -66.5 || lat > 66.5) throw new Error("Latitude is required and must be between -66.5 and 66.5.");
         if (lon == null || lon < -180 || lon > 180) throw new Error("Longitude is required and must be between -180 and 180.");
         if (!String(row.timezone || "").trim()) throw new Error("Timezone is required.");
-        if (!Number.isInteger(Number(row.last_spring_frost_p50_doy))) throw new Error("Spring p50 frost date is required.");
-        if (!Number.isInteger(Number(row.first_fall_frost_p50_doy))) throw new Error("Fall p50 frost date is required.");
+        try { new Intl.DateTimeFormat('en', { timeZone: row.timezone }).format(); } catch { throw new Error('Use a valid IANA timezone.'); } // NEW
+        for (const key of ['last_spring_frost_doy', 'first_fall_frost_doy', ...['last_spring_frost', 'first_fall_frost'].flatMap(prefix => [10, 50, 90].map(p => `${prefix}_p${p}_doy`))]) { // CHANGE: missing frost dates use the scheduler's existing monthly inference.
+            if (row[key] != null && (!Number.isInteger(Number(row[key])) || Number(row[key]) < 1 || Number(row[key]) > 365)) throw new Error('Frost dates must be valid non-leap-year dates.'); // NEW
+        } // NEW
         for (let m = 1; m <= 12; m += 1) {
             if (finiteNumberOrNull(row[`avg_monthly_low_c${m}`]) == null || finiteNumberOrNull(row[`avg_monthly_high_c${m}`]) == null) {
                 throw new Error("All monthly low/high normals are required.");
@@ -1798,6 +1811,7 @@ Draw.loadPlugin(function (ui) {
         let cities = await loadCities(referenceContext);
         let current = cities.find(city => String(city.city_id) === String(selectedCityId)) || cities[0] || null;
         let editingExistingId = current ? Number(current.city_id) : null;
+        let cityDataEditor = null; // NEW: generated values remain staged until the existing Save action.
         const displayUnits = units === "imperial" ? "imperial" : "metric";
         const tempUnit = displayUnits === "imperial" ? "F" : "C";
 
@@ -1852,7 +1866,7 @@ Draw.loadPlugin(function (ui) {
         pickerRow.style.gap = "8px";
         pickerRow.style.alignItems = "center";
         pickerRow.style.marginBottom = "8px";
-        const cityPicker = document.createElement("select");
+        const cityPicker = makeCityTreePicker(cities, current?.city_id); // CHANGE
         cityPicker.style.flex = "1";
         cityPicker.style.padding = "6px";
         const newBtn = tilerButton("New City", () => {
@@ -1869,7 +1883,7 @@ Draw.loadPlugin(function (ui) {
         const nameInput = field("City name:", input("text"), "Required city-only display name, for example Vancouver.");
         const countryNameInput = field("Country:", input("text"), "Required country name, for example Canada.");
         const countryCodeInput = field("Country code:", input("text"), "Optional ISO-style country code, for example CA.");
-        const regionNameInput = field("Region/state:", input("text"), "Required state, province, or region name. Use Unspecified when no region applies.");
+        const regionNameInput = field("Region/state:", input("text"), "Optional for lookup. Unspecified is stored when no region applies."); // CHANGE
         const regionCodeInput = field("Region code:", input("text"), "Optional compact state/province code, for example BC.");
         const latInput = field("Latitude:", input("number"), "Required decimal degrees, -66.5 to 66.5, used for photoperiod checks.");
         const lonInput = field("Longitude:", input("number"), "Required decimal degrees, -180 to 180.");
@@ -1877,10 +1891,10 @@ Draw.loadPlugin(function (ui) {
         const gddAnnualInput = field("Annual GDD:", input("number"), "Optional annual growing-degree-days calibration target.");
         const gddBaseInput = field("GDD base C:", input("number"), "Optional Celsius base temperature for city annual GDD calibration.");
         const springP90Input = field("Spring frost p90:", input("text"), "Optional MM-DD last spring frost risk date; Feb 29 is not valid.");
-        const springP50Input = field("Spring frost p50:", input("text"), "Required MM-DD last spring frost date; Feb 29 is not valid.");
+        const springP50Input = field("Spring frost p50:", input("text"), "Optional MM-DD last spring frost date. Missing dates use monthly inference; Feb 29 is not valid."); // CHANGE
         const springP10Input = field("Spring frost p10:", input("text"), "Optional MM-DD last spring frost risk date; Feb 29 is not valid.");
         const fallP90Input = field("Fall frost p90:", input("text"), "Optional MM-DD first fall frost risk date; Feb 29 is not valid.");
-        const fallP50Input = field("Fall frost p50:", input("text"), "Required MM-DD first fall frost date; Feb 29 is not valid.");
+        const fallP50Input = field("Fall frost p50:", input("text"), "Optional MM-DD first fall frost date. Missing dates use monthly inference; Feb 29 is not valid."); // CHANGE
         const fallP10Input = field("Fall frost p10:", input("text"), "Optional MM-DD first fall frost risk date; Feb 29 is not valid.");
 
         const monthTitle = document.createElement("div");
@@ -1917,14 +1931,7 @@ Draw.loadPlugin(function (ui) {
         });
 
         function refreshPicker(selectedId) {
-            while (cityPicker.firstChild) cityPicker.removeChild(cityPicker.firstChild);
-            sortedCities(cities).forEach(city => {
-                const opt = document.createElement("option");
-                opt.value = String(city.city_id);
-                opt.textContent = `${fullCityLabel(city)} (#${city.city_id})`;
-                cityPicker.appendChild(opt);
-            });
-            if (selectedId != null) cityPicker.value = String(selectedId);
+            cityPicker.setCities(cities, selectedId); // CHANGE: retain stable IDs while using the shared city picker.
         }
 
         function fillForm(city, existing) {
@@ -1952,6 +1959,7 @@ Draw.loadPlugin(function (ui) {
                 monthInputs[m].low.value = cToDisplayTemp(current[`avg_monthly_low_c${m}`], displayUnits);
                 monthInputs[m].high.value = cToDisplayTemp(current[`avg_monthly_high_c${m}`], displayUnits);
             }
+            cityDataEditor?.load(); // NEW: changing records invalidates pending weather and late results.
         }
 
         cityPicker.addEventListener("change", () => {
@@ -1973,7 +1981,7 @@ Draw.loadPlugin(function (ui) {
                 city_name: String(nameInput.value || "").trim(),
                 country_name: String(countryNameInput.value || "").trim(),
                 country_code: String(countryCodeInput.value || "").trim(),
-                region_name: String(regionNameInput.value || "").trim(),
+                region_name: String(regionNameInput.value || "").trim() || 'Unspecified', // CHANGE
                 region_code: String(regionCodeInput.value || "").trim(),
                 latitude: finiteNumberOrNull(latInput.value),
                 longitude: finiteNumberOrNull(lonInput.value),
@@ -1981,10 +1989,10 @@ Draw.loadPlugin(function (ui) {
                 gdd_annual: finiteNumberOrNull(gddAnnualInput.value),
                 gdd_base_c: finiteNumberOrNull(gddBaseInput.value),
                 last_spring_frost_p90_doy: readDate(springP90Input, false, "Spring frost p90"),
-                last_spring_frost_p50_doy: readDate(springP50Input, true, "Spring frost p50"),
+                last_spring_frost_p50_doy: readDate(springP50Input, false, "Spring frost p50"), // CHANGE
                 last_spring_frost_p10_doy: readDate(springP10Input, false, "Spring frost p10"),
                 first_fall_frost_p90_doy: readDate(fallP90Input, false, "Fall frost p90"),
-                first_fall_frost_p50_doy: readDate(fallP50Input, true, "Fall frost p50"),
+                first_fall_frost_p50_doy: readDate(fallP50Input, false, "Fall frost p50"), // CHANGE
                 first_fall_frost_p10_doy: readDate(fallP10Input, false, "Fall frost p10")
             };
             row.last_spring_frost_doy = row.last_spring_frost_p50_doy;
@@ -1996,26 +2004,36 @@ Draw.loadPlugin(function (ui) {
             return row;
         }
 
+        cityDataEditor = window.TrellisCityData?.installEditor({ // NEW: the shared controller also supports initial setup and project-only Settings.
+            container: div, before: gddAnnualInput.parentNode, context: referenceContext, read: readForm, fill: row => fillForm(row, editingExistingId != null), existingId: () => editingExistingId, button: tilerButton, showError, clearError, // CHANGE
+            fields: { city_id: idInput, city_name: nameInput, country_name: countryNameInput, country_code: countryCodeInput, region_name: regionNameInput, region_code: regionCodeInput, latitude: latInput, longitude: lonInput, timezone: tzInput, gdd_annual: gddAnnualInput, gdd_base_c: gddBaseInput, // NEW
+                last_spring_frost_p90_doy: springP90Input, last_spring_frost_p50_doy: springP50Input, last_spring_frost_p10_doy: springP10Input, first_fall_frost_p90_doy: fallP90Input, first_fall_frost_p50_doy: fallP50Input, first_fall_frost_p10_doy: fallP10Input, // NEW
+                ...Object.fromEntries(monthInputs.flatMap((inputs, month) => inputs ? [[`avg_monthly_low_c${month}`, inputs.low], [`avg_monthly_high_c${month}`, inputs.high]] : [])) } // NEW
+        }); // NEW
         const btnRow = document.createElement("div");
         btnRow.style.display = "flex";
         btnRow.style.justifyContent = "flex-end";
         btnRow.style.gap = "8px";
         btnRow.style.marginTop = "12px";
         const closeBtn = tilerButton("Close", () => ui.hideDialog(), "close"); // CHANGE
-        const saveBtn = tilerButton(referenceContext ? "Save city draft" : "Save City", async () => { // CHANGE
+        let savingCity = false; // NEW: duplicate Save gestures must not race a project-catalog transaction.
+        const saveBtn = tilerButton(referenceContext?.project ? "Save City" : referenceContext?.setup ? "Use city in setup" : referenceContext ? "Save city draft" : "Save City", async () => { // CHANGE
+            if (savingCity) return; savingCity = true; saveBtn.disabled = closeBtn.disabled = true; // NEW
             clearError();
             try {
-                const saved = await saveCityRecord(readForm(), editingExistingId, referenceContext);
+                const row = readForm(), write = () => saveCityRecord(row, editingExistingId, referenceContext); // CHANGE
+                const saved = await (cityDataEditor ? cityDataEditor.save(row, write) : write()); // NEW: city and weather commit as one captured edit.
                 cities = await loadCities(referenceContext);
                 refreshPicker(saved.city_id);
                 fillForm(saved, true);
                 if (!referenceContext) { model.beginUpdate(); try { refreshDiagramCityNameById(model, model.getRoot(), saved); } finally { model.endUpdate(); } } // CHANGE: draft definitions cannot rename accepted consumers.
-                if (typeof onSaved === "function") onSaved(saved);
+                if (typeof onSaved === "function") await onSaved(saved); // CHANGE: setup must refresh its captured definitions before returning.
             } catch (e) {
                 showError(e && e.message ? e.message : String(e));
-            }
+            } finally { savingCity = false; saveBtn.disabled = closeBtn.disabled = false; } // CHANGE
         }, "add", { title: "Save this city's location and climate data to the local database." }); // CHANGE: explicit action tooltip.
-        setTooltip(saveBtn, "Save the city climate record to the Trellis database.");
+        setTooltip(saveBtn, referenceContext?.project ? 'Save city data in this project. Activate it with OK in Settings.' : referenceContext?.setup ? 'Keep this city in the setup draft. Save Garden Settings to commit it.' : referenceContext ? 'Save a draft, then review and accept it through Garden references.' : 'Save the city climate record to the Trellis database.'); // CHANGE
+        if (referenceContext) { const note = document.createElement('p'); note.textContent = referenceContext.project ? 'Save stores city data in this project. OK in Settings activates it for future calculations. Existing plantings keep their saved climate.' : referenceContext.setup ? 'City changes belong to this garden. They are saved when you finish Garden Settings.' : 'City changes are drafts for this garden. Review and accept them through Garden references.'; title.after(note); } // CHANGE
         btnRow.appendChild(closeBtn);
         btnRow.appendChild(saveBtn);
         div.appendChild(btnRow);
@@ -2023,30 +2041,39 @@ Draw.loadPlugin(function (ui) {
         refreshPicker(current?.city_id);
         fillForm(current || { city_id: 1, timezone: "America/Los_Angeles" }, !!current);
 
-        ui.showDialog(div, 800, 720, true, true, () => referenceContext?.release().catch(() => {})); // CHANGE
+        ui.showDialog(div, 800, 720, true, true, () => { cityDataEditor?.dispose(); cityPicker.dispose?.(); referenceContext?.release().catch(() => {}); }); // CHANGE
         elevateTrellisDialog();
     }
 
 
     // Garden Settings configures defaults; only first setup assigns the garden size. // CHANGE
-    async function showGardenSettingsDialog(ui, graph, moduleCell, onClose, transitionResolved = false, starter = null) { // CHANGE
-        if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter)); // CHANGE
+    async function showGardenSettingsDialog(ui, graph, moduleCell, onClose, transitionResolved = false, starter = null, options = {}) { // CHANGE: optional garden context supports project-only settings.
+        if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter, options)); // CHANGE
         const model = graph.getModel();
-        const references = graph.__trellisReferences, creating = getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
+        const references = graph.__trellisReferences, creating = !!moduleCell && getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
         if (!references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
-        if (!creating) window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
+        if (moduleCell && !creating) window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
         let preparedReferences = creating ? await references.initialize(moduleCell) : null; // NEW
         starter?.assertCurrent(); // NEW: a late defaults result cannot prepare a stale starter form.
-        let settingsReferenceContext = references?.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}), templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
+        let settingsReferenceContext = moduleCell ? references.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}) : null, templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
         starter?.registerPreparationCleanup?.(() => { settingsReferenceContext?.release().catch(() => {}); }); // NEW: release a captured context even if its pending query never returns.
-        let settingsHold = null; // NEW: preparation cleanup also covers failures before the dialog mounts.
+        let settingsHold = null, cityPickerCleanup = null, shell; // CHANGE
+        const L = window.TrellisProjectLocation, C = window.TrellisReferenceCore, openedRoot = model.getRoot(); // NEW
+        let catalogBaseline, projectCatalog, cityReferenceContext, projectReviewed = false; // NEW
+        /** Rebuild an isolated project city view without touching any garden's accepted definitions. */ // NEW
+        async function refreshCityContext(store) { // NEW
+            const previous = cityReferenceContext; projectCatalog = store; // NEW
+            cityReferenceContext = references.sqlContext(L.catalogMetadata(ui).cell, { project: true, store }); // NEW
+            await previous?.release(); // NEW
+        } // NEW
         try { // NEW: preparation errors and invalidated attempts release their captured SQL context.
+        catalogBaseline = JSON.stringify(L.readCatalog(ui) || null); // NEW
         const curGardenName = String(getXmlAttr(moduleCell, "garden_name", "") || getXmlAttr(moduleCell, "label", "") || "Garden").trim() || "Garden";
         const projectLocation = window.TrellisProjectLocation?.read(ui); // NEW
         const curCityId = projectLocation ? String(projectLocation.city.city_id) : ""; // CHANGE
         const curCity = projectLocation?.city.city_name || ""; // CHANGE
-        const curUnits = getXmlAttr(moduleCell, "unit_system", "");
-        const curModuleExternalMargin = getGardenModuleExternalMargin(moduleCell); // NEW
+        const curUnits = moduleCell ? getXmlAttr(moduleCell, "unit_system", "") : "metric"; // CHANGE
+        const curModuleExternalMargin = moduleCell ? getGardenModuleExternalMargin(moduleCell) : 40; // CHANGE // NEW
         const savedBedDimsCm = getSavedDefaultBedDimensionsCm(moduleCell);
         const savedPathPresetsCm = hasSavedPathWidthPresetAttrs(moduleCell) ? getSavedPathWidthPresetsCm(moduleCell) : null; // NEW
         let activeMarginDisplayUnits = curUnits || ""; // CHANGE
@@ -2059,17 +2086,19 @@ Draw.loadPlugin(function (ui) {
         function notifyClose() {
             if (starter && !starterComplete && !discardingSettings && starter.isCurrent()) return false; // CHANGE: Escape and implicit dismissal cannot cancel required setup.
             if (closeNotified) return;
-            closeNotified = true; settingsHold?.dispose(true); // CHANGE
-            settingsReferenceContext?.release().catch(() => {}); // NEW
+            closeNotified = true; settingsHold?.dispose(true); cityPickerCleanup?.(); // CHANGE
+            settingsReferenceContext?.release().catch(() => {}); cityReferenceContext?.release().catch(() => {}); shell?.dispose(); // CHANGE
             if (typeof onClose === "function") onClose(starterComplete); // CHANGE
         }
 
         let cities = [];
         try {
-            cities = await loadCities(settingsReferenceContext);
-            if (projectLocation) cities = [projectLocation.city, ...cities.filter(city => String(city.city_id) !== curCityId)]; // NEW: a foreign template cannot relabel the inherited project city. // CHANGE
+            const savedCatalog = L.readCatalog(ui); // NEW
+            const defaults = savedCatalog || settingsReferenceContext?.store || C.capture((await references.request('defaults')).snapshot, null, { source: 'local-defaults' }); // NEW
+            await refreshCityContext(L.prepareCatalog(ui, defaults)); // NEW
+            cities = await loadCities(cityReferenceContext); // NEW: a foreign template cannot relabel the inherited project city. // CHANGE
             starter?.assertCurrent(); // CHANGE
-            if (starter && !cities.length) throw new Error('No cities are available for Garden Settings.'); // CHANGE
+            // CHANGE: an empty setup catalog can be populated through Edit city data.
         } catch (e) {
             if (starter) throw e; // CHANGE: the outer preparation cleanup releases its context once.
             mxUtils.alert("Error loading cities: " + e.message);
@@ -2078,36 +2107,27 @@ Draw.loadPlugin(function (ui) {
         }
         // Empty city lists are allowed so the City Manager can create the first scheduler-ready city.
 
-        const div = document.createElement("div");
-        div.style.padding = "10px";
-        div.style.minWidth = "360px";
-
-        const title = document.createElement("div");
-        title.style.fontWeight = "600";
-        title.style.marginBottom = "10px";
-        title.textContent = "Garden Settings";
-        div.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
-        div.appendChild(title);
-
-        const err = document.createElement("div");
-        err.style.color = "var(--trellis-red,#b91c1c)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        err.style.fontSize = "12px";
-        err.style.marginBottom = "8px";
-        err.style.display = "none";
-        div.appendChild(err);
+        shell = window.TrellisSettings.create(ui, { garden: moduleCell, onTabChange: tab => { if (tab === 'project') projectReviewed = true; } }); const div = shell.div, err = shell.error; // CHANGE
+        const projectScope = document.createElement('p'); projectScope.className = 'trellis-settings-note'; projectScope.textContent = 'Applies to every garden in this project.'; shell.panels.project.append(projectScope); // NEW
+        const generalSection = shell.section('project', 'General'), projectSection = shell.section('project', 'Garden project'); // NEW
+        const gardenScope = document.createElement('p'); gardenScope.textContent = 'Editing: ' + curGardenName; gardenScope.className = 'trellis-settings-note'; shell.panels.garden.append(gardenScope); // NEW
+        const gardenSection = shell.section('garden', 'Garden'), layoutSection = shell.section('garden', 'Layout defaults'), circlesSection = shell.section('garden', 'Plant circle limits'); // NEW
+        let rowParent = gardenSection; // NEW
 
         function row(labelText, controlEl) {
             const wrap = document.createElement("div");
             wrap.style.display = "flex";
             wrap.style.alignItems = "center";
             wrap.style.gap = "8px";
-            wrap.style.margin = "8px 0";
+            wrap.style.margin = "4px 0"; // CHANGE: compact rows keep the complete garden form visible.
             const lab = document.createElement("label");
             lab.textContent = labelText;
             lab.style.minWidth = "140px";
             wrap.appendChild(lab);
             wrap.appendChild(controlEl);
-            div.appendChild(wrap);
+            lab.style.minWidth = "0"; lab.style.flex = "0 0 43%"; controlEl.style.minWidth = "0"; // NEW
+            if (!controlEl.id) controlEl.id = "trellis-setting-" + window.crypto.randomUUID(); lab.htmlFor = controlEl.id; // NEW
+            rowParent.appendChild(wrap); // CHANGE
             return { wrap, label: lab, control: controlEl };
         }
 
@@ -2116,22 +2136,26 @@ Draw.loadPlugin(function (ui) {
         gardenNameInput.value = curGardenName;
         gardenNameInput.style.flex = "1";
         row("Garden name:", gardenNameInput);
+        const projectLicense = window.TrellisProjectLicense?.settings(ui, (label, control) => { const previous = rowParent; rowParent = generalSection; const result = row(label, control); rowParent = previous; return result; }, !!starter); // NEW: one shared declaration across all garden modules.
         const templateSelect = creating ? document.createElement('select') : null; // NEW
         if (templateSelect) { const local = document.createElement('option'); local.value = ''; local.textContent = 'Local defaults'; templateSelect.appendChild(local); row('Start from:', templateSelect); } // NEW
+        rowParent = circlesSection; // NEW
         const existingCircleLimits = readPlantCircleLimits(moduleCell); // NEW
         const circleInputs = [ // NEW
             { key: ATTR_CIRCLE_MAX_GROUP, label: 'Max circles per planting:', value: existingCircleLimits.active ? existingCircleLimits.perPlanting : DEFAULT_CIRCLE_MAX_GROUP, max: MAX_TILES }, // NEW
             { key: ATTR_CIRCLE_MAX_TOTAL, label: 'Max circles in garden:', value: existingCircleLimits.active ? existingCircleLimits.total : DEFAULT_CIRCLE_MAX_TOTAL, max: Number.MAX_SAFE_INTEGER } // NEW
         ].map(setting => { // NEW
             const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.max = String(setting.max); input.step = '1'; input.value = String(setting.value); input.style.flex = '1'; // NEW
-            input.disabled = !canConfigurePlantCircleLimits(moduleCell); // NEW
+            input.disabled = !moduleCell || !canConfigurePlantCircleLimits(moduleCell); // NEW
             input.dataset.plantCircleLimit = setting.key; // NEW
             input.title = 'Maximum rendered plant circles. Zero shows summaries only. Only the garden owner or an admin can change this setting.'; // NEW
             row(setting.label, input); return { ...setting, input }; // NEW
         }); // NEW
 
+        rowParent = projectSection; // NEW
         // City (mandatory)
         const citySel = makeCityTreePicker(cities, curCityId);
+        cityPickerCleanup = citySel.dispose; // CHANGE
 
         function selectedCityRow() {
             return cities.find(city => String(city.city_id) === String(citySel.value)) || null;
@@ -2144,23 +2168,43 @@ Draw.loadPlugin(function (ui) {
 
         refreshCityOptions(curCityId, curCity);
         if (window.TrellisProjectLocation && !projectLocation) citySel.value = ""; // NEW: first setup requires an explicit project city.
+        const communityCityId = starter?.initialCityId; // CHANGE: a community supplies only a first-setup prefill.
+        if (!projectLocation && creating && cities.some(city => String(city.city_id) === String(communityCityId))) citySel.value = communityCityId; // CHANGE
         const cityControl = document.createElement("div");
         cityControl.style.display = "flex";
         cityControl.style.gap = "6px";
         cityControl.style.flex = "1";
         cityControl.appendChild(citySel);
-        const manageCityBtn = tilerButton("Manage...", async () => {
-            if (creating) { showError('Save the new garden before proposing city definition changes.'); return; } // CHANGE
-            await references.restoreDraft(moduleCell); // CHANGE
-            const context = references.sqlContext(moduleCell, { editable: true, draft: true }); // CHANGE
-            await showCityManagerDialog(ui, graph, citySel.value, unitsSel.value || curUnits || 'metric', () => { references.show(moduleCell); }, context); // CHANGE
+        const manageCityBtn = tilerButton("Edit city data...", async () => { // CHANGE
+            if (templateLoading) return; // CHANGE
+            let candidate = projectCatalog, savedBaseline = catalogBaseline; // NEW
+            const context = references.sqlContext(L.catalogMetadata(ui).cell, { project: true, store: candidate, editable: true, draft: true, getDraftStore: () => candidate, onCapture: next => { candidate = next; } }); // NEW
+            context.project = true; // NEW
+            try { await showCityManagerDialog(ui, graph, citySel.value, unitsSel.value || curUnits || 'metric', async saved => { // CHANGE
+                context.guard(); // NEW
+                if (!div.isConnected || JSON.stringify(L.readCatalog(ui) || null) !== savedBaseline) throw new Error('Project city data changed. Reopen the city editor.'); // NEW
+                const entry = L.catalogMetadata(ui), editContext = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
+                const apply = () => { model.beginUpdate(); try { L.writeCatalog(ui, candidate); } finally { model.endUpdate(); } }; // NEW
+                if (editContext?.apply) editContext.apply({ cells: [entry.cell], manualSources: [entry.cell], includeAncestors: false, editor: settingsHold }, apply); else apply(); // NEW
+                catalogBaseline = savedBaseline = JSON.stringify(L.readCatalog(ui)); // NEW
+                await refreshCityContext(candidate); cities = await loadCities(cityReferenceContext); refreshCityOptions(saved.city_id); refreshClimateStatus(); // CHANGE
+            }, context); } catch (error) { await context.release(); showError(error.message, citySel); } // CHANGE
         }, "open", { title: "Open the city editor to add or update location and climate data." }); // CHANGE: explicit action tooltip.
         setTooltip(citySel, "Select the project city used by newly added crops in every garden module. Existing crops retain their calculation city.");
         setTooltip(manageCityBtn, "Add or edit city latitude, longitude, timezone, frost dates, and monthly normals.");
         cityControl.appendChild(manageCityBtn);
-        row("Project city — applies to all garden modules:", cityControl); // CHANGE
+        const cityRow = row("Project city:", cityControl); cityRow.wrap.style.alignItems = 'stretch'; cityRow.wrap.style.flexDirection = 'column'; // CHANGE
+        const cityHelp = document.createElement('div'); cityHelp.textContent = 'Applies to all garden modules. Existing plantings keep their calculation city. City-editor Save stores records in this project; OK here activates the selected city and its saved climate.'; cityHelp.style.fontSize = '12px'; cityRow.wrap.appendChild(cityHelp); // CHANGE
+        const climateStatus = document.createElement('p'); climateStatus.className = 'trellis-settings-note'; cityRow.wrap.appendChild(climateStatus); // NEW
+        /** Saved records can differ from the active snapshot until an administrator confirms Settings. */ // NEW
+        function refreshClimateStatus() { // NEW
+            const selected = selectedCityRow(), captured = selected && L.capture(selected.city_id, projectCatalog), pending = captured && !L.sameClimate(projectLocation, captured); // NEW
+            climateStatus.textContent = (projectLocation ? 'Active city: ' + projectLocation.city.city_name + '.' : 'No active project city.') + (pending ? ' Saved climate awaits activation with OK by a project administrator.' : ''); // NEW
+        } // NEW
+        citySel.addEventListener('change', refreshClimateStatus); refreshClimateStatus(); // NEW
         if (window.TrellisProjectLocation && !window.TrellisProjectLocation.canEdit(ui)) { citySel.disabled = true; citySel.inert = true; manageCityBtn.disabled = true; cityControl.setAttribute("aria-label", "Project city (administrator controlled)"); } // NEW
 
+        rowParent = gardenSection; // NEW
         // Units (mandatory)
         const unitsSel = document.createElement("select");
         unitsSel.style.flex = "1";
@@ -2182,6 +2226,7 @@ Draw.loadPlugin(function (ui) {
             });
         row("Units:", unitsSel);
 
+        rowParent = layoutSection; // NEW
         const bedWidthInput = document.createElement("input");
         bedWidthInput.type = "number";
         bedWidthInput.step = "0.1"; // CHANGE
@@ -2345,10 +2390,9 @@ Draw.loadPlugin(function (ui) {
                     const source = templateSelect.value === '' ? null : choices.find(item => templateKey(item) === templateSelect.value); // CHANGE
                     if (templateSelect.value && !source) throw new Error('The selected template is no longer available. Choose a current template.'); // NEW
                     const prepared = await references.initialize(moduleCell, source); // NEW
-                    const nextContext = references.sqlContext(moduleCell, { store: prepared.store }), nextCities = await loadCities(nextContext); // CHANGE
+                    const nextContext = references.sqlContext(moduleCell, { store: prepared.store }); // CHANGE
                     if (version !== templateVersion) { await nextContext.release(); return; } // NEW
                     const previousContext = settingsReferenceContext; preparedReferences = prepared; settingsReferenceContext = nextContext; await previousContext?.release(); // CHANGE
-                    cities = nextCities; refreshCityOptions(curCityId, curCity); // CHANGE: templates cannot replace the project city. // CHANGE
                     activeBedDisplayUnits = activePathDisplayUnits = activeMarginDisplayUnits = ''; bedDimensionsEdited = pathWidthsEdited = false; // CHANGE: reset form units without changing garden geometry.
                     unitsSel.value = source?.settings.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
                     circleInputs.forEach(item => { item.input.value = String(item.value); }); err.style.display = 'none'; // NEW
@@ -2363,16 +2407,11 @@ Draw.loadPlugin(function (ui) {
             }); // NEW
         } // NEW
 
-        function showError(msg) {
-            err.textContent = msg;
-            err.style.display = "block";
+        function showError(msg, target) { // CHANGE: hidden-tab validation must reveal its field before focus.
+            err.textContent = msg; err.hidden = false; err.style.display = 'block'; if (target) shell.reveal(target); // CHANGE
         }
 
-        const btnRow = document.createElement("div");
-        btnRow.style.display = "flex";
-        btnRow.style.justifyContent = "flex-end";
-        btnRow.style.gap = "8px";
-        btnRow.style.marginTop = "12px";
+        const btnRow = shell.footer; // CHANGE
 
         const cancelBtn = tilerButton("Cancel", () => ui.hideDialog(), "close"); // CHANGE: garden settings cancellation uses the red outline.
         /** Keep the applied form visible while retrying the first save or library update. */ // CHANGE
@@ -2396,8 +2435,10 @@ Draw.loadPlugin(function (ui) {
             if (starterApplied) return finishStarterSettings(); // CHANGE
             if (templateLoading) { showError('Wait for the selected template to finish loading.'); return false; } // NEW
             if (templateError) { showError('Choose an available template before saving. ' + templateError); return false; } // NEW
-            if (!creating && settingsReferenceContext && references.read(moduleCell).current !== settingsReferenceContext.manifestId) { showError('Accepted definitions changed. Reopen Garden Settings.'); return false; } // NEW
-            err.style.display = "none";
+            if (moduleCell && !creating && settingsReferenceContext && references.read(moduleCell).current !== settingsReferenceContext.manifestId) { showError('Accepted definitions changed. Reopen Garden Settings.'); return false; } // NEW
+            err.style.display = "none"; err.hidden = true; // CHANGE
+            if (openedRoot !== model.getRoot()) { showError('The project changed. Reopen Settings.'); return false; } // NEW
+            if (JSON.stringify(L.readCatalog(ui) || null) !== catalogBaseline) { showError('Project city data changed. Reopen Settings.', citySel); return false; } // NEW
             const chosenGardenName = String(gardenNameInput.value || "").trim() || "Garden";
             const chosenCityRow = selectedCityRow();
             const chosenCity = String(chosenCityRow?.city_name || "").trim();
@@ -2408,27 +2449,29 @@ Draw.loadPlugin(function (ui) {
             const chosenPathPresetsCm = readPathWidthInputsAsCm(chosenUnits); // NEW
             const chosenModuleExternalMargin = readModuleMarginInput(moduleExternalMarginInput, chosenUnits); // NEW
             const circleAttrs = {}; // NEW: disabled inputs must not silently activate limits in a legacy garden.
-            if (canConfigurePlantCircleLimits(moduleCell)) for (const setting of circleInputs) { // NEW
+            if (moduleCell && canConfigurePlantCircleLimits(moduleCell)) for (const setting of circleInputs) { // NEW
                 const raw = setting.input.value.trim(), value = Number(raw); // NEW
-                if (!raw || !Number.isSafeInteger(value) || value < 0 || value > setting.max) { showError(`${setting.label} must be a whole number from 0 to ${setting.max}.`); setting.input.focus(); return false; } // NEW
+                if (!raw || !Number.isSafeInteger(value) || value < 0 || value > setting.max) { showError(`${setting.label} must be a whole number from 0 to ${setting.max}.`, setting.input); setting.input.focus(); return false; } // NEW
                 circleAttrs[setting.key] = String(value); // NEW
             } // NEW
 
-            if (!chosenCity) { showError("City is required."); citySel.focus(); return false; }
-            if (!chosenUnits) { showError("Units are required."); unitsSel.focus(); return false; }
-            if (!chosenBedDimsCm) { showError("Default bed width and length must be positive numbers."); bedWidthInput.focus(); return false; }
-            if (!chosenPathPresetsCm || chosenPathPresetsCm.length !== DEFAULT_PATH_WIDTH_PRESETS.length) { showError("Enabled path widths must be positive numbers."); pathPresetRows[0].widthInput.focus(); return false; } // NEW
-            if (chosenModuleExternalMargin == null) { showError("External margin must be a non-negative number."); moduleExternalMarginInput.focus(); return false; } // NEW
-            const locationChanged = !projectLocation || String(projectLocation.city.city_id) !== chosenCityId; // NEW
-            const nextLocation = locationChanged && window.TrellisProjectLocation ? window.TrellisProjectLocation.capture(chosenCityId, preparedReferences?.store || settingsReferenceContext.store) : projectLocation; // NEW
+            if (!chosenCity && (moduleCell || projectLicense?.changed())) { showError("City is required.", citySel); citySel.focus(); return false; } // CHANGE
+            if (moduleCell && !chosenUnits) { showError("Units are required.", unitsSel); unitsSel.focus(); return false; } // CHANGE
+            try { projectLicense?.validate(); } catch (error) { showError(error.message, generalSection); return false; } // CHANGE
+            if (moduleCell && !chosenBedDimsCm) { showError("Default bed width and length must be positive numbers.", bedWidthInput); bedWidthInput.focus(); return false; } // CHANGE
+            if (moduleCell && (!chosenPathPresetsCm || chosenPathPresetsCm.length !== DEFAULT_PATH_WIDTH_PRESETS.length)) { showError("Enabled path widths must be positive numbers.", pathPresetRows[0].widthInput); pathPresetRows[0].widthInput.focus(); return false; } // NEW
+            if (moduleCell && chosenModuleExternalMargin == null) { showError("External margin must be a non-negative number.", moduleExternalMarginInput); moduleExternalMarginInput.focus(); return false; } // NEW
+            const capturedLocation = chosenCityId ? ((!projectReviewed || !L.canEdit(ui)) && chosenCityId === curCityId ? projectLocation : L.capture(chosenCityId, projectCatalog)) : null; // CHANGE: gardeners retain the active climate while an admin's catalog edits await activation.
+            const locationChanged = !!capturedLocation && !L.sameClimate(projectLocation, capturedLocation); // CHANGE: editing climate with the same city ID still needs activation.
+            const nextLocation = locationChanged ? capturedLocation : projectLocation; // CHANGE
             if (locationChanged && window.TrellisProjectLocation && !window.TrellisProjectLocation.canEdit(ui)) { showError("Only a project administrator may set the project city."); return false; } // NEW
             if (window.TrellisProjectLocation && JSON.stringify(window.TrellisProjectLocation.read(ui)) !== JSON.stringify(projectLocation)) { showError("The project city changed. Reopen Garden Settings."); return false; } // NEW
-            try { preparedReferences?.finalize(chosenCityId); } catch (error) { showError(error.message); return false; } // NEW: bind the first snapshot to the reviewed city before writing the garden.
+            try { if (preparedReferences) preparedReferences.replaceStore(L.includeCity(preparedReferences.store, nextLocation)); preparedReferences?.finalize(chosenCityId); } catch (error) { showError(error.message); return false; } // NEW: bind the first snapshot to the reviewed city before writing the garden.
 
             const apply = () => { // CHANGE: garden initialization, geometry and settings have one rollback boundary.
             model.beginUpdate(); // CHANGE
             try {
-                const geo = model.getGeometry(moduleCell); // CHANGE
+                const geo = moduleCell && model.getGeometry(moduleCell); // CHANGE
                 if (geo && initialGardenDimsCm) { // CHANGE: existing gardens retain exact dimensions, including when units change.
                     const nextGeo = geo.clone ? geo.clone() : new mxGeometry(geo.x, geo.y, geo.width, geo.height); // CHANGE
                     nextGeo.width = cmToGraphUnits(initialGardenDimsCm.widthCm); // CHANGE
@@ -2436,7 +2479,9 @@ Draw.loadPlugin(function (ui) {
                     model.setGeometry(moduleCell, nextGeo); // CHANGE
                 } // CHANGE
                 if (locationChanged && nextLocation) window.TrellisProjectLocation.write(ui, nextLocation); // NEW
+                projectLicense?.apply(); // NEW: category, city and garden settings share native undo and rollback.
                 preparedReferences?.apply(); // CHANGE: complete initialization after sizing, within the same undoable transaction.
+                if (moduleCell) { // NEW: project-only entry never writes garden defaults.
                 setCellAttrsNoTxn(model, moduleCell, {
                     garden_name: chosenGardenName,
                     label: chosenGardenName,
@@ -2453,12 +2498,13 @@ Draw.loadPlugin(function (ui) {
                 setCellAttrsNoTxn(model, moduleCell, pathAttrs); // NEW
                 setCellAttrsNoTxn(model, moduleCell, circleAttrs); // NEW: END_UPDATE reconciles the garden within this same undoable edit.
                 setGardenModuleExternalMargin(moduleCell, chosenModuleExternalMargin); // NEW
+                } // NEW
             } finally {
                 model.endUpdate();
             }
             }; // CHANGE
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-            const settingsCells = locationChanged && window.TrellisProjectLocation ? [moduleCell, window.TrellisProjectLocation.metadata(ui).cell] : [moduleCell]; // NEW
+            const settingsCells = moduleCell ? [moduleCell] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (projectLicense?.changed()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
             try { if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } } catch (error) { showError(error.message); return false; } // CHANGE
             if (starter) { // CHANGE
                 starterApplied = true; // CHANGE
@@ -2468,24 +2514,26 @@ Draw.loadPlugin(function (ui) {
             settingsHold?.complete?.(); // CHANGE
             if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; // CHANGE
         } // CHANGE
-        const okBtn = tilerButton("OK", () => { const options = starter ? { confirmStarter: starter } : undefined; if (settingsHold) void settingsHold.commit(options); else void commitGardenSettings(options).catch(error => showError(error.message)); }, "add", { title: "Save these settings to the selected garden module." }); // CHANGE
+        const okBtn = tilerButton("OK", () => { const options = starter ? { confirmStarter: starter } : undefined; if (settingsHold) void settingsHold.commit(options); else void commitGardenSettings(options).catch(error => showError(error.message)); }, "add", { title: "Save pending Project and Garden settings together." }); // CHANGE
 
         if (!starter) btnRow.appendChild(cancelBtn); // CHANGE
         btnRow.appendChild(okBtn);
-        div.appendChild(btnRow);
+        // CHANGE: the shared shell already owns its footer.
 
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         starter?.assertCurrent(); // CHANGE: reference and template loading cannot publish a form for a stale document or account.
-        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({  title: 'Garden settings', element: div, targets: () => { const targets = [JSON.stringify([pageId, String(moduleCell.id)])]; if (window.TrellisProjectLocation?.canEdit(ui) && (!projectLocation || String(citySel.value) !== curCityId)) { const entry = window.TrellisProjectLocation.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } return targets; }, save: commitGardenSettings, discard: () => { discardingSettings = true; try { ui.hideDialog(); } finally { discardingSettings = false; } } }); // CHANGE: confirmed access loss can cancel required setup. // CHANGE
+        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({  title: 'Settings', element: div, targets: () => { const targets = moduleCell ? [JSON.stringify([pageId, String(moduleCell.id)])] : []; if (projectReviewed && window.TrellisProjectLocation?.canEdit(ui) && (!projectLocation || String(citySel.value) !== curCityId || !L.sameClimate(projectLocation, L.capture(citySel.value, projectCatalog)))) { const entry = window.TrellisProjectLocation.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } if (projectLicense?.changed()) { const entry = window.TrellisProjectLicense.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } return targets; }, save: commitGardenSettings, discard: () => { discardingSettings = true; try { ui.hideDialog(); } finally { discardingSettings = false; } } }); // CHANGE: confirmed access loss can cancel required setup. // CHANGE
 
-        ui.showDialog(div, 460, 576, true, !starter, notifyClose); // CHANGE: remove the two garden dimension rows.
+        ui.showDialog(div, 700, Math.min(730, window.innerHeight - 120), true, !starter, notifyClose); // CHANGE: keep the shared tabbed form and footer within the viewport.
         elevateTrellisDialog();
-        div.dataset.quickstartSurface = 'settings'; div.dataset.quickstartGarden = String(moduleCell.id); // NEW
+        div.dataset.quickstartSurface = 'settings'; div.dataset.quickstartGarden = moduleCell ? String(moduleCell.id) : ''; // NEW
         for (const [key, node] of Object.entries({ 'settings-source': templateSelect, 'settings-name': gardenNameInput, 'settings-city': citySel, 'settings-units': unitsSel, 'settings-bed-width': bedWidthInput, 'settings-bed-length': bedLengthInput, 'settings-save': okBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // CHANGE: garden dimensions are canvas-only.
         starter?.onSettingsReady?.(); // NEW: mounted and populated; release the opaque cover before focusing native input.
-        gardenNameInput.focus();
-        } catch (error) { settingsHold?.dispose(true); await settingsReferenceContext?.release().catch(() => {}); throw error; } // NEW
+        shell.activate(options.tab || (!projectLocation || !moduleCell ? 'project' : 'garden')); // NEW
+        if (shell.tab === 'garden') gardenNameInput.focus(); else shell.panels[shell.tab].querySelector('input,button,select')?.focus(); // CHANGE
+        } catch (error) { settingsHold?.dispose(true); cityPickerCleanup?.(); await settingsReferenceContext?.release().catch(() => {}); await cityReferenceContext?.release().catch(() => {}); shell?.dispose(); throw error; } // CHANGE: preparation failures release picker listeners too.
     }
+
 
     let openGardenSettingsDialogWithOverlaySuppressed = null;
 
@@ -2912,7 +2960,7 @@ Draw.loadPlugin(function (ui) {
             try { window.dispatchEvent(new CustomEvent(ALLOCATE_PLAN_EVENT, { detail: { moduleCellId: moduleCellId, year: getCurrentGardenYear(moduleCell) } })); } catch (_) { } // NEW
         } // NEW
 
-        openGardenSettingsDialogWithOverlaySuppressed = async function (moduleCell, onClose, starter) { // CHANGE
+        openGardenSettingsDialogWithOverlaySuppressed = async function (moduleCell, onClose, starter, options = {}) { // CHANGE
             gardenSettingsOverlaySuppressed = true;
             hideToolbar();
             let closeHandled = false;
@@ -2926,7 +2974,7 @@ Draw.loadPlugin(function (ui) {
             }
 
             try {
-                return await showGardenSettingsDialog(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter); // CHANGE: required setup owns this newly loaded editor and reports preparation errors directly.
+                return await showGardenSettingsDialog(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter, options); // CHANGE: required setup owns this newly loaded editor and reports preparation errors directly.
             } catch (e) {
                 if (starter) { gardenSettingsOverlaySuppressed = false; scheduleRefresh(); } else clearSuppressionAndNotify(); // CHANGE: a preparation failure is retryable.
                 throw e;
@@ -3193,6 +3241,13 @@ Draw.loadPlugin(function (ui) {
         setTimeout(scheduleRefresh, 0);
     }
 
+
+    /** Project and personal entry points share the garden form's existing transition/overlay guards. */ // NEW
+    graph.__trellisSettings = { open: async (options = {}) => { // NEW
+        const selected = graph.getSelectionCell?.(), garden = options.garden || (options.tab !== 'preferences' && selected && isGardenModule(selected) ? selected : null); // NEW
+        if (openGardenSettingsDialogWithOverlaySuppressed) return openGardenSettingsDialogWithOverlaySuppressed(garden, null, null, options); // NEW
+        return showGardenSettingsDialog(ui, graph, garden, null, false, null, options); // NEW
+    } }; // NEW
 
     // Listen for garden-module settings requests emitted by the module plugin               
     graph.__trellisStarterSettings = { // CHANGE: the library initializer owns the starter dialog and its completion.

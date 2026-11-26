@@ -22,6 +22,7 @@ function loadPlantTilerMxGraph() { // CHANGE
     ui.getXmlFileData = () => new window.mxCodec().encode(graph.model); // NEW: save boundaries must see authored planting children.
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-edit-context.js'), 'utf8')); // NEW: exercise generator provenance on the native model.
+    window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8')); // NEW: Settings uses the same shell loaded by the desktop entry point.
     window.Draw = { loadPlugin(callback) { callback(ui); } }; // CHANGE
     window.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Planting_Group.js'), 'utf8')); // CHANGE
     function value(attrs) { // CHANGE

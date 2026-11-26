@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld('trellisShare', {
 	requestMembership: payload => sharingRequest('requestMembership', payload), // NEW
 	collaborationAction: payload => sharingRequest('collaborationAction', payload), // NEW: file-bound object coordination.
 	activityAction: payload => sharingRequest('activityAction', payload), // NEW: independent signed status messages.
+	editingDiagnostic: payload => sharingRequest('editingDiagnostic', payload), // CHANGE: bounded operational events never carry editor field values.
 	onActivity(listener) { // NEW
 		if (typeof listener !== 'function') throw new Error('An activity listener is required.'); // NEW
 		const receive = (_event, snapshot) => listener(snapshot); // NEW
@@ -203,12 +204,24 @@ function sharingRequest(method, payload = {}) { // NEW
 function identityRequest(action, method, payload = {}) { // NEW
 	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), ['trellisExchange', 'trellisMemberHub'].includes(action) && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve trusted messaging and Exchange delivery classifications across IPC.
 }
+contextBridge.exposeInMainWorld('trellisCityData', { // NEW: results contain no credentials or raw daily history.
+    lookup: payload => identityRequest('trellisCityData', 'lookup', payload), // NEW
+    generate: payload => identityRequest('trellisCityData', 'generate', payload), // NEW
+    cancel: payload => identityRequest('trellisCityData', 'cancel', payload), // NEW
+    onProgress(listener) { // NEW
+        if (typeof listener !== 'function') throw new Error('A city progress listener is required.'); // NEW
+        const receive = (_event, value) => listener(value); ipcRenderer.on('trellisCityDataProgress', receive); // NEW
+        return () => ipcRenderer.removeListener('trellisCityDataProgress', receive); // NEW
+    } // NEW
+}); // NEW
 contextBridge.exposeInMainWorld('trellisApiKeys', { // NEW: deliberately no read/export method.
     status: () => identityRequest('trellisApiKeys', 'status'),
     save: payload => identityRequest('trellisApiKeys', 'save', payload),
     remove: payload => identityRequest('trellisApiKeys', 'remove', payload)
 });
 contextBridge.exposeInMainWorld('trellisIdentity', { // NEW
+	getProfile: payload => identityRequest('trellisIdentity', 'getProfile', payload), // NEW
+	saveProfile: payload => identityRequest('trellisIdentity', 'saveProfile', payload), // NEW
 	getStartupState: () => identityRequest('trellisIdentity', 'getStartupState'), // NEW
 	acceptLicense: payload => identityRequest('trellisIdentity', 'acceptLicense', payload), // NEW
 	list: () => identityRequest('trellisIdentity', 'list'),
@@ -263,6 +276,7 @@ contextBridge.exposeInMainWorld('trellisGardenCommunities', { // NEW
 	onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisGardenCommunitiesStatus', receive); return () => ipcRenderer.removeListener('trellisGardenCommunitiesStatus', receive); } // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenLibrary', {
+    preview: payload => identityRequest('trellisGardenLibrary', 'preview', payload), // NEW: read-only visual projection for visible library entries.
     onOpenProgress(listener) { const receive = (_event, value) => listener(value); ipcRenderer.on('trellisGardenOpenProgress', receive); return () => ipcRenderer.removeListener('trellisGardenOpenProgress', receive); }, // NEW
     detachOpenProgress: requestId => ipcRenderer.send('trellisGardenOpenProgressCancel', requestId), // NEW
 	prepareOpen: payload => identityRequest('trellisGardenLibrary', 'prepareOpen', payload), // NEW: selected-garden verification retains account ownership. // NEW

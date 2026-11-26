@@ -1,0 +1,1750 @@
+TAP version 13
+# Subtest: roster edits require unique identity bindings and cannot disable managed membership
+ok 1 - roster edits require unique identity bindings and cannot disable managed membership
+  ---
+  duration_ms: 23.9629
+  type: 'test'
+  ...
+# Subtest: net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+ok 2 - net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+  ---
+  duration_ms: 2621.6735
+  type: 'test'
+  ...
+# Subtest: request-driven holds survive idle periods; legacy records retain idle expiry
+ok 3 - request-driven holds survive idle periods; legacy records retain idle expiry
+  ---
+  duration_ms: 8.4328
+  type: 'test'
+  ...
+# Subtest: local rollback retains independent objects and closes over a multi-object action
+ok 4 - local rollback retains independent objects and closes over a multi-object action
+  ---
+  duration_ms: 10.7917
+  type: 'test'
+  ...
+# Subtest: dead-session cleanup preserves a live local window and keeps recovery data private
+ok 5 - dead-session cleanup preserves a live local window and keeps recovery data private
+  ---
+  duration_ms: 2512.6497
+  type: 'test'
+  ...
+# Subtest: explicit views save independent local edits without displaying or reverting signed peer changes
+ok 6 - explicit views save independent local edits without displaying or reverting signed peer changes
+  ---
+  duration_ms: 4061.6302
+  type: 'test'
+  ...
+# Subtest: independent peer edits converge regardless of arrival order without whole-file overwrite
+ok 7 - independent peer edits converge regardless of arrival order without whole-file overwrite
+  ---
+  duration_ms: 144.5454
+  type: 'test'
+  ...
+# Subtest: concurrent higher authority fences the losing transaction; equal rank uses stable order
+ok 8 - concurrent higher authority fences the losing transaction; equal rank uses stable order
+  ---
+  duration_ms: 65.1656
+  type: 'test'
+  ...
+# Subtest: viewing never holds objects and heartbeats do not renew edit activity
+ok 9 - viewing never holds objects and heartbeats do not renew edit activity
+  ---
+  duration_ms: 3.0339
+  type: 'test'
+  ...
+# Subtest: a thousand presence records reuse unchanged hold authority without extending its deadline
+ok 10 - a thousand presence records reuse unchanged hold authority without extending its deadline
+  ---
+  duration_ms: 15.2963
+  type: 'test'
+  ...
+# Subtest: action-local authority parsing is shared across targets and invalidated by policy changes
+ok 11 - action-local authority parsing is shared across targets and invalidated by policy changes
+  ---
+  duration_ms: 2.0075
+  type: 'test'
+  ...
+# Subtest: ordinary edits in a wide model do not reparse policy for each unchanged protected field
+ok 12 - ordinary edits in a wide model do not reparse policy for each unchanged protected field
+  ---
+  duration_ms: 564.8333
+  type: 'test'
+  ...
+# Subtest: release request deadline never extends, finishing edits survive, and cooldown protects the requester
+ok 13 - release request deadline never extends, finishing edits survive, and cooldown protects the requester
+  ---
+  duration_ms: 68.8844
+  type: 'test'
+  ...
+# Subtest: missing predecessors wait and stale base versions cannot overwrite newer objects
+ok 14 - missing predecessors wait and stale base versions cannot overwrite newer objects
+  ---
+  duration_ms: 54.2347
+  type: 'test'
+  ...
+# Subtest: group actions reject atomically and generated plant tiles use their planting lock
+ok 15 - group actions reject atomically and generated plant tiles use their planting lock
+  ---
+  duration_ms: 15.3011
+  type: 'test'
+  ...
+# Subtest: saved causal handoffs preserve previous edits; stale lock generations cannot write
+ok 16 - saved causal handoffs preserve previous edits; stale lock generations cannot write
+  ---
+  duration_ms: 44.4433
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: accepted preserves complete groups within the open session
+ok 17 - signed conflict resolution: accepted preserves complete groups within the open session
+  ---
+  duration_ms: 6662.1848
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: mine preserves complete groups within the open session
+ok 18 - signed conflict resolution: mine preserves complete groups within the open session
+  ---
+  duration_ms: 5143.1252
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: non-conflicting preserves complete groups within the open session
+ok 19 - signed conflict resolution: non-conflicting preserves complete groups within the open session
+  ---
+  duration_ms: 3757.4483
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: later preserves complete groups within the open session
+ok 20 - signed conflict resolution: later preserves complete groups within the open session
+  ---
+  duration_ms: 4834.0577
+  type: 'test'
+  ...
+# Subtest: resolution rechecks the accepted base on every race and current live editing access
+ok 21 - resolution rechecks the accepted base on every race and current live editing access
+  ---
+  duration_ms: 7204.9192
+  type: 'test'
+  ...
+# Subtest: revoking the author after review prevents applying a preserved proposal
+ok 22 - revoking the author after review prevents applying a preserved proposal
+  ---
+  duration_ms: 2757.1245
+  type: 'test'
+  ...
+# Subtest: membership queries use verified snapshots without materializing or overwriting external drafts
+ok 23 - membership queries use verified snapshots without materializing or overwriting external drafts
+  ---
+  duration_ms: 1150.9161
+  type: 'test'
+  ...
+# Subtest: retrying a failed private checkpoint does not republish an accepted local save
+ok 24 - retrying a failed private checkpoint does not republish an accepted local save
+  ---
+  duration_ms: 4238.8849
+  type: 'test'
+  ...
+# Subtest: an originating window adopts its project rename while another window remains pending
+ok 25 - an originating window adopts its project rename while another window remains pending
+  ---
+  duration_ms: 2592.3206
+  type: 'test'
+  ...
+# Subtest: revoked explicit views receive live policy without receiving canvas contents
+ok 26 - revoked explicit views receive live policy without receiving canvas contents
+  ---
+  duration_ms: 1919.5784
+  type: 'test'
+  ...
+# Subtest: compressed multiple pages use page-specific cell identities and preserve independent edits
+ok 27 - compressed multiple pages use page-specific cell identities and preserve independent edits
+  ---
+  duration_ms: 242.7708
+  type: 'test'
+  ...
+# Subtest: three independent sessions converge and undo is another version-checked transaction
+ok 28 - three independent sessions converge and undo is another version-checked transaction
+  ---
+  duration_ms: 293.9352
+  type: 'test'
+  ...
+# Subtest: bound form activity renews a hold, while revoked users cannot save
+ok 29 - bound form activity renews a hold, while revoked users cannot save
+  ---
+  duration_ms: 2910.9604
+  type: 'test'
+  ...
+# Subtest: expired and replaced renderer generations preserve drafts instead of silently reacquiring
+ok 30 - expired and replaced renderer generations preserve drafts instead of silently reacquiring
+  ---
+  duration_ms: 4660.5169
+  type: 'test'
+  ...
+# Subtest: late stale activity cannot defeat a fresh concurrent claim after abandonment
+ok 31 - late stale activity cannot defeat a fresh concurrent claim after abandonment
+  ---
+  duration_ms: 2.1659
+  type: 'test'
+  ...
+# Subtest: a different approved device cannot borrow a session to release or edit its hold
+ok 32 - a different approved device cannot borrow a session to release or edit its hold
+  ---
+  duration_ms: 8.4356
+  type: 'test'
+  ...
+# Subtest: active team grants participate in arbitration; archived teams do not
+ok 33 - active team grants participate in arbitration; archived teams do not
+  ---
+  duration_ms: 7.2597
+  type: 'test'
+  ...
+# Subtest: a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+ok 34 - a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+  ---
+  duration_ms: 121.3977
+  type: 'test'
+  ...
+# Subtest: existing Users grant-management and unowned-module claims remain valid
+ok 35 - existing Users grant-management and unowned-module claims remain valid
+  ---
+  duration_ms: 103.4982
+  type: 'test'
+  ...
+# Subtest: generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+ok 36 - generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+  ---
+  duration_ms: 20.982
+  type: 'test'
+  ...
+# Subtest: visitor invitation acceptance preserves Users-generated role setup atomically
+ok 37 - visitor invitation acceptance preserves Users-generated role setup atomically
+  ---
+  duration_ms: 3367.2877
+  type: 'test'
+  ...
+# Subtest: existing project accounts cannot claim or reassign identity bindings
+ok 38 - existing project accounts cannot claim or reassign identity bindings
+  ---
+  duration_ms: 13.6191
+  type: 'test'
+  ...
+# Subtest: an existing visitor cannot save an identity claim in protected project metadata
+ok 39 - an existing visitor cannot save an identity claim in protected project metadata
+  ---
+  duration_ms: 2328.6035
+  type: 'test'
+  ...
+# Subtest: cached verification cannot freeze hold expiry or make current authorization stale
+ok 40 - cached verification cannot freeze hold expiry or make current authorization stale
+  ---
+  duration_ms: 1878.261
+  type: 'test'
+  ...
+# Subtest: only adjacent queued refreshes coalesce; an intervening action retains its ordering
+ok 41 - only adjacent queued refreshes coalesce; an intervening action retains its ordering
+  ---
+  duration_ms: 1063.4969
+  type: 'test'
+  ...
+# Subtest: mixed permission failures preserve the complete draft without publishing an authorized subset
+ok 42 - mixed permission failures preserve the complete draft without publishing an authorized subset
+  ---
+  duration_ms: 1622.3539
+  type: 'test'
+  ...
+# Subtest: permission rejection precedes partial conflict handling and preserves the original complete proposal
+ok 43 - permission rejection precedes partial conflict handling and preserves the original complete proposal
+  ---
+  duration_ms: 2523.0753
+  type: 'test'
+  ...
+# Subtest: verified projection notifications preserve genuine external changes and identify their recovery copy
+ok 44 - verified projection notifications preserve genuine external changes and identify their recovery copy
+  ---
+  duration_ms: 651.8267
+  type: 'test'
+  ...
+# Subtest: library roots and reusable launch options stay Parchment while Night mode is enabled
+ok 45 - library roots and reusable launch options stay Parchment while Night mode is enabled
+  ---
+  duration_ms: 1000.1993
+  type: 'test'
+  ...
+# Subtest: closing the library dismisses its detached inventory menu and resets its launcher
+ok 46 - closing the library dismisses its detached inventory menu and resets its launcher
+  ---
+  duration_ms: 380.002
+  type: 'test'
+  ...
+# Subtest: confirmed removals retain red accessible labels and restricted controls in their original community
+ok 47 - confirmed removals retain red accessible labels and restricted controls in their original community
+  ---
+  duration_ms: 475.3023
+  type: 'test'
+  ...
+# Subtest: single-use recovery uses the existing role and note form, persists request status, and stays red after approval
+ok 48 - single-use recovery uses the existing role and note form, persists request status, and stays red after approval
+  ---
+  duration_ms: 434.8721
+  type: 'test'
+  ...
+# Subtest: synchronized dismissal suppresses discovery and late responses, while a subsequent cycle remains visible
+ok 49 - synchronized dismissal suppresses discovery and late responses, while a subsequent cycle remains visible
+  ---
+  duration_ms: 377.9811
+  type: 'test'
+  ...
+# Subtest: red communities retain revoked gardens and remove all management controls, with restoration fenced against stale loss responses
+ok 50 - red communities retain revoked gardens and remove all management controls, with restoration fenced against stale loss responses
+  ---
+  duration_ms: 321.2803
+  type: 'test'
+  ...
+# Subtest: red cached entries remain visible offline without a distance filter
+ok 51 - red cached entries remain visible offline without a distance filter
+  ---
+  duration_ms: 346.1734
+  type: 'test'
+  ...
+# Subtest: refresh dots follow community, managed and standalone sources independently, including folded discovery rows
+ok 52 - refresh dots follow community, managed and standalone sources independently, including folded discovery rows
+  ---
+  duration_ms: 367.0375
+  type: 'test'
+  ...
+# Subtest: dot-only status transitions preserve unchanged rows, menus, focus and scroll, and section reloads leave unrelated rows green
+ok 53 - dot-only status transitions preserve unchanged rows, menus, focus and scroll, and section reloads leave unrelated rows green
+  ---
+  duration_ms: 172.6478
+  type: 'test'
+  ...
+# Subtest: individual metadata failures stay yellow without blocking updated neighbors or ordinary not-downloaded records
+ok 54 - individual metadata failures stay yellow without blocking updated neighbors or ordinary not-downloaded records
+  ---
+  duration_ms: 230.8864
+  type: 'test'
+  ...
+# Subtest: a local-folder refresh cannot mark retained managed rows green before their source has loaded
+ok 55 - a local-folder refresh cannot mark retained managed rows green before their source has loaded
+  ---
+  duration_ms: 254.2502
+  type: 'test'
+  ...
+# Subtest: a discovery placeholder becomes last-known when its project source completes even if access requests remain pending
+ok 56 - a discovery placeholder becomes last-known when its project source completes even if access requests remain pending
+  ---
+  duration_ms: 235.0933
+  type: 'test'
+  ...
+# Subtest: restored and revisited dots reset to checking, failures retain yellow labels and empty success removes obsolete indicators
+ok 57 - restored and revisited dots reset to checking, failures retain yellow labels and empty success removes obsolete indicators
+  ---
+  duration_ms: 498.6608
+  type: 'test'
+  ...
+# Subtest: persisted communities and projects display before identity listing and open before live library loading finishes
+ok 58 - persisted communities and projects display before identity listing and open before live library loading finishes
+  ---
+  duration_ms: 453.0054
+  type: 'test'
+  ...
+# Subtest: failed refreshes retain arbitrarily old cached rows and timestamps, while storage failures fall back to memory
+ok 59 - failed refreshes retain arbitrarily old cached rows and timestamps, while storage failures fall back to memory
+  ---
+  duration_ms: 500.0295
+  type: 'test'
+  ...
+# Subtest: corrupt, unsupported and cross-identity caches are ignored and logout hides persisted identity rows
+ok 60 - corrupt, unsupported and cross-identity caches are ignored and logout hides persisted identity rows
+  ---
+  duration_ms: 613.854
+  type: 'test'
+  ...
+# Subtest: revoked cached selection reports access removal without reading a file or replacing the current document
+ok 61 - revoked cached selection reports access removal without reading a file or replacing the current document
+  ---
+  duration_ms: 163.9044
+  type: 'test'
+  ...
+# Subtest: late confirmed revocation discards unsaved work and returns once, while stale community data cannot restore access
+ok 62 - late confirmed revocation discards unsaved work and returns once, while stale community data cannot restore access
+  ---
+  duration_ms: 318.6441
+  type: 'test'
+  ...
+# Subtest: sharing notifications affect only the current document and identity generation, and offline status never discards work
+ok 63 - sharing notifications affect only the current document and identity generation, and offline status never discards work
+  ---
+  duration_ms: 259.9187
+  type: 'test'
+  ...
+# Subtest: every visit refreshes grouped project paths and availability before community loading finishes
+ok 64 - every visit refreshes grouped project paths and availability before community loading finishes
+  ---
+  duration_ms: 242.4193
+  type: 'test'
+  ...
+# Subtest: signed-out standalone projects survive restart and blocked storage still permits fresh browsing
+ok 65 - signed-out standalone projects survive restart and blocked storage still permits fresh browsing
+  ---
+  duration_ms: 270.5669
+  type: 'test'
+  ...
+# Subtest: snapshot of 0 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 66 - snapshot of 0 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 251.4937
+  type: 'test'
+  ...
+# Subtest: snapshot of 1 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 67 - snapshot of 1 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 328.9984
+  type: 'test'
+  ...
+# Subtest: snapshot of 10 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 68 - snapshot of 10 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 277.5241
+  type: 'test'
+  ...
+# Subtest: snapshot of 11 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 69 - snapshot of 11 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 347.8483
+  type: 'test'
+  ...
+# Subtest: snapshot of 50 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 70 - snapshot of 50 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 1309.9035
+  type: 'test'
+  ...
+# Subtest: snapshot of 51 gardens refreshes once per visit and makes no requests on idle, status or tabs
+ok 71 - snapshot of 51 gardens refreshes once per visit and makes no requests on idle, status or tabs
+  ---
+  duration_ms: 1324.2006
+  type: 'test'
+  ...
+# Subtest: sections load independently, suppress repeat clicks, retain failed rows and timestamp, and retry explicitly
+ok 72 - sections load independently, suppress repeat clicks, retain failed rows and timestamp, and retry explicitly
+  ---
+  duration_ms: 195.6796
+  type: 'test'
+  ...
+# Subtest: pending initial requests survive closure and reopen without duplication or detached UI updates
+ok 73 - pending initial requests survive closure and reopen without duplication or detached UI updates
+  ---
+  duration_ms: 247.2682
+  type: 'test'
+  ...
+# Subtest: identity snapshots survive logout and return, while obsolete generations cannot publish
+ok 74 - identity snapshots survive logout and return, while obsolete generations cannot publish
+  ---
+  duration_ms: 330.863
+  type: 'test'
+  ...
+# Subtest: community Reload refreshes discovery explicitly and unjoined rows omit active counts
+ok 75 - community Reload refreshes discovery explicitly and unjoined rows omit active counts
+  ---
+  duration_ms: 349.778
+  type: 'test'
+  ...
+# Subtest: section-only reload moves changed categories and preserves unrelated garden DOM
+ok 76 - section-only reload moves changed categories and preserves unrelated garden DOM
+  ---
+  duration_ms: 156.9065
+  type: 'test'
+  ...
+# Subtest: separate windows own independent identity snapshots
+ok 77 - separate windows own independent identity snapshots
+  ---
+  duration_ms: 474.0822
+  type: 'test'
+  ...
+# Subtest: managed projects publish before local Trash recovery and standalone scans
+ok 78 - managed projects publish before local Trash recovery and standalone scans
+  ---
+  duration_ms: 324.0247
+  type: 'test'
+  ...
+# Subtest: community reload transfers gardens in both directions while preserving unrelated project metadata
+ok 79 - community reload transfers gardens in both directions while preserving unrelated project metadata
+  ---
+  duration_ms: 438.6755
+  type: 'test'
+  ...
+# Subtest: window unload releases all snapshots and suppresses pending publication
+ok 80 - window unload releases all snapshots and suppresses pending publication
+  ---
+  duration_ms: 233.7944
+  type: 'test'
+  ...
+# Subtest: a successful targeted edit stays immediate and survives an older pending section response
+ok 81 - a successful targeted edit stays immediate and survives an older pending section response
+  ---
+  duration_ms: 329.7123
+  type: 'test'
+  ...
+# Subtest: shared reload transfers a restored garden out of cached Trash
+ok 82 - shared reload transfers a restored garden out of cached Trash
+  ---
+  duration_ms: 124.2224
+  type: 'test'
+  ...
+# Subtest: trash reload transfers a restored garden out of cached Trash
+ok 83 - trash reload transfers a restored garden out of cached Trash
+  ---
+  duration_ms: 106.4111
+  type: 'test'
+  ...
+# Subtest: Trash reload moves a known community garden out of accessible cached rows
+ok 84 - Trash reload moves a known community garden out of accessible cached rows
+  ---
+  duration_ms: 234.8508
+  type: 'test'
+  ...
+# Subtest: city groups order by distance, retain unknown locations, and deduplicate people across gardens
+ok 85 - city groups order by distance, retain unknown locations, and deduplicate people across gardens
+  ---
+  duration_ms: 112.2114
+  type: 'test'
+  ...
+# Subtest: community membership folds remember choices and search overrides them temporarily
+ok 86 - community membership folds remember choices and search overrides them temporarily
+  ---
+  duration_ms: 247.1999
+  type: 'test'
+  ...
+# Subtest: popover outside clicks preserve their target action and Escape restores trigger focus
+ok 87 - popover outside clicks preserve their target action and Escape restores trigger focus
+  ---
+  duration_ms: 103.6891
+  type: 'test'
+  ...
+# Subtest: User settings city picker searches geography, preserves drafts on refresh and saves the new origin
+ok 88 - User settings city picker searches geography, preserves drafts on refresh and saves the new origin
+  ---
+  duration_ms: 114.5922
+  type: 'test'
+  ...
+# Subtest: community headings, restricted discovery, and ungrouped migration preserve private gardens and search
+ok 89 - community headings, restricted discovery, and ungrouped migration preserve private gardens and search
+  ---
+  duration_ms: 187.7017
+  type: 'test'
+  ...
+# Subtest: request forms retain typed notes during refresh and report server errors without losing input
+ok 90 - request forms retain typed notes during refresh and report server errors without losing input
+  ---
+  duration_ms: 215.6014
+  type: 'test'
+  ...
+# Subtest: personal access requests remain visible when no community membership remains
+ok 91 - personal access requests remain visible when no community membership remains
+  ---
+  duration_ms: 153.5257
+  type: 'test'
+  ...
+# Subtest: Join on Home opens the browser guide; signed-out preview preserves native paste defaults and asks for identity
+ok 92 - Join on Home opens the browser guide; signed-out preview preserves native paste defaults and asks for identity
+  ---
+  duration_ms: 277.5762
+  type: 'test'
+  ...
+# Subtest: pending invitations survive guide closure, ignore project filters and update to ready without navigating
+ok 93 - pending invitations survive guide closure, ignore project filters and update to ready without navigating
+  ---
+  duration_ms: 233.0743
+  type: 'test'
+  ...
+# Subtest: Open project retries identity acceptance under the watched file and saves before library registration
+ok 94 - Open project retries identity acceptance under the watched file and saves before library registration
+  ---
+  duration_ms: 216.977
+  type: 'test'
+  ...
+# Subtest: identity switching clears invitation drafts and ignores late preview and request results
+ok 95 - identity switching clears invitation drafts and ignores late preview and request results
+  ---
+  duration_ms: 136.7231
+  type: 'test'
+  ...
+# Subtest: splash Exchange owns one shared controller and releases it when replaced or removed; the library has no Exchange
+ok 96 - splash Exchange owns one shared controller and releases it when replaced or removed; the library has no Exchange
+  ---
+  duration_ms: 258.3923
+  type: 'test'
+  ...
+# Subtest: signed-out splash Exchange opens an interactive login prompt with keyboard and outside dismissal
+ok 97 - signed-out splash Exchange opens an interactive login prompt with keyboard and outside dismissal
+  ---
+  duration_ms: 110.7088
+  type: 'test'
+  ...
+# Subtest: Exchange login reuses the identity screen, retries failure, waits for licensing, and opens once above the splash
+ok 98 - Exchange login reuses the identity screen, retries failure, waits for licensing, and opens once above the splash
+  ---
+  duration_ms: 244.5065
+  type: 'test'
+  ...
+# Subtest: abandoning the splash during login or an availability read cannot open Exchange later
+ok 99 - abandoning the splash during login or an availability read cannot open Exchange later
+  ---
+  duration_ms: 246.4439
+  type: 'test'
+  ...
+# Subtest: splash unread badge and identity updates preserve the compact label and icon
+ok 100 - splash unread badge and identity updates preserve the compact label and icon
+  ---
+  duration_ms: 72.635
+  type: 'test'
+  ...
+# Subtest: a splash constructed before the inventories plugin binds once when that plugin becomes ready
+ok 101 - a splash constructed before the inventories plugin binds once when that plugin becomes ready
+  ---
+  duration_ms: 71.2754
+  type: 'test'
+  ...
+# Subtest: Home closes clean and untouched blank documents without saving and flushes references first
+ok 102 - Home closes clean and untouched blank documents without saving and flushes references first
+  ---
+  duration_ms: 22.7476
+  type: 'test'
+  ...
+# Subtest: Home commits active editing and saves the entire modified document before closing
+ok 103 - Home commits active editing and saves the entire modified document before closing
+  ---
+  duration_ms: 25.5389
+  type: 'test'
+  ...
+# Subtest: canceled and failed Home saves keep the document and allow a later retry
+ok 104 - canceled and failed Home saves keep the document and allow a later retry
+  ---
+  duration_ms: 57.8747
+  type: 'test'
+  ...
+# Subtest: Home requests share one save and late callbacks cannot close a replacement or changed document
+ok 105 - Home requests share one save and late callbacks cannot close a replacement or changed document
+  ---
+  duration_ms: 85.2535
+  type: 'test'
+  ...
+# Subtest: Home refuses in-flight saves, renames, retirement, and closing without touching the document
+ok 106 - Home refuses in-flight saves, renames, retirement, and closing without touching the document
+  ---
+  duration_ms: 131.8662
+  type: 'test'
+  ...
+# Subtest: reference persistence failures abort Home before saving or closing
+ok 107 - reference persistence failures abort Home before saving or closing
+  ---
+  duration_ms: 14.6912
+  type: 'test'
+  ...
+# Subtest: Home operates only on its own window and does not replace an existing splash
+ok 108 - Home operates only on its own window and does not replace an existing splash
+  ---
+  duration_ms: 69.7807
+  type: 'test'
+  ...
+# Subtest: personal suffix controls preserve the shared prefix and expose server validation errors
+ok 109 - personal suffix controls preserve the shared prefix and expose server validation errors
+  ---
+  duration_ms: 240.0377
+  type: 'test'
+  ...
+# Subtest: two open editors update handles without replacing their unsaved documents and cancel safely while saving
+ok 110 - two open editors update handles without replacing their unsaved documents and cancel safely while saving
+  ---
+  duration_ms: 28.5655
+  type: 'test'
+  ...
+# Subtest: splash combines library actions after licensing and attaches exactly three actions once
+ok 111 - splash combines library actions after licensing and attaches exactly three actions once
+  ---
+  duration_ms: 72.5417
+  type: 'test'
+  ...
+# Subtest: splash preserves base Create and Open actions when either desktop bridge is unavailable
+ok 112 - splash preserves base Create and Open actions when either desktop bridge is unavailable
+  ---
+  duration_ms: 43.7205
+  type: 'test'
+  ...
+# Subtest: splash identity status follows login and logout without exposing identity forms
+ok 113 - splash identity status follows login and logout without exposing identity forms
+  ---
+  duration_ms: 79.3592
+  type: 'test'
+  ...
+# Subtest: missing and malformed files never replace the current document or hide the dialog
+ok 114 - missing and malformed files never replace the current document or hide the dialog
+  ---
+  duration_ms: 30.3303
+  type: 'test'
+  ...
+# Subtest: unsaved navigation cancellation leaves draft and document untouched
+ok 115 - unsaved navigation cancellation leaves draft and document untouched
+  ---
+  duration_ms: 53.6615
+  type: 'test'
+  ...
+# Subtest: desktop opening reuses the current garden without a prompt, read, or reload
+ok 116 - desktop opening reuses the current garden without a prompt, read, or reload
+  ---
+  duration_ms: 39.3348
+  type: 'test'
+  ...
+# Subtest: rapid desktop openings share no prompts or queued navigation, and retry works after Cancel
+ok 117 - rapid desktop openings share no prompts or queued navigation, and retry works after Cancel
+  ---
+  duration_ms: 69.8266
+  type: 'test'
+  ...
+# Subtest: changes to an already dirty garden during verification invalidate the discard approval
+ok 118 - changes to an already dirty garden during verification invalidate the discard approval
+  ---
+  duration_ms: 47.7344
+  type: 'test'
+  ...
+# Subtest: document changes and renewed label editing during a file read preserve the current garden
+ok 119 - document changes and renewed label editing during a file read preserve the current garden
+  ---
+  duration_ms: 78.0124
+  type: 'test'
+  ...
+# Subtest: busy saves, renames, retirement, loading, and dialogs reject desktop opens without stacking notices
+ok 120 - busy saves, renames, retirement, loading, and dialogs reject desktop opens without stacking notices
+  ---
+  duration_ms: 172.1738
+  type: 'test'
+  ...
+# Subtest: New reuses Garden Projects from Trash and focuses visible garden creation without discarding
+ok 121 - New reuses Garden Projects from Trash and focuses visible garden creation without discarding
+  ---
+  duration_ms: 134.4687
+  type: 'test'
+  ...
+# Subtest: desktop IPC installs once and reports opening failures without replacing the garden
+ok 122 - desktop IPC installs once and reports opening failures without replacing the garden
+  ---
+  duration_ms: 41.834
+  type: 'test'
+  ...
+# Subtest: native invitation opens wait for existing dialogs and the picker uses the same review without joining
+ok 123 - native invitation opens wait for existing dialogs and the picker uses the same review without joining
+  ---
+  duration_ms: 121.5439
+  type: 'test'
+  ...
+# Subtest: Browse opening failures show an error dialog and restore focus without replacing library state
+ok 124 - Browse opening failures show an error dialog and restore focus without replacing library state
+  ---
+  duration_ms: 551.6472
+  type: 'test'
+  ...
+# Subtest: Browse picker cancellation is silent and malformed page errors are visible
+ok 125 - Browse picker cancellation is silent and malformed page errors are visible
+  ---
+  duration_ms: 85.5004
+  type: 'test'
+  ...
+# Subtest: creation retains the explicit reminder copy action after identity controls are replaced
+ok 126 - creation retains the explicit reminder copy action after identity controls are replaced
+  ---
+  duration_ms: 127.448
+  type: 'test'
+  ...
+# Subtest: Home opens the full account panel directly and invitation updates preserve an active password form
+ok 127 - Home opens the full account panel directly and invitation updates preserve an active password form
+  ---
+  duration_ms: 32.0916
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on escape
+ok 128 - Home clears password drafts on escape
+  ---
+  duration_ms: 51.0998
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on outside
+ok 129 - Home clears password drafts on outside
+  ---
+  duration_ms: 63.1441
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on username
+ok 130 - Home clears password drafts on username
+  ---
+  duration_ms: 78.4017
+  type: 'test'
+  ...
+# Subtest: Home loads and saves the existing home city without opening the library and retries read errors
+ok 131 - Home loads and saves the existing home city without opening the library and retries read errors
+  ---
+  duration_ms: 65.4409
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after dismiss
+ok 132 - Home ignores a late settings read after dismiss
+  ---
+  duration_ms: 80.0427
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after detach
+ok 133 - Home ignores a late settings read after detach
+  ---
+  duration_ms: 67.8697
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after identity
+ok 134 - Home ignores a late settings read after identity
+  ---
+  duration_ms: 35.6546
+  type: 'test'
+  ...
+# Subtest: Home bounds the account panel and repositions it on scroll and resize
+ok 135 - Home bounds the account panel and repositions it on scroll and resize
+  ---
+  duration_ms: 59.1945
+  type: 'test'
+  ...
+# Subtest: Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+ok 136 - Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+  ---
+  duration_ms: 38.8826
+  type: 'test'
+  ...
+# Subtest: Home and library account triggers open directly while Messages retains badges and returns to its originating account
+ok 137 - Home and library account triggers open directly while Messages retains badges and returns to its originating account
+  ---
+  duration_ms: 217.8715
+  type: 'test'
+  ...
+# Subtest: account actions replace their views without duplicating controls, devices, or library state
+ok 138 - account actions replace their views without duplicating controls, devices, or library state
+  ---
+  duration_ms: 202.0629
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on escape while dismissal preserves its target
+ok 139 - account password drafts clear on escape while dismissal preserves its target
+  ---
+  duration_ms: 108.0951
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on outside while dismissal preserves its target
+ok 140 - account password drafts clear on outside while dismissal preserves its target
+  ---
+  duration_ms: 84.4551
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on username while dismissal preserves its target
+ok 141 - account password drafts clear on username while dismissal preserves its target
+  ---
+  duration_ms: 86.9862
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on cancel while dismissal preserves its target
+ok 142 - account password drafts clear on cancel while dismissal preserves its target
+  ---
+  duration_ms: 127.4261
+  type: 'test'
+  ...
+# Subtest: account password drafts clear on focus while dismissal preserves its target
+ok 143 - account password drafts clear on focus while dismissal preserves its target
+  ---
+  duration_ms: 115.206
+  type: 'test'
+  ...
+# Subtest: background account refresh preserves a password draft and its focus
+ok 144 - background account refresh preserves a password draft and its focus
+  ---
+  duration_ms: 80.0017
+  type: 'test'
+  ...
+# Subtest: submitted password changes survive dismissal and report completion without reopening or duplicate submission
+ok 145 - submitted password changes survive dismissal and report completion without reopening or duplicate submission
+  ---
+  duration_ms: 155.9866
+  type: 'test'
+  ...
+# Subtest: failed password submissions retain an open form and can be retried to resolve conflicts
+ok 146 - failed password submissions retain an open form and can be retried to resolve conflicts
+  ---
+  duration_ms: 120.6059
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after logout
+ok 147 - obsolete account work is ignored after logout
+  ---
+  duration_ms: 153.77
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after identity
+ok 148 - obsolete account work is ignored after identity
+  ---
+  duration_ms: 128.4696
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after generation
+ok 149 - obsolete account work is ignored after generation
+  ---
+  duration_ms: 177.7741
+  type: 'test'
+  ...
+# Subtest: obsolete account work is ignored after library
+ok 150 - obsolete account work is ignored after library
+  ---
+  duration_ms: 159.8248
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at open
+ok 151 - device approval handles native file dialogs and cancellation at open
+  ---
+  duration_ms: 226.0596
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at save
+ok 152 - device approval handles native file dialogs and cancellation at save
+  ---
+  duration_ms: 124.6033
+  type: 'test'
+  ...
+# Subtest: device approval handles native file dialogs and cancellation at none
+ok 153 - device approval handles native file dialogs and cancellation at none
+  ---
+  duration_ms: 85.8181
+  type: 'test'
+  ...
+# Subtest: device lists handle empty, failed, and successful reads and retain removal confirmation
+ok 154 - device lists handle empty, failed, and successful reads and retain removal confirmation
+  ---
+  duration_ms: 97.2237
+  type: 'test'
+  ...
+# Subtest: account invalidation during the open dialog prevents subsequent file operations
+ok 155 - account invalidation during the open dialog prevents subsequent file operations
+  ---
+  duration_ms: 141.5624
+  type: 'test'
+  ...
+# Subtest: account invalidation during the save dialog prevents subsequent file operations
+ok 156 - account invalidation during the save dialog prevents subsequent file operations
+  ---
+  duration_ms: 109.3517
+  type: 'test'
+  ...
+# Subtest: dismissed device reads cannot repopulate the overview and logout remains directly available
+ok 157 - dismissed device reads cannot repopulate the overview and logout remains directly available
+  ---
+  duration_ms: 322.6518
+  type: 'test'
+  ...
+# Subtest: Log in defaults to remembered login, sends true, and retains a failure notice
+ok 158 - Log in defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 222.995
+  type: 'test'
+  ...
+# Subtest: Log in defaults to remembered login, sends false, and retains a failure notice
+ok 159 - Log in defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 202.7395
+  type: 'test'
+  ...
+# Subtest: Create identity defaults to remembered login, sends true, and retains a failure notice
+ok 160 - Create identity defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 180.0108
+  type: 'test'
+  ...
+# Subtest: Create identity defaults to remembered login, sends false, and retains a failure notice
+ok 161 - Create identity defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 181.5831
+  type: 'test'
+  ...
+# Subtest: Connect existing identity defaults to remembered login, sends true, and retains a failure notice
+ok 162 - Connect existing identity defaults to remembered login, sends true, and retains a failure notice
+  ---
+  duration_ms: 336.0029
+  type: 'test'
+  ...
+# Subtest: Connect existing identity defaults to remembered login, sends false, and retains a failure notice
+ok 163 - Connect existing identity defaults to remembered login, sends false, and retains a failure notice
+  ---
+  duration_ms: 214.883
+  type: 'test'
+  ...
+# Subtest: login button sends the checkbox value and authentication failure leaves the form usable
+ok 164 - login button sends the checkbox value and authentication failure leaves the form usable
+  ---
+  duration_ms: 114.7803
+  type: 'test'
+  ...
+# Subtest: canceling approved-setup selection does not authenticate or change the checkbox
+ok 165 - canceling approved-setup selection does not authenticate or change the checkbox
+  ---
+  duration_ms: 81.7862
+  type: 'test'
+  ...
+# Subtest: received identity invalidation returns settings to login and preserves the unsaved document
+ok 166 - received identity invalidation returns settings to login and preserves the unsaved document
+  ---
+  duration_ms: 83.1495
+  type: 'test'
+  ...
+# Subtest: a delayed identity-list response cannot erase an opened login form
+ok 167 - a delayed identity-list response cannot erase an opened login form
+  ---
+  duration_ms: 120.3218
+  type: 'test'
+  ...
+# Subtest: tabs preserve mounted creation drafts, scroll, keyboard navigation and a single selected panel
+ok 168 - tabs preserve mounted creation drafts, scroll, keyboard navigation and a single selected panel
+  ---
+  duration_ms: 218.6537
+  type: 'test'
+  ...
+# Subtest: last garden tab survives reopening, storage failure and identity changes without remembering Trash
+ok 169 - last garden tab survives reopening, storage failure and identity changes without remembering Trash
+  ---
+  duration_ms: 564.5759
+  type: 'test'
+  ...
+# Subtest: search appears above five entries, remembers each tab query and clears filters when the list shrinks
+ok 170 - search appears above five entries, remembers each tab query and clears filters when the list shrinks
+  ---
+  duration_ms: 201.0743
+  type: 'test'
+  ...
+# Subtest: explicit New reveals Private gardens from Trash without discarding its mounted library
+ok 171 - explicit New reveals Private gardens from Trash without discarding its mounted library
+  ---
+  duration_ms: 85.0416
+  type: 'test'
+  ...
+# Subtest: combined splash action opens the library once and preserves local access, creation gates, focus and origin
+ok 172 - combined splash action opens the library once and preserves local access, creation gates, focus and origin
+  ---
+  duration_ms: 311.8587
+  type: 'test'
+  ...
+# Subtest: shared rows, private sources, deduplication, and Unknown seeds render without distance bands
+ok 173 - shared rows, private sources, deduplication, and Unknown seeds render without distance bands
+  ---
+  duration_ms: 118.0209
+  type: 'test'
+  ...
+# Subtest: availability refresh preserves search input, row focus, expanded details, scroll, and login form input
+ok 174 - availability refresh preserves search input, row focus, expanded details, scroll, and login form input
+  ---
+  duration_ms: 240.2527
+  type: 'test'
+  ...
+# Subtest: a failed identity library does not hide signed-out-capable local browsing
+ok 175 - a failed identity library does not hide signed-out-capable local browsing
+  ---
+  duration_ms: 146.9277
+  type: 'test'
+  ...
+# Subtest: Shared, Private, and Quickstart project creation use the restored admin
+ok 176 - Shared, Private, and Quickstart project creation use the restored admin
+  ---
+  duration_ms: 1270.8955
+  type: 'test'
+  ...
+# Subtest: starter creation retries when the active account differs from the restored admin
+ok 177 - starter creation retries when the active account differs from the restored admin
+  ---
+  duration_ms: 165.0362
+  type: 'test'
+  ...
+# Subtest: starter initialization waits for coordinator readiness and cancels after a document change
+ok 178 - starter initialization waits for coordinator readiness and cancels after a document change
+  ---
+  duration_ms: 705.2286
+  type: 'test'
+  ...
+# Subtest: creation stays covered through storage, tool readiness and settings preparation, then releases native input
+ok 179 - creation stays covered through storage, tool readiness and settings preparation, then releases native input
+  ---
+  duration_ms: 277.5504
+  type: 'test'
+  ...
+# Subtest: creation timeout retries the same unresolved storage request and never navigates after returning to Projects
+ok 180 - creation timeout retries the same unresolved storage request and never navigates after returning to Projects
+  ---
+  duration_ms: 802.0786
+  type: 'test'
+  ...
+# Subtest: a timed-out Settings preparation cannot mount late or overlap its retry
+ok 181 - a timed-out Settings preparation cannot mount late or overlap its retry
+  ---
+  duration_ms: 96.9813
+  type: 'test'
+  ...
+# Subtest: leaving failed starter preparation closes only its document and leaves obsolete drafts untouched
+ok 182 - leaving failed starter preparation closes only its document and leaves obsolete drafts untouched
+  ---
+  duration_ms: 71.0532
+  type: 'test'
+  ...
+# Subtest: retrying a downloaded starter reuses its loaded file without downloading or reading it again
+ok 183 - retrying a downloaded starter reuses its loaded file without downloading or reading it again
+  ---
+  duration_ms: 51.4081
+  type: 'test'
+  ...
+# Subtest: starter opening ignores obsolete draft selection and leaves old files untouched
+ok 184 - starter opening ignores obsolete draft selection and leaves old files untouched
+  ---
+  duration_ms: 27.909
+  type: 'test'
+  ...
+# Subtest: starter confirmation retries diagram and library failures independently
+ok 185 - starter confirmation retries diagram and library failures independently
+  ---
+  duration_ms: 132.7676
+  type: 'test'
+  ...
+# Subtest: reopening a configured pending starter completes only the library flag
+ok 186 - reopening a configured pending starter completes only the library flag
+  ---
+  duration_ms: 203.7526
+  type: 'test'
+  ...
+# Subtest: community creation waits for its new starter garden to finish setup
+ok 187 - community creation waits for its new starter garden to finish setup
+  ---
+  duration_ms: 506.0163
+  type: 'test'
+  ...
+# Subtest: community progress handles keyboard submission, captures values, prevents duplicates and announces success before refresh
+ok 188 - community progress handles keyboard submission, captures values, prevents duplicates and announces success before refresh
+  ---
+  duration_ms: 343.1148
+  type: 'test'
+  ...
+# Subtest: community timing separates the native response from the refreshed display and ignores observer failures
+ok 189 - community timing separates the native response from the refreshed display and ignores observer failures
+  ---
+  duration_ms: 350.3589
+  type: 'test'
+  ...
+# Subtest: community linking wait stops foreground progress without implying another community approval
+ok 190 - community linking wait stops foreground progress without implying another community approval
+  ---
+  duration_ms: 198.6519
+  type: 'test'
+  ...
+# Subtest: community progress failure restores original disabled states, retains the draft and supports retry
+ok 191 - community progress failure restores original disabled states, retains the draft and supports retry
+  ---
+  duration_ms: 364.4038
+  type: 'test'
+  ...
+# Subtest: community progress ignores late success after dismissal
+ok 192 - community progress ignores late success after dismissal
+  ---
+  duration_ms: 480.8565
+  type: 'test'
+  ...
+# Subtest: community progress ignores late failure after dismissal
+ok 193 - community progress ignores late failure after dismissal
+  ---
+  duration_ms: 249.0421
+  type: 'test'
+  ...
+# Subtest: community progress ignores late success after identity
+ok 194 - community progress ignores late success after identity
+  ---
+  duration_ms: 306.4814
+  type: 'test'
+  ...
+# Subtest: community progress ignores late failure after identity
+ok 195 - community progress ignores late failure after identity
+  ---
+  duration_ms: 269.6139
+  type: 'test'
+  ...
+# Subtest: new first garden restores the same progress form after settings and retries without another garden
+ok 196 - new first garden restores the same progress form after settings and retries without another garden
+  ---
+  duration_ms: 327.1561
+  type: 'test'
+  ...
+# Subtest: creation cancellation does not create, and a failed opening retries without duplicate creation
+ok 197 - creation cancellation does not create, and a failed opening retries without duplicate creation
+  ---
+  duration_ms: 190.8131
+  type: 'test'
+  ...
+# Subtest: constructor-time detached splash status remains registered until mounting
+ok 198 - constructor-time detached splash status remains registered until mounting
+  ---
+  duration_ms: 38.1604
+  type: 'test'
+  ...
+# Subtest: closing a browser before a read finishes preserves the document and suppresses late read errors
+ok 199 - closing a browser before a read finishes preserves the document and suppresses late read errors
+  ---
+  duration_ms: 54.6982
+  type: 'test'
+  ...
+# Subtest: closing during creation keeps the previous document and opening the retained pending project seeds it once
+ok 200 - closing during creation keeps the previous document and opening the retained pending project seeds it once
+  ---
+  duration_ms: 175.8997
+  type: 'test'
+  ...
+# Subtest: Reload removes cached old projects while current projects remain visible and open normally
+ok 201 - Reload removes cached old projects while current projects remain visible and open normally
+  ---
+  duration_ms: 265.2629
+  type: 'test'
+  ...
+# Subtest: an older empty project is opened without starter initialization
+ok 202 - an older empty project is opened without starter initialization
+  ---
+  duration_ms: 108.3194
+  type: 'test'
+  ...
+# Subtest: delete removes the active row, exposes Trash, restores it, and omits the old device controls
+ok 203 - delete removes the active row, exposes Trash, restores it, and omits the old device controls
+  ---
+  duration_ms: 186.4465
+  type: 'test'
+  ...
+# Subtest: leaving requires a selected connected successor and remains visible while acknowledgement is pending
+ok 204 - leaving requires a selected connected successor and remains visible while acknowledgement is pending
+  ---
+  duration_ms: 206.7226
+  type: 'test'
+  ...
+# Subtest: cancelling deletion keeps the unsaved file and Save and move to Trash saves before the mutation
+ok 205 - cancelling deletion keeps the unsaved file and Save and move to Trash saves before the mutation
+  ---
+  duration_ms: 139.9108
+  type: 'test'
+  ...
+# Subtest: remote retirement omits unfinished content, detects intervening edits, and unfreezes on cancellation
+ok 206 - remote retirement omits unfinished content, detects intervening edits, and unfreezes on cancellation
+  ---
+  duration_ms: 114.9237
+  type: 'test'
+  ...
+# Subtest: library, identity, creation, and dynamic menu buttons reuse the production semantic contract
+ok 207 - library, identity, creation, and dynamic menu buttons reuse the production semantic contract
+  ---
+  duration_ms: 169.6667
+  type: 'test'
+  ...
+# Subtest: community creation and destructive community submissions have explicit variants
+ok 208 - community creation and destructive community submissions have explicit variants
+  ---
+  duration_ms: 153.5353
+  type: 'test'
+  ...
+# Subtest: lifecycle prompts retain functional host button fallbacks before the shared helper loads
+ok 209 - lifecycle prompts retain functional host button fallbacks before the shared helper loads
+  ---
+  duration_ms: 77.4651
+  type: 'test'
+  ...
+# Subtest: modal cancellation preserves the library, traps focus, and resolves refreshed origins
+ok 210 - modal cancellation preserves the library, traps focus, and resolves refreshed origins
+  ---
+  duration_ms: 575.9149
+  type: 'test'
+  ...
+# Subtest: confirmation focus containment includes only its active Quickstart companion
+ok 211 - confirmation focus containment includes only its active Quickstart companion
+  ---
+  duration_ms: 165.6377
+  type: 'test'
+  ...
+# Subtest: cancelling after the originating project disappears falls back to library search
+ok 212 - cancelling after the originating project disappears falls back to library search
+  ---
+  duration_ms: 149.8775
+  type: 'test'
+  ...
+# Subtest: cancelled or identity-invalidated membership responses cannot modify another dialog
+ok 213 - cancelled or identity-invalidated membership responses cannot modify another dialog
+  ---
+  duration_ms: 291.9987
+  type: 'test'
+  ...
+# Subtest: membership failures and ineligible actions stay cancellable without exposing a destructive button
+ok 214 - membership failures and ineligible actions stay cancellable without exposing a destructive button
+  ---
+  duration_ms: 408.3552
+  type: 'test'
+  ...
+# Subtest: pending mutations block duplicate submission and dismissal; bridge failures remain retryable
+ok 215 - pending mutations block duplicate submission and dismissal; bridge failures remain retryable
+  ---
+  duration_ms: 263.1429
+  type: 'test'
+  ...
+# Subtest: save failures preserve the dirty editor; discard skips saving before moving to Trash
+ok 216 - save failures preserve the dirty editor; discard skips saving before moving to Trash
+  ---
+  duration_ms: 384.4583
+  type: 'test'
+  ...
+# Subtest: a delayed save cannot authorize a mutation after the identity changes
+ok 217 - a delayed save cannot authorize a mutation after the identity changes
+  ---
+  duration_ms: 152.9431
+  type: 'test'
+  ...
+# Subtest: a delayed bridge completion cannot close the editor after identity invalidation
+ok 218 - a delayed bridge completion cannot close the editor after identity invalidation
+  ---
+  duration_ms: 175.2572
+  type: 'test'
+  ...
+# Subtest: editor changes invalidate an unsubmitted prompt and a delayed save cannot retire a replacement document
+ok 219 - editor changes invalidate an unsubmitted prompt and a delayed save cannot retire a replacement document
+  ---
+  duration_ms: 235.9995
+  type: 'test'
+  ...
+# Subtest: retiring the current editor suppresses its automatic splash and leaves only the library
+ok 220 - retiring the current editor suppresses its automatic splash and leaves only the library
+  ---
+  duration_ms: 268.8836
+  type: 'test'
+  ...
+# Subtest: standalone Trash works while signed out and names its device-only consequences
+ok 221 - standalone Trash works while signed out and names its device-only consequences
+  ---
+  duration_ms: 120.8361
+  type: 'test'
+  ...
+# Subtest: permanent deletion uses explicit modal confirmation and retains local and paired-device copy
+ok 222 - permanent deletion uses explicit modal confirmation and retains local and paired-device copy
+  ---
+  duration_ms: 259.6142
+  type: 'test'
+  ...
+# Subtest: quickstart highlights communities after loading and reuses open dialogs without losing drafts or focus
+ok 223 - quickstart highlights communities after loading and reuses open dialogs without losing drafts or focus
+  ---
+  duration_ms: 177.5452
+  type: 'test'
+  ...
+# Subtest: both community paths preselect the requested project and record only successful submission
+ok 224 - both community paths preselect the requested project and record only successful submission
+  ---
+  duration_ms: 520.8818
+  type: 'test'
+  ...
+# Subtest: community guide requests are cleared on identity changes
+ok 225 - community guide requests are cleared on identity changes
+  ---
+  duration_ms: 432.3546
+  type: 'test'
+  ...
+# Subtest: switching community paths during a descriptor read retains its completion and pending project selection
+ok 226 - switching community paths during a descriptor read retains its completion and pending project selection
+  ---
+  duration_ms: 369.1558
+  type: 'test'
+  ...
+# Subtest: directory reviews page safely and redo preserves the form until durable acceptance
+ok 227 - directory reviews page safely and redo preserves the form until durable acceptance
+  ---
+  duration_ms: 344.5844
+  type: 'test'
+  ...
+# Subtest: loading shows measured stage progress, survives the switch, and waits for access readiness
+ok 228 - loading shows measured stage progress, survives the switch, and waits for access readiness
+  ---
+  duration_ms: 48.4455
+  type: 'test'
+  ...
+# Subtest: canceling a slow verification immediately restores the editor and ignores late progress and results
+ok 229 - canceling a slow verification immediately restores the editor and ignores late progress and results
+  ---
+  duration_ms: 19.1151
+  type: 'test'
+  ...
+# Subtest: identity invalidation and unload cancel pending opening without waiting for verification
+ok 230 - identity invalidation and unload cancel pending opening without waiting for verification
+  ---
+  duration_ms: 77.9241
+  type: 'test'
+  ...
+# Subtest: a stalled final stage keeps waiting and displays its slow notice without a timeout
+ok 231 - a stalled final stage keeps waiting and displays its slow notice without a timeout
+  ---
+  duration_ms: 32.9605
+  type: 'test'
+  ...
+# Subtest: fileLoaded internal failures clear the card and never report a successful opening
+ok 232 - fileLoaded internal failures clear the card and never report a successful opening
+  ---
+  duration_ms: 29.8564
+  type: 'test'
+  ...
+# Subtest: download and opening use one card and canceling leaves the library mounted
+ok 233 - download and opening use one card and canceling leaves the library mounted
+  ---
+  duration_ms: 182.7257
+  type: 'test'
+  ...
+# Subtest: download continues into the same card and validates saved data without touching drafts
+ok 234 - download continues into the same card and validates saved data without touching drafts
+  ---
+  duration_ms: 135.7264
+  type: 'test'
+  ...
+# Subtest: garden opening suppresses native drafts and never consults the obsolete draft chooser
+ok 235 - garden opening suppresses native drafts and never consults the obsolete draft chooser
+  ---
+  duration_ms: 21.8222
+  type: 'test'
+  ...
+# Subtest: ordinary files opened from the library retain native draft recovery
+ok 236 - ordinary files opened from the library retain native draft recovery
+  ---
+  duration_ms: 41.0511
+  type: 'test'
+  ...
+# Subtest: join request groups expose only the fields for the selected invitation type
+ok 237 - join request groups expose only the fields for the selected invitation type
+  ---
+  duration_ms: 214.4045
+  type: 'test'
+  ...
+# Subtest: project Duplicate waits for download and refresh restores availability
+ok 238 - project Duplicate waits for download and refresh restores availability
+  ---
+  duration_ms: 51.9775
+  type: 'test'
+  ...
+# Subtest: Add garden creates and configures once, retains admission failure, and retries the same garden
+ok 239 - Add garden creates and configures once, retains admission failure, and retries the same garden
+  ---
+  duration_ms: 358.5466
+  type: 'test'
+  ...
+# Subtest: canceling new garden admission before replacement creates nothing and preserves its form
+ok 240 - canceling new garden admission before replacement creates nothing and preserves its form
+  ---
+  duration_ms: 319.3325
+  type: 'test'
+  ...
+# Subtest: community home-city groups and pending requests stay distinct from the gardens own cities
+ok 241 - community home-city groups and pending requests stay distinct from the gardens own cities
+  ---
+  duration_ms: 276.7641
+  type: 'test'
+  ...
+# Subtest: community search threshold counts gardens and explicit guide routing reveals Communities without reads on selection
+ok 242 - community search threshold counts gardens and explicit guide routing reveals Communities without reads on selection
+  ---
+  duration_ms: 252.0124
+  type: 'test'
+  ...
+# Subtest: a queued city disclosure event preserves keyboard focus on a search result
+ok 243 - a queued city disclosure event preserves keyboard focus on a search result
+  ---
+  duration_ms: 20.4941
+  type: 'test'
+  ...
+# Subtest: account creation retains fields while a failed city catalog retries and rejects a missing city
+ok 244 - account creation retains fields while a failed city catalog retries and rejects a missing city
+  ---
+  duration_ms: 190.1301
+  type: 'test'
+  ...
+# Subtest: failed home-city settings save preserves the selected city and search draft
+ok 245 - failed home-city settings save preserves the selected city and search draft
+  ---
+  duration_ms: 174.4063
+  type: 'test'
+  ...
+# Subtest: selected garden preparation coalesces verification, reports failures, and permits retry
+ok 246 - selected garden preparation coalesces verification, reports failures, and permits retry
+  ---
+  duration_ms: 10332.6133
+  type: 'test'
+  ...
+# Subtest: cached managed selections resolve the current path by ID and never fall through to standalone opening
+ok 247 - cached managed selections resolve the current path by ID and never fall through to standalone opening
+  ---
+  duration_ms: 6677.0677
+  type: 'test'
+  ...
+# Subtest: confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+ok 248 - confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors
+  ---
+  duration_ms: 4212.897
+  type: 'test'
+  ...
+# Subtest: old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+ok 249 - old library protocol undefined stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 8300.3821
+  type: 'test'
+  ...
+# Subtest: old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+ok 250 - old library protocol 1 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 6369.1132
+  type: 'test'
+  ...
+# Subtest: old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+ok 251 - old library protocol 2 stays hidden across reload and restart while its data and current projects remain intact
+  ---
+  duration_ms: 7452.3244
+  type: 'test'
+  ...
+# Subtest: old protocol undefined registrations without a catalog stay hidden whether available or missing
+ok 252 - old protocol undefined registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 435.0467
+  type: 'test'
+  ...
+# Subtest: old protocol 1 registrations without a catalog stay hidden whether available or missing
+ok 253 - old protocol 1 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 430.9081
+  type: 'test'
+  ...
+# Subtest: old protocol 2 registrations without a catalog stay hidden whether available or missing
+ok 254 - old protocol 2 registrations without a catalog stay hidden whether available or missing
+  ---
+  duration_ms: 421.3005
+  type: 'test'
+  ...
+# Subtest: application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+ok 255 - application-wide old files stay hidden without scanning or enrolling them into the current identity transport
+  ---
+  duration_ms: 577.1646
+  type: 'test'
+  ...
+# Subtest: a current catalog descriptor cannot expose an old local registration
+ok 256 - a current catalog descriptor cannot expose an old local registration
+  ---
+  duration_ms: 668.8163
+  type: 'test'
+  ...
+# Subtest: dialog listing benchmark reports cold warm and long-history work
+ok 257 - dialog listing benchmark reports cold warm and long-history work # SKIP
+  ---
+  duration_ms: 0.2073
+  type: 'test'
+  ...
+# Subtest: listing batches trust and registry reads without journal replay or filesystem writes
+ok 258 - listing batches trust and registry reads without journal replay or filesystem writes
+  ---
+  duration_ms: 3302.2394
+  type: 'test'
+  ...
+# Subtest: a newer verified directory loss blocks an older local replica and a direct opening attempt
+ok 259 - a newer verified directory loss blocks an older local replica and a direct opening attempt
+  ---
+  duration_ms: 1920.8573
+  type: 'test'
+  ...
+# Subtest: library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+ok 260 - library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery
+  ---
+  duration_ms: 3549.5264
+  type: 'test'
+  ...
+# Subtest: shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+ok 261 - shared names and personal filenames preserve identity while suffixes stay outside shared descriptors
+  ---
+  duration_ms: 4751.0494
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at private read
+ok 262 - project copy fences identity logout at private read
+  ---
+  duration_ms: 3310.9686
+  type: 'test'
+  ...
+# Subtest: project copy fences identity logout at destination setup
+ok 263 - project copy fences identity logout at destination setup
+  ---
+  duration_ms: 2703.8032
+  type: 'test'
+  ...
+# Subtest: forged rename actor fields cannot elevate a regular identity-linked member
+ok 264 - forged rename actor fields cannot elevate a regular identity-linked member
+  ---
+  duration_ms: 3730.5584
+  type: 'test'
+  ...
+# Subtest: suffix metadata is signed, identity-isolated, and survives Trash and restore
+ok 265 - suffix metadata is signed, identity-isolated, and survives Trash and restore
+  ---
+  duration_ms: 9534.1129
+  type: 'test'
+  ...
+# Subtest: paired identity metadata carries suffix changes between controllers without changing the shared name
+ok 266 - paired identity metadata carries suffix changes between controllers without changing the shared name
+  ---
+  duration_ms: 2395.222
+  type: 'test'
+  ...
+# Subtest: accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+ok 267 - accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later
+  ---
+  duration_ms: 4729.9987
+  type: 'test'
+  ...
+# Subtest: library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+ok 268 - library device cleanup uses bounded commands for a long accepted removal history without dropping later devices
+  ---
+  duration_ms: 2687.9714
+  type: 'test'
+  ...
+# Subtest: coordinator replacement retains the identity library worker and follows the new local project
+ok 269 - coordinator replacement retains the identity library worker and follows the new local project
+  ---
+  duration_ms: 3076.3146
+  type: 'test'
+  ...
+# Subtest: creation, rename, duplication and local deletion retain stable catalog identities
+ok 270 - creation, rename, duplication and local deletion retain stable catalog identities
+  ---
+  duration_ms: 3325.1323
+  type: 'test'
+  ...
+# Subtest: registry listing works stopped, and source changes/missing assets preserve the original
+ok 271 - registry listing works stopped, and source changes/missing assets preserve the original
+  ---
+  duration_ms: 773.316
+  type: 'test'
+  ...
+# Subtest: local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+ok 272 - local listing is signed-out, direct-folder only, isolates bad diagrams and ignores conflict copies
+  ---
+  duration_ms: 360.3692
+  type: 'test'
+  ...
+# Subtest: summaries reclassify joined users, persist locations, and retain details after local removal
+ok 273 - summaries reclassify joined users, persist locations, and retain details after local removal
+  ---
+  duration_ms: 4985.1906
+  type: 'test'
+  ...
+# Subtest: reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+ok 274 - reference cities are signed, persist across controller recreation, and reach a paired identity through metadata
+  ---
+  duration_ms: 1268.3076
+  type: 'test'
+  ...
+# Subtest: signed project descriptors with unsupported protocols are isolated from valid library entries
+ok 275 - signed project descriptors with unsupported protocols are isolated from valid library entries
+  ---
+  duration_ms: 3370.9946
+  type: 'test'
+  ...
+# Subtest: an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+ok 276 - an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it
+  ---
+  duration_ms: 3817.1618
+  type: 'test'
+  ...
+# Subtest: signed location snapshots survive a missing city catalog and revoked project access removes the row
+ok 277 - signed location snapshots survive a missing city catalog and revoked project access removes the row
+  ---
+  duration_ms: 8517.7487
+  type: 'test'
+  ...
+# Subtest: starter completion survives later empty saves and verifies the registered saved project
+ok 278 - starter completion survives later empty saves and verifies the registered saved project
+  ---
+  duration_ms: 3588.6898
+  type: 'test'
+  ...
+# Subtest: Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+ok 279 - Trash removes the row, cancels invitations, restores the same project, and supports a second deletion
+  ---
+  duration_ms: 23475.5102
+  type: 'test'
+  ...
+# Subtest: purge persists a terminal record and stale catalog/download records cannot resurrect the project
+ok 280 - purge persists a terminal record and stale catalog/download records cannot resurrect the project
+  ---
+  duration_ms: 8336.7743
+  type: 'test'
+  ...
+# Subtest: a project without a download can enter Trash and restore its unavailable library entry
+ok 281 - a project without a download can enter Trash and restore its unavailable library entry
+  ---
+  duration_ms: 5144.4149
+  type: 'test'
+  ...
+# Subtest: stale sole-user metadata cannot delete another member’s project
+ok 282 - stale sole-user metadata cannot delete another member’s project
+  ---
+  duration_ms: 6124.5773
+  type: 'test'
+  ...
+# Subtest: standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+ok 283 - standalone Trash is signed-out, preserves neighboring assets, and never overwrites a restore collision
+  ---
+  duration_ms: 544.3799
+  type: 'test'
+  ...
+# Subtest: paired lifecycle metadata converges and keeps late catalog updates out of the active list
+ok 284 - paired lifecycle metadata converges and keeps late catalog updates out of the active list
+  ---
+  duration_ms: 4198.9072
+  type: 'test'
+  ...
+# Subtest: Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+ok 285 - Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances
+  ---
+  duration_ms: 10449.5457
+  type: 'test'
+  ...
+# Subtest: authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+ok 286 - authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions
+  ---
+  duration_ms: 11686.3519
+  type: 'test'
+  ...
+# Subtest: standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+ok 287 - standalone import rebinds the verified owner before authorization and encrypts the existing local workspace
+  ---
+  duration_ms: 2147.5836
+  type: 'test'
+  ...
+# Subtest: preparation observers share work, receive its latest progress, and detach independently
+ok 288 - preparation observers share work, receive its latest progress, and detach independently
+  ---
+  duration_ms: 1698.0279
+  type: 'test'
+  ...
+# Subtest: opening a retained previous filename prepares the current registered projection
+ok 289 - opening a retained previous filename prepares the current registered projection
+  ---
+  duration_ms: 5737.6354
+  type: 'test'
+  ...
+# Subtest: recipe sources include readable standalone projects and recheck access and revisions on load
+ok 290 - recipe sources include readable standalone projects and recheck access and revisions on load
+  ---
+  duration_ms: 442.6583
+  type: 'test'
+  ...
+1..290
+# tests 290
+# suites 0
+# pass 289
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 250561.8608

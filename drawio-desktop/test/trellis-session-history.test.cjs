@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Undo/Redo checks execute against native mxGraph changes and the production permission core. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'), fixture = require('./helpers/session-history-fixture.cjs'); // NEW
 
@@ -61,9 +62,9 @@ test('reparenting and sibling order round-trip through detached previews', t => 
 });
 
 test('user switch, logout and document replacement reset native session history', t => {
-    const h = fixture(t), cell = h.create('object'); h.users.createUser('Bob', '5678', true); h.undo.clear(); h.patch(cell, { label: 'Alice edit' }); // NEW
-    h.users.login('Bob', '5678'); assert.equal(h.undo.history.length, 0); h.patch(cell, { label: 'Bob edit' }); h.replaceFile(); assert.equal(h.undo.history.length, 0); // NEW
-    h.patch(cell, { label: 'Another Bob edit' }); h.users.logout(); assert.equal(h.undo.history.length, 0); // NEW
+    const h = fixture(t), cell = h.create('object'); identityFixture.addMember(h.users, 'Bob', true); h.undo.clear(); h.patch(cell, { label: 'Alice edit' }); // NEW
+    identityFixture.signIn(h.users, 'Bob'); assert.equal(h.undo.history.length, 0); h.patch(cell, { label: 'Bob edit' }); h.replaceFile(); assert.equal(h.undo.history.length, 0); // NEW
+    h.patch(cell, { label: 'Another Bob edit' }); h.users.clearSession(); assert.equal(h.undo.history.length, 0); // NEW
 });
 
 test('unavailable preflight preserves the stack and repeated shortcuts share no live mutation', async t => {
@@ -76,9 +77,9 @@ test('unavailable preflight preserves the stack and repeated shortcuts share no 
 
 test('late preflight replies cannot mutate after edits, user switches or document replacement', async t => {
     for (const change of ['edit', 'user', 'document']) {
-        const h = fixture(t), cell = h.create('object'); h.users.createUser('Bob', '5678', true); h.undo.clear(); h.patch(cell, { label: 'Edited' }); let finish; // NEW
+        const h = fixture(t), cell = h.create('object'); identityFixture.addMember(h.users, 'Bob', true); h.undo.clear(); h.patch(cell, { label: 'Edited' }); let finish; // NEW
         h.managed(() => new Promise(resolve => { finish = resolve; })); const operation = h.undo.undo(); // NEW
-        if (change === 'edit') h.patch(cell, { label: 'Newer local content' }); else if (change === 'user') h.users.login('Bob', '5678'); else h.replaceFile(); // NEW
+        if (change === 'edit') h.patch(cell, { label: 'Newer local content' }); else if (change === 'user') identityFixture.signIn(h.users, 'Bob'); else h.replaceFile(); // NEW
         const before = h.ui.getFileData(); finish({ ok: true }); assert.equal(await operation, false); assert.equal(h.ui.getFileData(), before); // NEW
     }
 });

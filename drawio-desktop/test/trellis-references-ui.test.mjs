@@ -1,3 +1,4 @@
+import identityFixture from './helpers/project-identity-fixture.cjs'; // CHANGE: select authenticated identities in permission fixtures.
 /** Real mxGraph integration for portable garden creation, drafts and owner review. */ // NEW
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,6 +46,150 @@ function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
     return { ...h, w, model, user, api, C, errors, dialogs, load, attrs, garden, initialize };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+
+test('city generation stages editable weather, saves atomically during setup and retains snapshots on update', async t => { // NEW
+    const h = fixture(t, null, {}, true), target = h.garden('generated-setup'); h.user.admin = true; h.load('js/trellis-project-location.js'); h.load('js/trellis-city-data.js'); // NEW
+    const L = h.w.TrellisProjectLocation, button = (panel, label) => [...panel.querySelectorAll('button')].find(node => node.textContent === label), field = (panel, label) => [...panel.querySelectorAll('label')].find(node => node.textContent === label).nextElementSibling; // NEW
+    const found = { city_name: 'Generated city', country_name: 'Canada', country_code: 'CA', region_name: 'British Columbia', region_code: 'BC', latitude: 49, longitude: -125, timezone: 'America/Vancouver' }; // NEW
+    let generation = 0; // NEW
+    h.w.trellisCityData = { lookup: async () => ({ locations: [found] }), cancel: async () => ({}), onProgress: () => () => {}, async generate(input) { // NEW
+        assert.equal(input.historyYears, 3); generation++; const city = { ...input.location, gdd_annual: 1200 + generation, gdd_base_c: 5, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [[`avg_monthly_low_c${i + 1}`, 7 + generation], [`avg_monthly_high_c${i + 1}`, 17 + generation]]).flat()) }; // NEW
+        const monthly = Array.from({ length: 36 }, (_, i) => ({ weather_month: `${2023 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`, provider: 'nasa-power', dataset: 'nasa-power-monthly', fetched_at: '2026-11-25T00:00:00Z', timezone: found.timezone, temp_min_c: 7 + generation, temp_max_c: 17 + generation, temp_mean_c: 12 + generation })); // NEW
+        return { city, monthly, forecast: [], warnings: ['Daily history unavailable; monthly inference will be used.'], provenance: { source: 'city-generator', history: { startYear: 2023, endYear: 2025 }, fetchedAt: '2026-11-25T00:00:00Z', frostStatus: 'unavailable' } }; // NEW
+    } }; // NEW
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // NEW
+    let settings = h.dialogs.at(-1).panel; button(settings, 'Edit city data...').click(); await until(() => h.dialogs.length === 2); let editor = h.dialogs.at(-1).panel; // NEW
+    button(editor, 'New City').click(); field(editor, 'City name:').value = found.city_name; field(editor, 'Country:').value = 'Canada'; field(editor, 'Region/state:').value = ''; // NEW
+    const generate = button(editor, 'Generate city data'); assert.equal(generate.disabled, true); button(editor, 'Find city').click(); const matches = editor.querySelector('[aria-label="Matching city locations"]'); await until(() => matches.options.length > 1); // NEW
+    assert.equal(generate.disabled, true); matches.value = '0'; matches.dispatchEvent(new h.w.Event('change')); generate.click(); await until(() => /Generated 2023/.test(editor.textContent)); // NEW
+    assert.equal(L.readCatalog(h.ui), null); assert.equal(field(editor, 'Spring frost p50:').value, ''); assert.ok(editor.querySelector('[data-city-generated]')); field(editor, 'Annual GDD:').value = '1444'; // NEW
+    const id = Number(field(editor, 'City ID:').value); button(editor, 'Save City').click(); await until(() => !!L.readCatalog(h.ui)); // NEW
+    await until(() => !button(editor, 'Save City').disabled); const catalog = h.C.project(L.readCatalog(h.ui)); assert.equal(catalog.tables.Cities.find(row => row.city_id === id).gdd_annual, 1444); assert.equal(catalog.tables.CityWeatherMonthly.filter(row => row.city_id === id).length, 36); assert.equal(catalog.tables.CityWeatherDaily.length, 0); assert.equal(L.read(h.ui), null); // CHANGE
+    assert.ok(Object.values(L.readCatalog(h.ui).revisions).some(rev => rev.provenance.source === 'city-generator')); button(editor, 'Close').click(); // NEW
+    const source = settings.querySelector('[data-trellis-quickstart=settings-source]'), units = settings.querySelector('[data-trellis-quickstart=settings-units]'); units.value = 'imperial'; source.dispatchEvent(new h.w.Event('change')); await until(() => units.value === ''); units.value = 'metric'; units.dispatchEvent(new h.w.Event('change')); // NEW
+    h.undoManager.clear(); settings.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !settings.isConnected); // NEW
+    const firstLocation = L.read(h.ui), crop = { calculationLocation: JSON.parse(JSON.stringify(firstLocation)) }; assert.equal(firstLocation.city.city_id, id); assert.equal(h.C.project(firstLocation.references).tables.CityWeatherMonthly.length, 36); // NEW
+    h.undoManager.undo(); assert.equal(L.read(h.ui), null); h.undoManager.redo(); assert.equal(L.read(h.ui).city.city_id, id); // NEW
+    await h.graph.__trellisStarterSettings.open(target, null, () => {}); settings = h.dialogs.at(-1).panel; [...settings.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); button(settings, 'Edit city data...').click(); await until(() => h.dialogs.length === 2); editor = h.dialogs.at(-1).panel; // CHANGE: activating the Project tab explicitly reviews the updated climate.
+    button(editor, 'Update city data').click(); await until(() => /Generated 2023/.test(editor.textContent)); button(editor, 'Save City').click(); await until(() => h.C.project(L.readCatalog(h.ui)).tables.Cities.find(row => row.city_id === id).gdd_annual === 1202); // NEW
+    await until(() => !button(editor, 'Save City').disabled); assert.equal(L.read(h.ui).city.gdd_annual, 1444); button(editor, 'Close').click(); settings.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !settings.isConnected); // CHANGE
+    assert.equal(L.read(h.ui).city.gdd_annual, 1202); assert.equal(L.forCrop(h.ui, crop).city.gdd_annual, 1444); assert.equal(h.C.project(L.forCrop(h.ui, crop).references).tables.CityWeatherMonthly[0].temp_min_c, 8); assert.equal(h.C.project(L.read(h.ui).references).tables.CityWeatherMonthly[0].temp_min_c, 9); // NEW
+    assert.deepEqual(h.errors, []); // NEW
+}); // NEW
+
+/** Exercise the tabbed form with real project metadata and the captured SQLite bridge. */ // NEW
+function settingsFixture(t) { // NEW
+    const h = fixture(t, null, {}, true); h.user.admin = true; h.load('js/trellis-project-location.js'); h.load('js/trellis-project-license.js'); return h; // NEW
+} // NEW
+test('generated weather can shrink and re-extend its active history without losing retired audit rows', async t => { // NEW
+    const h = settingsFixture(t); h.load('js/trellis-city-data.js'); const L = h.w.TrellisProjectLocation; let candidate = L.cityCatalog(h.C.capture((await h.api.request('defaults')).snapshot)); // NEW
+    const city = h.C.project(candidate).tables.Cities[0], row = { city_id: city.city_id }; // NEW
+    async function save(years) { // NEW
+        const startYear = 2026 - years, monthly = Array.from({ length: years * 12 }, (_, i) => ({ weather_month: `${startYear + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`, provider: 'nasa-power', dataset: 'nasa-power-monthly', fetched_at: '2026-11-25T00:00:00Z', temp_min_c: 5, temp_max_c: 15, temp_mean_c: 10 })); // NEW
+        const context = h.api.sqlContext(L.catalogMetadata(h.ui).cell, { project: true, store: candidate, editable: true, draft: true, getDraftStore: () => candidate, onCapture: next => { candidate = next; } }); // NEW
+        try { await h.w.TrellisCityData.saveGenerated(context, row, { city: {}, monthly, forecast: [], provenance: { history: { startYear, endYear: 2025 } } }, async () => row); } finally { await context.release(); } // NEW
+    } // NEW
+    await save(10); const old = L.capture(city.city_id, candidate); assert.equal(h.C.project(old.references).tables.CityWeatherMonthly.length, 120); // NEW
+    await save(3); assert.equal(h.C.project(L.capture(city.city_id, candidate).references).tables.CityWeatherMonthly.length, 36); assert.equal(h.C.project(candidate).entities.filter(row => row.table === 'CityWeatherMonthly' && row.retired).length, 84); // NEW
+    await save(10); assert.equal(h.C.project(L.capture(city.city_id, candidate).references).tables.CityWeatherMonthly.length, 120); assert.equal(h.C.project(old.references).tables.CityWeatherMonthly.length, 120); // NEW
+}); // NEW
+
+test('tabbed Settings opens Project without a garden and saves only project metadata', async t => { // NEW
+    const h = settingsFixture(t), before = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)); // NEW
+    await h.graph.__trellisSettings.open({ tab: 'project' }); const panel = h.dialogs.at(-1).panel, tabs = [...panel.querySelectorAll('[role=tab]')]; // NEW
+    assert.equal(panel.dataset.settingsTab, 'project'); assert.deepEqual(tabs.map(tab => tab.textContent), ['Project', 'Garden', 'User Preferences']); assert.equal(tabs[1].disabled, true); // NEW
+    assert.equal(h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)), before); // NEW
+    const picker = panel.querySelector('[data-trellis-quickstart=settings-city]'), city = h.C.project(h.w.TrellisProjectLocation.prepareCatalog(h.ui, h.C.capture((await h.api.request('defaults')).snapshot))).tables.Cities[0]; // NEW
+    picker.value = String(city.city_id); panel.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !panel.isConnected); // NEW
+    assert.equal(String(h.w.TrellisProjectLocation.read(h.ui).city.city_id), String(city.city_id)); assert.equal(h.model.getChildCount(h.graph.getDefaultParent()), 0); // NEW
+}); // NEW
+test('tabbed Settings retains drafts and reveals Garden before focusing invalid defaults', async t => { // NEW
+    const h = settingsFixture(t), garden = h.garden('tabbed-garden'); const city = await h.initialize(garden); // NEW
+    h.w.TrellisProjectLocation.write(h.ui, h.w.TrellisProjectLocation.capture(city.city_id, h.api.read(garden))); // NEW
+    const before = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)); await h.graph.__trellisSettings.open({ garden }); // NEW
+    const panel = h.dialogs.at(-1).panel, name = panel.querySelector('[data-trellis-quickstart=settings-name]'), width = panel.querySelector('[data-trellis-quickstart=settings-bed-width]'), tabs = panel.querySelectorAll('[role=tab]'); // NEW
+    assert.equal(panel.dataset.settingsTab, 'garden'); name.value = 'Uncommitted garden'; width.value = '0'; tabs[0].click(); assert.equal(name.value, 'Uncommitted garden'); // NEW
+    const circles = panel.querySelector('[data-plant-circle-limit=plant_circle_max_per_planting]'); circles.value = '-1'; panel.querySelector('[data-trellis-quickstart=settings-save]').click(); await tick(); assert.equal(panel.dataset.settingsTab, 'garden'); assert.equal(h.w.document.activeElement, circles); circles.value = '200'; tabs[0].click(); // NEW
+    panel.querySelector('[data-trellis-quickstart=settings-save]').click(); await tick(); assert.equal(panel.dataset.settingsTab, 'garden'); assert.equal(h.w.document.activeElement, width); // NEW
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); assert.equal(h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)), before); // NEW
+}); // NEW
+test('project city editor Save persists records but activation requires Settings OK', async t => { // NEW
+    const h = settingsFixture(t), garden = h.garden('climate-boundary'), L = h.w.TrellisProjectLocation; const city = await h.initialize(garden); // NEW
+    L.write(h.ui, L.capture(city.city_id, h.api.read(garden))); const original = JSON.stringify(L.read(h.ui)), gardenStore = garden.getAttribute(h.C.ATTR), crop = JSON.parse(original); // NEW
+    await h.graph.__trellisSettings.open({ tab: 'project', garden }); const parent = h.dialogs.at(-1).panel; // NEW
+    [...parent.querySelectorAll('button')].find(button => button.textContent === 'Edit city data...').click(); await until(() => h.dialogs.length === 2); const editor = h.dialogs.at(-1).panel; // NEW
+    const field = label => [...editor.querySelectorAll('label')].find(node => node.textContent === label).nextElementSibling; // NEW
+    field('City name:').value = 'Reviewed project climate'; // NEW
+    for (const [label, value] of Object.entries({ 'Spring frost p50:': '04-15', 'Fall frost p50:': '10-15', 'Latitude:': '49', 'Longitude:': '-125', 'Timezone:': 'America/Vancouver' })) field(label).value = value; // NEW
+    for (const input of editor.querySelectorAll('table input')) if (!input.value) input.value = '15'; // NEW
+    const saveCity = [...editor.querySelectorAll('button')].find(button => button.textContent === 'Save City'); saveCity.click(); saveCity.click(); await until(() => !!L.readCatalog(h.ui)); // CHANGE: repeated activation has one save boundary.
+    assert.equal(JSON.stringify(L.read(h.ui)), original); assert.equal(garden.getAttribute(h.C.ATTR), gardenStore); assert.equal(h.api.getDraft(garden), undefined); // NEW
+    [...editor.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); [...parent.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // NEW
+    assert.equal(JSON.stringify(L.read(h.ui)), original); assert.equal(h.C.project(L.readCatalog(h.ui)).tables.Cities.find(row => row.city_id === city.city_id).city_name, 'Reviewed project climate'); // NEW
+    const preferenceBefore = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)); await h.graph.__trellisSettings.open({ tab: 'preferences' }); const personalSettings = h.dialogs.at(-1).panel; personalSettings.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !personalSettings.isConnected); assert.equal(h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.model)), preferenceBefore); assert.equal(JSON.stringify(L.read(h.ui)), original); // NEW: closing personal preferences must not activate unreviewed project climate or garden defaults.
+    h.user.admin = false; await h.graph.__trellisSettings.open({ garden }); const memberSettings = h.dialogs.at(-1).panel; memberSettings.querySelector('[data-trellis-quickstart=settings-name]').value = 'Garden edit while climate is pending'; memberSettings.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !memberSettings.isConnected); assert.equal(JSON.stringify(L.read(h.ui)), original); h.user.admin = true; // NEW: a garden owner can save defaults without activating an administrator's pending climate.
+    await h.graph.__trellisSettings.open({ tab: 'project' }); const reopened = h.dialogs.at(-1).panel; reopened.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !reopened.isConnected); // NEW
+    assert.equal(L.read(h.ui).city.city_name, 'Reviewed project climate'); assert.equal(L.read(h.ui).city.city_id, city.city_id); assert.equal(L.forCrop(h.ui, { calculationLocation: crop }).city.city_name, city.city_name); // NEW
+}); // NEW
+test('tabbed Settings rejects stale catalogs and keeps project fields read-only for nonadministrators', async t => { // NEW
+    const h = settingsFixture(t), L = h.w.TrellisProjectLocation; await h.graph.__trellisSettings.open({ tab: 'project' }); const panel = h.dialogs.at(-1).panel; // NEW
+    const store = L.prepareCatalog(h.ui, h.C.capture((await h.api.request('defaults')).snapshot)); L.writeCatalog(h.ui, store); // NEW
+    panel.querySelector('[data-trellis-quickstart=settings-save]').click(); await tick(); assert.match(panel.textContent, /Project city data changed/); h.ui.hideDialog(); // NEW
+    h.user.admin = false; await h.graph.__trellisSettings.open({ tab: 'project' }); const readOnly = h.dialogs.at(-1).panel; // NEW
+    assert.equal(readOnly.querySelector('[aria-label="Project use category"]').disabled, true); assert.equal([...readOnly.querySelectorAll('button')].find(button => button.textContent === 'Edit city data...').disabled, true); assert.throws(() => L.writeCatalog(h.ui, store), /administrator/); // NEW
+}); // NEW
+
+/** Seed a project city distinct from the template's old module field. */ // CHANGE
+function seedProjectCity(h, source) { // CHANGE
+    h.load('js/trellis-project-location.js'); h.user.admin = true; // CHANGE
+    const store = h.api.read(source), cities = h.C.project(store).tables.Cities; // CHANGE
+    const city = cities.find(row => row.timezone && String(row.city_id) !== source.getAttribute('city_id')); // CHANGE
+    assert.ok(city, 'the captured catalog must offer a different project city'); // CHANGE
+    h.w.TrellisProjectLocation.write(h.ui, h.w.TrellisProjectLocation.capture(city.city_id, store)); // CHANGE
+    return JSON.stringify(h.w.TrellisProjectLocation.read(h.ui)); // CHANGE
+} // CHANGE
+
+test('project city manager saves a new record independently and setup preserves it across templates', async t => { // CHANGE
+    const h = fixture(t, null, {}, true), target = h.garden('setup-city'); h.user.admin = true; h.load('js/trellis-project-location.js'); // CHANGE
+    h.load('js/trellis-garden-home.js'); // CHANGE: exercise the account picker used by the shipped settings dialog.
+    h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
+    await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
+    const panel = h.dialogs.at(-1).panel, picker = panel.querySelector('[data-trellis-quickstart="settings-city"]'); // CHANGE
+    assert.ok(picker.querySelector('.trellis-city-picker')); // CHANGE
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Edit city data...').click(); // CHANGE
+    await until(() => h.dialogs.length === 2); // CHANGE
+    const manager = h.dialogs.at(-1).panel, inputs = [...manager.querySelectorAll('input')].filter(input => input.type !== 'text' || input.closest('.trellis-city-popup') == null); // CHANGE
+    const values = inputs.map(input => input.value); // CHANGE
+    [...manager.querySelectorAll('button')].find(button => button.textContent === 'New City').click(); // CHANGE
+    const nextId = inputs[0].value; inputs.forEach((input, index) => { if (index) input.value = values[index]; }); inputs[1].value = 'New setup city'; // CHANGE
+    for (const [label, value] of Object.entries({ 'Spring frost p50:': '04-15', 'Fall frost p50:': '10-15', 'Latitude:': '49', 'Longitude:': '-125', 'Timezone:': 'America/Vancouver' })) [...manager.querySelectorAll('label')].find(node => node.textContent === label).nextElementSibling.value = value; // CHANGE: the catalog fixture intentionally has incomplete optional climate fields.
+    for (const input of manager.querySelectorAll('table input')) if (!input.value) input.value = '15'; // CHANGE
+    [...manager.querySelectorAll('button')].find(button => button.textContent === 'Save City').click(); // CHANGE
+    await until(() => !!h.w.TrellisProjectLocation.readCatalog(h.ui)); // CHANGE: city-editor Save commits its own project record.
+    assert.equal(h.w.TrellisProjectLocation.read(h.ui), null); // NEW
+    [...manager.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); // CHANGE
+    assert.equal(h.dialogs.length, 1, manager.textContent); // CHANGE
+    assert.equal(picker.value, nextId); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(h.api.getDraft(target), undefined); // CHANGE
+    const source = panel.querySelector('[data-trellis-quickstart="settings-source"]'), units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; source.dispatchEvent(new h.w.Event('change')); // CHANGE
+    await until(() => units.value === ''); assert.equal(picker.value, nextId); // CHANGE
+    units.value = 'metric'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    h.undoManager.clear(); // CHANGE
+    panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); // CHANGE
+    await until(() => !panel.isConnected); // CHANGE
+    assert.equal(h.C.project(h.api.read(target)).tables.Cities.find(city => String(city.city_id) === nextId).city_name, 'New setup city'); // CHANGE
+    assert.equal(String(h.w.TrellisProjectLocation.read(h.ui).city.city_id), nextId); // CHANGE
+    assert.equal(h.undoManager.history.length, 1); h.undoManager.undo(); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(h.w.TrellisProjectLocation.read(h.ui), null); // CHANGE
+}); // CHANGE
+
+test('community city prefills first setup by exact ID and remains editable', async t => { // CHANGE
+    const h = settingsFixture(t); h.load('js/trellis-garden-home.js'); // CHANGE
+    const target = h.garden('community-prefill'), prepared = await h.api.initialize(target), city = h.C.project(prepared.store).tables.Cities[0]; // CHANGE
+    const setup = { initialCityId: String(city.city_id), isCurrent: () => true, assertCurrent() {}, onSettingsReady() {} }; // CHANGE
+    await h.graph.__trellisStarterSettings.open(target, setup, () => {}); // CHANGE
+    const panel = h.dialogs.at(-1).panel, picker = panel.querySelector('[data-trellis-quickstart="settings-city"]'); // CHANGE
+    assert.equal(picker.value, String(city.city_id)); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); // CHANGE
+    picker.value = ''; assert.equal(picker.value, ''); // CHANGE: the prefill does not lock the field or persist a location.
+}); // CHANGE
 
 test('native file opening rejects older gardens on every page before replacing the active document', t => { // CHANGE
     const opened = [], errors = [], h = fixture(t, null, { validateFileData: data => data, fileLoaded(file) { opened.push(file); return true; }, handleError(error) { errors.push(error.message); } }); // CHANGE
@@ -360,11 +505,11 @@ test('concurrent first recipe saves reuse a matching value and reject a differen
 test('native user guards permit scoped default saves and enforce current garden authority', async t => { // CHANGE
     const h = fixture(t), garden = h.garden('native-defaults'); await h.initialize(garden);
     h.load('js/trellis-permission-core.js');
-    h.load('plugins/garden_planner_plugins/Trellis_Users.js');
-    const users = h.w.Trellis.users, owner = users.enableUsers('Owner', '1111').user;
-    const editor = users.createUser('Editor', '2222', false).user;
-    const manager = users.createUser('Manager', '3333', false).user;
-    users.createUser('Administrator', '4444', true); // CHANGE
+    h.load('plugins/garden_planner_plugins/Trellis_Users.js'); identityFixture.register(h.w.Trellis.users, h.w, h.graph); // CHANGE
+    const users = h.w.Trellis.users, owner = identityFixture.seedProject(users, 'Owner').user;
+    const editor = identityFixture.addMember(users, 'Editor', false).user;
+    const manager = identityFixture.addMember(users, 'Manager', false).user;
+    identityFixture.addMember(users, 'Administrator', true); // CHANGE
     users.setOwner(garden, owner.id);
     users.setScopeGrant(garden, { userId: editor.id, preset: 'gardener' });
     users.setScopeGrant(garden, { userId: manager.id, preset: 'coordinator' });
@@ -374,7 +519,7 @@ test('native user guards permit scoped default saves and enforce current garden 
         const library = h.C.catalog(scope.store, kind);
         scope.saveCatalog(kind, { ...library, items: [...library.items, { id: name, name, plantId: 1, template: { version: 2, rules: [] } }] });
     });
-    assert.equal(users.login('Editor', '2222').ok, true);
+    assert.equal(identityFixture.signIn(users, 'Editor').ok, true);
     await saveRecipe('Editor recipe');
     const original = h.api.read(garden).current;
     const plantId = h.C.project(h.api.read(garden)).tables.Plants[0].plant_id; // CHANGE
@@ -387,7 +532,7 @@ test('native user guards permit scoped default saves and enforce current garden 
     });
     await assert.rejects(replace(), /replace an existing default/);
     assert.equal(h.api.read(garden).current, original);
-    assert.equal(users.login('Manager', '3333').ok, true);
+    assert.equal(identityFixture.signIn(users, 'Manager').ok, true);
     await replace();
     assert.equal(h.api.catalog(garden, kind).items.find(item => item.id === 'Editor recipe').name, 'Updated recipe');
     assert.equal(h.C.project(h.api.read(garden)).tables.Plants.find(row => row.plant_id === plantId).spacing_cm, 32); // CHANGE
@@ -417,14 +562,14 @@ test('native user guards permit scoped default saves and enforce current garden 
     assert.equal(h.api.read(garden).current, beforeRevocation);
     h.w.trellisReferenceDatabase.request = request;
     delete h.graph.__trellisSharedPolicy;
-    assert.equal(users.login('Administrator', '4444').ok, true);
+    assert.equal(identityFixture.signIn(users, 'Administrator').ok, true);
     await assert.rejects(saveRecipe('Administrator recipe'), /permission/);
-    assert.equal(users.login('Owner', '1111').ok, true);
+    assert.equal(identityFixture.signIn(users, 'Owner').ok, true);
     installPolicy(grants, manager.id); // CHANGE: ownership can advance before the displayed garden refreshes.
     await assert.rejects(saveRecipe('Former owner recipe'), /permission/);
     delete h.graph.__trellisSharedPolicy;
     users.setScopeGrant(garden, { userId: editor.id, preset: 'visitor' });
-    assert.equal(users.login('Editor', '2222').ok, true);
+    assert.equal(identityFixture.signIn(users, 'Editor').ok, true);
     await assert.rejects(saveRecipe('Viewer recipe'), /permission|active user changed/);
     assert.equal(h.api.messages(garden).decisions.filter(item => item.kind === 'save-defaults').length, 2);
 }); // CHANGE
@@ -468,6 +613,7 @@ test('owners review partial proposals, stale previews fail, and administrators w
 });
 test('creation dropdown copies reviewed settings and an empty garden through the production settings dialog', async t => {
     const h = fixture(t), source = h.garden('source-settings', 'Settings source'); await h.initialize(source);
+    const projectCity = seedProjectCity(h, source); // CHANGE
     h.attrs(source, { default_path_wheelbarrow_width_cm: '123', default_path_wheelbarrow_enabled: '1', plant_circle_max_per_planting: '55', plant_circle_max_total: '250' });
     const target = h.garden('new-settings', 'New garden');
     h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target));
@@ -476,14 +622,15 @@ test('creation dropdown copies reviewed settings and an empty garden through the
     assert.ok(select); select.value = [...select.options].find(option => option.textContent === 'Settings source').value; select.dispatchEvent(new h.w.Event('change'));
     await until(() => panel.querySelector('input[data-plant-circle-limit="plant_circle_max_per_planting"]')?.value === '55');
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); await tick();
-    assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id'));
+    assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id') ?? null, null); assert.equal(target.getAttribute('city_name') ?? null, null); // CHANGE
+    assert.equal(JSON.stringify(h.w.TrellisProjectLocation.read(h.ui)), projectCity); // CHANGE: templates cannot replace the shared project location.
     assert.equal(target.getAttribute('default_bed_width_cm'), '120'); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); assert.equal(h.model.getChildCount(target), 0);
     assert.equal(target.geometry.width, 360); assert.equal(target.geometry.height, 720); // CHANGE: source geometry is ignored in favor of the metric preset.
 });
 
 /** Exercise sizing through the production dialog and native undo manager, including pre-setup resizing. */ // CHANGE
 for (const units of ['metric', 'imperial']) test(`first settings save uses the final ${units} preset in one undoable edit`, async t => { // CHANGE
-    const h = fixture(t), target = h.garden('first-size-' + units), before = target.geometry.clone(); // CHANGE
+    const h = settingsFixture(t), target = h.garden('first-size-' + units), before = target.geometry.clone(); // CHANGE
     const initialize = h.api.initialize; let rejectApply = units === 'metric'; // CHANGE
     h.api.initialize = async (...args) => { // CHANGE
         const prepared = await initialize(...args), apply = prepared.apply; // CHANGE
@@ -495,7 +642,7 @@ for (const units of ['metric', 'imperial']) test(`first settings save uses the f
     const panel = h.dialogs.at(-1).panel, field = id => panel.querySelector(`[data-trellis-quickstart="settings-${id}"]`); // CHANGE
     assert.equal(field('width'), null); assert.equal(field('length'), null); // CHANGE
     assert.ok(field('bed-width')); assert.ok(field('bed-length')); // CHANGE
-    assert.ok(field('city').value); // CHANGE: the existing picker selects its first available city.
+    field('city').value = String(h.C.project((await h.api.initialize(target)).store).tables.Cities[0].city_id); // CHANGE: project location requires an explicit choice.
     field('save').click(); await tick(); // CHANGE
     assert.match(panel.textContent, /Units are required/); // CHANGE
     assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
@@ -519,7 +666,7 @@ for (const units of ['metric', 'imperial']) test(`first settings save uses the f
 }); // CHANGE
 
 test('cancelling first setup leaves the garden geometry and pending initialization intact', async t => { // CHANGE
-    const h = fixture(t), target = h.garden('cancel-size'), before = target.geometry; // CHANGE
+    const h = settingsFixture(t), target = h.garden('cancel-size'), before = target.geometry; // CHANGE
     h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
     await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
     const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
@@ -529,7 +676,7 @@ test('cancelling first setup leaves the garden geometry and pending initializati
 }); // CHANGE
 
 test('editing initialized settings preserves exact geometry when units change', async t => { // CHANGE
-    const h = fixture(t), target = h.garden('existing-size'); await h.initialize(target); // CHANGE
+    const h = settingsFixture(t), target = h.garden('existing-size'); const city = await h.initialize(target); h.w.TrellisProjectLocation.write(h.ui, h.w.TrellisProjectLocation.capture(city.city_id, h.api.read(target))); // CHANGE
     const geometry = target.geometry.clone(); geometry.width = 713.123456789; geometry.height = 823.987654321; h.model.setGeometry(target, geometry); // CHANGE
     h.graph.setSelectionCell(target); h.graph.__plantTilerRefreshGardenModuleOverlay(); // CHANGE
     await until(() => [...h.w.document.querySelectorAll('button')].some(button => button.textContent === 'Edit Garden Settings')); // CHANGE
@@ -543,6 +690,7 @@ test('editing initialized settings preserves exact geometry when units change', 
 
 test('template creation without source geometry uses the final selected unit preset', async t => { // CHANGE
     const h = fixture(t), source = h.garden('source-without-size', 'No source size'); await h.initialize(source); // CHANGE
+    const projectCity = seedProjectCity(h, source); // CHANGE
     h.attrs(source, { plant_circle_max_per_planting: '55' }); // CHANGE
     const snapshot = h.api.snapshot(source); delete snapshot.settings.geometry; h.api.templates = async () => [snapshot]; // CHANGE
     const target = h.garden('template-size'); h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
@@ -553,7 +701,8 @@ test('template creation without source geometry uses the final selected unit pre
     const units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
     panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); await until(() => !panel.isConnected); // CHANGE
     assert.ok(Math.abs(target.geometry.width - 329.184) < 1e-8); assert.ok(Math.abs(target.geometry.height - 658.368) < 1e-8); // CHANGE
-    assert.equal(target.getAttribute('city_id'), source.getAttribute('city_id')); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); // CHANGE
+    assert.equal(target.getAttribute('city_id') ?? null, null); assert.equal(target.getAttribute('city_name') ?? null, null); assert.equal(target.getAttribute('plant_circle_max_per_planting'), '55'); // CHANGE
+    assert.equal(JSON.stringify(h.w.TrellisProjectLocation.read(h.ui)), projectCity); // CHANGE
 }); // CHANGE
 test('scheduler loading covers native draft restoration and reports its failure once', async t => { // CHANGE
     const h = fixture(t, null, {}, true), garden = h.garden('scheduler-loading'); await h.initialize(garden); // CHANGE

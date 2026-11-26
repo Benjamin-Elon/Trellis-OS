@@ -47,6 +47,7 @@
 	function createIcon(documentRef, name) {
 		var svg = documentRef.createElementNS('http://www.w3.org/2000/svg', 'svg');
 		var paths = {
+			plus: ['M12 5v14', 'M5 12h14'], // NEW: decorative add-photo badge reuses the shared SVG mechanics.
 			create: ['M6 3h8l5 5v13H6z', 'M14 3v5h5', 'M12.5 11v6', 'M9.5 14h6'],
 			open: ['M3 7h7l2 2h9v10H3z', 'M3 7V5h7l2 2'],
 			support: ['M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.7A4 4 0 0 1 19 11c0 5.4-7 10-7 10z'],
@@ -124,60 +125,65 @@
 			version: splashAvatarVersion,
 			dataUrl: record.dataUrl,
 			mimeType: record.mimeType || 'image/png',
-			updatedAt: record.updatedAt || ''
+			updatedAt: record.updatedAt || '', // CHANGE
+			editing: normalizeAvatarEditing(record.editing) // NEW: older records retain their cropped thumbnail as the source.
 		};
 	}
 
-	function readAvatarRecord() {
+	/** Reject incomplete editing metadata while leaving its saved thumbnail usable. */ // NEW
+	function normalizeAvatarEditing(editing) { // NEW
+		if (editing == null || !isValidAvatarDataUrl(editing.sourceDataUrl) || // NEW
+			['circle', 'rounded', 'square', 'hexagon'].indexOf(editing.shape) < 0 || // NEW
+			!['zoom', 'centerX', 'centerY'].every(function(key) { return typeof editing[key] == 'number' && isFinite(editing[key]); })) return null; // NEW
+		return { sourceDataUrl: editing.sourceDataUrl, shape: editing.shape, zoom: Math.max(1, Math.min(4, editing.zoom)), // NEW
+			centerX: Math.max(0, Math.min(1, editing.centerX)), centerY: Math.max(0, Math.min(1, editing.centerY)) }; // NEW
+	} // NEW
+
+	function readAvatarRecord(storageKey) { // CHANGE
+		if (storageKey && typeof storageKey.read === 'function') return normalizeAvatarRecord(storageKey.read()); // NEW: profile forms reuse the crop editor with a draft adapter.
 		var storage = getStorage();
 
 		if (storage == null) return null;
 
 		try {
-			return normalizeAvatarRecord(JSON.parse(storage.getItem(splashAvatarStorageKey) || 'null'));
+			return normalizeAvatarRecord(JSON.parse(storage.getItem(storageKey || splashAvatarStorageKey) || 'null')); // CHANGE
 		} catch (e) {
 			return null;
 		}
 	}
 
-	function writeAvatarRecord(dataUrl) {
+	function writeAvatarRecord(dataUrl, storageKey, editing) { // CHANGE
 		var storage = getStorage();
 		var record = {
 			version: splashAvatarVersion,
 			dataUrl: dataUrl,
 			mimeType: 'image/png',
-			updatedAt: new Date().toISOString()
+			updatedAt: new Date().toISOString(), // CHANGE
+			editing: editing // NEW: commit source and crop together with their thumbnail in one storage write.
 		};
 
+		if (storageKey && typeof storageKey.write === 'function') return storageKey.write(record); // NEW
 		if (storage == null) return false;
 
 		try {
-			storage.setItem(splashAvatarStorageKey, JSON.stringify(record));
+			storage.setItem(storageKey || splashAvatarStorageKey, JSON.stringify(record)); // CHANGE
 			return true;
 		} catch (e) {
 			return false;
 		}
 	}
 
-	function clearAvatarRecord() {
+	function clearAvatarRecord(storageKey) { // CHANGE
+		if (storageKey && typeof storageKey.clear === 'function') return storageKey.clear(); // NEW
 		var storage = getStorage();
 
-		if (storage == null) return;
+		if (storage == null) return false; // CHANGE
 
 		try {
-			storage.removeItem(splashAvatarStorageKey);
+			storage.removeItem(storageKey || splashAvatarStorageKey); // CHANGE
+			return true; // NEW
 		} catch (e) {
-			// Ignore storage failures while restoring the visible placeholder.
-		}
-	}
-
-	function showAvatarError(documentRef, message) {
-		var ownerWindow = documentRef != null ? documentRef.defaultView : null;
-
-		if (ownerWindow != null && typeof ownerWindow.alert == 'function') {
-			ownerWindow.alert(message);
-		} else if (typeof window != 'undefined' && typeof window.alert == 'function') {
-			window.alert(message);
+			return false; // CHANGE: do not report removal when storage still contains the avatar.
 		}
 	}
 
@@ -189,160 +195,453 @@
 			(/image\/(?:png|jpeg|webp)/.test(type) || /\.(png|jpe?g|webp)$/i.test(name));
 	}
 
-	function cropAvatarDataUrl(documentRef, sourceDataUrl, callback, errorCallback) {
-		var ownerWindow = documentRef != null ? documentRef.defaultView : window;
-		var image = new ownerWindow.Image();
+	/** Return one source-space crop for both CSS preview and PNG export; never expose an empty edge. */ // NEW
+	function avatarCrop(draft) { // NEW
+		draft.zoom = Math.max(1, Math.min(4, draft.zoom)); // NEW
+		var size = Math.min(draft.width, draft.height) / draft.zoom; // NEW
+		draft.centerX = Math.max(size / draft.width / 2, Math.min(1 - size / draft.width / 2, draft.centerX)); // NEW
+		draft.centerY = Math.max(size / draft.height / 2, Math.min(1 - size / draft.height / 2, draft.centerY)); // NEW
+		return { x: draft.centerX * draft.width - size / 2, y: draft.centerY * draft.height - size / 2, size: size }; // NEW
+	} // NEW
 
-		image.onload = function() {
-			try {
-				var canvas = documentRef.createElement('canvas');
-				var context = canvas.getContext != null ? canvas.getContext('2d') : null;
-				var sourceWidth = image.naturalWidth || image.width;
-				var sourceHeight = image.naturalHeight || image.height;
-				var cropSize = Math.min(sourceWidth, sourceHeight);
-				var cropX = Math.max(0, (sourceWidth - cropSize) / 2);
-				var cropY = Math.max(0, (sourceHeight - cropSize) / 2);
+	/** Render saved thumbnails without disturbing a pending, unsaved editor. */ // NEW
+	function renderAvatarControl(control) { // NEW
+		if (control.trellisAvatarEdit != null) return; // NEW
+		var record = readAvatarRecord(control.trellisAvatarStorageKey); // NEW
+		var image = control.querySelector('.trellis-avatar-image'); // NEW
+		var placeholder = control.querySelector('.trellis-avatar-placeholder-icon'); // NEW
+		var wrap = control.parentNode; // NEW
+		wrap.querySelector('.trellis-avatar-add').hidden = record != null; // NEW: show the add cue only for an empty photo tile.
+		wrap.querySelector('.trellis-avatar-remove').hidden = record == null; // NEW
+		wrap.querySelector('.trellis-avatar-edit').hidden = record == null; // NEW
+		control.dataset.shape = record != null && record.editing != null ? record.editing.shape : 'rounded'; // NEW
+		control.classList.toggle('trellis-avatar-has-image', record != null); // NEW
+		if (record != null) { // NEW
+			if (image == null) { // NEW
+				image = control.ownerDocument.createElement('img'); // NEW
+				image.className = 'trellis-avatar-image'; // NEW
+				image.alt = ''; // NEW
+				image.draggable = false; // NEW
+				control.appendChild(image); // NEW
+			} // NEW
+			image.style.cssText = ''; // NEW
+			image.src = record.dataUrl; // NEW
+		} else if (image != null) { // NEW
+			image.remove(); // NEW
+		} // NEW
+		placeholder.style.display = record != null ? 'none' : ''; // CHANGE: the placeholder is SVG, whose hidden property is not portable.
+		control.setAttribute('aria-label', record != null ? 'Change avatar' : 'Add profile photo'); // CHANGE: describe the empty tile's action explicitly.
+		control.title = control.getAttribute('aria-label'); // NEW
+	} // NEW
 
-				if (context == null || cropSize <= 0 || canvas.toDataURL == null) {
-					throw new Error('Canvas unavailable');
-				}
+	/** Report failures inline, leaving the saved record and any usable draft intact. */ // NEW
+	function avatarError(control, message) { // NEW
+		var error = control.trellisAvatarError; // CHANGE
+		if (message) (control.trellisAvatarEdit != null ? control.trellisAvatarEdit.panel : control.parentNode.parentNode).appendChild(error); // NEW: errors occupy their own row instead of obscuring the small photo.
+		error.textContent = message; // NEW
+		error.hidden = !message; // NEW
+	} // NEW
 
-				canvas.width = splashAvatarSize;
-				canvas.height = splashAvatarSize;
-				context.clearRect(0, 0, splashAvatarSize, splashAvatarSize);
-				context.drawImage(image, cropX, cropY, cropSize, cropSize, 0, 0, splashAvatarSize, splashAvatarSize);
-				callback(canvas.toDataURL('image/png'));
-			} catch (e) {
-				errorCallback(e);
-			}
-		};
-		image.onerror = function(error) {
-			errorCallback(error);
-		};
-		image.src = sourceDataUrl;
-	}
+	/** Keep the mask, crop, slider and accessible state in step after every adjustment. */ // NEW
+	function updateAvatarDraft(control) { // NEW
+		var draft = control.trellisAvatarEdit; // NEW
+		if (draft == null) return; // NEW
+		draft.panel.querySelector('[data-avatar-action=save]').disabled = draft.loading || draft.image == null; // NEW
+		draft.panel.querySelector('[data-avatar-action=change]').disabled = draft.loading; // NEW
+		draft.panel.querySelector('[data-avatar-action=reset]').disabled = draft.loading || draft.image == null; // NEW
+		draft.panel.querySelector('input[type=range]').disabled = draft.loading || draft.image == null; // NEW
+		control.setAttribute('aria-busy', draft.loading ? 'true' : 'false'); // NEW
+		if (draft.image == null) return; // NEW
+		var crop = avatarCrop(draft); // NEW
+		var image = control.querySelector('.trellis-avatar-image'); // NEW
+		if (image == null) { // NEW
+			image = control.ownerDocument.createElement('img'); // NEW
+			image.className = 'trellis-avatar-image'; // NEW
+			image.alt = ''; // NEW
+			image.draggable = false; // NEW
+			control.appendChild(image); // NEW
+		} // NEW
+		if (image.getAttribute('src') != draft.sourceDataUrl) image.src = draft.sourceDataUrl; // NEW
+		image.style.width = draft.width / crop.size * 100 + '%'; // NEW
+		image.style.height = draft.height / crop.size * 100 + '%'; // NEW
+		image.style.left = -crop.x / crop.size * 100 + '%'; // NEW
+		image.style.top = -crop.y / crop.size * 100 + '%'; // NEW
+		var guideImage = draft.guide.querySelector('img'); // NEW: share the exact source and geometry with the opaque crop, including after replacement.
+		if (guideImage.getAttribute('src') != draft.sourceDataUrl) guideImage.src = draft.sourceDataUrl; // NEW
+		guideImage.style.cssText = image.style.cssText; // NEW
+		draft.guide.hidden = false; // NEW: no guide is visible until a source has decoded successfully.
+		control.dataset.shape = draft.shape; // NEW
+		addClass(control, 'trellis-avatar-has-image'); // NEW
+		control.querySelector('.trellis-avatar-placeholder-icon').style.display = 'none'; // CHANGE
+		draft.panel.querySelector('input[type=range]').value = draft.zoom; // NEW
+		draft.panel.querySelector('output').textContent = Math.round(draft.zoom * 100) + '%'; // NEW
+		var shapes = draft.panel.querySelectorAll('[data-avatar-shape]'); // NEW
+		for (var i = 0; i < shapes.length; i++) shapes[i].setAttribute('aria-pressed', shapes[i].dataset.avatarShape == draft.shape ? 'true' : 'false'); // NEW
+	} // NEW
 
-	function saveAvatarFile(documentRef, file, onSaved) {
-		if (!isSupportedAvatarFile(file)) {
-			showAvatarError(documentRef, 'Choose a PNG, JPEG, or WebP image for your avatar.');
-			return;
-		}
+	/** Cancel pending reads and release capture/listeners before restoring the stored thumbnail. */ // NEW
+	function finishAvatarEditing(control, restoreFocus) { // NEW
+		var draft = control.trellisAvatarEdit; // NEW
+		control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
+		if (draft == null) return; // NEW
+		if (draft.stopDrag != null) draft.stopDrag(); // NEW
+		draft.observer.disconnect(); // NEW
+		control.ownerDocument.removeEventListener('keydown', draft.onEscape, true); // CHANGE
+		draft.guide.remove(); // NEW: the source overflow is an editing aid and never belongs to the saved view.
+		draft.panel.remove(); // NEW
+		control.trellisAvatarEdit = null; // NEW
+		removeClass(control.parentNode, 'trellis-avatar-editing'); // NEW
+		control.removeAttribute('aria-busy'); // NEW
+		renderAvatarControl(control); // NEW
+		avatarError(control, ''); // NEW
+		if (restoreFocus && control.isConnected) { // CHANGE
+			var edit = control.parentNode.querySelector('.trellis-avatar-edit'); // NEW
+			(edit.hidden ? control : edit).focus(); // NEW
+		} // NEW
+	} // NEW
 
-		try {
-			var ownerWindow = documentRef != null ? documentRef.defaultView : window;
-			var reader = new ownerWindow.FileReader();
-			reader.onload = function(event) {
-				cropAvatarDataUrl(documentRef, event.target.result, function(dataUrl) {
-					if (!writeAvatarRecord(dataUrl)) {
-						showAvatarError(documentRef, 'Could not save the avatar on this device.');
-						return;
-					}
-					onSaved();
-				}, function() {
-					showAvatarError(documentRef, 'Could not read that avatar image.');
-				});
-			};
-			reader.onerror = function() {
-				showAvatarError(documentRef, 'Could not read that avatar image.');
-			};
-			reader.readAsDataURL(file);
-		} catch (e) {
-			showAvatarError(documentRef, 'Could not read that avatar image.');
-		}
-	}
+	/** Save the same crop shown in the frame; the shape is applied by CSS to either source or thumbnail. */ // NEW
+	async function saveAvatarDraft(control) { // CHANGE: identity persistence may cross the native bridge.
+		var draft = control.trellisAvatarEdit; // NEW
+		if (draft == null || draft.loading || draft.saving || draft.image == null || !control.isConnected) return; // CHANGE
+		draft.saving = true; // NEW: repeated clicks cannot publish overlapping photo saves.
+		try { // NEW
+			var crop = avatarCrop(draft); // NEW
+			var canvas = control.ownerDocument.createElement('canvas'); // NEW
+			canvas.width = canvas.height = splashAvatarSize; // NEW
+			var context = canvas.getContext('2d'); // NEW
+			context.drawImage(draft.image, crop.x, crop.y, crop.size, crop.size, 0, 0, splashAvatarSize, splashAvatarSize); // NEW
+			var editing = { sourceDataUrl: draft.sourceDataUrl, centerX: draft.centerX, centerY: draft.centerY, zoom: draft.zoom, shape: draft.shape }; // NEW
+			control.setAttribute('aria-busy', 'true'); // NEW
+			var saved = writeAvatarRecord(canvas.toDataURL('image/png'), control.trellisAvatarStorageKey, editing); if (saved && typeof saved.then === 'function') saved = await saved; // CHANGE
+			if (!saved) { // CHANGE
+				avatarError(control, 'Could not save the avatar on this device. Try again or cancel.'); // NEW
+				return; // NEW
+			} // NEW
+			if (control.trellisAvatarEdit !== draft || !control.isConnected) return; // NEW: an identity switch retires the editor.
+			finishAvatarEditing(control, true); // NEW
+		} catch (e) { // NEW
+			avatarError(control, 'Could not save that avatar image. Try again or cancel.'); // NEW
+		} finally { draft.saving = false; if (control.trellisAvatarEdit === draft) control.removeAttribute('aria-busy'); } // CHANGE
+	} // NEW
 
-	function renderAvatarControl(control) {
-		var record = readAvatarRecord();
-		var image = control.querySelector('.trellis-avatar-image');
-		var placeholder = control.querySelector('.trellis-avatar-placeholder-icon');
-		var remove = control.parentNode != null ? control.parentNode.querySelector('.trellis-avatar-remove') : null;
+	/** Create a single draft, with local controls and lifecycle cleanup owned by its avatar. */ // NEW
+	function beginAvatarEditing(control) { // NEW
+		if (control.trellisAvatarEdit != null) return control.trellisAvatarEdit; // NEW
+		var documentRef = control.ownerDocument; // NEW
+		var wrap = control.parentNode; // NEW
+		var panel = documentRef.createElement('div'); // NEW
+		panel.className = 'trellis-avatar-editor'; // NEW
+		panel.setAttribute('role', 'group'); // NEW
+		panel.setAttribute('aria-label', 'Edit photo'); // NEW
+		panel.innerHTML = '<div class="trellis-avatar-editor-heading"><strong>Edit photo</strong><span>Unsaved changes</span></div>' + // NEW
+			'<p>Drag to move \u00b7 Drag corners to resize</p>' + // NEW
+			'<div class="trellis-avatar-shapes" role="group" aria-label="Photo shape"></div>' + // NEW
+			'<label class="trellis-avatar-zoom">Zoom <input type="range" min="1" max="4" step="0.01" value="1" aria-label="Photo zoom"><output>100%</output></label>' + // NEW
+			'<div class="trellis-avatar-editor-actions"><button type="button" data-avatar-action="change">Change image</button><button type="button" data-avatar-action="reset">Reset crop</button><button type="button" data-avatar-action="cancel">Cancel</button><button type="button" data-avatar-action="save">Save</button></div>'; // NEW
+		var names = { circle: 'Circle', rounded: 'Rounded square', square: 'Square', hexagon: 'Hexagon' }; // NEW
+		Object.keys(names).forEach(function(shape) { // NEW
+			var button = documentRef.createElement('button'); // NEW
+			button.type = 'button'; // NEW
+			button.dataset.avatarShape = shape; // NEW
+			button.setAttribute('aria-pressed', 'false'); // NEW
+			button.innerHTML = '<span aria-hidden="true" class="trellis-avatar-shape-icon" data-shape="' + shape + '"></span>'; // NEW
+			button.appendChild(documentRef.createTextNode(names[shape])); // NEW
+			panel.querySelector('.trellis-avatar-shapes').appendChild(button); // NEW
+		}); // NEW
+		panel.querySelectorAll('button').forEach(function(button) { // NEW: use the shared semantic contract even before plugins initialize.
+			var variant = button.dataset.avatarAction == 'save' ? 'add' : button.dataset.avatarAction == 'cancel' ? 'close' : 'neutral'; // NEW
+			button.dataset.trellisButtonVariant = variant; // NEW
+			button.className = 'trellis-button trellis-button-' + variant + (variant == 'add' ? ' trellis-button-filled' : ''); // NEW
+		}); // NEW
+		var guide = documentRef.createElement('span'); // NEW
+		guide.className = 'trellis-avatar-guide'; // NEW
+		guide.setAttribute('aria-hidden', 'true'); // NEW
+		guide.setAttribute('inert', ''); // NEW: decorative overflow never adds keyboard or assistive-technology targets.
+		guide.hidden = true; // NEW
+		guide.innerHTML = '<span class="trellis-avatar-guide-frame"><img class="trellis-avatar-image trellis-avatar-guide-image" alt="" draggable="false"></span>'; // NEW
+		wrap.appendChild(guide); // NEW
+		var draft = { panel: panel, guide: guide, image: null, zoom: 1, centerX: 0.5, centerY: 0.5, shape: 'rounded', loading: true }; // CHANGE
+		control.trellisAvatarEdit = draft; // NEW
+		addClass(wrap, 'trellis-avatar-editing'); // NEW
+		wrap.querySelector('.trellis-avatar-add').hidden = true; // NEW: the add cue must not overlap a loading or unsaved photo.
+		wrap.querySelector('.trellis-avatar-edit').hidden = true; // NEW
+		wrap.querySelector('.trellis-avatar-remove').hidden = true; // NEW
+		wrap.parentNode.appendChild(panel); // NEW
+		avatarError(control, ''); // NEW
+		control.setAttribute('aria-label', 'Move photo. Use arrow keys to adjust the crop.'); // NEW
+		control.title = 'Drag to move the photo'; // NEW
+		panel.addEventListener('click', function(evt) { // NEW
+			evt.stopPropagation(); // NEW
+			var button = evt.target.closest('button'); // NEW
+			if (button == null || !panel.contains(button)) return; // NEW
+			if (button.dataset.avatarShape) { // NEW
+				draft.shape = button.dataset.avatarShape; // NEW
+				updateAvatarDraft(control); // NEW
+				return; // NEW
+			} // NEW
+			switch (button.dataset.avatarAction) { // NEW
+				case 'change': openAvatarPicker(control); break; // NEW
+				case 'reset': draft.zoom = 1; draft.centerX = draft.centerY = 0.5; updateAvatarDraft(control); break; // NEW
+				case 'cancel': finishAvatarEditing(control, true); break; // NEW
+				case 'save': saveAvatarDraft(control); break; // NEW
+			} // NEW
+		}); // NEW
+		panel.querySelector('input').addEventListener('input', function(evt) { // NEW
+			if (draft.stopDrag != null) draft.stopDrag(); // NEW
+			draft.zoom = Number(evt.target.value); // NEW
+			updateAvatarDraft(control); // NEW
+		}); // NEW
+		draft.onEscape = function(evt) { // NEW
+			if (evt.key != 'Escape') return; // NEW
+			evt.preventDefault(); // NEW
+			evt.stopImmediatePropagation(); // NEW
+			finishAvatarEditing(control, true); // NEW
+		}; // NEW
+		documentRef.addEventListener('keydown', draft.onEscape, true); // CHANGE: Escape cancels the editor before dialog-level shortcuts can close the splash.
+		draft.observer = new documentRef.defaultView.MutationObserver(function() { // NEW
+			if (!control.isConnected) finishAvatarEditing(control, false); // NEW
+		}); // NEW
+		draft.observer.observe(documentRef.documentElement, { childList: true, subtree: true }); // NEW
+		updateAvatarDraft(control); // NEW
+		control.focus(); // NEW
+		if (typeof wrap.parentNode.scrollIntoView == 'function') wrap.parentNode.scrollIntoView({ block: 'nearest' }); // NEW: keep the photo and editor together inside the splash's scroll region.
+		return draft; // NEW
+	} // NEW
 
-		if (record != null) {
-			if (image == null) {
-				image = control.ownerDocument.createElement('img');
-				image.className = 'trellis-avatar-image';
-				image.alt = '';
-				image.setAttribute('aria-hidden', 'true');
-				control.appendChild(image);
-			}
-			image.src = record.dataUrl;
-			if (placeholder != null) placeholder.style.display = 'none';
-			if (remove != null) remove.hidden = false;
-			control.setAttribute('aria-label', 'Change avatar');
-			control.setAttribute('title', 'Change avatar');
-		} else {
-			if (image != null && image.parentNode != null) image.parentNode.removeChild(image);
-			if (placeholder != null) placeholder.style.display = '';
-			if (remove != null) remove.hidden = true;
-			control.setAttribute('aria-label', 'Set avatar');
-			control.setAttribute('title', 'Set avatar');
-		}
-	}
+	/** Decode and optionally bound the uncropped source; stale requests can never replace another session. */ // NEW
+	function loadAvatarSource(control, sourceDataUrl, editing) { // NEW
+		var draft = beginAvatarEditing(control); // NEW
+		var request = control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
+		if (draft.stopDrag != null) draft.stopDrag(); // NEW
+		draft.loading = true; // NEW
+		avatarError(control, ''); // NEW
+		updateAvatarDraft(control); // NEW
+		var image = new control.ownerDocument.defaultView.Image(); // NEW
+		var current = function() { return control.isConnected && control.trellisAvatarEdit === draft && control.trellisAvatarRequest === request; }; // NEW
+		var failed = function() { // NEW
+			if (!current()) return; // NEW
+			draft.loading = false; // NEW
+			updateAvatarDraft(control); // NEW
+			avatarError(control, 'Could not read that avatar image. Choose a PNG, JPEG, or WebP image.'); // NEW
+		}; // NEW
+		image.onload = function() { // NEW
+			if (!current()) return; // NEW
+			try { // NEW
+				var width = image.naturalWidth || image.width; // NEW
+				var height = image.naturalHeight || image.height; // NEW
+				if (!(width > 0 && height > 0)) throw new Error('Empty image'); // NEW
+				if (Math.max(width, height) > 1024) { // NEW
+					var canvas = control.ownerDocument.createElement('canvas'); // NEW
+					var ratio = 1024 / Math.max(width, height); // NEW
+					canvas.width = Math.max(1, Math.round(width * ratio)); // NEW
+					canvas.height = Math.max(1, Math.round(height * ratio)); // NEW
+					canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height); // NEW
+					sourceDataUrl = canvas.toDataURL('image/png'); // NEW
+					image.src = sourceDataUrl; // NEW
+					return; // NEW
+				} // NEW
+				draft.image = image; // NEW
+				draft.sourceDataUrl = sourceDataUrl; // NEW
+				draft.width = width; // NEW
+				draft.height = height; // NEW
+				draft.zoom = editing != null ? editing.zoom : 1; // NEW
+				draft.centerX = editing != null ? editing.centerX : 0.5; // NEW
+				draft.centerY = editing != null ? editing.centerY : 0.5; // NEW
+				if (editing != null) draft.shape = editing.shape; // NEW
+				draft.loading = false; // NEW
+				updateAvatarDraft(control); // NEW
+			} catch (e) { failed(); } // NEW
+		}; // NEW
+		image.onerror = failed; // NEW
+		try { // NEW
+			if (!isValidAvatarDataUrl(sourceDataUrl)) throw new Error('Invalid image'); // NEW
+			image.src = sourceDataUrl; // NEW
+		} catch (e) { failed(); } // NEW
+	} // NEW
 
-	function openAvatarPicker(control) {
-		var documentRef = control.ownerDocument;
-		var input = control.trellisAvatarInput;
+	/** Pick from Pictures on desktop; use the browser picker only when native IPC is unavailable. */ // NEW
+	function openAvatarPicker(control) { // NEW
+		var documentRef = control.ownerDocument; // NEW
+		var request = control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
+		var current = function() { return control.isConnected && control.trellisAvatarRequest === request; }; // NEW
+		var failed = function() { if (current()) avatarError(control, 'Could not open that image. Choose a PNG, JPEG, or WebP image.'); }; // NEW
+		avatarError(control, ''); // NEW
+		if (typeof electron != 'undefined' && electron != null && typeof electron.request == 'function') { // NEW
+			electron.request({ action: 'getPicturesFolder' }, function(folder) { // NEW
+				if (!current()) return; // NEW
+				electron.request({ action: 'showOpenDialog', defaultPath: folder, filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile'] }, function(paths) { // NEW
+					if (!current() || paths == null || paths.length == 0) return; // NEW
+					var path = paths[0]; // NEW
+					if (!/\.(png|jpe?g|webp)$/i.test(path)) { failed(); return; } // NEW
+					var mime = /\.png$/i.test(path) ? 'png' : /\.webp$/i.test(path) ? 'webp' : 'jpeg'; // NEW
+					electron.request({ action: 'readFile', filename: path, encoding: 'base64' }, function(data) { // NEW
+						if (current()) loadAvatarSource(control, 'data:image/' + mime + ';base64,' + data); // NEW
+					}, failed); // NEW
+				}, failed); // NEW
+			}, failed); // NEW
+			return; // NEW
+		} // NEW
+		var input = control.trellisAvatarInput; // NEW
+		if (input == null) { // NEW
+			input = documentRef.createElement('input'); // NEW
+			input.type = 'file'; // NEW
+			input.accept = 'image/png,image/jpeg,image/webp'; // NEW
+			input.className = 'trellis-avatar-file-input'; // NEW
+			input.addEventListener('change', function() { // NEW
+				var file = input.files != null ? input.files[0] : null; // NEW
+				var selectedRequest = input.trellisAvatarRequest; // NEW
+				input.value = ''; // NEW
+				if (file == null || !control.isConnected || selectedRequest !== control.trellisAvatarRequest) return; // NEW
+				if (!isSupportedAvatarFile(file)) { avatarError(control, 'Choose a PNG, JPEG, or WebP image for your avatar.'); return; } // NEW
+				var reader = new documentRef.defaultView.FileReader(); // NEW
+				reader.onload = function(evt) { // NEW
+					if (control.isConnected && selectedRequest === control.trellisAvatarRequest) loadAvatarSource(control, evt.target.result); // NEW
+				}; // NEW
+				reader.onerror = function() { // NEW
+					if (control.isConnected && selectedRequest === control.trellisAvatarRequest) avatarError(control, 'Could not read that avatar image.'); // NEW
+				}; // NEW
+				try { reader.readAsDataURL(file); } catch (e) { reader.onerror(); } // NEW
+			}); // NEW
+			control.trellisAvatarInput = input; // NEW
+		} // NEW
+		input.trellisAvatarRequest = request; // NEW
+		input.click(); // NEW
+	} // NEW
 
-		if (input == null) {
-			input = documentRef.createElement('input');
-			input.type = 'file';
-			input.accept = 'image/png,image/jpeg,image/webp';
-			input.className = 'trellis-avatar-file-input';
-			input.addEventListener('change', function() {
-				var file = input.files != null ? input.files[0] : null;
+	/** Pointer capture keeps dragging local; corners zoom proportionally around the fixed frame center. */ // NEW
+	function startAvatarDrag(control, evt) { // NEW
+		var draft = control.trellisAvatarEdit; // NEW
+		if (draft == null || draft.loading || draft.image == null || evt.button != 0 || evt.isPrimary === false) return; // CHANGE: a second touch cannot take over an active photo gesture.
+		var target = evt.target.closest('[data-avatar-corner]') || control; // NEW
+		if (target === control && !control.contains(evt.target)) return; // NEW
+		evt.preventDefault(); // NEW
+		evt.stopPropagation(); // NEW
+		if (draft.stopDrag != null) draft.stopDrag(); // NEW
+		var rect = control.getBoundingClientRect(); // NEW
+		var crop = avatarCrop(draft); // NEW
+		var startX = evt.clientX, startY = evt.clientY, zoom = draft.zoom, centerX = draft.centerX, centerY = draft.centerY; // NEW
+		var corner = target.dataset.avatarCorner; // NEW
+		var onMove = function(move) { // NEW
+			if (move.pointerId != evt.pointerId) return; // NEW
+			var dx = (move.clientX - startX) / rect.width; // NEW
+			var dy = (move.clientY - startY) / rect.height; // NEW
+			if (corner) { // NEW
+				draft.zoom = zoom * Math.max(0.01, 1 + dx * (corner.indexOf('e') >= 0 ? 1 : -1) + dy * (corner.indexOf('s') >= 0 ? 1 : -1)); // NEW
+			} else { // NEW
+				draft.centerX = centerX - dx * crop.size / draft.width; // NEW
+				draft.centerY = centerY - dy * crop.size / draft.height; // NEW
+			} // NEW
+			updateAvatarDraft(control); // NEW
+		}; // NEW
+		var stop = function(up) { // NEW
+			if (up != null && up.pointerId != evt.pointerId) return; // NEW
+			target.removeEventListener('pointermove', onMove); // NEW
+			target.removeEventListener('pointerup', stop); // NEW
+			target.removeEventListener('pointercancel', stop); // NEW
+			target.removeEventListener('lostpointercapture', stop); // NEW
+			if (target.hasPointerCapture != null && target.hasPointerCapture(evt.pointerId)) target.releasePointerCapture(evt.pointerId); // NEW
+			draft.stopDrag = null; // NEW
+		}; // NEW
+		draft.stopDrag = stop; // NEW
+		target.addEventListener('pointermove', onMove); // NEW
+		target.addEventListener('pointerup', stop); // NEW
+		target.addEventListener('pointercancel', stop); // NEW
+		target.addEventListener('lostpointercapture', stop); // NEW
+		if (target.setPointerCapture != null) target.setPointerCapture(evt.pointerId); // NEW
+	} // NEW
 
-				if (file != null) {
-					saveAvatarFile(documentRef, file, function() {
-						renderAvatarControl(control);
-					});
-				}
-
-				input.value = '';
-			});
-			control.trellisAvatarInput = input;
-		}
-
-		input.click();
-	}
-
-	function createAvatarControl(documentRef) {
-		var wrap = documentRef.createElement('div');
-		var control = documentRef.createElement('button');
-  control.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
-		var placeholder = createIcon(documentRef, 'user');
-		var remove = documentRef.createElement('button');
-  remove.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
-
-		wrap.className = 'trellis-avatar-wrap';
-		control.className = 'trellis-license-icon trellis-avatar-control';
-		control.type = 'button';
-		addClass(placeholder, 'trellis-avatar-placeholder-icon');
-		control.appendChild(placeholder);
-		control.addEventListener('click', function(evt) {
-			if (evt != null && evt.stopPropagation != null) evt.stopPropagation();
-			openAvatarPicker(control);
-		});
-
-		remove.className = 'trellis-avatar-remove';
-		remove.type = 'button';
-		remove.textContent = '\u00d7';
-		remove.setAttribute('aria-label', 'Remove avatar');
-		remove.setAttribute('title', 'Remove avatar');
-		remove.addEventListener('click', function(evt) {
-			if (evt != null && evt.preventDefault != null) evt.preventDefault();
-			if (evt != null && evt.stopPropagation != null) evt.stopPropagation();
-			clearAvatarRecord();
-			renderAvatarControl(control);
-		});
-
-		wrap.appendChild(control);
-		wrap.appendChild(remove);
-		renderAvatarControl(control);
-		return wrap;
-	}
-
+	/** The thumbnail selects files; a separate pencil enters composition without changing the splash layout. */ // NEW
+	function createAvatarControl(documentRef, storageKey) { // NEW
+		var wrap = documentRef.createElement('div'); // NEW
+		var control = documentRef.createElement('button'); // NEW
+		control.trellisAvatarStorageKey = storageKey; // NEW
+		control.dataset.trellisButtonException = 'avatar'; // NEW
+		wrap.className = 'trellis-avatar-wrap'; // NEW
+		control.className = 'trellis-license-icon trellis-avatar-control'; // NEW
+		control.type = 'button'; // NEW
+		var placeholder = createIcon(documentRef, 'user'); // NEW
+		addClass(placeholder, 'trellis-avatar-placeholder-icon'); // NEW
+		control.appendChild(placeholder); // NEW
+		wrap.appendChild(control); // NEW
+		var add = documentRef.createElement('span'); // NEW
+		add.className = 'trellis-avatar-add'; // NEW
+		add.setAttribute('aria-hidden', 'true'); // NEW: the existing photo button owns the label and keyboard focus.
+		add.appendChild(createIcon(documentRef, 'plus')); // NEW
+		wrap.appendChild(add); // NEW: keep the badge outside the photo's clipping boundary.
+		control.addEventListener('click', function(evt) { // NEW
+			evt.stopPropagation(); // NEW
+			if (control.trellisAvatarEdit == null) openAvatarPicker(control); // NEW
+		}); // NEW
+		control.addEventListener('keydown', function(evt) { // NEW
+			var draft = control.trellisAvatarEdit; // NEW
+			if (draft == null || draft.image == null || draft.loading || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(evt.key) < 0) return; // NEW
+			evt.preventDefault(); // NEW
+			evt.stopPropagation(); // NEW
+			var crop = avatarCrop(draft), step = evt.shiftKey ? 10 : 1; // NEW
+			if (evt.key == 'ArrowLeft' || evt.key == 'ArrowRight') draft.centerX += (evt.key == 'ArrowLeft' ? 1 : -1) * step * crop.size / control.clientWidth / draft.width; // NEW
+			else draft.centerY += (evt.key == 'ArrowUp' ? 1 : -1) * step * crop.size / control.clientHeight / draft.height; // NEW
+			updateAvatarDraft(control); // NEW
+		}); // NEW
+		wrap.addEventListener('pointerdown', function(evt) { startAvatarDrag(control, evt); }); // NEW
+		var edit = documentRef.createElement('button'); // NEW
+		edit.type = 'button'; // NEW
+		edit.className = 'trellis-avatar-edit trellis-button trellis-button-neutral'; // CHANGE: retain semantic styling during early startup.
+		edit.dataset.trellisButtonVariant = 'neutral'; // CHANGE
+		if (window.Trellis?.ui?.applyButtonStyle) window.Trellis.ui.applyButtonStyle(edit, 'neutral', { radius: '50%', padding: '3px' }); // NEW: shared paint and interaction states with existing badge geometry.
+		edit.setAttribute('aria-label', 'Edit photo'); // NEW
+		edit.title = 'Edit photo'; // NEW
+		edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14z"/></svg>'; // NEW
+		edit.addEventListener('click', function(evt) { // NEW
+			evt.stopPropagation(); // NEW
+			var record = readAvatarRecord(storageKey); // NEW
+			if (record != null) loadAvatarSource(control, record.editing != null ? record.editing.sourceDataUrl : record.dataUrl, record.editing); // NEW
+		}); // NEW
+		wrap.appendChild(edit); // NEW
+		var remove = documentRef.createElement('button'); // NEW
+		remove.type = 'button'; // NEW
+		remove.className = 'trellis-avatar-remove trellis-button trellis-button-danger'; // CHANGE: removing a retained photo is destructive.
+		remove.dataset.trellisButtonVariant = 'danger'; // CHANGE
+		if (window.Trellis?.ui?.applyButtonStyle) window.Trellis.ui.applyButtonStyle(remove, 'danger', { radius: '50%', padding: '0', font: '16px Arial, sans-serif' }); // NEW: preserve the compact remove badge while using the shared contract.
+		remove.textContent = '\u00d7'; // NEW
+		remove.setAttribute('aria-label', 'Remove avatar'); // NEW
+		remove.title = 'Remove avatar'; // NEW
+		remove.addEventListener('click', async function(evt) { // CHANGE
+			evt.stopPropagation(); // NEW
+			control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
+			try { var cleared = clearAvatarRecord(storageKey); if (cleared && typeof cleared.then === 'function') cleared = await cleared; if (!cleared) throw new Error(); } catch (_) { avatarError(control, 'Could not remove the avatar. Try again.'); return; } // CHANGE
+			renderAvatarControl(control); // NEW
+		}); // NEW
+		wrap.appendChild(remove); // NEW
+		['nw', 'ne', 'sw', 'se'].forEach(function(corner) { // NEW
+			var handle = documentRef.createElement('button'); // NEW
+			handle.type = 'button'; // NEW
+			handle.className = 'trellis-avatar-handle'; // NEW
+			handle.dataset.avatarCorner = corner; // NEW
+			handle.dataset.trellisButtonException = 'avatar'; // NEW
+			handle.tabIndex = -1; // NEW
+			handle.setAttribute('aria-label', 'Resize photo; use the Zoom slider for keyboard adjustments'); // NEW
+			handle.addEventListener('click', function(evt) { evt.stopPropagation(); }); // NEW
+			wrap.appendChild(handle); // NEW
+		}); // NEW
+		var error = documentRef.createElement('div'); // NEW
+		control.trellisAvatarError = error; // NEW
+		error.className = 'trellis-avatar-error'; // NEW
+		error.setAttribute('role', 'alert'); // NEW
+		error.hidden = true; // NEW
+		wrap.appendChild(error); // NEW
+		renderAvatarControl(control); // NEW
+		return wrap; // NEW
+	} // NEW
 	function ensureSavedLicenseAvatar(section) {
+		if (window.TrellisProfileUI && window.trellisIdentity?.getProfile && section.dataset.avatarScope) { window.TrellisProfileUI.bindSplashAvatar(section); return; } // NEW
 		var existingControl = section.querySelector('.trellis-avatar-control');
+		var storageKey = section.dataset.avatarScope ? splashAvatarStorageKey + ':identity:' + section.dataset.avatarScope : splashAvatarStorageKey; // NEW
+		if (existingControl != null && existingControl.trellisAvatarStorageKey != storageKey) { // NEW: a reused card cannot retain another identity's editor.
+			finishAvatarEditing(existingControl, false); // NEW
+			existingControl.parentNode.replaceWith(createAvatarControl(section.ownerDocument, storageKey)); // NEW
+			return; // NEW
+		} // NEW
 
 		if (existingControl != null) {
 			renderAvatarControl(existingControl);
@@ -350,7 +649,7 @@
 		}
 
 		var existingIcon = section.querySelector('.trellis-license-icon');
-		var avatar = createAvatarControl(section.ownerDocument);
+		var avatar = createAvatarControl(section.ownerDocument, storageKey); // CHANGE
 
 		if (existingIcon != null && existingIcon.parentNode != null) {
 			existingIcon.parentNode.replaceChild(avatar, existingIcon);
@@ -604,6 +903,45 @@
 		});
 	}
 
+	/** Gate-only visual preparation chooses one background and freezes fallback after three seconds. */ // NEW
+	function prepareStartupVisuals(outerDialog) { // NEW
+		var backdrop = outerDialog.bg, panel = outerDialog.container, cleanups = [], background, brand, selected = false, finished = false, resolveReady; // NEW
+		outerDialog.trellisSplashVisualReady = new Promise(function(resolve) { resolveReady = resolve; }); // NEW
+		addClass(backdrop, 'trellis-splash-background-settled'); // NEW: login and its ready background appear in the same paint, without a later fade.
+		function finish() { // NEW
+			if (finished) return; finished = true; window.clearTimeout(timer); cleanups.forEach(function(cleanup) { cleanup(); }); // NEW
+			if (!background) { removeClass(backdrop, 'trellis-splash-has-image'); backdrop.style.removeProperty('--trellis-splash-image'); var layer = backdrop.querySelector('.trellis-splash-bg-image'); if (layer) layer.removeAttribute('src'); } // NEW
+			if (!brand) addClass(panel, 'trellis-splash-no-brand-image'); // NEW: retain text branding and the reserved logo space.
+			resolveReady(); // NEW
+		} // NEW
+		function check() { if (background !== undefined && brand !== undefined) finish(); } // NEW
+		/** Decode before reporting readiness and detach listeners on completion or cancellation. */ // NEW
+		function loadImage(image, url, complete) { // NEW
+			var settled = false; // NEW
+			function settle(ok) { if (finished || settled) return; settled = true; complete(ok); check(); } // NEW
+			image.onload = function() { // NEW
+				if (finished || settled) return; // NEW
+				try { if (typeof image.decode === 'function') image.decode().then(function() { settle(true); }, function() { settle(false); }); else settle(true); } catch (error) { settle(false); } // NEW
+			}; // NEW
+			image.onerror = function() { settle(false); }; cleanups.push(function() { image.onload = image.onerror = null; }); image.src = url; // NEW
+		} // NEW
+		function selectBackground(filename) { // NEW
+			if (finished || selected) return; selected = true; if (!isSafeBackgroundFilename(filename)) filename = defaultSplashBackgroundFilename; // NEW
+			var url = getSplashImagePath() + '/trellis-splash/' + encodeURIComponent(filename); // NEW
+			loadImage(getSplashBackgroundLayer(backdrop), url, function(ok) { // NEW
+				background = ok; if (ok) { backdrop.trellisSplashBackgroundFilename = filename; backdrop.style.setProperty('--trellis-splash-image', 'url("' + url + '")'); addClass(backdrop, 'trellis-splash-has-image'); } // NEW
+			}); // NEW
+		} // NEW
+		outerDialog.trellisSplashVisualCleanup = finish; var timer = window.setTimeout(finish, 3000); // NEW
+		if (window.Image == null) { finish(); return finish; } // NEW
+		loadImage(new window.Image(), getSplashImagePath() + '/trellis-splash/trellis-splash-icon.png', function(ok) { brand = ok; }); // NEW
+		try { // NEW
+			if (typeof electron === 'undefined' || electron.request == null) selectBackground(defaultSplashBackgroundFilename); // NEW
+			else electron.request({ action: 'getTrellisSplashBackground' }, selectBackground, function() { selectBackground(defaultSplashBackgroundFilename); }); // NEW
+		} catch (error) { selectBackground(defaultSplashBackgroundFilename); } // NEW
+		return finish; // NEW
+	} // NEW
+
 	function getWorkspaceBounds(editorUi) {
 		var workspace = editorUi.diagramContainer;
 		var bounds = workspace != null && workspace.getBoundingClientRect != null ?
@@ -669,7 +1007,8 @@
 		else removeClass(editorUi.container, 'trellis-splash-active');
 	}
 
-	function decorateOuterDialog(editorUi, splashDialog, outerDialog) {
+	function decorateOuterDialog(editorUi, splashDialog, outerDialog, options) { // CHANGE
+		if (outerDialog.trellisSplashCleanup != null) outerDialog.trellisSplashCleanup(); // CHANGE: finish the previous lifecycle before starting another image request.
 		addClass(outerDialog.container, 'trellis-splash-dialog');
 		outerDialog.container.setAttribute('data-trellis-surface-theme', 'parchment'); // NEW: the native shell shares the startup scope.
 		addClass(outerDialog.bg, 'trellis-splash-backdrop');
@@ -677,15 +1016,15 @@
 		applyWorkspaceLayout(editorUi, outerDialog);
 		splashDialog.trellisOuterDialog = outerDialog;
 		updateCloseLabel(splashDialog, outerDialog);
-		requestBackground(outerDialog.bg);
-
-		if (outerDialog.trellisSplashCleanup != null) outerDialog.trellisSplashCleanup();
+		var cleanupVisuals = options != null && options.waitForVisuals ? prepareStartupVisuals(outerDialog) : null; // NEW
+		if (cleanupVisuals == null) requestBackground(outerDialog.bg); // CHANGE: ordinary splash callers keep their existing background behavior.
 		var disposed = false;
 		var resizeHandler = function() { applyWorkspaceLayout(editorUi, outerDialog); };
 		var cleanup = function() {
 			if (disposed) return;
 			disposed = true;
 			window.removeEventListener('resize', resizeHandler);
+			if (cleanupVisuals != null) cleanupVisuals(); // NEW
 			outerDialog.trellisSplashCleanup = null;
 		};
 		window.addEventListener('resize', resizeHandler);
@@ -730,6 +1069,9 @@
 	}
 
 	window.TrellisSplashEnhancements = {
+		createAvatarControl: createAvatarControl, // NEW: reuse one crop/picker implementation across profile surfaces.
+		readAvatarRecord: readAvatarRecord, // NEW
+		finishAvatarEditing: finishAvatarEditing, // NEW
 		install: install,
 		enhanceSplashDialog: enhanceSplashDialog,
 		decorateOuterDialog: decorateOuterDialog,

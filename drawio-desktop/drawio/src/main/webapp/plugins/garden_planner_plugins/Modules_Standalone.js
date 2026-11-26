@@ -1294,6 +1294,7 @@ Draw.loadPlugin(function (ui) {
           deferredValue: false // NEW
         }, () => syncRoleCardSummary(roleCard)); // NEW
         normalizeRoleAvatarImageStyle(getRoleAvatar(roleCard)); // NEW
+        layoutRoleProfile(roleCard); // NEW: direct field edits update optional rows in the existing summary pass.
         const name = roleFieldDisplayValue(roleCard, "role_name", "Unnamed person");
         const title = roleFieldDisplayValue(roleCard, "role_title", "Unspecified role");
         const nextLabel = buildCollapsedRoleLabel(roleCard);
@@ -1759,6 +1760,101 @@ Draw.loadPlugin(function (ui) {
         return separator;
     }
 
+    const ROLE_PROFILE_FIELDS = [['aboutMe', 'About me', 'role_about_me'], ['email', 'Email', 'role_email'], ['phone', 'Phone', 'role_phone'], ['website', 'Website', 'role_website']]; // NEW
+    function roleProfileText(field) { // NEW
+        const template = document.createElement('template'); template.innerHTML = getCellRawLabel(field).replace(/<br\s*\/?\s*>/gi, '\n'); return String(template.content.textContent || '').trim(); // NEW
+    } // NEW
+    /** Upgrade only an explicitly edited card; preserve its legacy free-form contact value. */ // NEW
+    function ensureRoleProfileFields(role) { // NEW
+        const geometry = graph.getCellGeometry(role), collapsed = model.isCollapsed ? model.isCollapsed(role) : !!role.collapsed, width = Math.max(100, (collapsed ? geometry?.alternateBounds?.width || ROLE_EXPANDED_W : geometry?.width || ROLE_EXPANDED_W) - 26); // NEW: structured rows fit existing narrower cards and retain expanded widths while collapsed.
+        for (const [, label, flag] of ROLE_PROFILE_FIELDS) { // NEW
+            if (getRoleField(role, flag)) continue; // NEW
+            const caption = createReadOnlyRoleLabel(label, 10, 0, width); caption.style += flag + '_label=1;'; // CHANGE
+            const field = createRoleValueCell('', 10, 14, width, 24, flag + '=1;verticalAlign=top;spacingTop=4;'); // CHANGE
+            model.add(role, caption); model.add(role, field); // NEW
+        } // NEW
+        if (!getRoleField(role, 'role_notes')) { // NEW
+            const notes = (model.getChildren(role) || []).find(child => isRoleTextValueCell(child) && !/(?:^|;)role_(?:name|title|contact|about_me|email|phone|website|status)=1(?:;|$)/.test(getStyle(child))); // CHANGE
+            if (notes) model.setStyle(notes, getStyle(notes) + ';role_notes=1;'); // NEW
+            else { const caption = createReadOnlyRoleLabel('Description / notes', 10, 144, width); caption.style += 'role_notes_label=1;'; model.add(role, caption); model.add(role, createRoleValueCell('', 10, 158, width, 34, 'role_notes=1;verticalAlign=top;spacingTop=4;')); } // CHANGE
+        } // NEW
+        for (const flag of ['role_notes', 'role_contact']) { // NEW
+            if (getRoleField(role, flag + '_label')) continue; const field = getRoleField(role, flag); // NEW
+            const caption = (model.getChildren(role) || []).find(child => styleHasKeyValue(child, 'role_field_label', '1') && graph.getCellGeometry(child)?.y === (graph.getCellGeometry(field)?.y || 0) - 14); // NEW
+            if (caption) model.setStyle(caption, getStyle(caption) + ';' + flag + '_label=1;'); // NEW
+        } // NEW
+        model.setStyle(role, setStyleValue(getStyle(role), 'role_profile', '1')); // NEW
+    } // NEW
+    /** Optional rows are presentation; layout is deterministic from card content, never the private profile. */ // NEW
+    function layoutRoleProfile(role) { // NEW
+        if (!styleHasKeyValue(role, 'role_profile', '1')) return; // NEW
+        const children = model.getChildren(role) || []; let y = 144; // NEW
+        function row(field, caption, optional) { // NEW
+            if (!field) return; const text = roleProfileText(field), visible = !optional || !!text; // CHANGE
+            for (const cell of [caption, field].filter(Boolean)) if (model.setVisible && (cell.isVisible ? cell.isVisible() : cell.visible !== false) !== visible) model.setVisible(cell, visible); // NEW
+            if (!visible) return; // NEW
+            const textWidth = Math.max(60, (graph.getCellGeometry(field)?.width || 234) - 12), lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / Math.max(8, Math.floor(textWidth / 8)))), 0), measured = text && graph.getPreferredSizeForCell ? graph.getPreferredSizeForCell(field, textWidth, false) : null, height = Math.max(34, lines * 16 + 10, measured?.height || 0); // CHANGE: native text metrics cover wide characters, line breaks and narrower legacy cards.
+            for (const [cell, top, h] of [[caption, y, 14], [field, y + 14, height]]) { // NEW
+                if (!cell) continue; const old = graph.getCellGeometry(cell); if (!old || old.y === top && old.height === h) continue; const geo = old.clone(); geo.y = top; geo.height = h; model.setGeometry(cell, geo); // NEW
+            } y += height + 22; // NEW
+        } // NEW
+        for (const [, , flag] of ROLE_PROFILE_FIELDS.slice(0, 1)) row(getRoleField(role, flag), getRoleField(role, flag + '_label'), true); // NEW
+        const notes = getRoleField(role, 'role_notes'), legacy = getRoleField(role, 'role_contact'); // NEW
+        const captionFor = (field, label) => getRoleField(role, label) || children.find(child => styleHasKeyValue(child, 'role_field_label', '1') && graph.getCellGeometry(child)?.y === (graph.getCellGeometry(field)?.y || 0) - 14); // NEW
+        row(notes, captionFor(notes, 'role_notes_label'), false); // NEW
+        row(legacy, captionFor(legacy, 'role_contact_label'), true); // NEW
+        for (const [, , flag] of ROLE_PROFILE_FIELDS.slice(1)) row(getRoleField(role, flag), getRoleField(role, flag + '_label'), true); // NEW
+        const old = graph.getCellGeometry(role); if (!old) return; const geo = old.clone(), height = Math.max(ROLE_EXPANDED_H, y + 2), collapsed = model.isCollapsed ? model.isCollapsed(role) : !!role.collapsed; // CHANGE
+        if (collapsed && geo.alternateBounds) { if (geo.alternateBounds.height === height) return; geo.alternateBounds = geo.alternateBounds.clone ? geo.alternateBounds.clone() : Object.assign(Object.create(Object.getPrototypeOf(geo.alternateBounds)), geo.alternateBounds); geo.alternateBounds.height = height; } // NEW
+        else { if (geo.height === height) return; geo.height = height; } model.setGeometry(role, geo); // NEW
+        const section = model.getParent(role); if (!collapsed && isTeamSection(section)) { autosizeTeamSections([section]); const team = roleCardTeamModule(role); if (team) applyModuleMargins(team, { manageUpdate: false }); } // NEW: expanded profiles stay inside their existing team layout.
+    } // NEW
+    /** Caller owns the transaction. Setting only missing values is safe for explicit fill and initial seeding. */ // NEW
+    function profileRoleImage(avatar) { // NEW
+        const shape = avatar.shape || 'rounded', clip = shape === 'circle' ? '<circle cx="48" cy="48" r="48"/>' : shape === 'hexagon' ? '<polygon points="24,0 72,0 96,48 72,96 24,96 0,48"/>' : '<rect width="96" height="96" rx="' + (shape === 'rounded' ? 14 : 0) + '"/>'; // NEW
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="96" height="96" viewBox="0 0 96 96"><defs><clipPath id="photo">' + clip + '</clipPath></defs><image width="96" height="96" clip-path="url(#photo)" xlink:href="' + avatar.dataUrl + '"/></svg>'; // NEW
+        const cell = createRoleImageCell('data:image/svg+xml,' + encodeURIComponent(svg), 40, 40), value = mxUtils.createXmlDocument().createElement('object'); // NEW
+        value.setAttribute('trellis_profile_avatar_json', JSON.stringify(avatar)); value.setAttribute('label', ''); cell.value = value; return cell; // NEW: retain only the shared thumbnail for subsequent card editing.
+    } // NEW
+    function applyRoleProfile(role, input, missingOnly = true, skipPhoto = false) { // CHANGE
+        const profile = window.TrellisPersonalProfile.snapshot(input); ensureRoleProfileFields(role); // NEW
+        for (const [key, flag] of [['displayName', 'role_name'], ...ROLE_PROFILE_FIELDS.map(([key, , flag]) => [key, flag])]) { // NEW
+            const field = getRoleField(role, flag); if (!field || missingOnly && roleProfileText(field)) continue; // NEW
+            if (roleProfileText(field) === profile[key]) continue; // NEW: preserve existing rich formatting when a field was not changed.
+            setCellLabel(field, htmlEscape(profile[key]).replace(/\n/g, '<br>')); // NEW
+        } // NEW
+        if (!skipPhoto && profile.avatar && (!missingOnly || !getRoleAvatar(role))) placeRoleAvatar(role, profileRoleImage(profile.avatar)); // CHANGE
+        layoutRoleProfile(role); syncRoleCardSummary(role); // NEW
+    } // NEW
+    function editableRole(role) { const users = window.Trellis?.users; return !!role && (!graph.isEnabled || graph.isEnabled()) && (!graph.isCellLocked || !graph.isCellLocked(role)) && (!users?.canEditCell || users.canEditCell(role)); } // NEW
+    /** Recheck the selected document/card and permissions after asynchronous review. */ // NEW
+    async function editRoleDetails(role, missingOnly) { // NEW
+        if (!editableRole(role) || !window.TrellisProfileUI) return; // NEW
+        const file = ui.getCurrentFile?.(), id = cellId(role), users = window.Trellis?.users, linkedId = role.value?.getAttribute?.('trellis_role_user_id') || '', linked = users?.listUsers?.().find(user => user.id === linkedId); // NEW
+        const stillEditable = () => ui.getCurrentFile?.() === file && model.getCell(id) === role && editableRole(role); // NEW
+        if (missingOnly) { // NEW
+            const options = { title: 'Fill missing role-card fields' }; if (linked?.projectProfile) options.profile = linked.projectProfile; else if (linkedId !== users?.getCurrentUser?.()?.id) { ui.alert?.('This member has not shared profile defaults with this project.'); return; } // CHANGE
+            const profile = await window.TrellisProfileUI.review(ui, options); if (!profile || !stillEditable()) return; // NEW
+            model.beginUpdate(); try { if (!linked?.projectProfile && linkedId === users?.getCurrentUser?.()?.id) users.approveProjectProfile(profile); applyRoleProfile(role, profile, true); } finally { model.endUpdate(); } return; // CHANGE: explicit sharing also seeds future cards in this existing project.
+        } // NEW
+        const host = document.createElement('div'); host.className = 'trellis-surfaces trellis-home-panel'; host.style.cssText = 'padding:20px;box-sizing:border-box;max-height:75vh;overflow:auto;'; // NEW
+        const initial = Object.fromEntries([['displayName', 'role_name'], ...ROLE_PROFILE_FIELDS.map(([key, , flag]) => [key, flag])].map(([key, flag]) => [key, roleProfileText(getRoleField(role, flag))])); // NEW
+        const image = getStyleImageSource(getRoleAvatar(role)), savedPhoto = getRoleAvatar(role)?.value?.getAttribute?.('trellis_profile_avatar_json'); // NEW
+        if (savedPhoto) initial.avatar = window.TrellisPersonalProfile.snapshot({ avatar: JSON.parse(savedPhoto) }).avatar; // NEW
+        else if (image && /^data:image\/(?:png|jpeg|webp)[;,]/i.test(image)) initial.avatar = { version: '1', dataUrl: image.replace(/^(data:image\/[^;,]+),/, '$1;base64,') }; // NEW
+        const heading = document.createElement('h2'); heading.textContent = 'Edit role details'; host.append(heading); const fields = window.TrellisProfileUI.editor(host, initial), additional = []; // NEW
+        for (const [flag, label] of [['role_title', 'Role / title'], ['role_notes', 'Description / notes'], ['role_contact', 'Legacy contact info']]) { // NEW
+            const field = getRoleField(role, flag) || (flag === 'role_notes' ? (model.getChildren(role) || []).find(child => isRoleTextValueCell(child) && !/(?:^|;)role_(?:name|title|contact|about_me|email|phone|website|status)=1(?:;|$)/.test(getStyle(child))) : null); if (flag === 'role_contact' && !roleProfileText(field)) continue; // NEW
+            const wrap = document.createElement('label'), input = document.createElement('textarea'); wrap.className = 'trellis-home-field'; input.style.cssText = 'box-sizing:border-box;display:block;width:100%;'; input.value = roleProfileText(field); wrap.append(document.createTextNode(label), input); host.append(wrap); additional.push({ flag, input, previous: input.value, field }); // CHANGE
+        } // NEW
+        const status = document.createElement('p'); status.setAttribute('role', 'status'); host.append(status); // NEW
+        const save = document.createElement('button'); save.textContent = 'Save details'; save.type = 'button'; window.Trellis?.ui?.applyButtonStyle?.(save, 'add'); // NEW
+        save.addEventListener('click', () => { // NEW
+            try { const profile = fields.value(); if (!stillEditable()) throw new Error('The project or your edit access changed. Reopen the card.'); model.beginUpdate(); try { applyRoleProfile(role, profile, false, !fields.photoChanged()); if (fields.photoChanged() && !profile.avatar) { const row = getRoleImageRow(role); if (row) { removeExistingRoleAvatar(row); setCellLabel(row, 'click to add image'); } } for (const { flag, input, previous, field } of additional) if (input.value !== previous) setCellLabel(field || getRoleField(role, flag), htmlEscape(input.value).replace(/\n/g, '<br>')); layoutRoleProfile(role); syncRoleCardSummary(role); } finally { model.endUpdate(); } ui.hideDialog(); } catch (error) { status.textContent = error.message; } // NEW
+        }); // NEW
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel'; window.Trellis?.ui?.applyButtonStyle?.(cancel, 'close'); cancel.addEventListener('click', () => ui.hideDialog()); host.append(cancel, save); ui.showDialog(host, 520, 620, true, true, () => fields.dispose()); // NEW
+    } // NEW
+
     function createRoleCard(graph, moduleCell, x, y, opts) {
         const o = opts || {};
         const manageUpdate = o.manageUpdate !== false;
@@ -1786,15 +1882,18 @@ Draw.loadPlugin(function (ui) {
         const title = createRoleValueCell("", 70, 118, 174, 22, "role_title=1;");
 
         const notesLabel = createReadOnlyRoleLabel("Description / notes", 10, 144, 234);
-        const notes = createRoleValueCell("", 10, 158, 234, 34, "verticalAlign=top;spacingTop=4;");
+        const notes = createRoleValueCell("", 10, 158, 234, 34, "verticalAlign=top;spacingTop=4;role_notes=1;"); // CHANGE
+        notesLabel.style += 'role_notes_label=1;'; // NEW
 
         const contactLabel = createReadOnlyRoleLabel("Contact info", 10, 194, 234);
+        contactLabel.style += 'role_contact_label=1;'; // NEW: preserve legacy contact while laying out structured fields.
         const contact = createRoleValueCell("", 10, 208, 234, 32, "fontSize=10;verticalAlign=top;spacingTop=4;role_contact=1;");
 
         if (manageUpdate) model.beginUpdate();
         try {
             model.add(moduleCell, role);
             [headerSeparator, photoLabel, avatar, nameLabel, name, titleLabel, title, notesLabel, notes, contactLabel, contact].forEach(child => model.add(role, child));
+            ensureRoleProfileFields(role); // NEW
             syncRoleCardSummary(role);
         } finally {
             if (manageUpdate) model.endUpdate();
@@ -1882,7 +1981,7 @@ Draw.loadPlugin(function (ui) {
             return cell;
         };
 
-        // Trigger the standard Insert → Image dialog
+        // Trigger the standard Insert â†’ Image dialog
         const action = ui.actions && ui.actions.get ? ui.actions.get("insertImage") : null;
         if (!action || typeof action.funct !== "function") { restoreInsertVertex(); return; }
         try {
@@ -3231,12 +3330,16 @@ Draw.loadPlugin(function (ui) {
             overlay.style.pointerEvents = "auto";
             mxEvent.addListener(overlay, "mousedown", function (evt) { mxEvent.consume(evt); });
             mxEvent.addListener(overlay, "click", function (evt) { mxEvent.consume(evt); });
+            const projectSettings = document.createElement('button'); projectSettings.type = 'button'; projectSettings.textContent = 'Project Settings…'; projectSettings.dataset.projectSettings = ''; projectSettings.title = 'Edit settings shared by every garden in this project.'; // NEW
+            applyTrellisButtonStyle(projectSettings, 'open', { compact: true }); projectSettings.style.textAlign = 'left'; // NEW
+            mxEvent.addListener(projectSettings, 'click', evt => { mxEvent.consume(evt); hideOverlay(); Promise.resolve(graph.__trellisSettings?.open({ tab: 'project' })).catch(error => ui.handleError?.(error)); }); // NEW
+            overlay.appendChild(projectSettings); // NEW
             overlay.appendChild(makeOverlayButton("Add Module", "regular", "Create a module at the selected canvas location.")); // CHANGE: explicit action tooltip.
             overlay.appendChild(makeOverlayButton("Create a new garden", "garden", "Create a garden with companion team, task, and roadmap workspaces.")); // CHANGE
             overlay.appendChild(makeOverlayButton("Add team workspace", "team", "Create a workspace for teams, role cards, and permissions.")); // CHANGE
             overlay.appendChild(makeOverlayButton("Add task workspace", "task", "Create a workspace for task boards and schedules.")); // CHANGE
             overlay.appendChild(makeOverlayButton("Add roadmap", "roadmap", "Create a roadmap for project timelines.")); // CHANGE
-            window.TrellisQuickstartCatalog?.bindControls({ 'module-add': Array.from(overlay.querySelectorAll('button')) }); // NEW: semantic guide targets retain native behavior.
+            window.TrellisQuickstartCatalog?.bindControls({ 'module-add': Array.from(overlay.querySelectorAll('button:not([data-project-settings])')) }); // CHANGE: settings is not a module-creation action.
             const host = ensureOverlayHost();
             if (host) host.appendChild(overlay);
             graph.__trellisOverlayVisibility?.mark(overlay); // NEW: informational overlays must not obstruct manipulation.
@@ -3991,7 +4094,9 @@ Draw.loadPlugin(function (ui) {
         },
         selectRoleImage: function (roleCard) {
             return selectRoleImage(ui, graph, roleCard);
-        }
+        },
+        applyRoleProfile, // NEW: caller owns its existing creation/fill transaction.
+        editRoleDetails // NEW
     };
 
     /** // NEW
@@ -4558,6 +4663,11 @@ Draw.loadPlugin(function (ui) {
         }
 
         const roleImageAction = roleImageActionForCell(cell);
+        const detailRole = isRoleCard(cell) ? cell : roleCardForImageCell(cell) || (cell && isRoleCard(model.getParent(cell)) ? model.getParent(cell) : null); // NEW
+        if (editableRole(detailRole) && window.TrellisProfileUI) { // NEW
+            menu.addItem('Edit details', null, () => { void editRoleDetails(detailRole, false).catch(error => ui.handleError?.(error)); }); // NEW
+            if (detailRole.value?.getAttribute?.('trellis_role_user_id')) menu.addItem('Fill missing fields', null, () => { void editRoleDetails(detailRole, true).catch(error => ui.handleError?.(error)); }); // NEW
+        } // NEW
         if (roleImageAction) {
             if (menu.addSeparator) menu.addSeparator();
             menu.addItem(roleImageAction.mode === "change" ? "Change Role Image" : "Add Role Image", null, function () {

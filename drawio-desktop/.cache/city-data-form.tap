@@ -1,0 +1,18 @@
+TAP version 13
+# (node:17564) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: city generation stages editable weather, saves atomically during setup and retains snapshots on update
+ok 1 - city generation stages editable weather, saves atomically during setup and retains snapshots on update
+  ---
+  duration_ms: 2386.8793
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5140.3088

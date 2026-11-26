@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
@@ -23,7 +24,8 @@ function fixture() { // NEW
     h.users = () => { // NEW
         h.window.eval(fs.readFileSync(path.join(plugins, '../../js/trellis-permission-core.js'), 'utf8')); // NEW
         h.window.eval(fs.readFileSync(path.join(plugins, 'Trellis_Users.js'), 'utf8')); // NEW
-        const users = h.window.Trellis.users; assert.equal(users.enableUsers('Alice', '1234').ok, true); users.stampCreatedOwner(h.moduleCell); // NEW
+        identityFixture.register(h.window.Trellis.users, h.window, h.graph); // CHANGE
+        const users = h.window.Trellis.users; assert.equal(identityFixture.seedProject(users, 'Alice').ok, true); users.stampCreatedOwner(h.moduleCell); // NEW
         return users; // NEW
     }; // NEW
     return h; // NEW
@@ -145,17 +147,17 @@ test('sibling creation and bed fitting use the same whole-garden limits', () => 
 test('model permissions protect garden budgets and allow only derived presentation across ownership', () => { // NEW
     const h = fixture(); // NEW
     try { // NEW
-        const aliceGroup = h.group('alice', 200, 150), bobGroup = h.group('bob'), users = h.users(), bob = users.createUser('Bob', '5678', false).user; // NEW
+        const aliceGroup = h.group('alice', 200, 150), bobGroup = h.group('bob'), users = h.users(), bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
         users.stampCreatedOwner(aliceGroup); users.setOwner(bobGroup, bob.id); users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'coordinator' }); // NEW
         const before = h.serialize(); h.undoManager.clear(); h.limits(1000, h.count(bobGroup)); // NEW
         assert.equal(h.collapsed(aliceGroup), true); assert.equal(h.collapsed(bobGroup), false); assert.equal(h.tiler.readPlantCircleLimits(h.moduleCell).active, true); // NEW
         const after = h.serialize(); h.undoManager.undo(); assert.equal(h.serialize(), before); h.undoManager.redo(); assert.equal(h.serialize(), after); // NEW
-        users.logout(); users.login('Bob', '5678'); assert.equal(h.graph.__trellisPlantingGroup.circleLimits.canConfigure(h.moduleCell), false); // NEW
+        users.clearSession(); identityFixture.signIn(users, 'Bob'); assert.equal(h.graph.__trellisPlantingGroup.circleLimits.canConfigure(h.moduleCell), false); // NEW
         const saved = h.serialize(); h.limits(0, 0); assert.equal(h.serialize(), saved); // NEW
         assert.equal(h.tiler.setPlantingGroupDetail(bobGroup, false).ok, true); // NEW
-        users.logout(); users.login('Alice', '1234'); h.limits(1000, 1000); // NEW
+        users.clearSession(); identityFixture.signIn(users, 'Alice'); h.limits(1000, 1000); // NEW
         h.attrs(bobGroup, { plant_circle_detail_mode: 'collapsed' }); h.tiler.retileGroup(h.graph, bobGroup); // NEW: the visitor's circles exist only in their personal expansion.
-        const visitor = users.createUser('Visitor', '9012', false).user; users.setScopeGrant(h.moduleCell, { userId: visitor.id, preset: 'visitor' }); users.logout(); users.login('Visitor', '9012'); // NEW
+        const visitor = identityFixture.addMember(users, 'Visitor', false).user; users.setScopeGrant(h.moduleCell, { userId: visitor.id, preset: 'visitor' }); users.clearSession(); identityFixture.signIn(users, 'Visitor'); // NEW
         const canonical = h.serialize(); h.undoManager.clear(); assert.equal(h.tiler.setPlantingGroupDetail(bobGroup, true).ok, true); assert.equal(h.serialize(), canonical); assert.equal(h.undoManager.canUndo(), false); // CHANGE: visitors may change local presentation only.
         const tile = h.circles(bobGroup)[0], moved = tile.geometry.clone(); moved.x += 3; h.graph.model.setGeometry(tile, moved); // NEW
         assert.equal(h.serialize(), canonical); assert.equal(h.undoManager.canUndo(), false); // NEW: translating a local circle edit into its authored snapshot cannot bypass content permissions.
@@ -165,8 +167,8 @@ test('model permissions protect garden budgets and allow only derived presentati
 test('a mixed unauthorized edit rolls back budget reconciliation and settings together', () => { // NEW
     const h = fixture(); // NEW
     try { // NEW
-        const group = h.group('crop'), users = h.users(), alice = users.getCurrentUser(), bob = users.createUser('Bob', '5678', false).user; // NEW
-        users.stampCreatedOwner(group); users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'gardener' }); users.logout(); users.login('Bob', '5678'); // NEW
+        const group = h.group('crop'), users = h.users(), alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
+        users.stampCreatedOwner(group); users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'gardener' }); users.clearSession(); identityFixture.signIn(users, 'Bob'); // NEW
         const before = h.serialize(); h.graph.model.beginUpdate(); try { h.limits(0, 0); h.attrs(group, { plant_name: 'Unauthorized' }); } finally { h.graph.model.endUpdate(); } assert.equal(h.serialize(), before); // NEW
         assert.equal(group.getAttribute(users.attrs.owner), alice.id); // NEW
     } finally { h.close(); } // NEW
@@ -175,9 +177,9 @@ test('a mixed unauthorized edit rolls back budget reconciliation and settings to
 test('a gardener may trigger only the budget-derived collapse of another owner\'s planting', () => { // NEW
     const h = fixture(); // NEW
     try { // NEW
-        const large = h.group('alice', 230, 180), small = h.group('bob', 100, 90), users = h.users(), bob = users.createUser('Bob', '5678', false).user; // NEW
+        const large = h.group('alice', 230, 180), small = h.group('bob', 100, 90), users = h.users(), bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
         users.stampCreatedOwner(large); users.setOwner(small, bob.id); users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'gardener' }); // NEW
-        const total = h.count(large) + h.count(small); h.limits(1000, total); users.logout(); users.login('Bob', '5678'); // NEW
+        const total = h.count(large) + h.count(small); h.limits(1000, total); users.clearSession(); identityFixture.signIn(users, 'Bob'); // NEW
         assert.equal(users.canEditCell(large), false); assert.equal(users.canEditCell(small), true); // NEW
         const before = h.serialize(), wider = small.geometry.clone(); wider.width *= 1.5; h.undoManager.clear(); h.graph.resizeCells([small], [wider]); // NEW
         assert.equal(small.geometry.width, wider.width); assert.equal(h.collapsed(large), true); assert.equal(h.collapsed(small), false); // NEW
@@ -213,7 +215,7 @@ test('Garden Settings validates both budgets and activates legacy limits only on
 test('Garden Settings budget fields are disabled for a content coordinator', async () => { // NEW
     const h = fixture(); // NEW
     try { // NEW
-        const users = h.users(), bob = users.createUser('Bob', '5678', false).user; users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'coordinator' }); users.logout(); users.login('Bob', '5678'); // NEW
+        const users = h.users(), bob = identityFixture.addMember(users, 'Bob', false).user; users.setScopeGrant(h.moduleCell, { userId: bob.id, preset: 'coordinator' }); users.clearSession(); identityFixture.signIn(users, 'Bob'); // NEW
         const dialog = await openSettings(h); assert.ok(Array.from(dialog.querySelectorAll('[data-plant-circle-limit]')).every(input => input.disabled)); // NEW
         Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'OK').click(); assert.equal(h.tiler.readPlantCircleLimits(h.moduleCell).active, false); // NEW
     } finally { h.close(); } // NEW
@@ -223,7 +225,7 @@ test('non-admin garden creators initialize only factory budgets before ownership
     const h = fixture(); // NEW
     h.window.__TRELLIS_USERS_DEBUG__ = true; // NEW: retain bounded structural rejection evidence for the creator boundary.
     try { // NEW
-        const users = h.users(), bob = users.createUser('Bob', '5678', false).user; users.logout(); users.login('Bob', '5678'); // NEW
+        const users = h.users(), bob = identityFixture.addMember(users, 'Bob', false).user; users.clearSession(); identityFixture.signIn(users, 'Bob'); // NEW
         let garden; h.graph.model.beginUpdate(); try { garden = h.graph.insertVertex(null, 'new-garden', h.value({ garden_module: '1' }), 3000, 3000, 2000, 2000); h.attrs(garden, { plant_circle_max_per_planting: '200', plant_circle_max_total: '1000' }); } finally { h.graph.model.endUpdate(); } // NEW: exercise the module factory's attribute writes within its creation transaction.
         assert.equal(h.graph.model.contains(garden), true, JSON.stringify(h.window.__trellisRejectedEdits)); assert.equal(garden.getAttribute(users.attrs.owner), bob.id); assert.equal(h.graph.__trellisPlantingGroup.circleLimits.canConfigure(garden), true); // CHANGE
         let invalid; h.graph.model.beginUpdate(); try { invalid = h.graph.insertVertex(null, 'invalid-garden', h.value({ garden_module: '1' }), 5000, 5000, 2000, 2000); h.attrs(invalid, { plant_circle_max_per_planting: '999', plant_circle_max_total: '9999' }); } finally { h.graph.model.endUpdate(); } assert.equal(h.graph.model.contains(invalid), false); // NEW

@@ -1,0 +1,116 @@
+TAP version 13
+# Subtest: garden creation settings retain native input through companion initialization and city loading
+not ok 1 - garden creation settings retain native input through companion initialization and city loading
+  ---
+  duration_ms: 130322.509
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\garden-settings-focus-electron.test.cjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","status":200,"elapsedMs":10016}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"GET","status":200,"elapsedMs":471}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"PUT","status":200,"elapsedMs":1177}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"GET","status":200,"elapsedMs":4}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"PUT","status":200,"elapsedMs":48}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"GET","status":200,"elapsedMs":143}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"PUT","status":200,"elapsedMs":1473}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"GET","status":200,"elapsedMs":7}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"PUT","status":200,"elapsedMs":29}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"GET","status":200,"elapsedMs":441}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/config","method":"PUT","status":200,"elapsedMs":334}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":2119}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":165}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":40}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":3169}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":4790}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":3414}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":4529}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":6205}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":15}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":59}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":4}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":43}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":55}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":5}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":363}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":695}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":8}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":1095}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":71}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":13}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","status":200,"elapsedMs":55}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/status","method":"GET","status":200,"elapsedMs":43}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/db/completion","method":"GET","status":200,"elapsedMs":10}
+    INITIAL_FOCUS: {"name":true,"tag":"INPUT","type":"text","documentFocus":true,"insideDialog":true,"editing":false,"mouseDown":false}
+    GARDEN_SETTINGS_CLEANUP: {"code":1,"ownedChildrenAlive":1}
+    
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":15}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":3}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":2}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/status","method":"GET","error":"TypeError","elapsedMs":1}
+    filtered city result: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+    
+    true !== false
+    
+        at verifyInputs (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\garden-settings-focus-electron.cjs:221:144)
+        at async C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\garden-settings-focus-electron.cjs:295:103
+    Diagnostics: C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\.test-artifacts\garden-settings-focus\12272
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","error":"AbortError","elapsedMs":10005}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/connections","method":"GET","error":"AbortError","elapsedMs":56}
+    SETTINGS_TRANSPORT: {"endpoint":"/rest/system/shutdown","method":"POST","error":"AbortError","elapsedMs":9991}
+    14:08:09.183 > Owned transport shutdown failed: A Trellis-owned Syncthing process did not exit after forced termination.
+    14:08:09.618 > Trellis shutdown: An owned transport did not finish shutdown. See the shutdown log for its termination outcome.
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    verifyInputs (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\garden-settings-focus-electron.cjs:221:144)
+    async C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\garden-settings-focus-electron.cjs:295:103
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\garden-settings-focus-electron.test.cjs:11:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 130699.7467

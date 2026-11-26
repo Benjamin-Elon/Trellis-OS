@@ -1,0 +1,525 @@
+TAP version 13
+# (node:31264) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: recipe library creates from crop defaults and duplication retains the schedule when adapting to another crop
+not ok 1 - recipe library creates from crop defaults and duplication retains the schedule when adapting to another crop
+  ---
+  duration_ms: 18248.2995
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:166:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:174:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: explicit task recipe saves are immediate and never write legacy variety templates
+not ok 2 - explicit task recipe saves are immediate and never write legacy variety templates
+  ---
+  duration_ms: 21521.7222
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:255:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:257:86)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: allocation accepts scoped plant defaults and named recipe while preserving unrelated drafts
+not ok 3 - allocation accepts scoped plant defaults and named recipe while preserving unrelated drafts
+  ---
+  duration_ms: 2841.0775
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:282:38'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'textContent')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:189
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:89)
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:168)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: allocation accepts scoped variety defaults and named recipe while preserving unrelated drafts
+not ok 4 - allocation accepts scoped variety defaults and named recipe while preserving unrelated drafts
+  ---
+  duration_ms: 3621.2972
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:282:38'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'textContent')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:189
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:89)
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:286:168)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: garden and project holds block immediate recipe saves until released
+not ok 5 - garden and project holds block immediate recipe saves until released
+  ---
+  duration_ms: 22839.4382
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:336:1'
+  failureType: 'testCodeFailure'
+  error: 'Timed out waiting for the reference UI.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    until (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:204:132)
+    async TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:338:60)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] defining normalizeUtcMidnight now
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2030-04-01',
+#   latestHarvestEndISO_before: '2030-07-12',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2031-04-12',
+#   lastFeasibleSowDate: '2030-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2030-07-12'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Kale',
+#     method: 'direct_sow.field',
+#     sow: '2030-04-01',
+#     germ: '2030-04-06',
+#     trans: '',
+#     harvStart: '2030-07-05',
+#     harvEnd: '2030-07-12',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2030-07-12' }
+# Subtest: scheduler sidebar actions save immediately, guard navigation and open imports without changing selection
+not ok 6 - scheduler sidebar actions save immediately, guard navigation and open imports without changing selection
+  ---
+  duration_ms: 3249.5896
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:808:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:812:83)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: scheduler recipe picker includes other pages and copies source snapshots into this garden
+not ok 7 - scheduler recipe picker includes other pages and copies source snapshots into this garden
+  ---
+  duration_ms: 3703.9647
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:870:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'click')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:875:83)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 0
+# fail 7
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 78296.489

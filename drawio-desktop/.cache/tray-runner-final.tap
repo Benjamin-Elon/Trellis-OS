@@ -1,0 +1,49 @@
+TAP version 13
+# ELECTRON_SHUTDOWN: fixture cleanup deadline expired
+# Subtest: deadline requests Quit once and waits the full parent margin before forcing only its child
+ok 1 - deadline requests Quit once and waits the full parent margin before forcing only its child
+  ---
+  duration_ms: 26.5794
+  type: 'test'
+  ...
+# Subtest: a deadline remains a failure even when graceful Quit returns exit code zero
+ok 2 - a deadline remains a failure even when graceful Quit returns exit code zero
+  ---
+  duration_ms: 0.7361
+  type: 'test'
+  ...
+# Subtest: unconfirmed termination rejects rather than allowing a caller to delete a live profile
+ok 3 - unconfirmed termination rejects rather than allowing a caller to delete a live profile
+  ---
+  duration_ms: 18.7555
+  type: 'test'
+  ...
+# Subtest: spawn failures reject and clean closure cancels pending escalation
+ok 4 - spawn failures reject and clean closure cancels pending escalation
+  ---
+  duration_ms: 1.9305
+  type: 'test'
+  ...
+# Subtest: fixture cleanup preserves failure, approves only known discard actions, and allows sixty seconds
+ok 5 - fixture cleanup preserves failure, approves only known discard actions, and allows sixty seconds
+  ---
+  duration_ms: 0.9259
+  type: 'test'
+  ...
+# Subtest: fixture emergency exit cannot truncate the graceful window or return success
+ok 6 - fixture emergency exit cannot truncate the graceful window or return success
+  ---
+  duration_ms: 8.1621
+  type: 'test'
+  ...
+# (node:33580) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 912.1016

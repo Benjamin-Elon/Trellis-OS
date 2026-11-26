@@ -1,0 +1,26 @@
+TAP version 13
+# Subtest: checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals
+ok 1 - checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals
+  ---
+  duration_ms: 11907.2344
+  type: 'test'
+  ...
+# 100 gardens / 300 identities: directory replay 2843 ms
+# Validated cached listing average: 714 ms
+# Cached listing average: 714 ms
+# 300-peer channel configuration and unchanged retry: 20 ms
+# Subtest: automatic community backup provisions a device-only replica, takes over and loses authority on departure
+ok 2 - automatic community backup provisions a device-only replica, takes over and loses authority on departure
+  ---
+  duration_ms: 28190.0932
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 40503.2031

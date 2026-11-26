@@ -50,7 +50,7 @@ test('Garden Settings suppresses the garden options overlay while the dialog is 
 
     assert.match(source, /let openGardenSettingsDialogWithOverlaySuppressed = null;/);
     assert.match(source, /let gardenSettingsOverlaySuppressed = false;/);
-    assert.match(source, /gardenSettingsOverlaySuppressed = true;[\s\S]*hideToolbar\(\);[\s\S]*showGardenSettingsDialog\(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter\)/); // CHANGE
+    assert.match(source, /gardenSettingsOverlaySuppressed = true;[\s\S]*hideToolbar\(\);[\s\S]*showGardenSettingsDialog\(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter, options\)/); // CHANGE
     assert.match(source, /gardenSettingsOverlaySuppressed = false;[\s\S]*scheduleRefresh\(\);/);
     assert.match(source, /function refreshForSelection\(\) \{[\s\S]*if \(gardenSettingsOverlaySuppressed\) \{[\s\S]*hideToolbar\(\);[\s\S]*return;/);
     assert.match(source, /function positionToolbar\(\) \{[\s\S]*if \(gardenSettingsOverlaySuppressed\) \{ hideToolbar\(\); return; \}/);
@@ -74,7 +74,7 @@ test('Garden Settings entry points route through the overlay-suppressed opener',
 
     const opener = sourceSlice(source, 'openGardenSettingsDialogWithOverlaySuppressed = async function', 'function getSingleSelectedGardenModule'); // CHANGE: validate the opener contract, independent of form reopen callbacks.
     assert.match(opener, /gardenSettingsOverlaySuppressed = true;[\s\S]*hideToolbar\(\)/); // CHANGE
-    assert.match(opener, /await showGardenSettingsDialog\(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter\)/); // CHANGE
+    assert.match(opener, /await showGardenSettingsDialog\(ui, graph, moduleCell, clearSuppressionAndNotify, !!starter, starter, options\)/); // CHANGE
     assert.match(opener, /catch \(e\)[\s\S]*clearSuppressionAndNotify\(\);[\s\S]*throw e/); // CHANGE
 });
 
@@ -155,7 +155,7 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.doesNotMatch(source, /row\("Internal margin:/); // CHANGE
     assert.match(source, /const moduleExternalMarginRow = row\("External margin:", moduleExternalMarginInput\);/); // NEW
     assert.match(source, /function getGardenModuleMargin\(moduleCell\) \{[\s\S]*return 0; \/\/ CHANGE: garden modules no longer expose or honor internal margins\./); // CHANGE
-    assert.match(source, /const curModuleExternalMargin = getGardenModuleExternalMargin\(moduleCell\);/); // NEW
+    assert.match(source, /const curModuleExternalMargin = moduleCell \? getGardenModuleExternalMargin\(moduleCell\) : 40;/); // NEW
     assert.doesNotMatch(source, /chosenModuleMargin/); // CHANGE
     assert.match(source, /const chosenModuleExternalMargin = readModuleMarginInput\(moduleExternalMarginInput, chosenUnits\);/); // NEW
     assert.doesNotMatch(source, /Internal margin must be a non-negative number\./); // CHANGE
@@ -182,7 +182,7 @@ test('Garden Settings exposes fixed path width presets with explicit enablement'
     assert.match(dialogSource, /const chosenPathPresetsCm = readPathWidthInputsAsCm\(chosenUnits\);/); // NEW
     assert.match(dialogSource, /Enabled path widths must be positive numbers\./); // NEW
     assert.match(dialogSource, /pathAttrs\[pathPresetEnabledAttr\(preset\.id\)\] = preset\.enabled \? "1" : "0";[\s\S]*pathAttrs\[pathPresetWidthAttr\(preset\.id\)\] = formatBedCmAttr\(preset\.widthCm\);/); // NEW
-    assert.match(dialogSource, /ui\.showDialog\(div, 460, 576, true, !starter, notifyClose\);/); // CHANGE: shorter settings retain required setup behavior.
+    assert.match(dialogSource, /ui\.showDialog\(div, 700, Math\.min\(730, window\.innerHeight - 120\), true, !starter, notifyClose\);/); // CHANGE: shorter settings retain required setup behavior.
 }); // NEW
 
 test('Garden bed path snapping evaluates direct neighbors and closest path presets', () => { // NEW

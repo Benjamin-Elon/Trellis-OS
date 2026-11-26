@@ -10,6 +10,7 @@ import { transactCurrent } from './helpers/current-transaction.mjs'; // NEW: sec
 import { invitationPolicyAction } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 const escaped = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); // NEW
 const key = id => JSON.stringify(['', id]); // NEW
+const gardenReferences = JSON.stringify(globalThis.TrellisReferenceCore.newStore({})); // CHANGE: permission fixtures use one stable current garden definition.
 const users = [{ id: 'admin', name: 'Admin', admin: true }, { id: 'owner', name: 'Owner' }, { id: 'gardener', name: 'Gardener' }, { id: 'coordinator', name: 'Coordinator' }, { id: 'visitor', name: 'Visitor' }, { id: 'other', name: 'Other' }, { id: 'disabled', name: 'Disabled', disabled: true }]; // NEW
 const store = { usersEnabled: true, users, pendingUsers: [], invites: [] }; // NEW
 const grant = (userId, preset) => ({ userId, preset }); // NEW
@@ -18,7 +19,7 @@ function fixture(options = {}) { // NEW
     const values = options.grants || [grant('gardener', 'gardener'), grant('coordinator', 'coordinator'), grant('visitor', 'visitor'), grant('disabled', 'coordinator')]; // NEW
     const cell = (id, parent, attributes = {}, style = '') => '<object id="' + id + '" ' + Object.entries(attributes).map(([name, value]) => name + '="' + escaped(String(value)) + '"').join(' ') + '><mxCell vertex="1" parent="' + parent + '" style="' + style + '"/></object>'; // NEW
     return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + escaped(JSON.stringify(store)) + '"><mxCell parent="0"/></object>' + // NEW
-        cell('garden', '1', { garden_module: '1', trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify(values) }) + // NEW
+        cell('garden', '1', { garden_module: '1', trellis_references_json: gardenReferences, trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify(values) }) + // NEW
         cell('own', 'garden', { tiler_group: '1', trellis_owner_user_id: 'gardener', label: 'Own', linkedTo: 'linked-task' }) + // NEW
         cell('foreign', 'garden', { tiler_group: '1', trellis_owner_user_id: 'other', label: 'Foreign' }) + // NEW
         cell('board', 'garden', { board_key: 'KANBAN_BOARD' }) + // NEW
@@ -324,3 +325,17 @@ test('administrators cannot remove another owner inventory by deleting its garde
     assert.equal(validatePermissionChanges(before, after, 'admin', 1001).allowed, false); // CHANGE
     assert.equal(validatePermissionChanges(before, after, 'owner', 1001).allowed, true); // CHANGE
 }); // CHANGE
+
+
+test('first project-profile sharing changes only the active member snapshot and retains native authorization', () => { // NEW
+    const before = fixture(), parsed = inspectDiagram(before); for (const user of parsed.store.users) user.portableIdentityId = 'identity-' + user.id; // NEW
+    const layer = parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')); layer.node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); const initial = parsed.document.serialize(); // NEW
+    const profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Garden Member', email: '', phone: '555' }); // NEW
+    function change(actor, mutate) { const next = inspectDiagram(initial); mutate(next.store.users.find(user => user.id === actor)); next.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(next.store)); return next.document.serialize(); } // NEW
+    const shared = change('gardener', user => { user.projectProfile = profile; }); assert.equal(validatePermissionChanges(initial, shared, 'gardener', 1000).allowed, true); // NEW
+    assert.equal(transact(initial, shared, 'gardener').xml, shared); // NEW
+    const forged = change('owner', user => { user.projectProfile = profile; }); assert.equal(validatePermissionChanges(initial, forged, 'gardener', 1000).allowed, false); // NEW
+    const escalated = change('gardener', user => { user.projectProfile = profile; user.admin = true; }); assert.equal(validatePermissionChanges(initial, escalated, 'gardener', 1000).allowed, false); // NEW
+    const suspended = change('disabled', user => { user.projectProfile = profile; }); assert.equal(validatePermissionChanges(initial, suspended, 'disabled', 1000).allowed, false); // NEW
+    const privateSource = change('gardener', user => { user.projectProfile = { ...profile, avatar: { version: '1', dataUrl: 'https://invalid.example/photo.png', editing: { sourceDataUrl: 'private' } } }; }); assert.equal(validatePermissionChanges(initial, privateSource, 'gardener', 1000).allowed, false); // NEW
+}); // NEW

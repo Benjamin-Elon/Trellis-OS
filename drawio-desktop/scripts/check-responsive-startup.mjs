@@ -3,22 +3,25 @@ import fs from 'node:fs/promises'; // NEW
 import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
-import { spawn, execFile } from 'node:child_process'; // NEW
+import { spawn } from 'node:child_process'; // NEW
 import { createRequire } from 'node:module'; // NEW
 import { createCurrentStateStore } from '../src/main/trellis-current-state.js'; // NEW
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // NEW
 import { sourceManifest } from './test-full-suite.mjs'; // NEW: reuse the repository's source-integrity mechanism for native measurements.
 const require = createRequire(import.meta.url), project = path.resolve(import.meta.dirname, '..'); // NEW
+const { monitorOwnedShutdown } = require('../test/helpers/electron-shutdown.cjs'); // NEW
 const reuse = process.argv[2], profile = reuse ? path.resolve(reuse) : await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-responsive-startup-')), output = path.join(project, '.test-artifacts', 'responsive-startup', String(Date.now())); // CHANGE
 if (path.dirname(profile) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('trellis-responsive-startup-')) throw new Error('Only disposable startup fixtures may be reused.'); // NEW
 await fs.mkdir(output, { recursive: true }); // NEW
 const sources = await sourceManifest(); await fs.writeFile(path.join(output, 'sources.json'), JSON.stringify(sources, null, 2)); // NEW
 async function launch(name, seed = false) { // NEW
     const report = path.join(output, name + '.json'), log = await fs.open(path.join(output, name + '.log'), 'w'); // NEW
-    const env = { ...process.env, TRELLIS_STARTUP_PROFILE: profile, TRELLIS_STARTUP_OUTPUT: report, TRELLIS_STARTUP_SEED: seed ? '1' : '0', TRELLIS_STARTUP_STARTED_AT: String(Date.now()) }; delete env.ELECTRON_RUN_AS_NODE; // CHANGE
+    const stopFile = path.join(profile, name + '.quit'); await fs.rm(stopFile, { force: true }); // NEW: a reused fixture cannot replay an old stop request.
+    const env = { ...process.env, TRELLIS_STARTUP_PROFILE: profile, TRELLIS_STARTUP_OUTPUT: report, TRELLIS_STARTUP_STOP_FILE: stopFile, TRELLIS_STARTUP_SEED: seed ? '1' : '0', TRELLIS_STARTUP_STARTED_AT: String(Date.now()) }; delete env.ELECTRON_RUN_AS_NODE; // CHANGE
     const child = spawn(require('electron'), [path.join(project, 'test/helpers/responsive-startup-electron.cjs')], { env, windowsHide: true, stdio: ['ignore', log.fd, log.fd] }); // NEW
-    const deadline = setTimeout(() => { if (child.exitCode == null) { if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); else child.kill('SIGKILL'); } }, 140000); // NEW
-    try { const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); }); const result = JSON.parse(await fs.readFile(report, 'utf8').catch(() => JSON.stringify({ code: 1, error: 'Native process exited without a readiness report.' }))); console.log(name, JSON.stringify(result)); return { ...result, exitCode: code }; } finally { clearTimeout(deadline); await log.close(); } // CHANGE
+    const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
+    const deadline = setTimeout(() => { void shutdown.stop('deadline'); }, 140000); // CHANGE
+    try { const exit = await shutdown.result; const result = JSON.parse(await fs.readFile(report, 'utf8').catch(() => JSON.stringify({ code: 1, error: 'Native process exited without a readiness report.' }))); console.log(name, JSON.stringify({ ...result, shutdown: exit })); return { ...result, exitCode: exit.forced || exit.timedOut || exit.signal ? 1 : exit.code ?? 1 }; } finally { clearTimeout(deadline); await log.close(); } // CHANGE
 } // NEW
 async function fixture() { // NEW
 if (!reuse) { const seeded = await launch('seed', true); if (seeded.code) throw new Error('Fixture seed failed; see ' + output); } // CHANGE

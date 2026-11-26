@@ -2,41 +2,49 @@
 (function (root) { // NEW
     'use strict';
     const instances = new WeakMap();
+    /** Share the existing incomplete-count convention with combined account menus. */ // CHANGE
+    function attentionLabel(summary) { return !summary?.complete ? summary?.count ? summary.count + '+' : '…' : summary.count || ''; } // CHANGE
     function node(tag, text, className) { const value = document.createElement(tag); if (text != null) value.textContent = text; if (className) value.className = className; return value; }
     /** Action owners choose semantics; class names retain only component layout. */ // CHANGE
     function button(label, action, className, variant = 'neutral', options = {}) { const value = node('button', label, className); value.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(value, variant, { active: value.classList.contains('selected'), ...options }); value.addEventListener('click', action); return value; } // CHANGE
     function install(ui) {
         if (!root.trellisMemberHub || !root.trellisIdentity) return null;
         if (instances.has(ui)) return instances.get(ui);
-        const service = root.trellisMemberHub, anchors = new Map(), drafts = new Map(), submissions = new Map(), editStarts = new Map(); // CHANGE
-        let identity, generation = 0, request = 0, panel, body, header, status, selected, view = 'account', expanded = false, visible = false, archiveView = false, summary, inbox, page, editing, timer, editTimer, busy = false, listScroll = 0, historyScroll = null, options = {}, disposed = false, composing = false, leaseTimer, pendingEdit, editSequence = 0; // CHANGE // CHANGE
+        const service = root.trellisMemberHub, anchors = new Map(), drafts = new Map(), submissions = new Map(), editStarts = new Map(), summaryListeners = new Set(); // CHANGE
+        let identity, generation = 0, identitySequence = 0, request = 0, panel, body, header, status, selected, view = 'account', expanded = false, visible = false, archiveView = false, summary, inbox, page, editing, timer, editTimer, busy = false, listScroll = 0, historyScroll = null, options = {}, disposed = false, composing = false, leaseTimer, pendingEdit, editSequence = 0; // CHANGE
         function credentials(extra = {}) { if (!identity) throw Error('Log in to open Member hub.'); return { ...extra, expectedIdentityId: identity.identityId }; }
         function report(error) { if (status) { status.textContent = error.message || String(error); status.setAttribute('role', 'alert'); } }
         async function perform(action) { if (busy) return; const scope = generation; busy = true; if (panel) panel.setAttribute('aria-busy', 'true'); try { await action(); } catch (error) { if (scope === generation) report(error); } finally { if (scope === generation) { busy = false; if (panel) panel.setAttribute('aria-busy', 'false'); } } } // CHANGE
         function hide() { releaseEdit(); visible = false; // CHANGE
             if (panel) panel.hidden = true; clearTimeout(timer); clearTimeout(editTimer); updateAnchors(); } // CHANGE
+        /** User dismissal restores focus; workflow handoffs use hide without moving it. */ // CHANGE
+        function close() { hide(); options.anchor?.focus({ preventScroll: true }); } // CHANGE
         function reset() { releaseEdit(); clearTimeout(editTimer); // CHANGE
-            generation++; request++; drafts.clear(); submissions.clear(); editStarts.clear(); identity = null; selected = null; page = null; summary = null; editing = null; busy = false; view = 'account'; expanded = false; if (panel) panel.remove(); panel = null; visible = false; updateAnchors(); } // CHANGE
-        async function identityChanged() { const next = await root.trellisIdentity.getSession(); const different = next?.identityId !== identity?.identityId || next?.generation !== identity?.generation; if (different) { if (identity) reset(); identity = next; } await refreshSummary(); if (different && visible) await render(); } // CHANGE
-        function countLabel() { return !summary?.complete ? summary?.count ? summary.count + '+' : '…' : summary.count || ''; }
+            generation++; identitySequence++; request++; drafts.clear(); submissions.clear(); editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; if (panel) panel.remove(); panel = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
+        async function identityChanged() { const sequence = ++identitySequence, next = await root.trellisIdentity.getSession(); if (sequence !== identitySequence) return; const different = next?.identityId !== identity?.identityId || next?.generation !== identity?.generation; if (different) { if (identity) reset(); identity = next; } await refreshSummary(); if (different && visible) await render(); } // CHANGE: a session read started before locking cannot restore the old member's badges.
+        /** Subscribers observe cached attention without owning click handling or another poller. */ // CHANGE
+        function subscribeSummary(listener) { summaryListeners.add(listener); listener(summary || null); return () => summaryListeners.delete(listener); } // CHANGE
+        /** A failed presentation subscriber must not interrupt other consumers or messaging. */ // CHANGE
+        function publishSummary() { for (const listener of summaryListeners) { try { listener(summary || null); } catch (error) { root.console?.error(error); } } } // CHANGE
         function updateAnchors() {
             for (const [anchor, config] of anchors) {
                 if (!anchor.isConnected) { anchors.delete(anchor); continue; }
                 anchor.querySelector('.trellis-member-badge')?.remove();
+                if (config.label) { const text = [...anchor.childNodes].find(child => child.nodeType === 3); if (text) text.textContent = config.label; else anchor.prepend(document.createTextNode(config.label)); } // CHANGE: account panels retain their action label while receiving attention badges.
                 if (anchor.classList.contains('trellis-users-login-button')) { const text = [...anchor.childNodes].find(child => child.nodeType === 3); if (text) text.textContent = identity?.username || 'Login'; else anchor.prepend(document.createTextNode(identity?.username || 'Login')); } // NEW
                 anchor.title = identity ? 'Open Member hub' : 'Log in to your Trellis identity'; // NEW
-                if (identity && summary) { const label = countLabel(); if (label) anchor.append(node('span', label, 'trellis-member-badge')); }
-                anchor.setAttribute('aria-label', identity ? 'Member hub: ' + identity.username + (summary?.count ? ', ' + summary.count + ' items need attention' : '') : 'Log in');
-                anchor.setAttribute('aria-expanded', String(visible && options.anchor === anchor));
+                if (identity && summary) { const label = attentionLabel(summary); if (label) anchor.append(node('span', label, 'trellis-member-badge')); } // CHANGE
+                anchor.setAttribute('aria-label', identity ? (config.label || 'Member hub') + ': ' + identity.username + (summary?.count ? ', ' + summary.count + ' items need attention' : '') : 'Log in'); // CHANGE
+                anchor.setAttribute('aria-expanded', String(visible && options.anchor === (config.anchor || anchor))); // CHANGE
             }
         }
         async function refreshSummary(refresh = false) {
             const currentGeneration = generation;
             try {
-                if (!identity) identity = await root.trellisIdentity.getSession(); if (!identity) { updateAnchors(); return; }
+                if (!identity) { const next = await root.trellisIdentity.getSession(); if (currentGeneration !== generation) return; identity = next; } if (!identity) { updateAnchors(); return; } // CHANGE
                 const result = await service.summary(credentials({ refresh })); if (currentGeneration !== generation || result.identityId !== identity?.identityId) return;
-                summary = result; updateAnchors();
-            } catch (error) { if (visible) report(error); }
+                summary = result; updateAnchors(); publishSummary(); // CHANGE
+            } catch (error) { if (currentGeneration !== generation) return; if (identity) { summary = { ...summary, identityId: identity.identityId, count: summary?.count || 0, canManageAccess: !!summary?.canManageAccess, complete: false }; updateAnchors(); publishSummary(); } if (visible) report(error); } // CHANGE: a failed source cannot leave a confirmed zero badge behind.
         }
         function create() {
             if (panel) return;
@@ -56,11 +64,11 @@
         }
         function renderHeader() {
             header.replaceChildren();
-            if (view !== 'account') header.append(button('← ' + (view === 'conversation' ? 'Messages' : 'Member hub'), () => { releaseEdit(); view = view === 'conversation' ? 'inbox' : 'account'; void render(); }, 'trellis-member-back', 'open')); // CHANGE: shared button contract.
+            if (view !== 'account') header.append(button('← ' + (view === 'conversation' ? 'Messages' : 'Member hub'), () => { releaseEdit(); if (view !== 'conversation' && options.onBack) { hide(); options.onBack(); return; } view = view === 'conversation' ? 'inbox' : 'account'; void render(); }, 'trellis-member-back', 'open')); // CHANGE: combined menus own top-level return navigation; conversation Back stays inside Messages.
             if (expanded) { const chooser = node('select', null, 'trellis-member-group-picker'); chooser.setAttribute('aria-label', 'Project or community'); for (const group of summary?.groups || []) if (!!group.archived === archiveView) { const option = node('option', group.name); option.value = group.key; option.selected = group.key === options.groupKey; chooser.append(option); } chooser.addEventListener('change', () => { releaseEdit(); options.groupKey = chooser.value; selected = null; view = 'inbox'; void render(); }); header.append(chooser); } // NEW
             header.append(node('strong', view === 'account' ? 'Member hub' : view === 'manage' ? 'Manage access' : 'Messages'));
             if (view === 'conversation' || view === 'inbox') header.append(button(expanded ? '↙ Compact' : '↗ Expand', () => { saveReadingPosition(); expanded = !expanded; position(); void render().then(() => { if (!body.querySelector('textarea:focus')) panel?.focus({ preventScroll: true }); }); }, 'trellis-member-expand', 'open')); // CHANGE: shared button contract.
-            const close = button('×', hide, 'trellis-member-close', "close"); close.setAttribute('aria-label', 'Close Member hub'); header.append(close); // CHANGE: shared button contract.
+            const closeButton = button('×', close, 'trellis-member-close', "close"); closeButton.setAttribute('aria-label', 'Close Member hub'); header.append(closeButton); // CHANGE
         }
         function saveReadingPosition() { const history = body?.querySelector('.trellis-member-history'); if (history && history.dataset.conversationId === selected?.id) { const bounds = history.getBoundingClientRect(), first = [...history.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > bounds.top); historyScroll = { id: selected?.id, top: history.scrollTop, anchor: first?.dataset.messageId, offset: first ? first.getBoundingClientRect().top - bounds.top : 0, bottom: history.scrollHeight - history.scrollTop - history.clientHeight < 24 }; } } // CHANGE
         async function render() {
@@ -73,7 +81,7 @@
             body.replaceChildren();
             const info = node('div', null, 'trellis-member-account'); info.append(node('strong', identity.username));
             info.append(button('Account & devices', () => { hide(); if (options.openAccount) options.openAccount(); else { root.TrellisGardenHome?.showAccount?.(ui); } }, 'trellis-member-link', "open")); // CHANGE: shared button contract.
-            const messages = button('Messages', () => { view = 'inbox'; void render(); }, 'trellis-member-primary', "open"); if (countLabel()) messages.append(node('span', countLabel(), 'trellis-member-badge')); // CHANGE: shared button contract.
+            const messages = button('Messages', () => { view = 'inbox'; void render(); }, 'trellis-member-primary', "open"); if (attentionLabel(summary)) messages.append(node('span', attentionLabel(summary), 'trellis-member-badge')); // CHANGE
             body.append(info, messages);
             if (summary?.canManageAccess) body.append(button('Manage access', () => { view = 'manage'; void render(); }, 'trellis-member-primary', "open")); // CHANGE: shared button contract.
             body.append(button('Sign out', () => void perform(async () => { await root.trellisIdentity.lock(); reset(); }), 'trellis-member-link', "close")); // CHANGE: shared button contract.
@@ -330,7 +338,8 @@
         }
         async function open(next = {}) {
             if (next.conversationId !== selected?.id || next.groupKey && next.groupKey !== selected?.groupKey) releaseEdit(); // CHANGE
-            options = { ...options, ...next }; root.Trellis?.users?.hideManageAccess?.(); create(); visible = true; // CHANGE
+            options = { ...options, ...next, anchor: next.anchor, onBack: next.onBack, openAccount: next.openAccount }; root.Trellis?.users?.hideManageAccess?.(); create(); visible = true; // CHANGE: return callbacks and anchors belong to this opening, never the previous surface.
+            if (next.onBack) { selected = null; options.groupKey = null; options.restore = null; expanded = false; archiveView = false; } // CHANGE: combined menu destinations start at the active inbox or management root without discarding drafts.
             if (next.view) view = next.view;
             else if (options.restore) { ({ view, selected, expanded } = options.restore); options.restore = null; }
             else view = 'account';
@@ -338,15 +347,16 @@
             if (next.conversationId) { selected = { id: next.conversationId, groupKey: next.groupKey, participants: next.participants ?? null, label: next.label || 'Conversation' }; view = 'conversation'; }
             await refreshSummary(); await render(); updateAnchors(); if (panel && visible) panel.focus({ preventScroll: true }); // CHANGE
         }
+        /** Optional label preserves action text; anchor keeps placement stable after an enclosing disclosure closes. */ // CHANGE
         function bind(anchor, config = {}) {
-            if (!anchors.has(anchor)) anchor.addEventListener('click', event => { event.preventDefault(); event.stopImmediatePropagation(); if (visible && options.anchor === anchor) hide(); else void open({ ...config, anchor }); }, true);
+            if (!anchors.has(anchor)) anchor.addEventListener('click', event => { event.preventDefault(); event.stopImmediatePropagation(); const current = anchors.get(anchor) || {}, positionAnchor = current.anchor || anchor; if (visible && options.anchor === positionAnchor) hide(); else void open({ ...current, anchor: positionAnchor }); }, true); // CHANGE: callers may position the hub at a persistent trigger outside a dismissed account form.
             anchors.set(anchor, config); updateAnchors();
         }
         function schedule() { clearTimeout(timer); timer = root.setTimeout(async () => { if (disposed) return; await refreshSummary(); if (visible && view === 'inbox') await loadInbox(); else if (visible && view === 'conversation' && !composing) { saveReadingPosition(); await loadConversation(); } else if (visible && view === 'account') renderAccount(); }, 150); } // CHANGE
         service.onStatus(schedule); root.trellisIdentity.onLocked(reset); root.trellisIdentity.onStatus(() => void identityChanged()); root.addEventListener('resize', position); root.addEventListener('focus', schedule);
         service.onOpen?.(target => { if (identity?.identityId === target.identityId) void open({ ...target, view: 'conversation' }); }); // NEW
-        const controller = { open, bind, hide, refresh: refreshSummary, getState: () => ({ view, expanded, visible, conversationId: selected?.id }) }; instances.set(ui, controller);
+        const controller = { open, bind, hide, subscribeSummary, refresh: refreshSummary, getState: () => ({ view, expanded, visible, conversationId: selected?.id }) }; instances.set(ui, controller); // CHANGE
         void identityChanged(); return controller;
     }
-    root.TrellisMemberHub = Object.freeze({ install, open: (ui, options) => install(ui)?.open(options), bindAccount: (ui, anchor, options) => install(ui)?.bind(anchor, options) });
+    root.TrellisMemberHub = Object.freeze({ install, attentionLabel, open: (ui, options) => install(ui)?.open(options), bindAccount: (ui, anchor, options) => install(ui)?.bind(anchor, options), subscribeSummary: (ui, listener) => install(ui)?.subscribeSummary(listener) || (() => {}) }); // CHANGE: subscription teardown is safe when a desktop bridge is unavailable.
 })(window); // NEW

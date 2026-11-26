@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 const test = require('node:test'); // NEW
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
@@ -26,7 +27,7 @@ function harness(t, extraPlugins = []) {
     w.Draw = { loadPlugin: fn => fn(ui) };
     w.ExportDialog = { exportFile(editorUi) { return editorUi.editor.getGraphXml(); } };
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-permission-core.js'), 'utf8')); // NEW
-    const load = name => w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8'));
+    const load = name => { w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); if (name === 'Trellis_Users.js') identityFixture.register(w.Trellis.users, w, graph); }; // CHANGE
     load('Garden_Roadmap_Core.js'); // CHANGE: core registers native roadmap rendering.
     extraPlugins.filter(name => ['Trellis_Users.js', 'Garden_Task_Manager.js'].includes(name)).forEach(load); // NEW
     load('Garden_Roadmap_Manager.js'); extraPlugins.filter(name => !['Trellis_Users.js', 'Garden_Task_Manager.js'].includes(name)).forEach(load); // CHANGE
@@ -721,11 +722,11 @@ test('live gestures leave XML untouched until release, Escape cancels, and multi
 
 test('actual Users identity changes invalidate personal geometry without XML changes', t => { // NEW
     const h = harness(t, ['Trellis_Users.js']); // NEW
-    const users = h.graph.__trellisUsers; users.enableUsers('Alice', '1234'); users.createUser('Bob', '5678', false); // NEW
+    const users = h.graph.__trellisUsers; identityFixture.seedProject(users, 'Alice'); identityFixture.addMember(users, 'Bob', false); // NEW
     const before = h.xml(), history = h.undo.history.length; // NEW
     h.api.setViewState(h.board, { today: { multiplier: 2 } }); const wide = h.graph.getCellGeometry(h.board).width; // NEW
-    users.login('Bob', '5678'); assert.equal(h.api.getViewState(h.board).today.multiplier, 1); assert.ok(h.graph.getCellGeometry(h.board).width < wide); // NEW
-    users.login('Alice', '1234'); assert.equal(h.graph.getCellGeometry(h.board).width, wide); // NEW
+    identityFixture.signIn(users, 'Bob'); assert.equal(h.api.getViewState(h.board).today.multiplier, 1); assert.ok(h.graph.getCellGeometry(h.board).width < wide); // NEW
+    identityFixture.signIn(users, 'Alice'); assert.equal(h.graph.getCellGeometry(h.board).width, wide); // NEW
     assert.equal(h.xml(), before); assert.equal(h.undo.history.length, history); // NEW
 }); // NEW
 
@@ -827,11 +828,11 @@ test('roadmap process paste into another module keeps only destination-valid ass
 
 test('Users permits task companion creation and navigation cleanup without task edit access', t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']); // NEW
-    const users = h.graph.__trellisUsers, alice = users.enableUsers('Alice', '1234').user, bob = users.createUser('Bob', '5678', false).user; // NEW
+    const users = h.graph.__trellisUsers, alice = identityFixture.seedProject(users, 'Alice').user, bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
     users.setOwner(h.module, alice.id); // NEW
     const task = h.api.createTaskFromRoadmapObject(h.object, { title: 'Keep me', linkMissingAssignees: false }); assert.ok(task, h.alerts.join('\n')); // NEW
     const taskModule = h.model.getCell(h.module.getAttribute('roadmap_task_module_id')); users.setOwner(taskModule, alice.id); // NEW
-    users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // NEW
+    users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); identityFixture.signIn(users, 'Bob'); // NEW
     assert.equal(users.canDeleteCell(h.object), true); assert.equal(users.canEditCell(task), false); // NEW
     const before = h.xml(); assert.equal(h.api.deleteRoadmapCells([h.object], 'delete'), null); assert.equal(h.xml(), before); // NEW
     assert.ok(h.api.deleteRoadmapCells([h.object], 'keep')); assert.ok(!h.model.getCell(h.object.id)); assert.ok(h.model.getCell(task.id)); // NEW
@@ -875,11 +876,11 @@ test('unavailable storage retains isolated session preferences', t => { // NEW
 
 test('Users rejection cannot hide unauthorized task edits inside authorized roadmap cleanup', t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']); // NEW
-    const users = h.graph.__trellisUsers, alice = users.enableUsers('Alice', '1234').user, bob = users.createUser('Bob', '5678', false).user; // NEW
+    const users = h.graph.__trellisUsers, alice = identityFixture.seedProject(users, 'Alice').user, bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
     users.setOwner(h.module, alice.id); // NEW
     const task = h.api.createTaskFromRoadmapObject(h.object, { title: 'Protected task', linkMissingAssignees: false }); // NEW
     users.setOwner(h.model.getCell(h.module.getAttribute('roadmap_task_module_id')), alice.id); // NEW
-    users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // NEW
+    users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); identityFixture.signIn(users, 'Bob'); // NEW
     const before = h.xml(); // NEW
     const result = h.api.runModelCommand(() => { // NEW
         h.api.deleteRoadmapCells([h.object], 'keep'); // NEW
@@ -1287,11 +1288,11 @@ test('roadmap module workspace handle moves the module without folding or deleti
 
 test('Users permits only task navigation repair during authorized cross-project transfers', t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
-    const alice = users.enableUsers('Alice', '1234').user, bob = users.createUser('Bob', '5678', false).user; users.setOwner(h.module, alice.id); // NEW
+    const alice = identityFixture.seedProject(users, 'Alice').user, bob = identityFixture.addMember(users, 'Bob', false).user; users.setOwner(h.module, alice.id); // NEW
     const task = h.api.createTaskFromRoadmapObject(h.object, { title: 'Independent task', linkMissingAssignees: false }); assert.ok(task, h.alerts.join(' | ')); // NEW
     const taskModule = h.model.getCell(h.module.getAttribute('roadmap_task_module_id')); users.setOwner(taskModule, alice.id); // NEW
     const away = h.model.getGeometry(taskModule).clone(); away.x = 100000; h.model.setGeometry(taskModule, away); // NEW: isolate navigation permission from the separately tested permission to displace neighboring modules.
-    const board = h.api.createSecondaryRoadmapInRoadmapModule(h.module), target = h.typed(board, 'process')[0]; users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // NEW
+    const board = h.api.createSecondaryRoadmapInRoadmapModule(h.module), target = h.typed(board, 'process')[0]; users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); identityFixture.signIn(users, 'Bob'); // NEW
     const before = h.xml(), provenance = task.getAttribute('roadmap_source_board_name'); assert.equal(users.canEditCell(task), false); // NEW
     const moved = h.graph.moveCells([h.object], 300, 0, false, target); assert.equal(moved[0], h.object, h.alerts.join(' | ')); // NEW
     assert.equal(task.getAttribute('roadmap_source_board_id'), board.id); assert.equal(task.getAttribute('roadmap_source_board_name'), provenance); assert.equal(h.api.linkedTasks(h.object)[0], task); // NEW
@@ -1379,10 +1380,10 @@ test('native outlines at 50 processes and 500 objects reuse the frozen layout wi
 test('visitor invitation creates its generated role atomically under the shared policy', async t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
     h.w.__TRELLIS_USERS_DEBUG__ = true; // NEW
-    users.enableUsers('Alice', '1234'); // NEW
+    identityFixture.seedProject(users, 'Alice'); // NEW
     const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden, JSON.stringify({ alerts: h.alerts, rejected: h.w.__trellisRejectedEdits })); // CHANGE: retain the actual permission refusal in failed evidence.
     const invitation = users.createPendingInvite({ email: 'guest@example.org', scopeCellIds: [garden.id], preset: 'visitor' }); assert.equal(invitation.ok, true); // NEW
-    users.logout(); const before = h.xml(), accepted = users.acceptInvite({ email: 'guest@example.org', code: invitation.code, name: 'Guest', pin: '5678' }); // NEW
+    users.clearSession(); const before = h.xml(), accepted = (await identityFixture.acceptInvite(users, { email: 'guest@example.org', code: invitation.code, name: 'Guest', pin: '5678' })); // NEW
     assert.equal(accepted.ok, true); assert.equal(users.getCurrentUser()?.id, invitation.invite.pendingUserId); // NEW
     const roles = Object.values(h.model.cells).filter(cell => cell.getAttribute?.('trellis_role_user_id') === accepted.user.id); assert.equal(roles.length, 1, 'The generated role must not be rolled back.'); // NEW
     const { validatePermissionChanges } = await import('../src/main/trellis-permission-policy.js'); // NEW
@@ -1392,8 +1393,8 @@ test('visitor invitation creates its generated role atomically under the shared 
 /** A coordinator's grant command owns its generated role effects but cannot edit unrelated profiles. */ // NEW
 test('coordinator grant changes create archive and restore roles through native and replay policy', async t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
-    users.enableUsers('Alice', '1234'); const bob = users.createUser('Bob', '5678', false).user, charlie = users.createUser('Charlie', '9012', false).user; // NEW
-    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden, h.alerts.join(' | ')); users.setScopeGrant(garden, { userId: bob.id, preset: 'coordinator' }); users.login('Bob', '5678'); // CHANGE
+    identityFixture.seedProject(users, 'Alice'); const bob = identityFixture.addMember(users, 'Bob', false).user, charlie = identityFixture.addMember(users, 'Charlie', false).user; // NEW
+    const garden = h.graph.__trellisModules.createModuleAtPoint({ x: 500, y: 500 }, 'garden'); assert.ok(garden, h.alerts.join(' | ')); users.setScopeGrant(garden, { userId: bob.id, preset: 'coordinator' }); identityFixture.signIn(users, 'Bob'); // CHANGE
     const { validatePermissionChanges } = await import('../src/main/trellis-permission-policy.js'); // NEW
     for (const operation of [() => users.setScopeGrant(garden, { userId: charlie.id, preset: 'gardener' }), () => users.removeScopeGrant(garden, charlie.id), () => users.setScopeGrant(garden, { userId: charlie.id, preset: 'gardener' })]) { // NEW
         const before = h.xml(); assert.equal(operation().ok, true); const result = validatePermissionChanges(before, h.xml(), bob.id, Date.now()); assert.equal(result.allowed, true, result.reason); // NEW
@@ -1404,7 +1405,7 @@ test('coordinator grant changes create archive and restore roles through native 
 /** Shared accepted policy excludes uncommitted cells; real cluster layout must still pass creation preflight. */ // NEW
 test('a shared administrator creates a complete cluster against the accepted prior snapshot', async t => { // NEW
     const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; // NEW
-    users.enableUsers('Alice', '1234'); const diagramId = users.getDiagramKey({ create: true }); // NEW
+    identityFixture.seedProject(users, 'Alice'); const diagramId = users.getDiagramKey({ create: true }); // NEW
     const { permissionSnapshot } = await import('../src/main/trellis-permission-policy.js'), { inspectDiagram } = await import('../src/main/trellis-share-protocol.js'); // NEW
     const snapshot = permissionSnapshot(inspectDiagram(h.xml())); h.graph.__trellisSharedPolicy = { diagramId, store: snapshot.store, cells: new Map(Object.entries(snapshot.cells)), teams: snapshot.memberships }; // NEW
     h.ui.currentPage = { getId: () => 'editor-generated-page' }; // NEW: opening a standalone model creates an editor page before its first save.
@@ -1417,7 +1418,7 @@ test('a shared administrator creates a complete cluster against the accepted pri
 
 /** A new local object stays editable while its original native creation awaits publication; revocation still wins. */ // NEW
 test('pending native creation remains editable across commands using prior parent authority', async t => { // NEW
-    const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; users.enableUsers('Alice', '1234'); const diagramId = users.getDiagramKey({ create: true }); // NEW
+    const h = harness(t, ['Trellis_Users.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']), users = h.graph.__trellisUsers; identityFixture.seedProject(users, 'Alice'); const diagramId = users.getDiagramKey({ create: true }); // NEW
     const { permissionSnapshot } = await import('../src/main/trellis-permission-policy.js'), { inspectDiagram } = await import('../src/main/trellis-share-protocol.js'), snapshot = permissionSnapshot(inspectDiagram(h.xml())); // NEW
     const policy = { diagramId, store: snapshot.store, cells: new Map(Object.entries(snapshot.cells)), teams: snapshot.memberships }; h.graph.__trellisSharedPolicy = policy; // NEW
     const pending = []; h.graph.__trellisSharing = { permissionChanges: () => pending.filter(edit => !edit.__trellisUsersRejected && !edit.undone).flatMap(edit => edit.changes) }; // NEW

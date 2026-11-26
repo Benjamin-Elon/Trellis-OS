@@ -43,8 +43,9 @@ app.whenReady().then(async () => { // NEW
             void 0;
         `);
         await run(fs.readFileSync(path.join(webapp, 'js/trellis-permission-core.js'), 'utf8')); // NEW: mirror the production dependency order.
+        await run(fs.readFileSync(path.join(__dirname, 'project-identity-fixture.cjs'), 'utf8').replace("if (typeof module === 'object' && module.exports) module.exports = api; else globalThis.identityFixture = api;", 'globalThis.identityFixture = api;')); // CHANGE: native fixtures select authenticated identities.
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8'));
-        await run('Trellis.users.enableUsers("Alice","1234");');
+        await run('(identityFixture.register(Trellis.users,window),identityFixture.seedProject(Trellis.users,"Alice"));');
         const scaleSource = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Scale.js'), 'utf8'); // NEW
         if (dimensionsFirst) await run(scaleSource); // NEW
         const changeMapSource = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Created_Change_Map.js'), 'utf8'); // CHANGE

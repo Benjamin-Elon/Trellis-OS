@@ -1,0 +1,1728 @@
+TAP version 13
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: recipe compatibility locks the current context and independently preserves broader choices
+not ok 1 - recipe compatibility locks the current context and independently preserves broader choices
+  ---
+  duration_ms: 4385.0254
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:81:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'querySelector')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    Object.enable (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:78:49)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:82:102)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:520:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: new recipes save disabled context selections and reopen with the same locks
+not ok 2 - new recipes save disabled context selections and reopen with the same locks
+  ---
+  duration_ms: 2987.4688
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:115:39'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'querySelector')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    Object.enable (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:78:49)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:120:7)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:520:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: updated recipes save disabled context selections and reopen with the same locks
+not ok 3 - updated recipes save disabled context selections and reopen with the same locks
+  ---
+  duration_ms: 4656.1775
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:115:39'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'parentElement')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    Object.chooseRecipe (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:70:112)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:119:27)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:520:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: recipe compatibility recovery restores choices after checkbox recreation and includes missing current values
+not ok 4 - recipe compatibility recovery restores choices after checkbox recreation and includes missing current values
+  ---
+  duration_ms: 4901.7308
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:136:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'querySelector')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    Object.enable (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:78:49)
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:139:51)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:520:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-16'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-16' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: existing scheduler tabs preserve incomplete tasks and retain the dirty editing hold
+not ok 5 - existing scheduler tabs preserve incomplete tasks and retain the dirty editing hold
+  ---
+  duration_ms: 4955.8019
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:171:39'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'querySelector')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:182:132)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-11-25',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2027-01-01'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2027-01-01' }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-16'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-16' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: bed-first scheduler tabs preserve incomplete tasks and retain the dirty editing hold
+not ok 6 - bed-first scheduler tabs preserve incomplete tasks and retain the dirty editing hold
+  ---
+  duration_ms: 5394.1543
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:171:39'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'querySelector')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:182:132)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: clean scheduler navigation does not create an unsaved planting edit
+ok 7 - clean scheduler navigation does not create an unsaved planting edit
+  ---
+  duration_ms: 3708.2919
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-16'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-09',
+#     germ: '2026-04-14',
+#     trans: '',
+#     harvStart: '2026-05-09',
+#     harvEnd: '2026-05-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-16' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: task additions, edits and deletions survive navigation, failed Save and successful retry with schedule edits
+not ok 8 - task additions, edits and deletions survive navigation, failed Save and successful retry with schedule edits
+  ---
+  duration_ms: 17051.6976
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:214:1'
+  failureType: 'testCodeFailure'
+  error: 'scheduler action should settle'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    waitFor (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:56:12)
+    async TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:240:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: lifecycle task links locate retained rows even when the preview sorts rules differently
+not ok 9 - lifecycle task links locate retained rows even when the preview sorts rules differently
+  ---
+  duration_ms: 12287.0022
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:251:1'
+  failureType: 'testCodeFailure'
+  error: 'scheduler action should settle'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: ~
+  operator: '=='
+  stack: |-
+    waitFor (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:56:12)
+    async TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:259:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: a delayed lifecycle-link preview cannot replace newer navigation to Schedule
+not ok 10 - a delayed lifecycle-link preview cannot replace newer navigation to Schedule
+  ---
+  duration_ms: 3237.0901
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:265:44'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'Schedule'
+    - 'Tasks'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'Tasks'
+  actual: 'Schedule'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:277:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: a delayed lifecycle-link preview cannot replace newer navigation back to Tasks
+not ok 11 - a delayed lifecycle-link preview cannot replace newer navigation back to Tasks
+  ---
+  duration_ms: 2264.7225
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:265:44'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'Schedule'
+    - 'Tasks'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'Tasks'
+  actual: 'Schedule'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\scheduler-city-inheritance.test.cjs:277:12)
+    runNextTicks (node:internal/process/task_queues:65:5)
+    process.processTimers (node:internal/timers:520:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: existing schedule inherits the current city and cancellation leaves dates, city, and undo history untouched
+ok 12 - existing schedule inherits the current city and cancellation leaves dates, city, and undo history untouched
+  ---
+  duration_ms: 3694.9548
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: saving adopts the garden city and calculated dates in the same undoable edit
+ok 13 - saving adopts the garden city and calculated dates in the same undoable edit
+  ---
+  duration_ms: 3676.1944
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Fall (Jul 19-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# recomputeLastHarvestFromSchedule error: Error: Selected sow date is not feasible: The planting date is before the frost-safety date.
+#     at Object.computeAnnualScheduleResult (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Annual_Core.js:1181:52)
+#     at computeScheduleResult (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:8536:26)
+#     at recomputeLastHarvestFromSchedule (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:12406:38)
+#     at runNextTicks (node:internal/process/task_queues:65:5)
+#     at process.processTimers (node:internal/timers:520:9)
+#     at async recomputeAll (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:11403:21)
+#     at async buildScheduleDialog (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:12935:9)
+#     at async openScheduleDialogForTarget (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:17575:9)
+#     at async attempt (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\drawio\\src\\main\\webapp\\plugins\\garden_planner_plugins\\Garden_Scheduler_Dialog.js:146:28)
+#     at async TestContext.<anonymous> (C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\scheduler-city-inheritance.test.cjs:324:5)
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: a saved planting date outside the new city windows is preserved and invalid save leaves the crop unchanged
+ok 14 - a saved planting date outside the new city windows is preserved and invalid save leaves the crop unchanged
+  ---
+  duration_ms: 2839.8291
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: a task replacement failure rolls back the adopted city and calculated dates together
+ok 15 - a task replacement failure rolls back the adopted city and calculated dates together
+  ---
+  duration_ms: 3437.371
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: missing garden city blocks editing despite a valid saved crop city
+ok 16 - missing garden city blocks editing despite a valid saved crop city
+  ---
+  duration_ms: 1185.5359
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: unknown garden city blocks editing despite a valid saved crop city
+ok 17 - unknown garden city blocks editing despite a valid saved crop city
+  ---
+  duration_ms: 272.39
+  type: 'test'
+  ...
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: ambiguous garden city blocks editing despite a valid saved crop city
+ok 18 - ambiguous garden city blocks editing despite a valid saved crop city
+  ---
+  duration_ms: 176.7631
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: unique legacy garden name resolves without backfilling the garden or crop on close
+ok 19 - unique legacy garden name resolves without backfilling the garden or crop on close
+  ---
+  duration_ms: 3453.9304
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: same city ID after a rename does not show a location-change notice
+ok 20 - same city ID after a rename does not show a location-change notice
+  ---
+  duration_ms: 2746.2679
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: city-change notice identifies different IDs with matching names
+ok 21 - city-change notice identifies different IDs with matching names
+  ---
+  duration_ms: 3262.1679
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-04-01',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-05-08'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-04-01',
+#     germ: '2026-04-06',
+#     trans: '',
+#     harvStart: '2026-05-01',
+#     harvEnd: '2026-05-08',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-05-08' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: city-change notice identifies legacy name-only snapshots
+ok 22 - city-change notice identifies legacy name-only snapshots
+  ---
+  duration_ms: 2426.3978
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-11-25',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2027-01-01'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Lettuce',
+#     method: 'direct_sow.field',
+#     sow: '2026-11-25',
+#     germ: '2026-11-30',
+#     trans: '',
+#     harvStart: '2026-12-25',
+#     harvEnd: '2027-01-01',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2027-01-01' }
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# [Scheduler] file instance: Garden_Scheduler_Dialog.js STAMP=2026-06-24-split
+# Subtest: new bed schedules inherit the garden city without writing to the bed or source crop
+ok 23 - new bed schedules inherit the garden city without writing to the bed or source crop
+  ---
+  duration_ms: 3846.3576
+  type: 'test'
+  ...
+# [recomputeAnchors] result {
+#   forceWriteStart: false,
+#   forceWriteEnd: false,
+#   startISO_before: '2026-06-09',
+#   latestHarvestEndISO_before: '2027-02-06',
+#   sowingSeasons: [ 'Summer (Jan 1-Dec 31)' ],
+#   climateEndDate: '2027-02-06',
+#   lastFeasibleSowDate: '2026-12-31'
+# }
+# [SCHEDULE RESULT] {
+#   rowsCount: 1,
+#   firstRow: {
+#     plant: 'Basil',
+#     method: 'direct_sow.field',
+#     sow: '2026-06-09',
+#     germ: '2026-06-14',
+#     trans: '',
+#     harvStart: '2026-07-09',
+#     harvEnd: '2026-07-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastRow: {
+#     plant: 'Basil',
+#     method: 'direct_sow.field',
+#     sow: '2026-06-09',
+#     germ: '2026-06-14',
+#     trans: '',
+#     harvStart: '2026-07-09',
+#     harvEnd: '2026-07-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   lastScheduledHarvestEndISO: '2026-07-16'
+# }
+# [recomputeLastHarvestFromSchedule] rows summary {
+#   count: 1,
+#   first: {
+#     plant: 'Basil',
+#     method: 'direct_sow.field',
+#     sow: '2026-06-09',
+#     germ: '2026-06-14',
+#     trans: '',
+#     harvStart: '2026-07-09',
+#     harvEnd: '2026-07-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   },
+#   last: {
+#     plant: 'Basil',
+#     method: 'direct_sow.field',
+#     sow: '2026-06-09',
+#     germ: '2026-06-14',
+#     trans: '',
+#     harvStart: '2026-07-09',
+#     harvEnd: '2026-07-16',
+#     mult: '1.00',
+#     plantsReq: ''
+#   }
+# }
+# [recomputeLastHarvestFromSchedule] scheduleEnd { lastScheduleEndISO: '2026-07-16' }
+# Subtest: derived turnover opens with the current garden city without modifying the source schedule
+ok 24 - derived turnover opens with the current garden city without modifying the source schedule
+  ---
+  duration_ms: 2381.0696
+  type: 'test'
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 14
+# fail 10
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 104921.478

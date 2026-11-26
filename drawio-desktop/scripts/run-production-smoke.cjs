@@ -2,7 +2,8 @@
 const fs = require('node:fs/promises'); // NEW
 const os = require('node:os'); // NEW
 const path = require('node:path'); // NEW
-const { spawn, execFile } = require('node:child_process'); // NEW
+const { spawn } = require('node:child_process'); // CHANGE
+const { monitorOwnedShutdown } = require('../test/helpers/electron-shutdown.cjs'); // NEW
 
 async function run() { // NEW
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-smoke-run-')); // NEW
@@ -11,19 +12,12 @@ async function run() { // NEW
     const env = { ...process.env, TRELLIS_SMOKE_STOP_FILE: stopFile }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     const helper = process.env.TRELLIS_SPLASH_DIAGNOSTIC === '1' ? 'splash-diagnostic-electron.cjs' : 'garden-home-production-electron.cjs'; // CHANGE: reuse the bounded parent for focused splash diagnostics.
     const child = spawn(require('electron'), [path.join(__dirname, '../test/helpers', helper)], { env, windowsHide: true, stdio: 'inherit' }); // CHANGE
-    let force; // NEW
-    const timeout = setTimeout(async () => { // NEW
-        console.error('Production smoke exceeded its parent deadline; requesting owned cleanup.'); // NEW
-        await fs.writeFile(stopFile, '').catch(() => {}); // NEW
-        force = setTimeout(() => { // NEW
-            if (child.exitCode != null || child.signalCode != null) return; // NEW
-            // This live child handle/PID belongs exclusively to this invocation. // NEW
-            if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); // NEW
-            else child.kill('SIGKILL'); // NEW
-        }, 16000); // NEW
+    const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
+    const timeout = setTimeout(() => { // CHANGE
+        void shutdown.stop('deadline'); // NEW
     }, process.env.TRELLIS_PHYSICAL_ANDROID_TEST === '1' ? 1830000 : process.env.TRELLIS_TEST_DEBUG === '1' ? 330000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' ? 280000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 220000 : 140000); // CHANGE: allow two real starter setups and creation requests before owned cleanup.
     try { // NEW
-        process.exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => resolve(signal ? 1 : code ?? 1)); }); // NEW
-    } finally { clearTimeout(timeout); clearTimeout(force); await fs.rm(directory, { recursive: true, force: true }); } // NEW
+        const result = await shutdown.result; process.exitCode = result.forced || result.timedOut || result.signal ? 1 : result.code ?? 1; // CHANGE
+    } finally { clearTimeout(timeout); if (child.pid == null || child.exitCode != null || child.signalCode != null) await fs.rm(directory, { recursive: true, force: true }); } // CHANGE: preserve controls if child termination was not confirmed.
 } // NEW
 run().catch(error => { console.error(error); process.exitCode = 1; }); // NEW

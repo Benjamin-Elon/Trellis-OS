@@ -13,6 +13,15 @@ const appPath = path.join(projectRoot, "drawio/src/main/webapp/js/diagramly/App.
 const bundledPath = path.join(projectRoot, "drawio/src/main/webapp/js/app.min.js");
 const enhancementPath = path.join(projectRoot, "drawio/src/main/webapp/js/trellis-splash.js");
 const splashCssPath = path.join(projectRoot, "drawio/src/main/webapp/styles/trellis-splash.css");
+
+for (const bundled of [false, true]) test('onboarding footer retains oath handlers and nonsecret drafts in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
+    let stage, footer; const controls = []; const f = loadSplashDialog({ bundled, identityOptions: { personalAcceptance: true, onboarding: true, license: null, onStage: (next, buttons) => { stage = next; controls.splice(0, controls.length, ...buttons); if (footer) footer.replaceChildren(...buttons); }, onComplete: async () => {} } }); // NEW
+    try { // NEW
+        footer = f.dom.window.document.createElement('footer'); footer.append(...controls); f.dom.window.document.body.append(f.dialog.container, footer); assert.equal(stage, 'introduction'); for (const title of ['Why Trellis', 'Your identity', 'Before you begin']) assert.match(f.dialog.container.textContent, new RegExp(title)); assert.equal(f.dialog.container.querySelector('input'), null); findButton(footer, 'Continue to terms').click(); assert.equal(stage, 'oath'); assert.ok(findButton(footer, 'I Affirm the Oath')); assert.equal(f.dialog.container.querySelector('.trellis-onboarding-decoy-area').contains(findButton(f.dialog.container, 'Skip the Oath')), true); // NEW
+        setInputValue(f.dom, f.dialog.container.querySelector('[aria-label=Name]'), 'Draft signer'); findButton(footer, 'Back').click(); assert.equal(stage, 'introduction'); findButton(footer, 'Continue to terms').click(); assert.equal(f.dialog.container.querySelector('[aria-label=Name]').value, 'Draft signer'); findButton(footer, 'I Affirm the Oath').click(); assert.match(f.dialog.container.textContent, /has to be heard/); // NEW
+        const skip = findButton(f.dialog.container, 'Skip the Oath'), arena = skip.parentElement; Object.defineProperty(arena, 'clientWidth', { value: 220 }); Object.defineProperty(skip, 'offsetWidth', { value: 180 }); skip.dispatchEvent(new f.dom.window.Event('focus')); assert.equal(skip.style.transform, 'translate(12px,18px)'); // NEW
+    } finally { f.dom.window.close(); } // NEW
+}); // NEW
 const bootstrapPath = path.join(projectRoot, "drawio/src/main/webapp/js/bootstrap.js");
 const indexPath = path.join(projectRoot, "drawio/src/main/webapp/index.html");
 const electronPath = path.join(projectRoot, "src/main/electron.js");
@@ -387,6 +396,18 @@ for (const bundled of [false, true]) test('identity oath stages acceptance witho
     findButton(f.dialog.container, 'I Affirm the Oath').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(attempts, 2); assert.equal(accepted.name, 'Test User'); assert.deepEqual(JSON.parse(f.dom.window.localStorage.getItem(wizardStorageKey)), saved); f.dom.window.close(); // NEW
 }); // NEW
 
+for (const bundled of [false, true]) test('personal identity acceptance omits project declarations in ' + (bundled ? 'bundle' : 'source'), async () => { // NEW
+    let accepted; const f = loadSplashDialog({ bundled, identityOptions: { personalAcceptance: true, license: null, onComplete: async value => { accepted = value; } } }); f.dom.window.document.body.append(f.dialog.container); // NEW
+    findButton(f.dialog.container, 'Continue to License').click(); assert.match(f.dialog.container.textContent, /Personal acceptance/); assert.equal(f.dialog.container.querySelector('.trellis-license-choice'), null); // NEW
+    const play = findButton(f.dialog.container, 'Play Oath Aloud'); play.click(); play.click(); play.click(); findButton(f.dialog.container, 'Manual audio override').click(); // NEW
+    const inputs = f.dialog.container.querySelectorAll('input'); assert.equal(inputs.length, 4); for (const [index, value] of [[0, 'Alice'], [1, 'alice@example.test'], [2, 'Alice']]) setInputValue(f.dom, inputs[index], value); inputs[3].checked = true; inputs[3].dispatchEvent(new f.dom.window.Event('change')); // NEW
+    findButton(f.dialog.container, 'I Affirm the Oath').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(accepted.version, '3'); assert.equal(accepted.termsVersion, '2'); assert.equal(accepted.path, undefined); assert.equal(accepted.organization, undefined); f.dom.window.close(); // NEW
+}); // NEW
+for (const bundled of [false, true]) test('identity summary hides legacy project declarations and installation avatars in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
+    const saved = makeSavedRecord({ path: 'commercial', contactGuidance: true, organization: 'Old company' }), f = loadSplashDialog({ bundled, avatarRecord: { version: '1', dataUrl: 'data:image/png;base64,AAAA' }, identityOptions: { personalAcceptance: true, license: saved } }); // NEW
+    assert.match(f.dialog.container.textContent, /Terms accepted by/); assert.equal(f.dialog.container.textContent.includes('Old company'), false); assert.equal(f.dialog.container.textContent.includes('Path:'), false); assert.equal(f.dialog.container.querySelector('.trellis-avatar-image'), null); // NEW
+    f.dom.window.localStorage.setItem(avatarStorageKey + ':identity:pending', JSON.stringify({ version: '1', dataUrl: 'data:image/png;base64,BBBB' })); f.dialog.container.querySelector('.trellis-avatar-remove').click(); assert.ok(f.dom.window.localStorage.getItem(avatarStorageKey)); f.dom.window.close(); // NEW
+}); // NEW
 test("SplashDialog renders the personal project intro before license selection", () => {
     const { dialog, timers } = loadSplashDialog();
     const text = dialog.container.textContent;
@@ -402,6 +423,13 @@ test("SplashDialog renders the personal project intro before license selection",
     assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
     assert.equal(timers.length, 0);
 });
+test('splash avatars belong to each identity when people share an app profile', () => { // NEW
+    const license = { version: '3', termsVersion: '2', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }, f = loadSplashDialog(); // NEW
+    for (const [id, bytes] of [['alice', 'AAAA'], ['bob', 'BBBB']]) f.dom.window.localStorage.setItem(avatarStorageKey + ':identity:' + id, JSON.stringify({ version: '1', dataUrl: 'data:image/png;base64,' + bytes })); // NEW
+    const render = identityId => { f.editorUi.__trellisIdentityGate = { session: { identityId } }; return new f.context.SplashDialog(f.editorUi, { personalAcceptance: true, license }).container; }; // NEW
+    const aliceCard = render('alice'), bobCard = render('bob'); assert.match(aliceCard.querySelector('.trellis-avatar-image').src, /AAAA$/); assert.match(bobCard.querySelector('.trellis-avatar-image').src, /BBBB$/); // NEW
+    aliceCard.querySelector('.trellis-avatar-remove').click(); assert.equal(f.dom.window.localStorage.getItem(avatarStorageKey + ':identity:alice'), null); assert.ok(f.dom.window.localStorage.getItem(avatarStorageKey + ':identity:bob')); f.dom.window.close(); // NEW
+}); // NEW
 
 test("SplashDialog routes from project intro to usage wizard", () => {
     const { dialog } = loadSplashDialog();
@@ -846,7 +874,7 @@ test("Trellis splash enhancement adds the branded shell, saved-state structure, 
     const avatarControl = dialog.container.querySelector(".trellis-saved-license-card .trellis-avatar-control");
     assert.ok(avatarControl);
     assert.ok(avatarControl.classList.contains("trellis-license-icon"));
-    assert.equal(avatarControl.getAttribute("aria-label"), "Set avatar");
+    assert.equal(avatarControl.getAttribute("aria-label"), "Add profile photo"); // CHANGE: the empty tile names its add-photo action.
     assert.equal(dialog.container.querySelector(".trellis-avatar-image"), null);
     assert.equal(dialog.container.querySelector(".trellis-avatar-remove").hidden, true);
     assert.equal(dialog.container.querySelector(".trellis-license-card .trellis-card-heading").textContent, "License");
@@ -907,7 +935,7 @@ test("Trellis splash ignores corrupt local avatar data", () => {
     const removeButton = dialog.container.querySelector(".trellis-avatar-remove");
 
     assert.equal(dom.window.localStorage.getItem(avatarStorageKey), JSON.stringify({ version: "1", dataUrl: "javascript:alert(1)", mimeType: "image/png" }));
-    assert.equal(avatarControl.getAttribute("aria-label"), "Set avatar");
+    assert.equal(avatarControl.getAttribute("aria-label"), "Add profile photo"); // CHANGE: corrupt records retain the empty tile's add-photo action.
     assert.equal(dialog.container.querySelector(".trellis-avatar-image"), null);
     assert.equal(removeButton.hidden, true);
 });
@@ -922,7 +950,7 @@ test("Trellis splash remove avatar control clears local avatar storage", () => {
     removeButton.click();
 
     assert.equal(dom.window.localStorage.getItem(avatarStorageKey), null);
-    assert.equal(dialog.container.querySelector(".trellis-avatar-control").getAttribute("aria-label"), "Set avatar");
+    assert.equal(dialog.container.querySelector(".trellis-avatar-control").getAttribute("aria-label"), "Add profile photo"); // CHANGE: removal restores the add-photo action.
     assert.equal(dialog.container.querySelector(".trellis-avatar-image"), null);
     assert.equal(removeButton.hidden, true);
 });
@@ -943,8 +971,9 @@ test("Trellis splash avatar click opens an image file picker", () => {
     assert.equal(avatarControl.trellisAvatarInput.accept, "image/png,image/jpeg,image/webp");
 });
 
-test("Trellis splash avatar upload crops, stores, and renders the compact image", () => {
+test("Trellis splash avatar upload previews without saving, then saves the compact crop", () => { // CHANGE
     const { dom, dialog, getAlerts } = loadSplashDialog({ savedRecord: makeSavedRecord() });
+    dom.window.document.body.appendChild(dialog.container); // NEW: asynchronous work is bound to a live splash.
     const avatarControl = dialog.container.querySelector(".trellis-avatar-control");
     const originalCreateElement = dom.window.document.createElement.bind(dom.window.document);
     const drawCalls = [];
@@ -995,6 +1024,10 @@ test("Trellis splash avatar upload crops, stores, and renders the compact image"
     });
     avatarControl.trellisAvatarInput.dispatchEvent(new dom.window.Event("change"));
 
+    assert.equal(dom.window.localStorage.getItem(avatarStorageKey), null); // NEW: selecting a file only creates a draft.
+    assert.ok(dialog.container.querySelector('.trellis-avatar-editor')); // NEW
+    dialog.container.querySelector('[data-avatar-action=save]').click(); // NEW
+
     const saved = JSON.parse(dom.window.localStorage.getItem(avatarStorageKey));
     assert.equal(saved.version, "1");
     assert.equal(saved.mimeType, "image/png");
@@ -1004,6 +1037,332 @@ test("Trellis splash avatar upload crops, stores, and renders the compact image"
     assert.equal(dialog.container.querySelector(".trellis-avatar-remove").hidden, false);
     assert.deepEqual(getAlerts(), []);
 });
+
+/** Exercise the real splash editor with deterministic decoded images and a recorded canvas export. */ // NEW
+function avatarEditorHarness(options = {}) { // NEW
+    const f = loadSplashDialog({ savedRecord: makeSavedRecord(), avatarRecord: makeAvatarRecord(), ...options }); // NEW
+    const w = f.dom.window, document = w.document, canvases = [], images = []; // NEW
+    document.body.appendChild(f.dialog.container); // NEW
+    w.Image = class { // NEW
+        set src(url) { // NEW
+            this.url = url; // NEW
+            this.naturalWidth = url.endsWith('bounded') ? 1024 : options.width || 400; // NEW
+            this.naturalHeight = url.endsWith('bounded') ? 512 : options.height || 200; // NEW
+            images.push(this); // NEW
+            if (!options.delayed) this.onload(); // NEW
+        } // NEW
+    }; // NEW
+    const create = document.createElement.bind(document); // NEW
+    document.createElement = function(tag) { // NEW
+        if (tag !== 'canvas') return create(tag); // NEW
+        const calls = []; // NEW
+        const canvas = { width: 0, height: 0, calls, // NEW
+            getContext: () => ({ drawImage: (...args) => calls.push(args) }), // NEW
+            toDataURL: () => 'data:image/png;base64,' + (canvas.width === 96 ? 'exported' : 'bounded') }; // NEW
+        canvases.push(canvas); // NEW
+        return canvas; // NEW
+    }; // NEW
+    const control = document.querySelector('.trellis-avatar-control'); // NEW
+    control.getBoundingClientRect = () => ({ left: 0, top: 0, width: 58, height: 58 }); // NEW
+    Object.defineProperty(control, 'clientWidth', { value: 58 }); // NEW
+    Object.defineProperty(control, 'clientHeight', { value: 58 }); // NEW
+    const click = selector => document.querySelector(selector).click(); // NEW
+    const zoom = value => { // NEW
+        const slider = document.querySelector('.trellis-avatar-zoom input'); // NEW
+        slider.value = value; // NEW
+        slider.dispatchEvent(new w.Event('input', { bubbles: true })); // NEW
+    }; // NEW
+    return { ...f, w, document, control, click, zoom, canvases, images }; // NEW
+} // NEW
+
+for (const bundled of [false, true]) test('avatar edits preserve source, shape and crop through Save and reopen in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
+    const f = avatarEditorHarness({ bundled }); // NEW
+    try { // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        assert.equal(f.control.querySelector('img').style.left, '-50%'); // NEW
+        f.zoom(2); // NEW
+        f.click('[data-avatar-shape=hexagon]'); // NEW
+        f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); // NEW
+        const draft = f.control.trellisAvatarEdit, centerX = draft.centerX; // NEW
+        assert.ok(centerX > 0.5); // NEW
+        const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
+        f.dialog.container.click(); // NEW
+        assert.equal(f.control.trellisAvatarEdit, draft, 'redecoration preserves an active draft'); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        const saved = JSON.parse(f.w.localStorage.getItem(avatarStorageKey)); // NEW
+        assert.equal(saved.editing.sourceDataUrl, 'data:image/png;base64,avatar'); // NEW
+        assert.equal(saved.editing.zoom, 2); // NEW
+        assert.equal(saved.editing.shape, 'hexagon'); // NEW
+        assert.equal(saved.editing.centerX, centerX); // NEW
+        assert.equal(saved.dataUrl, 'data:image/png;base64,exported'); // NEW
+        assert.equal(f.control.dataset.shape, 'hexagon'); // NEW
+        assert.equal(f.control.querySelector('img').style.left, ''); // NEW
+        assert.equal(f.document.querySelector('.trellis-avatar-editor'), null); // NEW
+        assert.equal(f.document.activeElement, f.document.querySelector('.trellis-avatar-edit')); // NEW
+        const draw = f.canvases[0].calls[0]; // NEW
+        assert.equal(draw[1], centerX * 400 - 50); // NEW
+        assert.deepEqual(draw.slice(2), [50, 100, 100, 0, 0, 96, 96]); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        assert.equal(f.control.trellisAvatarEdit.zoom, 2); // NEW
+        assert.equal(f.control.trellisAvatarEdit.centerX, centerX); // NEW
+        assert.equal(f.control.dataset.shape, 'hexagon'); // NEW
+        for (const shape of ['circle', 'rounded', 'square', 'hexagon']) { // NEW
+            f.click('[data-avatar-shape=' + shape + ']'); // NEW
+            assert.equal(f.control.dataset.shape, shape); // NEW
+            assert.equal(f.document.querySelector('[data-avatar-shape=' + shape + ']').getAttribute('aria-pressed'), 'true'); // NEW
+        } // NEW
+        f.click('[data-avatar-action=reset]'); // NEW
+        assert.equal(f.control.trellisAvatarEdit.zoom, 1); // NEW
+        assert.equal(f.control.dataset.shape, 'hexagon'); // NEW
+        f.click('[data-avatar-action=cancel]'); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), JSON.stringify(saved)); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar overflow follows every crop and source replacement without entering the saved thumbnail', () => { // NEW
+    const f = avatarEditorHarness(); // NEW
+    try { // NEW
+        assert.equal(f.document.querySelector('.trellis-avatar-guide'), null); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        const guide = f.document.querySelector('.trellis-avatar-guide'), image = guide.querySelector('img'); // NEW
+        assert.equal(guide.getAttribute('aria-hidden'), 'true'); // NEW
+        assert.ok(guide.hasAttribute('inert')); // NEW
+        assert.equal(guide.querySelectorAll('button,input,a,[tabindex]').length, 0); // NEW
+        for (const shape of ['circle', 'rounded', 'square', 'hexagon']) { // NEW
+            f.click('[data-avatar-shape=' + shape + ']'); // NEW
+            f.zoom(2.5); // NEW
+            f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); // NEW
+            assert.equal(image.src, f.control.querySelector('img').src); // NEW
+            assert.equal(image.style.cssText, f.control.querySelector('img').style.cssText); // NEW
+            assert.equal(guide.hidden, false); // NEW
+        } // NEW
+        f.context.electron = { request(payload, done) { // NEW
+            if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
+            if (payload.action === 'showOpenDialog') done(['C:\\Pictures\\replacement.png']); // NEW
+            if (payload.action === 'readFile') done('replacement'); // NEW
+        } }; // NEW
+        f.click('[data-avatar-action=change]'); // NEW
+        assert.equal(f.document.querySelectorAll('.trellis-avatar-guide').length, 1); // NEW
+        assert.equal(image.getAttribute('src'), 'data:image/png;base64,replacement'); // NEW
+        assert.equal(image.style.cssText, f.control.querySelector('img').style.cssText); // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        assert.equal(guide.isConnected, false); // NEW
+        assert.equal(f.document.querySelector('.trellis-avatar-guide'), null); // NEW
+        const saved = JSON.parse(f.w.localStorage.getItem(avatarStorageKey)); // NEW
+        assert.equal(saved.dataUrl, 'data:image/png;base64,exported'); // NEW
+        assert.equal(saved.editing.sourceDataUrl, 'data:image/png;base64,replacement'); // NEW
+        assert.equal(f.canvases.length, 1, 'the decorative guide creates no extra exported image'); // NEW
+        assert.equal(f.canvases[0].width, 96); // NEW
+        assert.deepEqual(Object.keys(saved.editing).sort(), ['centerX', 'centerY', 'shape', 'sourceDataUrl', 'zoom']); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar overflow remains hidden before decoding and is removed on every editing exit', async () => { // NEW
+    for (const exit of ['cancel', 'escape', 'navigate', 'identity']) { // NEW
+        const f = avatarEditorHarness({ delayed: true }); // NEW
+        try { // NEW
+            f.click('.trellis-avatar-edit'); // NEW
+            const guide = f.document.querySelector('.trellis-avatar-guide'); // NEW
+            assert.equal(guide.hidden, true); // NEW
+            f.images[0].onload(); // NEW
+            assert.equal(guide.hidden, false); // NEW
+            if (exit === 'cancel') f.click('[data-avatar-action=cancel]'); // NEW
+            if (exit === 'escape') f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // NEW
+            if (exit === 'navigate') { // NEW
+                f.dialog.container.remove(); // NEW
+                await Promise.resolve(); // NEW
+            } // NEW
+            if (exit === 'identity') { // NEW
+                f.control.closest('.trellis-saved-license-card').dataset.avatarScope = 'other'; // NEW
+                f.dialog.container.click(); // NEW
+            } // NEW
+            assert.equal(guide.parentNode, null, exit + ' removes the guide'); // NEW
+            assert.equal(f.control.trellisAvatarEdit, null); // NEW
+            f.images[0].onload(); // NEW
+            assert.equal(guide.parentNode, null, 'a stale decode cannot resurrect the guide'); // NEW
+        } finally { f.w.close(); } // NEW
+    } // NEW
+}); // NEW
+
+test('avatar corner resizing and dragging fill portrait and landscape frames at every edge', () => { // NEW
+    for (const dimensions of [{ width: 400, height: 200 }, { width: 200, height: 400 }]) { // NEW
+        const f = avatarEditorHarness(dimensions); // NEW
+        try { // NEW
+            f.click('.trellis-avatar-edit'); // NEW
+            const pointer = (target, name, x, y) => target.dispatchEvent(new f.w.MouseEvent(name, { button: 0, clientX: x, clientY: y, bubbles: true })); // NEW
+            const handle = f.document.querySelector('[data-avatar-corner=se]'); // NEW
+            pointer(handle, 'pointerdown', 58, 58); // NEW
+            pointer(handle, 'pointermove', 116, 116); // NEW
+            pointer(handle, 'pointerup', 116, 116); // NEW
+            assert.equal(f.control.trellisAvatarEdit.zoom, 3); // NEW
+            assert.equal(f.document.querySelector('.trellis-avatar-guide-image').style.cssText, f.control.querySelector('img').style.cssText); // NEW
+            for (const direction of [-1, 1]) { // NEW
+                pointer(f.control, 'pointerdown', 20, 20); // NEW
+                pointer(f.control, 'pointermove', direction * 10000, direction * 10000); // NEW
+                pointer(f.control, 'pointerup', direction * 10000, direction * 10000); // NEW
+                const style = f.control.querySelector('img').style; // NEW
+                assert.equal(f.document.querySelector('.trellis-avatar-guide-image').style.cssText, style.cssText); // NEW: the faint source follows pointer panning at either coverage limit.
+                assert.ok(parseFloat(style.left) <= 0 && parseFloat(style.top) <= 0); // NEW
+                assert.ok(parseFloat(style.left) + parseFloat(style.width) >= 99.999); // NEW
+                assert.ok(parseFloat(style.top) + parseFloat(style.height) >= 99.999); // NEW
+            } // NEW
+            const oldZoom = f.control.trellisAvatarEdit.zoom; // NEW
+            pointer(handle, 'pointermove', 200, 200); // NEW
+            assert.equal(f.control.trellisAvatarEdit.zoom, oldZoom, 'pointer listeners are released on pointerup'); // NEW
+            f.zoom(4); // NEW
+            assert.equal(f.control.trellisAvatarEdit.zoom, 4); // NEW
+            f.click('[data-avatar-action=reset]'); // NEW
+            assert.equal(f.control.trellisAvatarEdit.zoom, 1); // NEW
+        } finally { f.w.close(); } // NEW
+    } // NEW
+}); // NEW
+
+test('avatar Escape cancels before dialog shortcuts and ignores delayed image decoding', async () => { // NEW
+    const f = avatarEditorHarness({ delayed: true }); // NEW
+    try { // NEW
+        const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        const image = f.images[0]; // NEW
+        let escaped = false; // NEW
+        f.document.addEventListener('keydown', () => { escaped = true; }); // NEW
+        f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); // NEW
+        image.onload(); // NEW
+        assert.equal(escaped, false); // NEW
+        assert.equal(f.control.trellisAvatarEdit, null); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        const pending = f.images[1]; // NEW
+        f.dialog.container.remove(); // NEW
+        await Promise.resolve(); // NEW
+        pending.onload(); // NEW
+        assert.equal(f.control.trellisAvatarEdit, null); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar native picker starts in Pictures, filters formats, and creates a bounded unsaved source', () => { // NEW
+    const f = avatarEditorHarness({ width: 2000, height: 1000 }); // NEW
+    try { // NEW
+        const calls = [], before = f.w.localStorage.getItem(avatarStorageKey); // NEW
+        f.context.electron = { request(payload, done) { // NEW
+            calls.push(payload); // NEW
+            if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
+            else if (payload.action === 'showOpenDialog') done(['C:\\Pictures\\photo.webp']); // NEW
+            else if (payload.action === 'readFile') done('original'); // NEW
+        } }; // NEW
+        f.control.click(); // NEW
+        assert.deepEqual(calls.map(call => call.action), ['getPicturesFolder', 'showOpenDialog', 'readFile']); // NEW
+        assert.equal(calls[1].defaultPath, 'C:\\Pictures'); // NEW
+        assert.deepEqual(Array.from(calls[1].filters[0].extensions), ['png', 'jpg', 'jpeg', 'webp']); // NEW
+        assert.equal(calls[2].encoding, 'base64'); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
+        assert.equal(f.control.trellisAvatarEdit.width, 1024); // NEW
+        assert.equal(f.control.trellisAvatarEdit.height, 512); // NEW
+        assert.equal(f.canvases[0].width, 1024); // NEW
+        assert.equal(f.control.trellisAvatarEdit.sourceDataUrl, 'data:image/png;base64,bounded'); // NEW
+        const count = calls.length; // NEW
+        f.control.click(); // NEW
+        assert.equal(calls.length, count, 'clicking during editing does not open a picker'); // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        assert.equal(JSON.parse(f.w.localStorage.getItem(avatarStorageKey)).editing.sourceDataUrl, 'data:image/png;base64,bounded'); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar picker cancellation, failures and stale file reads preserve the saved image', () => { // NEW
+    for (const extension of ['png', 'jpg', 'jpeg', 'webp']) { // NEW
+        const f = avatarEditorHarness(); // NEW
+        try { // NEW
+            const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
+            let selected = [], readDone, failed; // NEW
+            f.context.electron = { request(payload, done, error) { // NEW
+                if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
+                if (payload.action === 'showOpenDialog') done(selected); // NEW
+                if (payload.action === 'readFile') { readDone = done; failed = error; } // NEW
+            } }; // NEW
+            f.control.click(); // NEW
+            assert.equal(f.control.trellisAvatarEdit, undefined); // NEW
+            selected = ['C:\\Pictures\\photo.' + extension]; // NEW
+            f.control.click(); // NEW
+            failed(); // NEW
+            assert.match(f.document.querySelector('.trellis-avatar-error').textContent, /Could not open/); // NEW
+            f.control.click(); // NEW
+            f.click('.trellis-avatar-remove'); // NEW
+            readDone('late'); // NEW
+            assert.equal(f.control.trellisAvatarEdit, undefined); // NEW
+            assert.equal(f.w.localStorage.getItem(avatarStorageKey), null); // NEW
+            f.w.localStorage.setItem(avatarStorageKey, before); // NEW
+        } finally { f.w.close(); } // NEW
+    } // NEW
+}); // NEW
+
+test('avatar decode and storage errors leave a recoverable draft and the previous record', () => { // NEW
+    const f = avatarEditorHarness({ delayed: true }); // NEW
+    try { // NEW
+        const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        f.images[0].onerror(); // NEW
+        assert.equal(f.document.querySelector('[data-avatar-action=save]').disabled, true); // NEW
+        assert.equal(f.document.querySelector('[data-avatar-action=change]').disabled, false); // NEW
+        assert.match(f.document.querySelector('.trellis-avatar-error').textContent, /Could not read/); // NEW
+        f.images[0].onload(); // NEW
+        const storagePrototype = Object.getPrototypeOf(f.w.localStorage); // NEW
+        const set = storagePrototype.setItem; // NEW
+        storagePrototype.setItem = () => { throw new Error('Quota exceeded'); }; // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        assert.ok(f.control.trellisAvatarEdit); // NEW
+        assert.match(f.document.querySelector('.trellis-avatar-error').textContent, /Could not save/); // NEW
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
+        storagePrototype.setItem = set; // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        assert.equal(f.control.trellisAvatarEdit, null); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar corrupt editing metadata falls back to its thumbnail and never changes another identity', () => { // NEW
+    const f = avatarEditorHarness({ avatarRecord: makeAvatarRecord({ editing: { sourceDataUrl: 'javascript:bad', shape: 'triangle', zoom: 'bad' } }) }); // NEW
+    try { // NEW
+        const otherKey = avatarStorageKey + ':identity:other'; // NEW
+        f.w.localStorage.setItem(otherKey, 'other-person'); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        assert.equal(f.control.trellisAvatarEdit.sourceDataUrl, 'data:image/png;base64,avatar'); // NEW
+        assert.equal(f.control.dataset.shape, 'rounded'); // NEW
+        f.click('[data-avatar-action=save]'); // NEW
+        assert.equal(f.w.localStorage.getItem(otherKey), 'other-person'); // NEW
+        f.click('.trellis-avatar-edit'); // NEW
+        const card = f.control.closest('.trellis-saved-license-card'); // NEW
+        card.dataset.avatarScope = 'other'; // NEW
+        f.dialog.container.click(); // NEW
+        assert.equal(f.control.trellisAvatarEdit, null); // NEW
+        assert.equal(card.querySelector('.trellis-avatar-control').trellisAvatarStorageKey, otherKey); // NEW
+        assert.equal(f.w.localStorage.getItem(otherKey), 'other-person'); // NEW
+    } finally { f.w.close(); } // NEW
+}); // NEW
+
+test('avatar editor renders and handles native pointer input in Chromium with source and bundled splash markup', { timeout: 90000 }, () => { // NEW
+    const output = path.join(projectRoot, '.test-artifacts/avatar-editor'); // NEW
+    fs.mkdirSync(output, { recursive: true }); // NEW
+    for (const bundled of [false, true]) { // NEW
+        const f = loadSplashDialog({ bundled, savedRecord: makeSavedRecord() }); // NEW
+        try { // NEW
+            const document = f.dom.window.document, outer = document.createElement('div'), backdrop = document.createElement('div'); // NEW
+            outer.className = 'geDialog'; outer.style.cssText = 'transform:translate(-50%,-50%);margin:0'; // NEW
+            backdrop.className = 'geBackground'; document.body.className = 'geEditor'; // NEW
+            outer.append(f.dialog.container); document.body.append(backdrop, outer); // NEW
+            f.context.window.TrellisSplashEnhancements.decorateOuterDialog(f.editorUi, f.dialog, { container: outer, bg: backdrop }); // NEW
+            const base = document.createElement('base'); base.href = pathToFileURL(path.join(projectRoot, 'drawio/src/main/webapp/')).href; document.head.prepend(base); // NEW
+            for (const css of [splashCssPath, path.join(projectRoot, 'drawio/src/main/webapp/styles/grapheditor.css')]) { // NEW
+                const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = pathToFileURL(css).href; document.head.append(link); // NEW
+            } // NEW
+            fs.writeFileSync(path.join(output, (bundled ? 'bundle' : 'source') + '.html'), f.dom.serialize()); // NEW
+        } finally { f.dom.window.close(); } // NEW
+    } // NEW
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/splash-avatar-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 85000 }); // NEW
+    assert.equal(result.error, undefined, result.stderr || result.stdout); // NEW
+    assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
+    assert.match(result.stdout, /SPLASH_AVATAR_OK/); // NEW
+}); // NEW
 
 test("Trellis splash outer decoration stays below app chrome and applies a validated background", () => {
     const { dom, dialog, context, editorUi } = loadSplashDialog({ savedRecord: makeSavedRecord() });
@@ -1291,6 +1650,47 @@ test("Trellis splash handles image load failures without setting the background"
 	assert.equal(backdrop.querySelector(".trellis-splash-bg-image").hasAttribute("src"), false);
 });
 
+/** Use the production image lifecycle with controlled selection, decoding and deadline callbacks. */ // NEW
+function startupVisualFixture(t) { // NEW
+    const f = loadSplashDialog(); t.after(() => f.dom.window.close()); const images = []; let choose, selectionFailure; // NEW
+    f.dom.window.Image = class { set src(url) { this.url = url; images.push(this); } }; // NEW
+    f.context.electron = { request(_payload, done, failed) { choose = done; selectionFailure = failed; } }; // NEW
+    const outer = { container: f.dom.window.document.createElement('section'), bg: f.dom.window.document.createElement('div') }; // NEW
+    f.context.window.TrellisSplashEnhancements.decorateOuterDialog(f.editorUi, f.dialog, outer, { waitForVisuals: true }); // NEW
+    return { ...f, outer, images, choose, selectionFailure, deadline: f.timers.find(timer => timer.delay === 3000) }; // NEW
+} // NEW
+test('startup visual readiness waits for the selected background decode and freezes that selection', async t => { // NEW
+    const f = startupVisualFixture(t); let decoded, ready = false; f.outer.trellisSplashVisualReady.then(() => { ready = true; }); // NEW
+    f.choose('garden view.webp'); const layer = f.outer.bg.querySelector('.trellis-splash-bg-image'); layer.decode = () => new Promise(resolve => { decoded = resolve; }); // NEW
+    f.images[0].onload(); layer.onload(); await Promise.resolve(); assert.equal(ready, false); assert.equal(f.outer.bg.classList.contains('trellis-splash-has-image'), false); // NEW
+    decoded(); await f.outer.trellisSplashVisualReady; assert.equal(ready, true); assert.equal(f.deadline.cleared, true); assert.match(layer.src, /garden%20view\.webp/); // NEW
+    assert.equal(f.outer.bg.classList.contains('trellis-splash-has-image'), true); assert.equal(f.outer.container.classList.contains('trellis-splash-no-brand-image'), false); // NEW
+    f.choose('other.png'); f.outer.trellisSplashCleanup(); assert.match(layer.src, /garden%20view\.webp/); assert.equal(layer.onload, null); assert.equal(f.images[0].onload, null); // NEW
+}); // NEW
+test('failed startup images resolve with text branding and the fallback background', async t => { // NEW
+    const f = startupVisualFixture(t); f.choose('missing.png'); f.images[0].onerror(); f.outer.bg.querySelector('img').onerror(); await f.outer.trellisSplashVisualReady; // NEW
+    assert.equal(f.deadline.cleared, true); assert.equal(f.outer.container.classList.contains('trellis-splash-no-brand-image'), true); assert.equal(f.outer.bg.classList.contains('trellis-splash-has-image'), false); // NEW
+    assert.equal(f.outer.bg.querySelector('img').hasAttribute('src'), false); assert.equal(f.outer.bg.style.getPropertyValue('--trellis-splash-image'), ''); // NEW
+}); // NEW
+test('startup selection timeout ignores late IPC and logo callbacks', async t => { // NEW
+    const f = startupVisualFixture(t), lateLogo = f.images[0].onload; f.deadline.callback(); await f.outer.trellisSplashVisualReady; // NEW
+    assert.equal(f.outer.container.classList.contains('trellis-splash-no-brand-image'), true); f.choose('late.png'); lateLogo(); // NEW
+    assert.equal(f.outer.bg.querySelector('img'), null); assert.equal(f.images[0].onload, null); assert.equal(f.deadline.cleared, true); // NEW
+}); // NEW
+for (const exit of ['deadline', 'cleanup']) test('startup ' + exit + ' cancels pending decoding without a later background swap', async t => { // NEW
+    const f = startupVisualFixture(t); let decoded; f.choose('delayed.png'); f.images[0].onload(); const layer = f.outer.bg.querySelector('img'); // NEW
+    layer.decode = () => new Promise(resolve => { decoded = resolve; }); layer.onload(); // NEW
+    if (exit === 'deadline') f.deadline.callback(); else f.outer.trellisSplashCleanup(); await f.outer.trellisSplashVisualReady; // NEW
+    decoded(); await Promise.resolve(); assert.equal(layer.hasAttribute('src'), false); assert.equal(layer.onload, null); assert.equal(f.deadline.cleared, true); // NEW
+    assert.equal(f.outer.bg.classList.contains('trellis-splash-has-image'), false); assert.equal(f.outer.container.classList.contains('trellis-splash-no-brand-image'), false); // NEW
+}); // NEW
+test('startup selection failure and unsafe filenames use the bundled default', async t => { // NEW
+    for (const failure of [false, true]) { // NEW
+        const f = startupVisualFixture(t); if (failure) f.selectionFailure(new Error('Unavailable')); else f.choose('../unsafe.png'); // NEW
+        const layer = f.outer.bg.querySelector('img'); assert.match(layer.src, /trellis-garden-sunrise\.png/); f.images[0].onload(); layer.onload(); await f.outer.trellisSplashVisualReady; // NEW
+        assert.equal(f.outer.bg.classList.contains('trellis-splash-has-image'), true); // NEW
+    } // NEW
+}); // NEW
 test("Trellis splash assets and bootstrap wire the same enhancement into packaged runtime", () => {
     const enhancementSource = fs.readFileSync(enhancementPath, "utf8");
     const splashCss = fs.readFileSync(splashCssPath, "utf8");
@@ -1305,7 +1705,7 @@ test("Trellis splash assets and bootstrap wire the same enhancement into package
 	assert.match(enhancementSource, /trellis-splash-active/);
 	assert.match(enhancementSource, /trellis\.splash\.avatar\.v1/);
 	assert.match(enhancementSource, /image\/png,image\/jpeg,image\/webp/);
-	assert.match(enhancementSource, /drawImage\(image, cropX, cropY, cropSize, cropSize/);
+	assert.match(enhancementSource, /drawImage\(draft.image, crop.x, crop.y, crop.size, crop.size/); // CHANGE: preview and export share the same source-space crop.
 	assert.match(splashCss, /trellis-splash-dialog\.trellis-splash-compact/);
 	assert.match(splashCss, /\.trellis-avatar-control/);
 	assert.match(splashCss, /\.trellis-avatar-remove/);

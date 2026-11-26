@@ -1,3 +1,4 @@
+const identityFixture = require('./project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Shared real-model permissions/collaboration fixture for editor and creation regressions. */ // CHANGE
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // CHANGE
 const { webcrypto } = require('node:crypto'); // CHANGE
@@ -8,8 +9,9 @@ async function fixture(t, quietClock) { // CHANGE
     ui.actions.addAction = () => ({}); ui.editor.setStatus = () => {}; ui.hideDialog = () => {}; ui.alert = () => {}; ui.watchFile = async () => {}; // CHANGE
     Object.defineProperty(w, 'crypto', { value: webcrypto }); // CHANGE
     for (const name of ['js/trellis-reference-core.js', 'js/trellis-object-transactions.js', 'js/trellis-edit-context.js', 'js/trellis-sync-contract.js', 'js/trellis-incoming-changes.js', 'js/trellis-background-saving.js', 'js/trellis-editing-holds.js', 'plugins/garden_planner_plugins/Trellis_Users.js']) load(name); // CHANGE
+    identityFixture.register(w.Trellis.users, w, graph); // CHANGE
     if (quietClock) { const create = w.TrellisBackgroundSaving.create; w.TrellisBackgroundSaving = { ...w.TrellisBackgroundSaving, create(options) { const controller = create({ ...options, ...quietClock.options }); quietClock.activity = () => controller.activity(); return controller; } }; } // CHANGE: control only quiet waits; native model/selection/permission events remain real.
-    const users = w.Trellis.users; assert.equal(users.enableUsers('Admin', '1111').ok, true); const diagramId = users.getDiagramKey({ create: true }); // CHANGE: persist the document identity before taking the accepted fixture snapshot.
+    const users = w.Trellis.users; assert.equal(identityFixture.seedProject(users, 'Admin').ok, true); const diagramId = users.getDiagramKey({ create: true }); // CHANGE: persist the document identity before taking the accepted fixture snapshot.
     const { applyChanges } = await import('../../src/main/trellis-collaboration-protocol.js'); // CHANGE: reconstruct native protocol-5 object transactions in the IPC fixture.
     const { inspectDiagram } = await import('../../src/main/trellis-share-protocol.js'), { permissionSnapshot } = await import('../../src/main/trellis-permission-policy.js'); // CHANGE
     let acceptedXml = ui.getFileData(), revision = 1, activityRevision = 0, onActivity, onStatus, gate = null, pendingSave = null, failure = false, published = [], saveState = 'saved'; const held = new Map(), errors = [], replies = [], activityCalls = [], recoveryCalls = []; // CHANGE: observe the real factory's activity and complete recovery snapshots.
@@ -35,7 +37,7 @@ async function fixture(t, quietClock) { // CHANGE
     }; // CHANGE
     load('plugins/garden_planner_plugins/Trellis_Syncthing.js'); await settle(); // CHANGE
     for (const name of ['Garden_Roadmap_Core.js', 'Garden_Roadmap_Manager.js', 'Garden_Task_Manager.js', 'Modules_Standalone.js']) load('plugins/garden_planner_plugins/' + name); // CHANGE
-    assert.equal(users.login('Admin', '1111').ok, true); await settle(); assert.equal(users.isAdmin(), true); // CHANGE: authenticate against the opened file, rather than the fixture's pre-file bootstrap context.
+    assert.equal(identityFixture.signIn(users, 'Admin').ok, true); await settle(); assert.equal(users.isAdmin(), true); // CHANGE: authenticate against the opened file, rather than the fixture's pre-file bootstrap context.
     graph.model.addListener(w.mxEvent.CHANGE, (_sender, event) => { const edit = event.getProperty('edit'); if (!edit?.__trellisUsersRejected && !graph.__trellisSharingApplying) file.modified = true; }); // CHANGE
     const save = () => new Promise((resolve, reject) => file.save(false, resolve, error => reject(new Error(error?.message || String(error))))); // CHANGE
     return { ...h, users, file, bridge, errors, replies, activityCalls, recoveryCalls, held, save, settle, key: cell => JSON.stringify([ui.currentPage?.getId?.() || '', String(cell.id)]), badges: () => [...w.document.querySelectorAll('[data-object-key]')].map(node => ({ key: node.dataset.objectKey, text: node.textContent })), observe(extra) { onActivity({ ...info, collaboration: activity(extra) }); }, create: (type, point = { x: 1000, y: 1000 }) => graph.__trellisModules.createModuleAtPoint(point, type), heartbeat() { onActivity({ ...info, collaboration: activity() }); }, status(state) { onStatus([{ ...info, state: 'upToDate', collaboration: state }]); }, blockSave() { let release; gate = { promise: new Promise(resolve => { release = resolve; }) }; return () => { release(); gate = null; }; }, getPendingSave: () => pendingSave, failSave(value) { failure = value; }, policy }; // CHANGE

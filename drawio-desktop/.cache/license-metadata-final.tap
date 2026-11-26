@@ -1,0 +1,124 @@
+TAP version 13
+# Subtest: project use is validated, shared in summaries, and absent on legacy projects
+ok 1 - project use is validated, shared in summaries, and absent on legacy projects
+  ---
+  duration_ms: 17.2133
+  type: 'test'
+  ...
+# Subtest: only an existing project admin can change or remove use declarations
+ok 2 - only an existing project admin can change or remove use declarations
+  ---
+  duration_ms: 21.0527
+  type: 'test'
+  ...
+# Subtest: personal acceptance validates terms version and contains no project category or organisation
+ok 3 - personal acceptance validates terms version and contains no project category or organisation
+  ---
+  duration_ms: 4.0186
+  type: 'test'
+  ...
+# Subtest: moving use metadata between pages requires administration while ordinary file wrapping does not
+ok 4 - moving use metadata between pages requires administration while ordinary file wrapping does not
+  ---
+  duration_ms: 15.0532
+  type: 'test'
+  ...
+# Subtest: project use saves with native undo, survives reload, and rejects stale Settings drafts
+ok 5 - project use saves with native undo, survives reload, and rejects stale Settings drafts
+  ---
+  duration_ms: 374.7676
+  type: 'test'
+  ...
+# Subtest: ordinary local files acquire one stable metadata identity when project use is first saved
+ok 6 - ordinary local files acquire one stable metadata identity when project use is first saved
+  ---
+  duration_ms: 153.8799
+  type: 'test'
+  ...
+# Subtest: display text, validation and portable filenames have deterministic Unicode-safe rules
+ok 7 - display text, validation and portable filenames have deterministic Unicode-safe rules
+  ---
+  duration_ms: 5.3901
+  type: 'test'
+  ...
+# Subtest: active admins alone may add, change, or remove shared names, including deleting metadata
+ok 8 - active admins alone may add, change, or remove shared names, including deleting metadata
+  ---
+  duration_ms: 28.5121
+  type: 'test'
+  ...
+# Subtest: remote replay rejects a non-admin naming edit even on an editable metadata object
+ok 9 - remote replay rejects a non-admin naming edit even on an editable metadata object
+  ---
+  duration_ms: 36.2111
+  type: 'test'
+  ...
+# Subtest: concurrent administrator names converge through ordinary collaboration arbitration
+ok 10 - concurrent administrator names converge through ordinary collaboration arbitration
+  ---
+  duration_ms: 57.2692
+  type: 'test'
+  ...
+# Subtest: projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+ok 11 - projection renames update sessions, preserve bytes and IDs, and support clearing and case-only changes
+  ---
+  duration_ms: 75.9097
+  type: 'test'
+  ...
+# Subtest: collisions and busy editors preserve files and permit retry or choosing another suffix
+ok 12 - collisions and busy editors preserve files and permit retry or choosing another suffix
+  ---
+  duration_ms: 55.5599
+  type: 'test'
+  ...
+# Subtest: distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+ok 13 - distinct large Windows file IDs cannot turn an unrelated collision into our hard link
+  ---
+  duration_ms: 75.3553
+  type: 'test'
+  ...
+# Subtest: a locked original rolls back our new link before a subsequent save changes the source
+ok 14 - a locked original rolls back our new link before a subsequent save changes the source
+  ---
+  duration_ms: 41.3756
+  type: 'test'
+  ...
+# Subtest: an unremovable partial link blocks projection writes until its recovery journal can finish
+ok 15 - an unremovable partial link blocks projection writes until its recovery journal can finish
+  ---
+  duration_ms: 45.5504
+  type: 'test'
+  ...
+# Subtest: restart completes a journaled case rename after its old directory entry disappeared
+ok 16 - restart completes a journaled case rename after its old directory entry disappeared
+  ---
+  duration_ms: 62.5005
+  type: 'test'
+  ...
+# Subtest: external filenames are recovered by identity without becoming naming metadata
+ok 17 - external filenames are recovered by identity without becoming naming metadata
+  ---
+  duration_ms: 25.2042
+  type: 'test'
+  ...
+# Subtest: a failed post-move handle or draft update retries with its persisted previous filenames
+ok 18 - a failed post-move handle or draft update retries with its persisted previous filenames
+  ---
+  duration_ms: 85.6677
+  type: 'test'
+  ...
+# Subtest: project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+ok 19 - project city metadata cannot be added, changed, moved or deleted by a nonadministrator
+  ---
+  duration_ms: 20.5203
+  type: 'test'
+  ...
+1..19
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2552.4976

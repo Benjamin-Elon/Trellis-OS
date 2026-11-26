@@ -1,0 +1,76 @@
+TAP version 13
+# Subtest: Home opens the full account panel directly and invitation updates preserve an active password form
+ok 1 - Home opens the full account panel directly and invitation updates preserve an active password form
+  ---
+  duration_ms: 270.1082
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on escape
+ok 2 - Home clears password drafts on escape
+  ---
+  duration_ms: 159.3734
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on outside
+ok 3 - Home clears password drafts on outside
+  ---
+  duration_ms: 79.9801
+  type: 'test'
+  ...
+# Subtest: Home clears password drafts on username
+ok 4 - Home clears password drafts on username
+  ---
+  duration_ms: 46.2073
+  type: 'test'
+  ...
+# Subtest: Home loads and saves the existing home city without opening the library and retries read errors
+ok 5 - Home loads and saves the existing home city without opening the library and retries read errors
+  ---
+  duration_ms: 96.8398
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after dismiss
+ok 6 - Home ignores a late settings read after dismiss
+  ---
+  duration_ms: 67.4997
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after detach
+ok 7 - Home ignores a late settings read after detach
+  ---
+  duration_ms: 51.3191
+  type: 'test'
+  ...
+# Subtest: Home ignores a late settings read after identity
+ok 8 - Home ignores a late settings read after identity
+  ---
+  duration_ms: 64.1683
+  type: 'test'
+  ...
+# Subtest: Home bounds the account panel and repositions it on scroll and resize
+ok 9 - Home bounds the account panel and repositions it on scroll and resize
+  ---
+  duration_ms: 45.2184
+  type: 'test'
+  ...
+# Subtest: Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+ok 10 - Home logout keeps the session on cancellation or failure and prevents duplicate submissions
+  ---
+  duration_ms: 53.0573
+  type: 'test'
+  ...
+# Subtest: Home and library account triggers open directly while Messages retains badges and returns to its originating account
+ok 11 - Home and library account triggers open directly while Messages retains badges and returns to its originating account
+  ---
+  duration_ms: 392.9915
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3027.6038

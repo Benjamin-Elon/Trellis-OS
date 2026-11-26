@@ -5,9 +5,11 @@ const fs = require('node:fs/promises'); // NEW
 const path = require('node:path'); // NEW
 const os = require('node:os'); // NEW
 const { spawn } = require('node:child_process'); // NEW
+const { monitorOwnedShutdown, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
 const project = path.resolve(__dirname, '..'); // NEW
-test('two desktops join from Home, resume approval across restart, and reopen through portable identity', { skip: process.env.TRELLIS_GARDEN_JOIN_ELECTRON_TEST !== '1', timeout: 360000 }, async t => { // NEW
+test('two desktops join from Home, resume approval across restart, and reopen through portable identity', { skip: process.env.TRELLIS_GARDEN_JOIN_ELECTRON_TEST !== '1', timeout: 360000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const profiles = [], clients = []; let disposing = false; // CHANGE
+    const { writeAtomic } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE: reuse durable Windows replacement retries for the fixture command channel.
     t.after(async () => { // NEW
         disposing = true; // NEW: a timed-out command cannot launch another fixture after cleanup begins.
         const stopped = await Promise.allSettled(clients.map(client => client.stop())); // CHANGE: attempt every isolated app's shutdown.
@@ -28,21 +30,16 @@ test('two desktops join from Home, resume approval across restart, and reopen th
         if (!profile) { profile = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-garden-join-electron-')); profiles.push(profile); } // NEW
         const env = { ...process.env, TRELLIS_JOIN_TEST_PROFILE: profile }; delete env.ELECTRON_RUN_AS_NODE; // NEW
         const child = spawn(require('electron'), [path.join(__dirname, 'helpers/garden-join-production-electron.cjs')], { cwd: project, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // NEW
-        let counter = 0, buffer = '', output = '', exited = false, exitResult; const waiting = new Map(); // CHANGE
+        let counter = 0, buffer = '', output = ''; // CHANGE: the shared shutdown monitor owns exit state. const waiting = new Map(); // CHANGE
         function wait(id, timeout = 100000) { return new Promise((resolve, reject) => { const timer = setTimeout(() => { waiting.delete(id); reject(new Error('Electron command timed out: ' + id + '\n' + output.slice(-5000))); }, timeout); waiting.set(id, { resolve, reject, timer }); }); } // NEW
         const loaded = wait('ready'); child.stdout.on('data', chunk => { buffer += chunk; let end; while ((end = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.startsWith('JOIN_RPC:')) { output += line + '\n'; continue; } const message = JSON.parse(line.slice(9)), pending = waiting.get(message.id); if (pending) { waiting.delete(message.id); clearTimeout(pending.timer); message.error ? pending.reject(new Error(message.error + '\n' + output.slice(-3000))) : pending.resolve(message.result); } } }); // NEW
-        child.stderr.on('data', chunk => { output += chunk; require('node:fs').appendFileSync(path.join(profile, 'driver-stderr.log'), chunk); }); const exit = new Promise(resolve => child.once('exit', (code, signal) => { exited = true; exitResult = { code, signal }; for (const pending of waiting.values()) { clearTimeout(pending.timer); pending.reject(new Error('Electron exited ' + code + '\n' + output.slice(-5000))); } waiting.clear(); resolve(); })); // CHANGE
-        const send = command => { const id = ++counter, result = wait(id, 60000), filename = path.join(profile, 'driver-command.json'); fs.writeFile(filename + '.tmp', JSON.stringify({ id, ...command })).then(() => fs.rename(filename + '.tmp', filename)).catch(error => { const pending = waiting.get(id); if (pending) { clearTimeout(pending.timer); waiting.delete(id); pending.reject(error); } }); return result; }; // CHANGE
+        child.stderr.on('data', chunk => { output += chunk; require('node:fs').appendFileSync(path.join(profile, 'driver-stderr.log'), chunk); }); child.once('exit', (code, signal) => { for (const pending of waiting.values()) { clearTimeout(pending.timer); pending.reject(new Error('Electron exited ' + code + '\n' + output.slice(-5000))); } waiting.clear(); }); // CHANGE
+        const send = command => { const id = ++counter, result = wait(id, 60000), filename = path.join(profile, 'driver-command.json'); writeAtomic(filename, JSON.stringify({ id, ...command })).catch(error => { const pending = waiting.get(id); if (pending) { clearTimeout(pending.timer); waiting.delete(id); pending.reject(error); } }); return result; }; // CHANGE
+        const shutdown = monitorOwnedShutdown(child, { requestStop: () => send({ kind: 'quit' }), diagnostic: message => t.diagnostic(message) }); // NEW
+        shutdown.result.catch(() => {}); // NEW: stop() reports asynchronous launch/termination failures during teardown.
         const client = { profile, eval: code => send({ code }), native: peer => send({ kind: 'native', peer }), capture: () => send({ kind: 'capture' }), async stop() { // CHANGE
-            let force, bound, forced = false; // CHANGE
-            try { // CHANGE
-                if (!exited) { // CHANGE
-                    force = setTimeout(() => { forced = true; t.diagnostic('Join app forced termination: ' + JSON.stringify({ at: Date.now(), pid: child.pid, accepted: child.kill() })); }, 45000); // CHANGE
-                    void send({ kind: 'quit' }).catch(() => {}); // CHANGE
-                    await Promise.race([exit, new Promise((_, reject) => { bound = setTimeout(() => reject(new Error('Owned join app did not exit: ' + child.pid)), 48000); })]); // CHANGE
-                } // CHANGE
-                if (forced || exitResult?.code !== 0 || exitResult?.signal) throw new Error('Join app shutdown failed: ' + JSON.stringify({ forced, ...exitResult }) + '\n' + output.slice(-5000)); // CHANGE
-            } finally { clearTimeout(force); clearTimeout(bound); } // CHANGE
+            const result = await shutdown.stop(); // NEW: await stdio closure as well as the native process exit.
+            if (result.forced || result.timedOut || result.code !== 0 || result.signal) throw new Error('Join app shutdown failed: ' + JSON.stringify(result) + '\n' + output.slice(-5000)); // NEW
         } }; clients.push(client); await loaded; return client; // CHANGE
     } // NEW
     async function until(client, expression, label, peers) { // NEW
@@ -51,8 +48,19 @@ test('two desktops join from Home, resume approval across restart, and reopen th
         throw new Error(label + ' timed out: ' + await client.eval("JSON.stringify({connected:joinTestUi.__trellisGardenHome?.projectsRoot?.isConnected,session:joinTestUi.__trellisGardenHome?.session,guide:joinTestUi.__trellisGardenHome?.projectsRoot?.textContent || document.body.textContent.slice(-3000),messages:window.joinMessages,context:Trellis.sharing?.context(),userId:Trellis.users?.getCurrentUser()?.id})")); // CHANGE
     } // NEW
     const owner = await start(); let member = await start(); // NEW
-    await owner.eval("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Join Owner',password:'join-test-password',keepLoggedIn:true}))"); // NEW
-    await member.eval("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Join Member',password:'join-test-password',keepLoggedIn:true}))"); // NEW
+    /** Create fixture identities through the mandatory gate and its normal success callback. */ // CHANGE
+    async function onboard(client, username, email) { // CHANGE
+        await client.eval("[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Create identity').click()"); // CHANGE
+        await until(client, "!![...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Continue to terms')", 'identity introduction'); // CHANGE
+        await client.eval("(()=>{const root=document.querySelector('.trellis-identity-gate');[...root.querySelectorAll('button')].find(button=>button.textContent==='Continue to terms').click();window.joinNarration=TrellisNarration;window.TrellisNarration={stop:joinNarration.stop,play:options=>options.onError()};for(let count=0;count<3;count++)[...root.querySelectorAll('button')].find(button=>button.textContent==='Play Oath Aloud').click();[...root.querySelectorAll('button')].find(button=>button.textContent==='Manual audio override').click();window.TrellisNarration=window.joinNarration;})()"); // CHANGE: use the existing tested manual audio-failure path.
+        await client.eval(`(()=>{const root=document.querySelector('.trellis-identity-gate'),fields=root.querySelectorAll('input');for(const [index,value] of [[0,${JSON.stringify(username)}],[1,${JSON.stringify(email)}],[2,${JSON.stringify(username)}]]){fields[index].value=value;fields[index].dispatchEvent(new Event('input',{bubbles:true}));}fields[3].checked=true;fields[3].dispatchEvent(new Event('change',{bubbles:true}));[...root.querySelectorAll('button')].find(button=>button.textContent==='I Affirm the Oath').click()})()`); // CHANGE
+        await until(client, "!!document.querySelector('.trellis-identity-gate input[aria-label=Username]')", 'identity creation form'); // CHANGE
+        await client.eval(`(async()=>{const root=document.querySelector('.trellis-identity-gate');root.querySelector('[aria-label=Username]').value=${JSON.stringify(username)};root.querySelector('[aria-label=Password]').value='join-test-password';root.querySelectorAll('input[type=password]')[1].value='join-test-password';const picker=root.querySelector('.trellis-city-picker');picker.open=true;const city=(await trellisGardenLibrary.cities()).cities[0],search=picker.querySelector('input');search.value=city.name;search.dispatchEvent(new Event('input'));})()`); // CHANGE
+        await until(client, "!!document.querySelector('.trellis-identity-gate .trellis-city-tree button')", 'identity home city'); // CHANGE
+        await client.eval("(()=>{document.querySelector('.trellis-identity-gate .trellis-city-tree button').click();document.querySelector('.trellis-identity-gate form').requestSubmit()})()"); // CHANGE
+        await until(client, 'TrellisIdentityGate.isReady(joinTestUi) && !!window.joinInitialFileLoaded && !joinTestUi.openingFile', 'authenticated startup'); // CHANGE
+    } // CHANGE
+    await onboard(owner, 'Join Owner', 'owner@example.test'); await onboard(member, 'Join Member', 'member@example.test'); // CHANGE
     await owner.eval("(async()=>{ window.testGarden = await trellisGardenLibrary.create({name:'Join integration garden'}); await TrellisGardenHome.openPath(joinTestUi,testGarden.path); })()"); // NEW
     await until(owner, "!!joinTestUi.editor.graph.__trellisModules && !!Trellis.users?.isLoggedIn() && !!Trellis.sharing", 'owner project tools'); // NEW
     await until(owner, "(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false})()", 'owner verified coordinator'); // CHANGE: setup authoring uses the same public read-only boundary as native user commands.
@@ -77,11 +85,12 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     await member.eval("(()=>{window.joinMessages=[]; const report=joinTestUi.editor.setStatus.bind(joinTestUi.editor); joinTestUi.editor.setStatus=function(message){joinMessages.push(String(message));return report.apply(this,arguments)}; [...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Open project').click()})()"); // CHANGE
     await until(member, "trellisGardenJoin.list().then(result=>result.requests.length===0)", 'linked library completion', [owner, member]); // NEW
     assert.equal(await member.eval('Trellis.users.getCurrentUser().portableIdentityId===joinTestUi.__trellisGardenHome.session.identityId'), true); // NEW
+    assert.equal(await member.eval("JSON.parse(joinTestUi.editor.graph.getDefaultParent().getAttribute('trellis_users_json')).users.some(user=>Object.hasOwn(user,'pinHash')||Object.hasOwn(user,'pinSalt'))"), false); // CHANGE: inspect the actual persisted roster for project credentials.
     const gardenId = await owner.eval('testScope'); // CHANGE
     const access = await member.eval(`Trellis.users.getScopeGrants(joinTestUi.editor.graph.model.getCell(${JSON.stringify(gardenId)})).find(grant=>grant.userId===Trellis.users.getCurrentUser().id)`); // CHANGE
     assert.equal(access.preset, 'gardener'); assert.ok(access.capabilities.includes('coordinate_collaboration')); // CHANGE
     assert.equal((await member.eval('trellisGardenLibrary.list().then(result=>result.gardens)')).length, 1); // NEW
-    assert.equal(await member.eval("!!document.querySelector('.trellis-users-auth-overlay')"), false); // NEW
+    assert.equal(await member.eval("!!document.querySelector('.trellis-users-access-unavailable')"), false); // NEW
     await member.stop(); member = await start(profile); const reopened = await member.eval('trellisGardenLibrary.list().then(result=>result.gardens[0])'); // NEW
     await member.eval(`TrellisGardenHome.openPath(joinTestUi,${JSON.stringify(reopened.path)})`); await until(member, '!!Trellis.users?.isLoggedIn()', 'identity-based reopen'); // NEW
     assert.equal(await member.eval('Trellis.users.listUsers().filter(user=>user.email===\'member@example.org\').length'), 1); // NEW

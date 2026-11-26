@@ -1,6 +1,10 @@
 # Member hub
 
-The identity button opens Member hub from Home and the editor. Regular members see their identity, Account & devices, Messages, and Sign out. Manage access appears only for projects and scopes where accepted Users policy grants management rights. Its actions reuse the existing access manager.
+Home and Garden library share a combined **Member hub · username** menu with Messages, permitted Manage access, user settings, password changes, device approval/management, and Log out. Messages and Manage access open their existing destinations directly; their top-level Back action returns to the originating menu. Conversation Back stays inside Messages. Close and Escape restore focus to the menu trigger. The editor retains its compact hub with Account & devices, Messages, permitted Manage access, and Sign out. All access actions reuse the existing permission checks. <!-- CHANGE -->
+
+The combined trigger and Messages action share the existing attention count, including while the menu is closed. Complete zero counts have no badge; incomplete counts show `N+` or `…` and accessible explanatory text. Pending garden invitations remain separate beside the splash controls. Background attention and permission updates preserve active account forms and their focus. <!-- CHANGE -->
+
+The renderer exposes `subscribeSummary(ui, listener)`, which immediately delivers the cached summary (or `null`), publishes updates and identity resets, and returns an unsubscribe function. Account hosts unsubscribe on disposal. `attentionLabel(summary)` shares badge formatting with the editor. The optional `open` option `onBack` returns from the inbox or management root to a caller-owned menu; callbacks and anchors are scoped to that opening. No native API, storage format, or polling loop is added. <!-- CHANGE -->
 
 Messages combines project/community conversations with access requests, responses, reference proposals, and Exchange/CSA activity. Workflow actions open their original screens and keep those screens' permission checks. Attention counts count each actionable item or unread conversation once. A muted conversation remains visibly unread inside Messages but contributes no badge or desktop alert. Unavailable sources produce an incomplete count.
 

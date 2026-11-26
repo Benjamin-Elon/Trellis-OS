@@ -20,7 +20,8 @@ app.whenReady().then(async () => {
             window.value=attrs=>{const n=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));return n};
             window.patch=(cell,label)=>{const n=cell.value.cloneNode(true);n.setAttribute('label',label);graph.model.setValue(cell,n)};void 0;
         `); // NEW
-        await run(read('plugins/garden_planner_plugins/Trellis_Users.js') + '\nvoid 0;'); await run('Trellis.users.enableUsers("Alice","1234");void 0;'); // NEW
+        await run(fs.readFileSync(path.join(__dirname, 'project-identity-fixture.cjs'), 'utf8').replace("if (typeof module === 'object' && module.exports) module.exports = api; else globalThis.identityFixture = api;", 'globalThis.identityFixture = api;')); // CHANGE: native fixtures select authenticated identities.
+        await run(read('plugins/garden_planner_plugins/Trellis_Users.js') + '\nvoid 0;'); await run('(identityFixture.register(Trellis.users,window),identityFixture.seedProject(Trellis.users,"Alice"));void 0;'); // NEW
         await run(read('plugins/garden_planner_plugins/Created_Change_Map.js') + '\nvoid 0;'); // NEW
         await run('window.cell=graph.insertVertex(null,"object",value({label:"Original"}),100,100,150,70);manager.clear();window.original=cell.value.outerHTML;patch(cell,"Edited");window.edited=cell.value.outerHTML;ui.updateActionStates();void 0;'); // NEW
         await run('ui.actions.get("undo").funct();void 0;'); assert.equal(await run('cell.value.outerHTML===original'), true); // NEW

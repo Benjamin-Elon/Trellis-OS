@@ -68,7 +68,7 @@
         element.__trellisFrozenView = view; view.update(); return view; // CHANGE
     } // CHANGE
     function create(ui, options) { // NEW
-        const document = root.document, entries = new Set(), rows = new Map(), expiring = new Set(); // NEW
+        const document = root.document, entries = new Set(), rows = new Map(), expiring = new Set(), drafts = new Map(), recoveryNotices = new Map(); // CHANGE
         let popup = null, drag = null, position = null, holds = [], sessionId = null, generation = 0; // NEW
         const note = (parent, text) => { const node = document.createElement('div'); node.textContent = text; parent.appendChild(node); return node; }; // NEW
         const targetsOf = entry => [...new Set([...(typeof entry.targets === 'function' ? entry.targets() : entry.targets).map(key => options.logicalTarget ? options.logicalTarget(key) : key), ...(entry.heldTargets || [])])]; // CHANGE: normalize bound child editors while preserving already-observed claim identities.
@@ -88,9 +88,75 @@
                 if (refreshTarget || !entry.targetState) { // CHANGE
                     const targets = typeof entry.targets === 'function' ? entry.targets() : entry.targets; // CHANGE
                     entry.targetState = new Map((targets || []).map(key => [key, options.targetState?.(key)])); // CHANGE
+                    if (entry.recovery && options.recoverySource) entry.recoverySource = options.recoverySource(false, entry.recovery.descriptor); // CHANGE: retain the source image, not controls from a previous dialog.
                 } // CHANGE
                 entry.changed = false; // CHANGE
             } catch (_) { entry.baseline = null; } // CHANGE: lazy editors explicitly checkpoint after mounting their controls.
+        } // CHANGE
+        /** Recovery is private to this window generation; only detached values outlive a closed editor. */ // CHANGE
+        function removeRecovery(key) { drafts.delete(key); recoveryNotices.get(key)?.node.remove(); recoveryNotices.delete(key); } // CHANGE
+        function recoveryNotice(candidate) { // CHANGE
+            let view = recoveryNotices.get(candidate.key); if (view) return view; // CHANGE
+            const node = document.createElement('section'), message = document.createElement('div'), actions = document.createElement('div'), restore = document.createElement('button'), discard = document.createElement('button'); // CHANGE
+            node.dataset.trellisDraftRecovery = candidate.key; node.className = 'trellis-surfaces'; node.setAttribute('role', 'status'); // CHANGE
+            node.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483100;max-width:430px;padding:14px;border:1px solid #a65b00;border-radius:8px;background:var(--trellis-surface-base,#fff4d6);color:var(--trellis-surface-ink,#452700);box-shadow:0 4px 18px #0003;font:13px/1.4 Arial'; // CHANGE
+            actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px'; restore.type = discard.type = 'button'; restore.className = discard.className = 'geBtn'; restore.textContent = 'Restore draft'; discard.textContent = 'Discard draft'; restore.disabled = true; // CHANGE
+            root.Trellis?.ui?.applyButtonStyle?.(restore, 'open'); root.Trellis?.ui?.applyButtonStyle?.(discard, 'danger'); // CHANGE
+            discard.onclick = () => removeRecovery(candidate.key); restore.onclick = () => { void restoreRecovery(candidate); }; // CHANGE
+            for (const type of ['pointerdown', 'mousedown', 'click', 'keydown']) node.addEventListener(type, event => event.stopPropagation()); // CHANGE
+            actions.append(restore, discard); node.append(message, actions); document.body.appendChild(node); view = { node, message, restore, discard }; recoveryNotices.set(candidate.key, view); return view; // CHANGE
+        } // CHANGE
+        function recoveryConflict(candidate, reason) { // CHANGE
+            if (drafts.get(candidate.key) !== candidate) return; // CHANGE
+            drafts.delete(candidate.key); const view = recoveryNotice(candidate); view.message.textContent = reason + ' The previous scheduler draft was discarded. Open the scheduler to use current data.'; view.restore.remove(); view.discard.disabled = false; view.discard.textContent = 'Close'; // CHANGE
+        } // CHANGE
+        /** A live ownership check and accepted source read are both required; the displayed graph may be stale. */ // CHANGE
+        async function checkRecovery(candidate) { // CHANGE
+            const source = await options.recoverySource(true, candidate.descriptor); // CHANGE
+            if (candidate.generation !== generation || drafts.get(candidate.key) !== candidate) return false; // CHANGE
+            if (source.allowed === false) { recoveryConflict(candidate, 'Editing access changed.'); return false; } // CHANGE
+            const local = candidate.fingerprint(source.localXml, candidate.draft, candidate.descriptor), accepted = candidate.fingerprint(source.acceptedXml, candidate.draft, candidate.descriptor); // CHANGE
+            if (candidate.expected.local !== local || accepted !== candidate.expected.accepted && accepted !== candidate.expected.local) { recoveryConflict(candidate, 'The planting, bed, or a scheduling dependency changed.'); return false; } // CHANGE: persistence of this window's unchanged source is compatible with recovery.
+            if (source.blocked) throw new Error(source.blocked); // CHANGE: a competing hold is temporary and does not destroy unchanged entries.
+            return true; // CHANGE
+        } // CHANGE
+        async function refreshRecovery(candidate) { // CHANGE
+            const view = recoveryNotice(candidate); view.message.textContent = 'The scheduler closed after its editing connection expired. Checking whether its draft can be restored…'; // CHANGE
+            try { if (await checkRecovery(candidate)) { view.message.textContent = 'The scheduler closed after its editing connection expired. Its data is unchanged; you can restore your unfinished entries.'; view.restore.disabled = false; } } // CHANGE
+            catch (error) { if (drafts.get(candidate.key) === candidate) { view.message.textContent = 'Draft restoration is waiting: ' + error.message; view.restore.disabled = false; view.restore.textContent = 'Retry restoration'; } } // CHANGE
+        } // CHANGE
+        /** Rebuild through the domain's normal opening path, claim a new generation, then revalidate after every asynchronous stage. */ // CHANGE
+        function restoreRecovery(candidate) { // CHANGE
+            if (!candidate.ready || drafts.get(candidate.key) !== candidate) return Promise.resolve(false); // CHANGE
+            if (candidate.pending) return candidate.pending; // CHANGE
+            const view = recoveryNotice(candidate); view.restore.disabled = view.discard.disabled = true; // CHANGE
+            const current = () => candidate.generation === generation && drafts.get(candidate.key) === candidate; // CHANGE
+            const task = (async () => { // CHANGE
+                let entry; // CHANGE
+                try { // CHANGE
+                    if (!await checkRecovery(candidate)) return false; // CHANGE
+                    entry = [...entries].find(item => !item.frozen && item.recovery?.key === candidate.key); // CHANGE
+                    if (!entry) { await candidate.open(candidate.descriptor, current); if (!current()) return false; entry = [...entries].find(item => !item.frozen && item.recovery?.key === candidate.key); } // CHANGE
+                    if (!entry || drafts.get(candidate.key) !== candidate) throw new Error('The scheduler could not be opened. Retry restoration.'); // CHANGE
+                    entry.restoringRecovery = true; await entry.handle.acquire(); // CHANGE
+                    if (!entry.handle.active() || !await checkRecovery(candidate)) throw new Error('The editor or its scheduling data changed during restoration.'); // CHANGE
+                    await entry.recovery.restore(JSON.parse(JSON.stringify(candidate.draft))); // CHANGE
+                    if (!entry.handle.active() || !await checkRecovery(candidate)) throw new Error('The editor or its scheduling data changed during restoration.'); // CHANGE
+                    entry.changed = true; inputRevision++; removeRecovery(candidate.key); options.status('Scheduler draft restored. Review the entries and Save when ready.'); return true; // CHANGE: the newly opened baseline remains clean until the user commits these restored fields.
+                } catch (error) { // CHANGE
+                    if (entry && entry.generation === candidate.generation && candidate.generation === generation && entries.has(entry)) { entry.handle.dispose(true); entry.discard?.(); } // CHANGE: a stale completion cannot close a replacement author's editor.
+                    if (drafts.get(candidate.key) === candidate) { view.message.textContent = 'Draft restoration is waiting: ' + error.message; view.restore.textContent = 'Retry restoration'; } return false; // CHANGE
+                } finally { if (entry) entry.restoringRecovery = false; if (drafts.get(candidate.key) === candidate) { view.restore.disabled = false; view.discard.disabled = false; } } // CHANGE
+            })().finally(() => { if (candidate.pending === task) candidate.pending = null; }); candidate.pending = task; return task; // CHANGE
+        } // CHANGE
+        function retainRecovery(entry, losses) { // CHANGE
+            if (!entry.recovery || !entry.recoverySource || entry.restoringRecovery || !dirty(entry) || !losses.some(loss => loss.code === 'SESSION_OFFLINE' && targetsOf(entry).includes(loss.key))) return; // CHANGE
+            try { // CHANGE
+                const { key, descriptor, fingerprint, open } = entry.recovery, draft = JSON.parse(JSON.stringify(entry.recovery.capture())); // CHANGE
+                const expected = { local: fingerprint(entry.recoverySource.localXml, draft, descriptor), accepted: fingerprint(entry.recoverySource.acceptedXml, draft, descriptor) }; // CHANGE
+                removeRecovery(key); const candidate = { key, descriptor: JSON.parse(JSON.stringify(descriptor)), draft, expected, fingerprint, open, targets: targetsOf(entry), generation, ready: false, pending: null }; drafts.set(key, candidate); // CHANGE
+                recoveryNotice(candidate).message.textContent = 'The scheduler closed after its editing connection expired. Finishing editing-session cleanup before restoring its draft…'; // CHANGE
+            } catch (error) { options.status('The scheduler draft could not be retained: ' + error.message); } // CHANGE
         } // CHANGE
         /** The prompt never submits or discards a draft merely because focus changed. */ // CHANGE
         function decide(entry) { // CHANGE
@@ -111,6 +177,7 @@
         function activeTargets() { return [...new Set([...entries].filter(entry => !entry.frozen && entry.editing).flatMap(targetsOf))]; } // CHANGE
         /** Wait for an in-flight claim and release only when no newer editor owns its targets. */ // CHANGE
         function finish(entry, applied = true, refreshTarget = true) { // CHANGE
+            if (applied && entry.recovery) { removeRecovery(entry.recoveryKey); removeRecovery(entry.recovery.key); entry.recoveryKey = entry.recovery.key; } // CHANGE: a bed-first commit also clears the candidate keyed by its former bed target.
             entry.editing = false; if (applied) checkpoint(entry, refreshTarget); // CHANGE
             const epoch = ++entry.epoch, pending = entry.pending, initialTargets = targetsOf(entry); // CHANGE
             const release = async () => { // CHANGE
@@ -146,11 +213,13 @@
             const task = run().catch(error => { options.status(error.message); return false; }).finally(() => { if (transitionTask === task) transitionTask = null; }); transitionTask = task; return task; // CHANGE // CHANGE
         } // CHANGE
         /** Registration describes an editor; actual edit activity, rather than an open panel, pins targets. */ // CHANGE
+        // Optional recovery adapters provide a stable key/descriptor, detached capture/restore, pure source fingerprint, and a DOM-free opener. // CHANGE
+        // recoverySource(false) is synchronous at checkpoint; recoverySource(true) verifies accepted data, access and ownership before restoration. // CHANGE
         function register(config) { // CHANGE
             if (!['planting', 'year-planner', 'inventory', 'details', 'label', 'object-form'].includes(config.kind)) throw new Error('Unsupported collaborative editor.'); // CHANGE
             const parent = config.parentEditor ? entryFor(config.parentEditor) : null; // CHANGE
             if (config.parentEditor && !parent?.handle.active()) throw new Error('The parent editor is closed or frozen.'); // CHANGE
-            const entry = { ...config, parent, id: ++nextEditorId, generation, epoch: 0, changed: false, editing: false, pending: null, held: false, heldTargets: [], heldClaims: new Map(), handingOff: false, frozen: false }; entries.add(entry); checkpoint(entry); // CHANGE
+            const entry = { ...config, parent, recoveryKey: config.recovery?.key, id: ++nextEditorId, generation, epoch: 0, changed: false, editing: false, pending: null, held: false, heldTargets: [], heldClaims: new Map(), handingOff: false, frozen: false }; entries.add(entry); checkpoint(entry); // CHANGE
             const registered = () => entries.has(entry) && entry.generation === generation, active = () => registered() && !entry.frozen && (!parent || parent.handle.active()); // CHANGE
             if (entry.element && typeof entry.element !== 'function') entry.element.dataset.trellisCollaborativeEditor = config.kind; // CHANGE
             async function acquire() { // CHANGE
@@ -205,7 +274,7 @@
                 freeze: reason => freeze(targetsOf(entry), reason), // CHANGE: failed compensation uses the existing recoverable frozen surface.
                 acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry), complete: () => finish(entry), // CHANGE
                 transition: operation => transition(entry, operation, true), // CHANGE
-                touch() { if (!active()) return; inputRevision++; entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE
+                touch() { if (!active() || entry.restoringRecovery) return; if (entry.recovery) removeRecovery(entry.recovery.key); inputRevision++; entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE: manually editing a fresh form chooses its entries over a retained draft.
                 dispose(release = false) { // CHANGE: close child surfaces before releasing their owner.
                     if (!registered()) return; // CHANGE
                     for (const child of childFirst([...entries].filter(candidate => ancestors(candidate).includes(entry)))) { if (!entries.has(child)) continue; child.handle.dispose(release); child.discard?.(); } // CHANGE
@@ -264,8 +333,9 @@
             } // CHANGE
         } // CHANGE
         /** Invalidate callbacks synchronously, then reset or close affected domain surfaces. */ // CHANGE
-        function discard(targets) { // CHANGE
+        function discard(targets, { losses = [] } = {}) { // CHANGE
             const discarded = matching(targets); // CHANGE
+            discarded.forEach(entry => retainRecovery(entry, losses)); // CHANGE: capture unfinished fields before baseline restoration or callback invalidation.
             for (const entry of discarded) { entry.handle.dispose(); entry.frozen = true; entry.epoch++; } // CHANGE
             if (discarded.length) inputRevision++; // CHANGE: an outstanding close approval must be revalidated.
             return Promise.all(discarded.map(async entry => { // CHANGE
@@ -366,9 +436,10 @@
         } // NEW
         const timer = root.setInterval(render, 1000), resize = () => { if (popup) { const box = popup.getBoundingClientRect(); clamp(box.left, box.top); } }; // NEW
         root.addEventListener('resize', resize); // NEW
-        function reset() { generation++; closeDecision?.(); transitionTask = null; resolving = null; for (const entry of childFirst([...entries])) if (entry.frozen || entry.parent) { entry.frozenView?.dispose(); entry.discard(); entry.frozenView?.element.remove(); } entries.clear(); holds = []; sessionId = null; expiring.clear(); removePopup(); } // CHANGE
+        function reset() { generation++; for (const key of recoveryNotices.keys()) removeRecovery(key); drafts.clear(); closeDecision?.(); transitionTask = null; resolving = null; for (const entry of childFirst([...entries])) if (entry.frozen || entry.parent) { entry.frozenView?.dispose(); entry.discard(); entry.frozenView?.element.remove(); } entries.clear(); holds = []; sessionId = null; expiring.clear(); removePopup(); } // CHANGE
         root.addEventListener('beforeunload', () => { reset(); root.clearInterval(timer); root.removeEventListener('resize', resize); }); // NEW
         return { register, registerForm, freeze, discard, handoff, commitOpenEditors, hasUncommittedEditors: () => [...entries].some(dirty), editorRevision: () => inputRevision, // CHANGE
+            recoveryReady(targets) { let retained = false; for (const candidate of drafts.values()) if (intersects(candidate.targets, targets)) { retained = true; if (!candidate.ready) { candidate.ready = true; void refreshRecovery(candidate); } } return retained; }, // CHANGE
             setBlockedActions(targets, actions, description) { for (const entry of matching(targets)) entry.frozenView?.setActions(actions, description); }, // CHANGE
             frozenTargets: () => [...new Set([...entries].filter(entry => entry.frozen).flatMap(targetsOf))], pinnedTargets: activeTargets, // CHANGE
             transition: (operation, navigation = {}) => { // CHANGE: only an explicitly registered owner may retain its draft during nested navigation.

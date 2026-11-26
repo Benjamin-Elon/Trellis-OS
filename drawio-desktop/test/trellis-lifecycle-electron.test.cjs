@@ -4,16 +4,18 @@ const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs/promises'); // NEW
 const os = require('node:os'); // NEW
 const path = require('node:path'); // NEW
-const { spawn, execFile } = require('node:child_process'); // NEW
+const { spawn } = require('node:child_process'); // NEW
 const helper = path.join(__dirname, 'helpers/trellis-lifecycle-electron.cjs'); // NEW
 const profileRuns = new Map(); // NEW: profile teardown awaits every child even after an assertion fails.
+const { monitorOwnedShutdown, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
 
 /** Parent deadline requests normal Quit, then kills only its own recorded process tree. */ // NEW
 function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: scope startup file arguments and color overrides to the child.
     const env = { ...process.env, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     if (forceColor !== undefined) env.FORCE_COLOR = forceColor; // CHANGE: exercise both console formats without changing the parent environment.
     const child = spawn(require('electron'), [helper, ...files, '--no-sandbox'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: forward the input before the test-only Chromium switch.
-    let output = '', stderr = '', closed = false, forceTimer, forced = false; // CHANGE
+    let output = '', stderr = '', closed = false; // CHANGE
+    const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }); // NEW
     const readyWindows = new Set(), readinessWaiters = new Set(); // CHANGE: readiness and relaunch acknowledgements are independent signals.
     function settleReadiness() { // CHANGE: scanning complete lines also handles markers split across stdout chunks.
         for (const match of output.matchAll(/^LIFECYCLE_READY: (\d+)\r?\n/gm)) readyWindows.add(Number(match[1])); // CHANGE
@@ -29,23 +31,9 @@ function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: sco
     function waitForReuse() { return new Promise(resolve => { readinessWaiters.add({ count: 1, reuse: true, resolve }); settleReadiness(); }); } // NEW
     child.stdout.on('data', data => { output += data; settleReadiness(); }); // CHANGE
     child.stderr.on('data', data => { stderr += data; }); // NEW
-    const terminate = () => { // NEW
-        if (child.exitCode != null || child.signalCode != null) return result; // CHANGE
-        void fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '').catch(() => {}); // CHANGE: request shutdown through this test-owned profile only. // NEW
-        if (forceTimer) return result; // CHANGE
-        forceTimer = setTimeout(() => { // NEW
-            if (child.exitCode != null || child.signalCode != null) return; // NEW
-            forced = true; // NEW
-            if (process.platform === 'win32') execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); // NEW: exact test-owned PID, never a name-based kill.
-            else child.kill('SIGKILL'); // NEW
-        }, 30000); // CHANGE: native Windows teardown can outlast the quit event under load.
-        return result; // NEW
-    }; // NEW
-    const deadline = setTimeout(terminate, mode === 'hold' ? 95000 : 65000); // CHANGE: the hold scenario includes startup and a second process.
-    const result = new Promise((resolve, reject) => { // NEW
-        child.once('error', error => { clearTimeout(deadline); clearTimeout(forceTimer); closed = true; settleReadiness(); reject(error); }); // CHANGE
-        child.once('close', (code, signal) => { clearTimeout(deadline); clearTimeout(forceTimer); closed = true; settleReadiness(); resolve({ code, signal, output, stderr, forced }); }); // CHANGE
-    }); // NEW
+    const terminate = () => { void shutdown.stop(); return result; }; // CHANGE
+    const deadline = setTimeout(() => { void shutdown.stop('deadline'); }, mode === 'hold' ? 95000 : 65000); // CHANGE
+    const result = shutdown.result.then(exit => ({ ...exit, output, stderr })).finally(() => { clearTimeout(deadline); closed = true; settleReadiness(); }); // CHANGE
     const record = { child, waitForReadyWindows, waitForReuse, result, terminate, get diagnostics() { return stderr + output; } }; // CHANGE
     const runs = profileRuns.get(profile) || []; runs.push(record); profileRuns.set(profile, runs); return record; // NEW
 } // NEW
@@ -64,6 +52,7 @@ async function profile(t) { // NEW
 function successful(result, expectedWindows = 1) { // CHANGE: a duplicate process must exit cleanly without creating any windows.
     const diagnostics = result.stderr + result.output; // CHANGE
     assert.equal(result.forced, false, diagnostics + '\nParent forced termination after the cleanup deadline.'); // CHANGE
+    assert.equal(result.timedOut, false, diagnostics + '\nParent shutdown deadline expired.'); // NEW
     assert.equal(result.code, 0, diagnostics); assert.equal(result.signal, null, diagnostics); // CHANGE
     assert.doesNotMatch(result.stderr + result.output, /LIFECYCLE_(?:UNCAUGHT|UNHANDLED|TIMEOUT|ERROR)|Object has been destroyed/); // NEW
     const exit = result.output.match(/^LIFECYCLE_EXIT: (.+)\r?$/m); assert.ok(exit, diagnostics); // CHANGE
@@ -72,20 +61,20 @@ function successful(result, expectedWindows = 1) { // CHANGE: a duplicate proces
     assert.equal(state.initialized, expectedWindows, diagnostics); assert.equal(state.alive, 0, diagnostics); // CHANGE
     assert.match(result.output, /^LIFECYCLE_NATIVE_QUIT\r?$/m, diagnostics); // CHANGE
 } // NEW
-test('production window close, explicit Quit and timer-triggered Quit release profiles for immediate relaunch', { timeout: 180000 }, async t => { // NEW
+test('production window close, explicit Quit and timer-triggered Quit release profiles for immediate relaunch', { timeout: 4 * (65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS) }, async t => { // NEW
     const directory = await profile(t); // NEW
     for (const mode of ['close', 'quit', 'timeout', 'quit']) { const run = launch(directory, mode); t.after(run.terminate); successful(await run.result); } // NEW
 }); // NEW
-test('opening a document with a retained draft offers production recovery', { timeout: 90000 }, async t => { // NEW
+test('opening a document with a retained draft offers production recovery', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const directory = await profile(t), run = launch(directory, 'draft-recovery'); t.after(run.terminate); // NEW
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_DRAFT_RECOVERY: offered\r?$/m); // NEW
 }); // NEW
 
-test('native opening, New, cancellation, retry and busy rejection reuse the production editor', { timeout: 90000 }, async t => { // NEW
+test('native opening, New, cancellation, retry and busy rejection reuse the production editor', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const directory = await profile(t), run = launch(directory, 'single-window'); t.after(run.terminate); // NEW
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_SINGLE_WINDOW: passed\r?$/m); // NEW
 }); // NEW
-test('cold and running production editors review invitation files without replacing documents', { timeout: 90000 }, async t => { // NEW
+test('cold and running production editors review invitation files without replacing documents', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const directory = await profile(t), filename = path.join(directory, 'Cold garden.trellis-invite'); // NEW
     const { SYNC_PROTOCOL, encodeBlock } = await import('../src/main/trellis-share-protocol.js'); // NEW
     const invite = { protocolVersion: SYNC_PROTOCOL.garden, shareId: 'share', diagramId: 'diagram', deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'key', folderId: SYNC_PROTOCOL.gardenFolder('share', SYNC_PROTOCOL.garden), filename: 'Garden.drawio', label: 'Cold garden', inviteId: 'cold-invite', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, code: 'test-invite-code' }; // CHANGE
@@ -95,7 +84,7 @@ test('cold and running production editors review invitation files without replac
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_INVITATION_FILE: passed\r?$/m); // NEW
 }); // NEW
 for (const forceColor of ['0', '1']) { // CHANGE: the owner must remain reachable with numeric console coloring disabled or enabled.
-    test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 145000 }, async t => { // CHANGE
+    test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 2 * (95000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS) }, async t => { // CHANGE
         const directory = await profile(t), owner = launch(directory, 'hold', forceColor); t.after(owner.terminate); // CHANGE
         assert.equal(await owner.waitForReadyWindows(1), true, owner.diagnostics); // CHANGE
         const second = launch(directory, 'quit', forceColor); t.after(second.terminate); const duplicate = await second.result; // CHANGE
@@ -104,7 +93,7 @@ for (const forceColor of ['0', '1']) { // CHANGE: the owner must remain reachabl
         owner.terminate(); successful(await owner.result, 1); // CHANGE
     }); // CHANGE
 } // CHANGE
-test('overlapping production tests use independent profiles and release both', { timeout: 120000 }, async t => { // NEW
+test('overlapping production tests use independent profiles and release both', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const a = launch(await profile(t)), b = launch(await profile(t)); t.after(a.terminate); t.after(b.terminate); // NEW
     const results = await Promise.all([a.result, b.result]); results.forEach(result => successful(result)); // CHANGE: Array.forEach's index is not the expected window count.
 }); // NEW

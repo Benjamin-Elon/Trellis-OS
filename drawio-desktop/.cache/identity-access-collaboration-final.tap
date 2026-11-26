@@ -1,0 +1,274 @@
+TAP version 13
+# Subtest: roster edits require unique identity bindings and cannot disable managed membership
+ok 1 - roster edits require unique identity bindings and cannot disable managed membership
+  ---
+  duration_ms: 59.9598
+  type: 'test'
+  ...
+# Subtest: net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+ok 2 - net-zero document claims preserve accepted state without acquiring holds or rejecting Undo batches
+  ---
+  duration_ms: 2234.5351
+  type: 'test'
+  ...
+# Subtest: request-driven holds survive idle periods; legacy records retain idle expiry
+ok 3 - request-driven holds survive idle periods; legacy records retain idle expiry
+  ---
+  duration_ms: 14.7048
+  type: 'test'
+  ...
+# Subtest: local rollback retains independent objects and closes over a multi-object action
+ok 4 - local rollback retains independent objects and closes over a multi-object action
+  ---
+  duration_ms: 27.5513
+  type: 'test'
+  ...
+# Subtest: dead-session cleanup preserves a live local window and keeps recovery data private
+ok 5 - dead-session cleanup preserves a live local window and keeps recovery data private
+  ---
+  duration_ms: 1643.6481
+  type: 'test'
+  ...
+# Subtest: explicit views save independent local edits without displaying or reverting signed peer changes
+ok 6 - explicit views save independent local edits without displaying or reverting signed peer changes
+  ---
+  duration_ms: 5616.4859
+  type: 'test'
+  ...
+# Subtest: independent peer edits converge regardless of arrival order without whole-file overwrite
+ok 7 - independent peer edits converge regardless of arrival order without whole-file overwrite
+  ---
+  duration_ms: 315.2037
+  type: 'test'
+  ...
+# Subtest: concurrent higher authority fences the losing transaction; equal rank uses stable order
+ok 8 - concurrent higher authority fences the losing transaction; equal rank uses stable order
+  ---
+  duration_ms: 138.3214
+  type: 'test'
+  ...
+# Subtest: viewing never holds objects and heartbeats do not renew edit activity
+ok 9 - viewing never holds objects and heartbeats do not renew edit activity
+  ---
+  duration_ms: 2.5146
+  type: 'test'
+  ...
+# Subtest: a thousand presence records reuse unchanged hold authority without extending its deadline
+ok 10 - a thousand presence records reuse unchanged hold authority without extending its deadline
+  ---
+  duration_ms: 65.3117
+  type: 'test'
+  ...
+# Subtest: action-local authority parsing is shared across targets and invalidated by policy changes
+ok 11 - action-local authority parsing is shared across targets and invalidated by policy changes
+  ---
+  duration_ms: 3.6882
+  type: 'test'
+  ...
+# Subtest: ordinary edits in a wide model do not reparse policy for each unchanged protected field
+ok 12 - ordinary edits in a wide model do not reparse policy for each unchanged protected field
+  ---
+  duration_ms: 1022.8621
+  type: 'test'
+  ...
+# Subtest: release request deadline never extends, finishing edits survive, and cooldown protects the requester
+ok 13 - release request deadline never extends, finishing edits survive, and cooldown protects the requester
+  ---
+  duration_ms: 97.845
+  type: 'test'
+  ...
+# Subtest: missing predecessors wait and stale base versions cannot overwrite newer objects
+ok 14 - missing predecessors wait and stale base versions cannot overwrite newer objects
+  ---
+  duration_ms: 56.6055
+  type: 'test'
+  ...
+# Subtest: group actions reject atomically and generated plant tiles use their planting lock
+ok 15 - group actions reject atomically and generated plant tiles use their planting lock
+  ---
+  duration_ms: 17.0432
+  type: 'test'
+  ...
+# Subtest: saved causal handoffs preserve previous edits; stale lock generations cannot write
+ok 16 - saved causal handoffs preserve previous edits; stale lock generations cannot write
+  ---
+  duration_ms: 172.8463
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: accepted preserves complete groups within the open session
+ok 17 - signed conflict resolution: accepted preserves complete groups within the open session
+  ---
+  duration_ms: 3330.5631
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: mine preserves complete groups within the open session
+ok 18 - signed conflict resolution: mine preserves complete groups within the open session
+  ---
+  duration_ms: 4582.3725
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: non-conflicting preserves complete groups within the open session
+ok 19 - signed conflict resolution: non-conflicting preserves complete groups within the open session
+  ---
+  duration_ms: 1828.5632
+  type: 'test'
+  ...
+# Subtest: signed conflict resolution: later preserves complete groups within the open session
+ok 20 - signed conflict resolution: later preserves complete groups within the open session
+  ---
+  duration_ms: 1156.4966
+  type: 'test'
+  ...
+# Subtest: resolution rechecks the accepted base on every race and current live editing access
+ok 21 - resolution rechecks the accepted base on every race and current live editing access
+  ---
+  duration_ms: 2258.0623
+  type: 'test'
+  ...
+# Subtest: revoking the author after review prevents applying a preserved proposal
+ok 22 - revoking the author after review prevents applying a preserved proposal
+  ---
+  duration_ms: 1350.5079
+  type: 'test'
+  ...
+# Subtest: membership queries use verified snapshots without materializing or overwriting external drafts
+ok 23 - membership queries use verified snapshots without materializing or overwriting external drafts
+  ---
+  duration_ms: 518.0862
+  type: 'test'
+  ...
+# Subtest: retrying a failed private checkpoint does not republish an accepted local save
+ok 24 - retrying a failed private checkpoint does not republish an accepted local save
+  ---
+  duration_ms: 1702.3698
+  type: 'test'
+  ...
+# Subtest: an originating window adopts its project rename while another window remains pending
+ok 25 - an originating window adopts its project rename while another window remains pending
+  ---
+  duration_ms: 2164.8867
+  type: 'test'
+  ...
+# Subtest: revoked explicit views receive live policy without receiving canvas contents
+ok 26 - revoked explicit views receive live policy without receiving canvas contents
+  ---
+  duration_ms: 993.5746
+  type: 'test'
+  ...
+# Subtest: compressed multiple pages use page-specific cell identities and preserve independent edits
+ok 27 - compressed multiple pages use page-specific cell identities and preserve independent edits
+  ---
+  duration_ms: 264.4114
+  type: 'test'
+  ...
+# Subtest: three independent sessions converge and undo is another version-checked transaction
+ok 28 - three independent sessions converge and undo is another version-checked transaction
+  ---
+  duration_ms: 232.0884
+  type: 'test'
+  ...
+# Subtest: bound form activity renews a hold, while revoked users cannot save
+ok 29 - bound form activity renews a hold, while revoked users cannot save
+  ---
+  duration_ms: 796.2251
+  type: 'test'
+  ...
+# Subtest: expired and replaced renderer generations preserve drafts instead of silently reacquiring
+ok 30 - expired and replaced renderer generations preserve drafts instead of silently reacquiring
+  ---
+  duration_ms: 1414.9339
+  type: 'test'
+  ...
+# Subtest: late stale activity cannot defeat a fresh concurrent claim after abandonment
+ok 31 - late stale activity cannot defeat a fresh concurrent claim after abandonment
+  ---
+  duration_ms: 1.9779
+  type: 'test'
+  ...
+# Subtest: a different approved device cannot borrow a session to release or edit its hold
+ok 32 - a different approved device cannot borrow a session to release or edit its hold
+  ---
+  duration_ms: 12.6599
+  type: 'test'
+  ...
+# Subtest: active team grants participate in arbitration; archived teams do not
+ok 33 - active team grants participate in arbitration; archived teams do not
+  ---
+  duration_ms: 23.9817
+  type: 'test'
+  ...
+# Subtest: a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+ok 34 - a rejected roster proposal cannot manufacture authority for a dependent concurrent claim
+  ---
+  duration_ms: 96.9484
+  type: 'test'
+  ...
+# Subtest: existing Users grant-management and unowned-module claims remain valid
+ok 35 - existing Users grant-management and unowned-module claims remain valid
+  ---
+  duration_ms: 67.3053
+  type: 'test'
+  ...
+# Subtest: generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+ok 36 - generated tasks, reciprocal links and nested deletions acquire their logical dependencies
+  ---
+  duration_ms: 6.6937
+  type: 'test'
+  ...
+# Subtest: visitor invitation acceptance preserves Users-generated role setup atomically
+ok 37 - visitor invitation acceptance preserves Users-generated role setup atomically
+  ---
+  duration_ms: 3578.3623
+  type: 'test'
+  ...
+# Subtest: existing project accounts cannot claim or reassign identity bindings
+ok 38 - existing project accounts cannot claim or reassign identity bindings
+  ---
+  duration_ms: 7.8321
+  type: 'test'
+  ...
+# Subtest: an existing visitor cannot save an identity claim in protected project metadata
+ok 39 - an existing visitor cannot save an identity claim in protected project metadata
+  ---
+  duration_ms: 3432.4593
+  type: 'test'
+  ...
+# Subtest: cached verification cannot freeze hold expiry or make current authorization stale
+ok 40 - cached verification cannot freeze hold expiry or make current authorization stale
+  ---
+  duration_ms: 3027.7752
+  type: 'test'
+  ...
+# Subtest: only adjacent queued refreshes coalesce; an intervening action retains its ordering
+ok 41 - only adjacent queued refreshes coalesce; an intervening action retains its ordering
+  ---
+  duration_ms: 1730.0641
+  type: 'test'
+  ...
+# Subtest: mixed permission failures preserve the complete draft without publishing an authorized subset
+ok 42 - mixed permission failures preserve the complete draft without publishing an authorized subset
+  ---
+  duration_ms: 2650.7444
+  type: 'test'
+  ...
+# Subtest: permission rejection precedes partial conflict handling and preserves the original complete proposal
+ok 43 - permission rejection precedes partial conflict handling and preserves the original complete proposal
+  ---
+  duration_ms: 8604.0806
+  type: 'test'
+  ...
+# Subtest: verified projection notifications preserve genuine external changes and identify their recovery copy
+ok 44 - verified projection notifications preserve genuine external changes and identify their recovery copy
+  ---
+  duration_ms: 1579.1799
+  type: 'test'
+  ...
+1..44
+# tests 44
+# suites 0
+# pass 44
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 60591.3159

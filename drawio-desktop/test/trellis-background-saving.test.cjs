@@ -64,3 +64,19 @@ test('heartbeat refreshes the local countdown while an activity publication is s
     controller.changed(); await Promise.resolve(); time = 5000; heartbeat(); assert.equal(snapshots.at(-1).remainingMs, 15000); time = 10000; heartbeat(); assert.equal(snapshots.at(-1).remainingMs, 10000); assert.equal(publications, 1); // NEW
     controller.dispose(); release(); await controller.publish(); // NEW
 }); // NEW
+
+test('failed publication retries on the next heartbeat even when no reporter exists or reporting throws', async () => { // CHANGE
+    for (const report of [undefined, () => { throw new Error('Reporter unavailable'); }]) { // CHANGE
+        let heartbeat, calls = 0; const events = [], window = { setInterval(fn) { heartbeat = fn; return 1; }, clearInterval() {} }; // CHANGE
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-background-saving.js'), 'utf8'), { window, Promise }); // CHANGE
+        const controller = window.TrellisBackgroundSaving.create({ pending: () => [], viewing: () => [], revision: () => 0, publish: async () => { if (++calls === 1) throw new Error('Activity unavailable'); }, report, diagnostic: event => events.push(event) }); // CHANGE
+        await controller.publish(); heartbeat(); await controller.publish(); assert.equal(calls, 2); assert.equal(events[0].code, 'ACTIVITY_FAILED'); controller.dispose(); // CHANGE
+    } // CHANGE
+}); // CHANGE
+test('heartbeat diagnostics distinguish a delayed timer from a stalled publication without overlapping writes', async () => { // CHANGE
+    let heartbeat, time = 0, release, calls = 0; const events = [], window = { setInterval(fn) { heartbeat = fn; return 1; }, clearInterval() {} }; // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-background-saving.js'), 'utf8'), { window, Promise }); // CHANGE
+    const controller = window.TrellisBackgroundSaving.create({ now: () => time, pending: () => [], viewing: () => [], revision: () => 0, publish: async () => { calls++; await new Promise(resolve => { release = resolve; }); }, diagnostic: event => events.push(event) }); // CHANGE
+    const pending = controller.publish(); await Promise.resolve(); time = 31000; heartbeat(); assert.equal(calls, 1); assert.deepEqual(events.map(event => event.phase), ['activity-heartbeat-delayed', 'activity-publication-stalled']); // CHANGE
+    controller.dispose(); release(); await pending; // CHANGE
+}); // CHANGE

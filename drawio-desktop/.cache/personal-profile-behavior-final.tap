@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: structured role profiles hide empty rows, preserve card edits and escape personal text
+ok 1 - structured role profiles hide empty rows, preserve card edits and escape personal text
+  ---
+  duration_ms: 441.1618
+  type: 'test'
+  ...
+# Subtest: explicit profile fill upgrades a legacy card without splitting or replacing its free-form contact
+ok 2 - explicit profile fill upgrades a legacy card without splitting or replacing its free-form contact
+  ---
+  duration_ms: 64.2469
+  type: 'test'
+  ...
+# Subtest: optional profile after committed identity creation: save
+ok 3 - optional profile after committed identity creation: save
+  ---
+  duration_ms: 263.1694
+  type: 'test'
+  ...
+# Subtest: optional profile after committed identity creation: skip
+ok 4 - optional profile after committed identity creation: skip
+  ---
+  duration_ms: 96.1737
+  type: 'test'
+  ...
+# Subtest: optional profile after committed identity creation: retry
+ok 5 - optional profile after committed identity creation: retry
+  ---
+  duration_ms: 162.2955
+  type: 'test'
+  ...
+# Subtest: approved profiles persist through normalization and seed only newly created garden role cards
+not ok 6 - approved profiles persist through normalization and seed only newly created garden role cards
+  ---
+  duration_ms: 610.8018
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-users.test.cjs:2904:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    '' !== 'Bobby'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'Bobby'
+  actual: ''
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\trellis-users.test.cjs:2909:88)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 5
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13134.8257

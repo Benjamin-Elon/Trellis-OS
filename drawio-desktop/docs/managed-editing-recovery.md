@@ -7,7 +7,7 @@ and retry; successful Apply still means a local diagram commit. <!-- CHANGE -->
 Managed gardens save after 20 seconds without a graph edit or relevant text entry.
 Private text entry resets the quiet timer without marking the graph dirty or
 starting a graph save. Manual Save bypasses the timer. Heartbeats remain on a
-five-second cadence. Garden editor drafts are neither checkpointed nor restored. Ordinary local draw.io files keep their existing scheduling.
+five-second cadence. Garden editor drafts are never checkpointed to disk. Scheduler drafts may be restored in memory after confirmed offline expiry, as described below. Ordinary local draw.io files keep their existing scheduling. <!-- CHANGE -->
 <!-- CHANGE: document the managed editing lifecycle and its internal contracts. -->
 
 An edit ends on successful object-level Save/Apply, explicit discard, label completion,
@@ -95,12 +95,48 @@ Intentional releases suppress loss only for the claims actually being released.
 Snapshot `losses` distinguish changed access, requested handoff expiry, offline
 session expiry (`SESSION_OFFLINE`), and concurrent-editor priority. A verified access revocation invalidates affected editor generations and discards their unfinished entries. <!-- CHANGE -->
 Graph reconciliation still waits for confirmation and any accepted in-flight save.
+After reconciliation, the renderer releases the exact ended claim IDs, including
+when the only changes were private form fields. It does not route terminal cleanup
+through the ordinary live-hold release filter. Duplicate notifications share cleanup;
+failed release blocks reacquisition and uses the existing discard retry. A rejected
+in-flight save performs its own cleanup before the outer notification finishes,
+without waiting for itself or releasing a replacement generation. <!-- CHANGE -->
 The displayed handoff countdown uses its request deadline. Presence becomes
 disconnected or unconfirmed after thirty seconds without fresh progression, and its
 editing holds end automatically. Receipt time is monotonic; duplicate and reordered
 snapshots cannot refresh it. Stored unconfirmed sessions receive at most thirty
 seconds of startup grace. Connected sessions retain ownership while typing is idle.
 <!-- CHANGE: heartbeat expiry releases abandoned ownership independently of requested handoff. -->
+
+## Scheduler drafts after offline expiry <!-- CHANGE -->
+
+Confirmed `SESSION_OFFLINE` closes the scheduler and retains its unfinished values
+only in the current window and project/author session. A notice offers **Restore
+draft** or **Discard draft** after rollback and terminal-claim release finish. Existing
+planting, bed-first, and derived planting workflows reopen through their normal
+entry points; restoring acquires a fresh hold and never submits a schedule. <!-- CHANGE -->
+
+Recovery compares both the displayed source and verified accepted content with the
+draft's original dependencies: target content, bed conditions/geometry, project
+location, relevant definitions/defaults, linked tasks/layout members, and overlapping
+bed occupancy. Attribution and unrelated objects do not invalidate recovery. The
+check repeats after opening and restoring controls. Changed dependencies, deleted
+objects, or revoked access explain the conflict and discard the candidate. Another
+editor's hold or unavailable verification retains the candidate for retry. <!-- CHANGE -->
+
+Recovery captures semantic fields, including unfinished task instructions, recipe
+choices and companion layout; it never retains old control nodes. Restored fields
+remain dirty until explicit Save. Editing a fresh form, explicit draft discard, a
+successful superseding commit, project reload/close, or author change clears the
+retained candidate. Handoff expiry and other ownership losses do not retain drafts.
+There are no recovery files, restart restoration, automatic merges, or automatic
+submissions. <!-- CHANGE -->
+
+Desktop operational diagnostics distinguish delayed heartbeat timers, stalled or
+failed activity publication, and completed terminal cleanup. They contain bounded
+event names, durations and loss codes, without draft values or object identities.
+The heartbeat remains five seconds and offline expiry remains thirty seconds.
+<!-- CHANGE -->
 
 Signed activity snapshots retain a distinct claim generation for each acquisition.
 Unrequested holds expose `expiresAt: null`; requested holds expose the five-minute

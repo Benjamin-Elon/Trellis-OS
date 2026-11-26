@@ -1,3 +1,4 @@
+const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Native-model integration checks for attribution, operation provenance and deferred automation. // NEW */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,8 +24,8 @@ function fixture(t, legacyGarden = false) { // CHANGE
     w.Draw = { loadPlugin: callback => callback(ui) };
     load('js/trellis-permission-core.js'); // NEW: mirror the production dependency order.
     if (legacyGarden) { const node = w.mxUtils.createXmlDocument().createElement('object'); node.setAttribute('garden_module', '1'); node.setAttribute('label', 'legacy-garden'); graph.insertVertex(graph.getDefaultParent(), 'legacy-garden', node, 30, 30, 100, 60); } // CHANGE: load a genuine unowned baseline before enabling the permission observer.
-    load('plugins/garden_planner_plugins/Trellis_Users.js');
-    const users = w.Trellis.users; assert.equal(users.enableUsers('Alice', '1234').ok, true);
+    load('plugins/garden_planner_plugins/Trellis_Users.js'); identityFixture.register(w.Trellis.users, w, graph); // CHANGE
+    const users = w.Trellis.users; assert.equal(identityFixture.seedProject(users, 'Alice').ok, true);
     load('plugins/garden_planner_plugins/Created_Change_Map.js');
     model.addListener(w.mxEvent.UNDO, (_sender, event) => undo.undoableEditHappened(event.getProperty('edit')));
     let time = 1900000000000; w.Date.now = () => time;
@@ -87,7 +88,7 @@ test('deferred automation is coalesced and canceled when its actor or object dis
     const options = { id: 'same-update', cells: () => [cell], retry() {}, deferredValue: false }; const operation = () => assert.fail('Blocked automation executed'); // NEW
     h.context.run('generated-content', options, operation); const node = h.w.document.querySelector('[data-trellis-deferred-automation]'); // NEW
     h.context.run('generated-content', options, operation); assert.equal(h.w.document.querySelector('[data-trellis-deferred-automation]'), node); // NEW
-    h.users.logout(); h.w.dispatchEvent(new h.w.CustomEvent('trellisUsersSessionChanged')); assert.equal(h.context.deferred.size, 0); // NEW
+    h.users.clearSession(); h.w.dispatchEvent(new h.w.CustomEvent('trellisUsersSessionChanged')); assert.equal(h.context.deferred.size, 0); // NEW
 }); // NEW
 test('attribution toggle is local per user; badges are bounded, escaped and read-only', t => { // NEW
     const h = fixture(t), cell = h.create('object', { label: '<img src=x>' }); h.graph.setSelectionCell(cell);
@@ -148,12 +149,12 @@ test('remote apply and Change Map styling preserve recorded attribution', t => {
 test('regeneration by another user preserves the creator and the toggle is isolated per user', t => { // NEW
     const h = fixture(t), cell = h.create('object'), alice = h.users.getCurrentUser();
     h.actions.get('trellisShowObjectAttribution').funct(); assert.equal(h.badge.enabled(), false);
-    assert.equal(h.users.createUser('Bob', '5678', true).ok, true); assert.equal(h.users.login('Bob', '5678').ok, true);
+    assert.equal(identityFixture.addMember(h.users, 'Bob', true).ok, true); assert.equal(identityFixture.signIn(h.users, 'Bob').ok, true);
     assert.equal(h.badge.enabled(), true); h.advance();
     h.context.scope('generated-content', () => h.patch(cell, { label: 'Bob regenerated this' }));
     assert.equal(cell.getAttribute('createdByUserId'), alice.id); assert.equal(cell.getAttribute('lastEditedByUserId'), h.users.getCurrentUser().id);
     assert.match(h.badge.description(cell)[0], /Created by Alice/); assert.match(h.badge.description(cell)[1], /Last edited by Bob/);
-    assert.equal(h.users.login('Alice', '1234').ok, true); assert.equal(h.badge.enabled(), false);
+    assert.equal(identityFixture.signIn(h.users, 'Alice').ok, true); assert.equal(h.badge.enabled(), false);
 });
 
 test('local drafts block unrelated automation while a manual action can maintain its own held source', async t => { // NEW
@@ -252,7 +253,7 @@ test('starter markers are metadata and persist across an XML reload and another 
     const restored = h.model.getCell('starter'); h.graph.setSelectionCell(restored); h.badge.render(); // NEW
     assert.equal(restored.getAttribute('trellis_starter_attribution_pending'), '1'); // NEW
     assert.equal(h.w.document.querySelectorAll('[data-trellis-attribution]').length, 0); // NEW
-    assert.equal(h.users.createUser('Bob', '5678', true).ok, true); assert.equal(h.users.login('Bob', '5678').ok, true); // NEW
+    assert.equal(identityFixture.addMember(h.users, 'Bob', true).ok, true); assert.equal(identityFixture.signIn(h.users, 'Bob').ok, true); // NEW
     h.patch(restored, { label: 'Bob edited' }); // NEW
     assert.equal(restored.getAttribute('trellis_starter_attribution_pending', null), null); // NEW
     assert.equal(restored.getAttribute('lastEditedByUserId'), h.users.getCurrentUser().id); // NEW

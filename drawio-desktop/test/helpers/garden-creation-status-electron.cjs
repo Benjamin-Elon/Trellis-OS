@@ -23,9 +23,10 @@ app.whenReady().then(async () => { // NEW
             window.Draw={loadPlugin:callback=>callback(ui)};window.electron={request:(_input,done)=>done({mtimeMs:1})};void 0; // NEW
         `); // NEW
         for (const name of ['trellis-reference-core', 'trellis-object-transactions', 'trellis-permission-core', 'trellis-edit-context', 'trellis-sync-contract', 'trellis-incoming-changes', 'trellis-background-saving', 'trellis-editing-holds']) await load('js/' + name + '.js'); // CHANGE
+        await run(fs.readFileSync(path.join(__dirname, 'project-identity-fixture.cjs'), 'utf8').replace("if (typeof module === 'object' && module.exports) module.exports = api; else globalThis.identityFixture = api;", 'globalThis.identityFixture = api;')); // CHANGE: native fixtures select authenticated identities.
         await load('plugins/garden_planner_plugins/Trellis_Users.js'); // NEW
         await run(`(async()=>{ // NEW
-            Trellis.users.enableUsers('Admin','1111');window.diagramId=Trellis.users.getDiagramKey({create:true});window.acceptedXml=ui.getFileData();fixtureFile.data=acceptedXml; // NEW
+            (identityFixture.register(Trellis.users,window),identityFixture.seedProject(Trellis.users,'Admin'));window.diagramId=Trellis.users.getDiagramKey({create:true});window.acceptedXml=ui.getFileData();fixtureFile.data=acceptedXml; // NEW
             window.policyRevision=1;window.activityRevision=0;window.held=new Map();window.activityCalls=[];window.pendingKeys=[];window.pendingState='saved'; // NEW
             window.activity=()=>({sessionId:'local',actorUserId:Trellis.users.getCurrentUser()?.id,observationRevision:++activityRevision,holds:[...held.values()],presence:[],reservations:[],pendingChanges:pendingKeys.length?[{sessionId:'local',userId:Trellis.users.getCurrentUser()?.id,online:true,saveState:pendingState,targets:pendingKeys}]:[]}); // NEW
             window.acceptedPolicy=await policyFor(acceptedXml); // NEW
@@ -38,7 +39,7 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         await load('plugins/garden_planner_plugins/Trellis_Syncthing.js'); await frames(); // NEW
         for (const name of ['Garden_Roadmap_Core', 'Garden_Roadmap_Manager', 'Garden_Task_Manager', 'Modules_Standalone']) await load('plugins/garden_planner_plugins/' + name + '.js'); // NEW
-        await run('Trellis.users.login("Admin","1111");graph.model.addListener(mxEvent.CHANGE,(_sender,event)=>{if(!event.getProperty("edit").__trellisUsersRejected&&!graph.__trellisSharingApplying)fixtureFile.modified=true});activityCalls.length=0;window.garden=graph.__trellisModules.createModuleAtPoint({x:30,y:40},"garden");void 0;'); await frames(); // NEW
+        await run('identityFixture.signIn(Trellis.users,"Admin");graph.model.addListener(mxEvent.CHANGE,(_sender,event)=>{if(!event.getProperty("edit").__trellisUsersRejected&&!graph.__trellisSharingApplying)fixtureFile.modified=true});activityCalls.length=0;window.garden=graph.__trellisModules.createModuleAtPoint({x:30,y:40},"garden");void 0;'); await frames(); // NEW
         assert.deepEqual(await run('badges().map(badge=>badge.key)'), [await run('keyFor(garden)')]); // NEW
         assert.equal(await run('badges().some(badge=>badge.text.includes("editing"))'), false); // NEW
         assert.deepEqual(await run('[...new Set(activityCalls.filter(call=>call.kind==="claim").flatMap(call=>call.targets))]'), [await run('keyFor(garden)')]); // NEW

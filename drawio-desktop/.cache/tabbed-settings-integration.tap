@@ -1,0 +1,114 @@
+TAP version 13
+# (node:8216) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: tabbed Settings opens Project without a garden and saves only project metadata
+ok 1 - tabbed Settings opens Project without a garden and saves only project metadata
+  ---
+  duration_ms: 1547.516
+  type: 'test'
+  ...
+# Subtest: tabbed Settings retains drafts and reveals Garden before focusing invalid defaults
+ok 2 - tabbed Settings retains drafts and reveals Garden before focusing invalid defaults
+  ---
+  duration_ms: 1048.132
+  type: 'test'
+  ...
+# Subtest: project city editor Save persists records but activation requires Settings OK
+ok 3 - project city editor Save persists records but activation requires Settings OK
+  ---
+  duration_ms: 1122.88
+  type: 'test'
+  ...
+# Subtest: tabbed Settings rejects stale catalogs and keeps project fields read-only for nonadministrators
+ok 4 - tabbed Settings rejects stale catalogs and keeps project fields read-only for nonadministrators
+  ---
+  duration_ms: 1370.4396
+  type: 'test'
+  ...
+# Subtest: project city manager saves a new record independently and setup preserves it across templates
+ok 5 - project city manager saves a new record independently and setup preserves it across templates
+  ---
+  duration_ms: 1563.4268
+  type: 'test'
+  ...
+# Subtest: community city prefills first setup by exact ID and remains editable
+ok 6 - community city prefills first setup by exact ID and remains editable
+  ---
+  duration_ms: 1218.3851
+  type: 'test'
+  ...
+# Subtest: creation dropdown copies reviewed settings and an empty garden through the production settings dialog
+not ok 7 - creation dropdown copies reviewed settings and an empty garden through the production settings dialog
+  ---
+  duration_ms: 16932.2234
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:568:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"d6c52386-718b-4be3-9a3e-04b4dc8ac51a"}'
+    - '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"38b3dffe-3988-4845-87a3-8d472ff3eede"}'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"38b3dffe-3988-4845-87a3-8d472ff3eede"}'
+  actual: '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"d6c52386-718b-4be3-9a3e-04b4dc8ac51a"}'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:580:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: first settings save uses the final metric preset in one undoable edit
+ok 8 - first settings save uses the final metric preset in one undoable edit
+  ---
+  duration_ms: 2687.5368
+  type: 'test'
+  ...
+# Subtest: first settings save uses the final imperial preset in one undoable edit
+ok 9 - first settings save uses the final imperial preset in one undoable edit
+  ---
+  duration_ms: 1062.9599
+  type: 'test'
+  ...
+# Subtest: editing initialized settings preserves exact geometry when units change
+ok 10 - editing initialized settings preserves exact geometry when units change
+  ---
+  duration_ms: 634.8128
+  type: 'test'
+  ...
+# Subtest: template creation without source geometry uses the final selected unit preset
+not ok 11 - template creation without source geometry uses the final selected unit preset
+  ---
+  duration_ms: 14922.5936
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\trellis-references-ui.test.mjs:645:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"5376771a-9ec9-44d1-93d6-e5e36701565e"}'
+    - '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"6090741c-3d35-470d-82eb-623f7af1f9b9"}'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"6090741c-3d35-470d-82eb-623f7af1f9b9"}'
+  actual: '{"version":1,"city":{"city_name":"Courtenay","latitude":49.6866,"longitude":-124.9936,"timezone":"America/Vancouver","gdd_annual":1624,"avg_monthly_low_c1":-7,"avg_monthly_high_c1":9,"avg_monthly_low_c2":-7,"avg_monthly_high_c2":9,"avg_monthly_low_c3":-4,"avg_monthly_high_c3":14,"avg_monthly_low_c4":-2,"avg_monthly_high_c4":18,"avg_monthly_low_c5":2,"avg_monthly_high_c5":24,"avg_monthly_low_c6":4,"avg_monthly_high_c6":29,"avg_monthly_low_c7":8,"avg_monthly_high_c7":30,"avg_monthly_low_c8":8,"avg_monthly_high_c8":30,"avg_monthly_low_c9":4,"avg_monthly_high_c9":26,"avg_monthly_low_c10":0,"avg_monthly_high_c10":18,"avg_monthly_low_c11":-3,"avg_monthly_high_c11":12,"avg_monthly_low_c12":-6,"avg_monthly_high_c12":9,"last_spring_frost_doy":null,"first_fall_frost_doy":null,"first_fall_frost_p90_doy":null,"first_fall_frost_p50_doy":null,"first_fall_frost_p10_doy":null,"last_spring_frost_p90_doy":null,"last_spring_frost_p50_doy":null,"last_spring_frost_p10_doy":null,"gdd_base_c":5,"country_name":"Canada","country_code":"CA","region_name":"British Columbia","region_code":"BC","is_major_city":0,"climate_band":"temperate","city_id":23},"referenceId":"5376771a-9ec9-44d1-93d6-e5e36701565e"}'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///C:/Users/user/Desktop/Trellis%20for%20Drawio/drawio-desktop/test/trellis-references-ui.test.mjs:659:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 9
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 50358.8696

@@ -13,6 +13,44 @@ app.whenReady().then(async () => { // NEW
         const frame = await win.webContents.capturePage({}, { stayHidden: true, stayAwake: true });
         fs.writeFileSync(path.join(output, name + '.png'), frame.toPNG());
     } // CHANGE
+    /** Exercise both real combined-menu hosts with fixture services and production styling. */ // CHANGE
+    async function verifyCombinedMenus() { // CHANGE
+        /** Native focus and key delivery may finish after the injected input call returns. */ // CHANGE
+        async function until(expression, label) { const deadline = Date.now() + 3000; while (!await run(expression)) { if (Date.now() >= deadline) throw Error('Timed out: ' + label); await new Promise(resolve => setTimeout(resolve, 25)); } } // CHANGE
+        await win.webContents.insertCSS(fs.readFileSync(path.join(webapp, 'styles/trellis-splash.css'), 'utf8')); // CHANGE
+        await run(`hub.hide();Trellis.ui.dialogTheme.setNightMode(false);document.querySelectorAll('body>header,.beds,#editor').forEach(node=>node.remove()); // CHANGE
+            window.trellisGardenLibrary={list:async()=>({gardens:[]}),listLocal:async()=>({gardens:[],folder:'/fixture'}),cities:async()=>({cities:[]}),getReferenceCity:async()=>({city:null})}; // CHANGE
+            trellisIdentity.list=async()=>({identities:[{id:'alex',username:identity.username}],session:identity}); // CHANGE
+            Object.assign(ui,{showSplash(){},actions:{get(){return null},addAction(){return {}}},showDialog(panel){const container=document.createElement('div');container.className='geDialog';container.style.cssText='position:fixed;inset:12px;margin:auto;max-width:calc(100vw - 24px);overflow:hidden;background:#f6f2ea';container.append(panel);document.body.append(container);ui.dialog={container}},hideDialog(){ui.dialog?.container.remove();ui.dialog=null},handleError(error){throw error}}); // CHANGE
+            window.mxResources={get:key=>key}; // CHANGE
+            const splash=document.createElement('section');splash.id='combined-splash';splash.className='trellis-splash-root';splash.style.cssText='box-sizing:border-box;width:min(760px,calc(100% - 24px));height:calc(100vh - 24px);margin:12px auto;padding:24px;overflow:auto;background:#f6f2ea;border:1px solid #d7cbba;border-radius:12px'; // CHANGE
+            splash.innerHTML='<h1>Trellis OS</h1><div class="trellis-splash-center"><div class="trellis-saved-license-card">License — isolated layout fixture</div></div><div class="trellis-splash-actions"><button>Create New Garden</button><button>Open Existing Garden</button><button>Explore and Support Trellis</button></div>';document.body.append(splash);void 0;`); // CHANGE
+        await run(fs.readFileSync(path.join(webapp, 'js/trellis-garden-home.js'), 'utf8')); // CHANGE
+        await run("TrellisGardenHome.attachSplash({container:document.getElementById('combined-splash'),isTrellisLicenseWizardComplete:()=>true},ui);void 0;"); await settle(); // CHANGE
+        for (const surface of ['splash', 'library']) { // CHANGE
+            if (surface === 'library') await run("document.getElementById('combined-splash').hidden=true;TrellisGardenHome.showProjects(ui);void 0;"); // CHANGE
+            await settle(); // CHANGE
+            await run(`window.combinedHost=${surface === 'splash' ? "document.querySelector('.trellis-splash-account-host')" : 'ui.__trellisGardenHome.accountHost'};window.combinedTrigger=combinedHost.querySelector('summary');window.combinedAccount=combinedHost.querySelector('details');window.combinedFind=label=>[...combinedHost.querySelectorAll('button')].find(button=>button.firstChild?.nodeValue===label);void 0;`); // CHANGE
+            for (const [width, height, zoom] of [[1440, 900, 1], [360, 640, 1], [1280, 720, 1.25]]) { // CHANGE
+                win.setContentSize(width, height); win.webContents.setZoomFactor(zoom); // CHANGE
+                await run("combinedAccount.open=false;combinedTrigger.focus();void 0;"); await settle(); // CHANGE
+                win.webContents.focus(); await until('document.hasFocus()&&document.activeElement===combinedTrigger', surface + ' native trigger focus'); // CHANGE
+                win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); await until('combinedAccount.open', surface + ' keyboard activation at ' + width + '/' + zoom); // CHANGE: native Enter activation includes the Windows character event.
+                assert.equal(await run('combinedAccount.open'), true, surface + ' keyboard activation: ' + await run('document.activeElement.outerHTML')); // CHANGE
+                await run("combinedHost.querySelector('.trellis-account-name').textContent='A_very_long_Trellis_username_for_responsive_member_hub_controls';window.dispatchEvent(new Event('resize'));void 0;"); // CHANGE
+                const bounds = await run("(()=>{const trigger=combinedTrigger.getBoundingClientRect(),panel=combinedHost.querySelector('.trellis-account-panel').getBoundingClientRect();return {left:panel.left,right:panel.right,top:panel.top,bottom:panel.bottom,triggerLeft:trigger.left,triggerRight:trigger.right,width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollWidth,badge:combinedTrigger.querySelector('.trellis-member-badge')?.textContent,manage:!!combinedFind('Manage access')};})()"); // CHANGE
+                assert.ok(bounds.left >= 0 && bounds.top >= 0 && bounds.right <= bounds.width + 1 && bounds.bottom <= bounds.height + 1, JSON.stringify({ surface, width, bounds })); // CHANGE
+                assert.ok(bounds.triggerLeft >= 0 && bounds.triggerRight <= bounds.width + 1, JSON.stringify({ surface, width, bounds })); assert.equal(bounds.badge, '5'); assert.equal(bounds.manage, true); // CHANGE
+                await capture('combined-' + surface + '-' + width + '-' + zoom); // CHANGE
+                await run("combinedFind('Messages').click();void 0;"); await settle(); assert.equal(await run('hub.getState().view'), 'inbox'); // CHANGE
+                await run("document.querySelector('.trellis-member-back').click();void 0;"); await settle(); assert.equal(await run('combinedAccount.open'), true); // CHANGE
+                await run("combinedFind('Manage access').click();void 0;"); await settle(); assert.equal(await run('hub.getState().view'), 'manage'); // CHANGE
+                await run("document.querySelector('.trellis-member-back').click();combinedFind('Change password').click();combinedHost.querySelector('input').focus();void 0;"); await settle(); // CHANGE
+                win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await settle(); // CHANGE
+                assert.equal(await run('!combinedAccount.open&&document.activeElement===combinedTrigger&&!combinedHost.querySelector("form")'), true, surface + ' Escape clears account drafts and restores focus'); // CHANGE
+            } // CHANGE
+        } // CHANGE
+    } // CHANGE
     try {
         fs.mkdirSync(output, { recursive: true }); const html = path.join(profile, 'fixture.html');
         fs.writeFileSync(html, '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#f6f2ea;color:#253c2d;font:14px Arial}header{padding:12px;border-bottom:1px solid #d3dac8}#account{float:right}.beds{display:grid;grid-template-columns:repeat(3,220px);gap:50px;padding:100px 60px}.beds div{height:160px;border:2px solid #82906c;background:#e9dfc9;display:grid;place-items:center}#editor{margin:20px 60px}</style><header>Trellis OS · Willow Garden <button id="account">Alex Morgan</button></header><div class="beds"><div>Tomatoes</div><div>Peppers</div><div>Cucumbers</div><div>Lettuce</div><div>Carrots</div><div>Beans</div></div><textarea id="editor">Unsaved garden draft</textarea>');
@@ -53,6 +91,7 @@ app.whenReady().then(async () => { // NEW
         await run("[...document.querySelectorAll('.trellis-member-hub button')].find(button=>button.textContent.includes('Compact')).click();void 0;"); await settle();
         assert.equal(await run("document.querySelector('.trellis-member-composer textarea').value"), 'I’ll bring the harvest crates.');
         assert.equal(await run("document.getElementById('editor').value"), 'Unsaved garden draft');
-        console.log('MEMBER_HUB_UI_RESULT:' + JSON.stringify({ output, screenshots: 10, hidden: true, fixtureServices: true })); win.destroy(); app.exit(0);
+        await verifyCombinedMenus(); // CHANGE
+        console.log('MEMBER_HUB_UI_RESULT:' + JSON.stringify({ output, screenshots: 16, combinedHosts: ['splash', 'library'], hidden: true, fixtureServices: true })); win.destroy(); app.exit(0); // CHANGE
     } catch (error) { console.error(error.stack || error); console.error(await run('document.body.innerText').catch(() => '')); win.destroy(); app.exit(1); }
 }); // NEW

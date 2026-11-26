@@ -3683,31 +3683,31 @@ function createScheduler(ui, referenceScope = null) { // NEW
             cell.getAttribute('is_garden_bed') === '1'
         ); // ADDED: scheduler can reuse existing bed-condition cells without a schema change.
     }
-    function cellCenterPoint(cell) {
-        const model = graph && graph.getModel ? graph.getModel() : null;
+    function cellCenterPoint(cell, activeGraph = graph) { // CHANGE
+        const model = activeGraph && activeGraph.getModel ? activeGraph.getModel() : null; // CHANGE
         const geo = model && cell ? model.getGeometry(cell) : null;
         if (!geo) return null;
         return { x: Number(geo.x || 0) + Number(geo.width || 0) / 2, y: Number(geo.y || 0) + Number(geo.height || 0) / 2 };
     }
-    function pointInCellBounds(point, cell) {
-        const model = graph && graph.getModel ? graph.getModel() : null;
+    function pointInCellBounds(point, cell, activeGraph = graph) { // CHANGE
+        const model = activeGraph && activeGraph.getModel ? activeGraph.getModel() : null; // CHANGE
         const geo = model && cell ? model.getGeometry(cell) : null;
         if (!point || !geo) return false;
         const x = Number(geo.x || 0), y = Number(geo.y || 0), w = Number(geo.width || 0), h = Number(geo.height || 0);
         return point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h;
     }
-    function findContainingBedForScheduleCell(cell) {
-        const model = graph && graph.getModel ? graph.getModel() : null;
+    function findContainingBedForScheduleCell(cell, activeGraph = graph) { // CHANGE
+        const model = activeGraph && activeGraph.getModel ? activeGraph.getModel() : null; // CHANGE
         if (!model || !cell) return null;
         for (let cur = cell; cur; cur = model.getParent(cur)) {
             if (isGardenBedCell(cur)) return cur;
         }
         const parent = model.getParent(cell);
-        const point = cellCenterPoint(cell);
-        const siblings = parent && graph.getChildVertices ? graph.getChildVertices(parent) : [];
+        const point = cellCenterPoint(cell, activeGraph); // CHANGE
+        const siblings = parent && activeGraph.getChildVertices ? activeGraph.getChildVertices(parent) : []; // CHANGE
         let chosen = null, chosenArea = Infinity;
         (siblings || []).forEach(function (candidate) {
-            if (!isGardenBedCell(candidate) || !pointInCellBounds(point, candidate)) return;
+            if (!isGardenBedCell(candidate) || !pointInCellBounds(point, candidate, activeGraph)) return; // CHANGE
             const geo = model.getGeometry(candidate);
             const area = Math.max(0, Number(geo?.width || 0)) * Math.max(0, Number(geo?.height || 0));
             if (area > 0 && area < chosenArea) { chosen = candidate; chosenArea = area; }
@@ -13751,6 +13751,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     onCancel: () => { taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); }, // CHANGE
                     onError: showErrorInline // CHANGE
                 }); // CHANGE
+                if (activeTaskRuleEditor) activeTaskRuleEditor.recoveryIndex = rule ? index : null; // CHANGE: distinguish unfinished additions from edits to an existing rule.
             } catch (error) { // CHANGE
                 if (!isCurrent()) return; // CHANGE
                 taskEditorDiv.replaceChildren(); const message = document.createElement('div'); message.setAttribute('role', 'alert'); message.textContent = 'Unable to open task editor: ' + error.message; taskEditorDiv.appendChild(message); // CHANGE
@@ -14045,6 +14046,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (allocationDraftContext.isCurrent && !allocationDraftContext.isCurrent()) { allocationDraftContext.onCancel(); return; } // CHANGE: stale async initialization must never open a dialog.
         } // CHANGE
 
+        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; return; } // CHANGE: a cancelled recovery cannot register or present controls in another project/author context.
         if (!allocationDraftContext) { // CHANGE: bed-first editors also own their actual draft. // NEW: recover planting editors only; other scheduler workflows keep their existing behavior.
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             tabsContainer.dataset.trellisCollaborativeEditor = 'planting'; // NEW
@@ -14057,24 +14059,38 @@ function createScheduler(ui, referenceScope = null) { // NEW
             function captureScheduleRecovery() { // NEW
                 syncStateFromControls(); // NEW
                 const rows = readCompanionGroupLayoutDraftFromEditor()?.rows || []; // NEW
-                return { schedule: { values: Object.fromEntries(Object.entries(recoveryScheduleFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.value])), rows: rows.map(({ cell, ...row }) => row), timingDefaultEdits: JSON.parse(JSON.stringify(formState.timingDefaultEdits)) }, taskRules: JSON.parse(JSON.stringify(taskRules)), recipeName: recipeSaveNameValue, recipeDraftId: recipeSaveId, recipeCreating: recipeSaveEnabled, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice() }; // NEW
+                const { moduleCell, ...recipeRef } = selectedTaskRecipeRef; // CHANGE: graph cells are resolved again by their stable IDs on reopening.
+                return { schedule: { values: Object.fromEntries(Object.entries(recoveryScheduleFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.value])), rows: rows.map(({ cell, ...row }) => row), timingDefaultEdits: JSON.parse(JSON.stringify(formState.timingDefaultEdits)) }, window: { startISO: formState.primaryStartISO || startInput.value, endISO: formState.lastScheduleEndISO || formState.lastHarvestISO || formState.latestHarvestEndISO || seasonEndInput.value }, cityId: formState.cityId, taskRules: JSON.parse(JSON.stringify(taskRules)), taskEditor: activeTaskRuleEditor ? { ...activeTaskRuleEditor.capture(), index: activeTaskRuleEditor.recoveryIndex } : null, recipeRef, recipeSource: selectedRecipeSource, templateSource: taskTemplateSource, recipeName: taskRecipeNameInput.value, recipeDraftId: recipeSaveId, recipeCreating: recipeSaveCheck.checked, recipeMethods: recipeSaveMethodIds.slice(), recipeStages: recipeSaveGrowthStageKeys.slice(), activeTab: tabsBody.firstChild === tasksTab ? 'tasks' : 'schedule' }; // CHANGE
             } // NEW
             /** Reuse awaitable crop/method loading before recalculating the recovered schedule. */ // NEW
             async function applyScheduleRecovery(draft) { // NEW
+                const check = () => { if (allocationDialogClosed || !collaborationEditor?.active()) throw new Error('The scheduler closed during draft restoration.'); }; check(); // CHANGE
                 const values = draft.schedule.values; // NEW
                 if (String(plantSel.value) !== String(values.plant)) { plantSel.value = values.plant; await handleSchedulePlantChange({ preferVarietyId: values.variety }); } // NEW
+                check(); // CHANGE
                 if (String(varietySel.value) !== String(values.variety)) { varietySel.value = values.variety; await handleScheduleVarietyChange(); } // NEW
+                check(); // CHANGE
                 methodCategorySel.value = values.methodCategory; await resetMethodOptionsForMethodCategory(values.methodCategory, { preferMethodId: values.method }); // NEW
+                check(); // CHANGE
                 for (const [key, field] of Object.entries(recoveryScheduleFields)) { if (field.type === 'checkbox') field.checked = values[key]; else field.value = values[key]; } // NEW
                 for (const row of companionLayoutEditorState?.rows || []) { const saved = draft.schedule.rows.find(item => item.cellId === row.cellId); if (saved) { writeLayoutRowControls(row, saved); row.changed = saved.changed; } } // NEW
                 formState.timingDefaultEdits = JSON.parse(JSON.stringify(draft.schedule.timingDefaultEdits || {})); // CHANGE: restore applied default choices after crop loading has cleared stale intent.
-                handleClimateModelControlChanged(); syncCombinedMethodControl(); await recomputeAll('recovery'); // NEW
+                handleClimateModelControlChanged(); syncCombinedMethodControl(); await recomputeAll('recovery'); check(); // CHANGE
                 taskRules = JSON.parse(JSON.stringify(draft.taskRules)); taskDirty = true; recipeSaveMethodIds = draft.recipeMethods.slice(); recipeSaveGrowthStageKeys = draft.recipeStages.slice(); recipeSaveContext = null; recipeSaveNameValue = draft.recipeName; recipeSaveEnabled = !!draft.recipeCreating; recipeSaveId = draft.recipeDraftId || ''; // CHANGE
-                taskRecipeNameInput.value = recipeSaveNameValue; renderTasksList(); await refreshTasksTabUI(); // CHANGE: recovered compatibility belongs to the recovered context.
+                selectedTaskRecipeRef = { ...draft.recipeRef, ...(draft.recipeRef?.moduleId ? { moduleCell: graph.getModel().getCell(draft.recipeRef.moduleId) } : {}) }; selectedRecipeSource = draft.recipeSource; taskTemplateSource = draft.templateSource; // CHANGE
+                taskRecipeNameInput.value = recipeSaveNameValue; renderTasksList(); await refreshTasksTabUI(); check(); // CHANGE: recovered compatibility belongs to the recovered context.
+                if (draft.taskEditor) { const index = draft.taskEditor.index; await openTaskEditor(index == null ? null : taskRules[index], index); check(); activeTaskRuleEditor?.restore(draft.taskEditor); } // CHANGE
+                for (const [key, field] of Object.entries(recoveryScheduleFields)) { if (field.type === 'checkbox') field.checked = values[key]; else field.value = values[key]; } syncStateFromControls(); syncCombinedMethodControl(); // CHANGE: recalculation must not silently replace unfinished or temporarily invalid field values.
+                if (draft.activeTab === 'tasks') { tabsBody.replaceChildren(tasksTab); setActiveTabButton(tasksTabBtn); } // CHANGE
             } // NEW
             collaborationEditor = window.Trellis?.sharing?.registerEditor?.({ // NEW
                  // NEW
                 kind: 'planting', title: 'Planting schedule', targets: () => [JSON.stringify([pageId, String(cell.id)])], // NEW
+                recovery: { // CHANGE: these adapters rebuild a fresh scheduler rather than reusing disposed control identities.
+                    get descriptor() { return { pageId, targetId: String(cell.id), mode: bedCreationContext ? 'bed' : derivedContext ? 'derived' : 'existing', derivedMode: derivedContext?.mode || '' }; }, // CHANGE
+                    get key() { return JSON.stringify(this.descriptor); }, // CHANGE
+                    capture: captureScheduleRecovery, restore: applyScheduleRecovery, fingerprint: schedulerRecoveryFingerprint, open: openSchedulerRecovery.bind(null, ui) // CHANGE
+                }, // CHANGE
                 element: tabsContainer, freeze() { clearLifecycleTimelineInteraction(); allocationDialogClosed = true; allocationFitVersion++; taskRecipePickerRequestId++; taskPreviewVersion++; climateTipVersion++; scheduleRelationshipVersion++; companionLayoutEditorLoadToken++; schedulerCropPickerRefreshVersion++; }, // CHANGE: clear hover state and invalidate pending computations without discarding the editor.
                 capture() { // NEW
                     syncStateFromControls(); // NEW
@@ -14101,6 +14117,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             tabsContainer.addEventListener('input', touch); tabsContainer.addEventListener('change', touch); // NEW
         } // NEW
         if (options?.schedulerOpening) await updateTaskPreview(); // CHANGE: keep the loading shell until the initial preview has settled.
+        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; collaborationEditor?.dispose(); return; } // CHANGE: cancellation can also arrive while the initial preview is loading.
         const showScheduler = options?.schedulerOpening ? options.schedulerOpening.present : ui.showDialog.bind(ui); // CHANGE
         if (showScheduler(tabsContainer, 1120, 720, true, true, () => { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; const frozen = collaborationEditor?.frozen(); collaborationEditor?.dispose(true); if (allocationDraftContext && !frozen) allocationDraftContext.onCancel(); }) === false) { collaborationEditor?.dispose(); return; } // CHANGE: closure clears transient marker and field state.
         continuationPreviewReady = true; // CHANGE: only a fully initialized dialog may start a background preview.
@@ -14644,7 +14661,11 @@ function createScheduler(ui, referenceScope = null) { // NEW
             container.appendChild(btnWrap); // CHANGE
         const snapshot = () => JSON.stringify(Array.from(container.querySelectorAll('input,select,textarea')).map(node => node.type === 'checkbox' ? node.checked : node.multiple ? Array.from(node.selectedOptions, option => option.value) : node.value)); // CHANGE
         const initial = snapshot(); // CHANGE
-        return { save: saveRule, dirty: () => initial !== snapshot() }; // CHANGE
+        const recoveryFields = { title: titleInput, instructions: instructionsInput, taskType: taskTypeSel, equipmentMode, equipment: equipmentChoices, startDays: startOffsetNum, startDirection: startOffsetDir, startAnchor: startAnchorSel, endMode: endModeSel, duration: durationNum, endDays: endAnchorOffsetNum, endDirection: endAnchorOffsetDir, endAnchor: endAnchorSel, repeat: repeatCheck, repeatEvery: repeatEveryNum, repeatUntil: repeatUntilModeSel, repeatTimes: repeatTimesNum, repeatDays: repeatCutoffOffsetNum, repeatDirection: repeatCutoffOffsetDir, repeatAnchor: repeatUntilAnchorSel }; // CHANGE
+        return { save: saveRule, dirty: () => initial !== snapshot(), // CHANGE
+            capture: () => ({ rule: JSON.parse(JSON.stringify(r)), fields: Object.fromEntries(Object.entries(recoveryFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.multiple ? Array.from(field.selectedOptions, option => option.value) : field.value])) }), // CHANGE
+            restore(draft) { Object.assign(r, draft.rule); for (const [key, value] of Object.entries(draft.fields)) { const field = recoveryFields[key]; if (!field) continue; if (field.type === 'checkbox') field.checked = value; else if (field.multiple) for (const option of field.options) option.selected = value.includes(option.value); else field.value = value; } syncEquipmentChoices(); syncTaskEditorVisibility(); } // CHANGE: preserve invalid and unfinished text without invoking task Save or validation.
+        }; // CHANGE
     } // CHANGE
 
 
@@ -17226,6 +17247,72 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
 
 
+    /** Project only the source objects and definitions that can affect this detached scheduler draft. */ // CHANGE
+    function schedulerRecoveryFingerprint(xml, draft, descriptor) { // CHANGE
+        const host = graph.container?.ownerDocument?.defaultView || window, C = window.TrellisReferenceCore; // CHANGE
+        const parsed = new host.DOMParser().parseFromString(xml, 'text/xml'); if (parsed.getElementsByTagName('parsererror').length) throw new Error('Scheduling data could not be decoded.'); // CHANGE
+        const pages = parsed.documentElement.nodeName === 'mxGraphModel' ? [null] : Array.from(parsed.getElementsByTagName('diagram')); // CHANGE
+        const page = pages.find(item => (item?.getAttribute('id') || '') === descriptor.pageId) ?? (pages.length === 1 && pages[0] === null ? null : undefined); // CHANGE
+        if (page === undefined) return null; // CHANGE
+        let node = page ? Array.from(page.childNodes).find(item => item.nodeName === 'mxGraphModel') : parsed.documentElement; // CHANGE
+        if (!node) node = new host.DOMParser().parseFromString(host.Graph.decompress(page.textContent), 'text/xml').documentElement; // CHANGE
+        const model = new host.mxCodec(node.ownerDocument).decode(node), target = model.getCell(descriptor.targetId); if (!target) return null; // CHANGE
+        const garden = findGardenModuleAncestor(model, target); if (!garden) return null; // CHANGE
+        const detachedGraph = { getModel: () => model, getChildVertices: parent => (parent.children || []).filter(cell => model.isVertex(cell)) }; // CHANGE
+        const bed = descriptor.mode === 'bed' ? target : findContainingBedForScheduleCell(target, detachedGraph); // CHANGE
+        const ignored = new Set(['createdAt', 'lastEditedAt', 'createdByUserId', 'lastEditedByUserId', 'trellis_actor_name', 'trellis_actor_role', 'trellis_starter_attribution_pending']); // CHANGE
+        const normalize = element => element.nodeType === 1 ? [element.nodeName, Object.fromEntries(Array.from(element.attributes).filter(attr => !ignored.has(attr.name)).map(attr => [attr.name, attr.value])), Array.from(element.childNodes).filter(child => child.nodeType === 1 || child.nodeType === 3 && child.nodeValue.trim()).map(normalize)] : element.nodeValue; // CHANGE
+        const codec = new host.mxCodec(), image = cell => cell ? [normalize(codec.encode(cell)), isTilerGroup(cell) ? (cell.children || []).map(image) : []] : null; // CHANGE
+        const all = Object.values(model.cells || {}), members = new Set([target.id, bed?.id, ...(draft.schedule.rows || []).filter(row => row.enabled !== false).map(row => String(row.cellId))].filter(Boolean)); // CHANGE
+        const occupancy = window.USL?.tiler?.listPlantingFootprints?.(garden, { includeUndatedOccupancy: true }) || all.filter(isTilerGroup).map(cell => ({ groupId: String(cell.id), bedId: String(findContainingBedForScheduleCell(cell, detachedGraph)?.id || ''), bedEntryISO: sourceOccupancyWindowForDerived(cell)?.startISO, harvestEndISO: sourceOccupancyWindowForDerived(cell)?.endISO })); // CHANGE
+        const summary = summarizeBedRelationships(occupancy, bed?.id || '', draft.window.startISO, draft.window.endISO, target.id); // CHANGE: the same inclusive bed/date rules detect additions, removals, and moved occupants.
+        Object.values(summary).flat().forEach(item => members.add(String(item.groupId))); // CHANGE
+        all.filter(cell => String(cell.getAttribute?.('linkedTo') || '').split(',').includes(String(target.id)) && (isTilerGroup(cell) || cell.getAttribute?.('kanban_card') === '1')).forEach(cell => members.add(String(cell.id))); // CHANGE
+        const relevant = [...members].sort().map(id => [id, image(model.getCell(id))]); // CHANGE
+        const plants = new Set([String(draft.schedule.values.plant), ...[...members].map(id => String(model.getCell(id)?.getAttribute?.('plant_id') || ''))].filter(Boolean)); // CHANGE
+        const varieties = new Set([String(draft.schedule.values.variety || ''), ...[...members].map(id => String(model.getCell(id)?.getAttribute?.('variety_id') || ''))].filter(Boolean)); // CHANGE
+        const methods = new Set([String(draft.schedule.values.method), ...(draft.recipeMethods || [])]); // CHANGE
+        const categories = new Set([String(draft.schedule.values.methodCategory), ...[...methods].map(method => method.split('.')[0])]); // CHANGE
+        const cityId = String(draft.cityId ?? garden.getAttribute?.('city_id') ?? ''); // CHANGE
+        const relevantRow = row => { // CHANGE
+            if (row.plant_id != null && !plants.has(String(row.plant_id))) return false; // CHANGE
+            if (row.variety_id != null && !varieties.has(String(row.variety_id))) return false; // CHANGE
+            if (row.source_plant_id != null && row.companion_plant_id != null && (!plants.has(String(row.source_plant_id)) || !plants.has(String(row.companion_plant_id)))) return false; // CHANGE
+            if (row.city_id != null && String(row.city_id) !== cityId) return false; // CHANGE
+            if (row.method_id != null && !methods.has(String(row.method_id))) return false; // CHANGE
+            if (row.method_category_id != null && !categories.has(String(row.method_category_id))) return false; // CHANGE
+            return true; // CHANGE
+        }; // CHANGE
+        const rawReferences = garden.getAttribute?.(C.ATTR), store = rawReferences ? C.resolveReference(rawReferences) : null; // CHANGE
+        const projection = store ? C.project(store) : { tables: {}, entities: [] }; // CHANGE
+        const tables = Object.fromEntries(Object.entries(projection.tables).map(([name, rows]) => [name, rows.filter(relevantRow).map(row => C.canonical(row)).sort()]).filter(([, rows]) => rows.length)); // CHANGE
+        const schema = store ? Object.fromEntries(Object.keys(tables).filter(name => tables[name].length).map(name => [name, store.schema[name]])) : {}; // CHANGE
+        const retirement = projection.entities.filter(entity => (projection.tables[entity.table] || []).some(row => relevantRow(row) && Object.entries(entity.key).every(([key, value]) => String(row[key]) === String(value)))).map(entity => C.canonical([entity.table, entity.key, entity.retired])).sort(); // CHANGE: retiring a used definition must not appear unchanged merely because its old row remains in the reference history.
+        const recipes = new Set([draft.recipeRef?.recipeId, draft.recipeSource?.recipeId].filter(Boolean)), taskTypes = new Set(['general', ...(draft.taskRules || []).map(rule => rule.taskTypeId), draft.taskEditor?.fields.taskType].filter(Boolean)); // CHANGE
+        const catalogs = store ? Object.fromEntries(C.CATALOGS.map(kind => { // CHANGE
+            const catalog = C.catalog(store, kind); if (!catalog) return [kind, null]; // CHANGE
+            if (catalog.items) { // CHANGE
+                const items = catalog.items.filter(item => (item.plantId == null || plants.has(String(item.plantId))) && (kind !== 'task_recipe_library_json' || recipes.has(item.id)) && (kind !== 'task_type_registry_json' || taskTypes.has(item.id))); // CHANGE
+                return [kind, items.length ? C.catalogDefinition(kind, { ...catalog, items }) : null]; // CHANGE
+            } // CHANGE
+            const value = kind === 'scheduler_climate_model_plant_overrides_json' ? Object.fromEntries(Object.entries(catalog).filter(([key]) => !key.includes('::') || plants.has(key.split('::').at(-1)) && categories.has(key.split('::')[0]))) : catalog; // CHANGE
+            return [kind, Object.keys(value).some(key => key !== 'version') ? C.catalogDefinition(kind, value) : null]; // CHANGE
+        })) : {}; // CHANGE
+        const gardenAttributes = Object.fromEntries(Array.from(garden.value?.attributes || []).filter(attr => C.GARDEN_DEFAULT_ATTRIBUTES.includes(attr.name) || /^(city_|climate_|scheduler_climate_|season_extension_|latitude$|longitude$)/.test(attr.name)).filter(attr => !C.CATALOGS.includes(attr.name)).map(attr => [attr.name, attr.value])); // CHANGE
+        const locations = all.filter(cell => cell.getAttribute?.('trellis_project_location_json')).map(cell => [String(cell.id), JSON.parse(cell.getAttribute('trellis_project_location_json'))]); // CHANGE
+        return C.canonical({ relevant, gardenAttributes, locations, tables, schema, retirement, catalogs }); // CHANGE
+    } // CHANGE
+    /** Resolve the live source each time; retained descriptors never keep an old dialog or graph cell alive. */ // CHANGE
+    async function openSchedulerRecovery(editorUi, descriptor, isCurrent = () => true) { // CHANGE
+        if (!isCurrent()) return false; // CHANGE
+        const pageId = editorUi.currentPage?.getId?.() || editorUi.currentPage?.node?.getAttribute('id') || ''; // CHANGE
+        if (pageId !== descriptor.pageId) throw new Error('Open the original diagram page and retry restoration.'); // CHANGE
+        const target = graph.getModel().getCell(descriptor.targetId); if (!target) throw new Error('The original planting or bed no longer exists.'); // CHANGE
+        const api = window.USL.scheduler; // CHANGE
+        if (descriptor.mode === 'bed') return api.openBedScheduleDialog(editorUi, target, { recoveryIsCurrent: isCurrent }); // CHANGE
+        if (descriptor.mode === 'derived') return api.openDerivedScheduleDialog(editorUi, target, { mode: descriptor.derivedMode, recoveryIsCurrent: isCurrent }); // CHANGE
+        return api.openScheduleDialog(editorUi, target, { recoveryIsCurrent: isCurrent }); // CHANGE
+    } // CHANGE
     // -------------------- Orchestrator: open schedule dialog --------------------------------
     async function openScheduleDialog(ui, cell, openOptions = {}) {
         requireCanSchedulePlantingGroup(cell);
@@ -17240,6 +17327,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     }
 
     async function openScheduleDialogForTarget(ui, cell, openOptions = {}) {
+        if (openOptions.recoveryIsCurrent && !openOptions.recoveryIsCurrent()) return false; // CHANGE
         if (!openOptions.schedulerOpening) return openSchedulerWithLoading(ui, schedulerOpening => openScheduleDialogForTarget(ui, cell, { ...openOptions, schedulerOpening })); // CHANGE
         if (!openOptions.editTransitionResolved && ui?.editor?.graph?.__trellisSharing?.transitionEditor) { // CHANGE
             let initializationFailure = null; // CHANGE: distinguish callback failure from a genuine cancelled editor transition.
@@ -17487,7 +17575,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         await buildScheduleDialog(ui, cell, dialogPlants, cities, async (_form) => { /* handled inside builder */ }, {
             calculationLocation, // NEW: reopening an existing planting retains its original city.
             selectedPlant,
-            schedulerOpening: openOptions.schedulerOpening, // CHANGE: hand the ready form back to the opening session.
+            schedulerOpening: openOptions.schedulerOpening, recoveryIsCurrent: openOptions.recoveryIsCurrent, // CHANGE: retain both the loading shell and original recovery generation.
             initialSowingSeasonId, // CHANGE
             earliestFeasibleSowDate: previewStart,
             lastHarvestDate: selectedHarvestEndDate, // CHANGED: retained for older builder call sites.
@@ -17511,7 +17599,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
     async function openDerivedScheduleDialog(ui, sourceCell, options = {}) {
         const mode = String(options?.mode || '').trim().toLowerCase();
         if (mode !== 'companion' && mode !== 'turnover') throw new Error('Derived scheduler mode must be companion or turnover.');
-        return openScheduleDialog(ui, sourceCell, { derivedMode: mode, schedulerOpening: options.schedulerOpening }); // CHANGE
+        return openScheduleDialog(ui, sourceCell, { derivedMode: mode, schedulerOpening: options.schedulerOpening, recoveryIsCurrent: options.recoveryIsCurrent }); // CHANGE
     }
 
 

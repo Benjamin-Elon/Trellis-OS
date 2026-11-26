@@ -4,6 +4,7 @@ require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { GRACEFUL_SHUTDOWN_MS } = require('./electron-shutdown.cjs'); // NEW
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, dialog, session } = require('electron'); // CHANGE
 let fixtureLoginItem = { openAtLogin: false }; app.setLoginItemSettings = value => { fixtureLoginItem = { ...value }; }; app.getLoginItemSettings = () => ({ ...fixtureLoginItem }); // NEW: disposable accounts never alter OS sign-in registration.
@@ -33,7 +34,7 @@ function cleanup(code) { // NEW
     if (cleanupTask) return cleanupTask; // NEW
     clearTimeout(timeout); clearInterval(parentControl); // CHANGE
     cleanupTask = (async () => { // NEW
-        const emergency = setTimeout(() => { console.error('Production smoke cleanup exceeded its bound.'); for (const child of ownedChildren) if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); app.exit(code || 1); }, 45000); emergency.unref(); // CHANGE: allow coordinator handoff followed by the bounded production transport stop.
+        const emergency = setTimeout(() => { console.error('Production smoke cleanup exceeded its bound.'); for (const child of ownedChildren) if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); app.exit(code || 1); }, GRACEFUL_SHUTDOWN_MS); emergency.unref(); // CHANGE: allow coordinator handoff followed by the bounded production transport stop.
         if (controlServer) { controlServer.closeAllConnections(); await new Promise(resolve => controlServer.close(resolve)); controlServer = null; } // NEW
         // Only this isolated fixture's documents are approved for discard during cleanup. // NEW
         const confirm = dialog.showMessageBoxSync; dialog.showMessageBoxSync = (...args) => args.at(-1)?.title === 'Confirm' ? 1 : confirm(...args); // NEW
@@ -74,9 +75,10 @@ async function run() {
     smokeStage = 'editor plugin callback'; // NEW
     await window.webContents.executeJavaScript(`new Promise(resolve => Draw.loadPlugin(ui => { window.smokeUi = ui; const loaded = ui.fileLoaded; ui.fileLoaded = function() { const result = loaded.apply(this, arguments); Promise.resolve(result).then(() => { window.smokeInitialFileLoaded = true; }); return result; }; resolve(); }));`); // CHANGE
     await until(() => window.webContents.executeJavaScript('!!window.smokeInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: the startup file must finish before the smoke opens its own garden.
+    if (process.env.TRELLIS_LIBRARY_LAYOUT_TEST === '1') { await require('./library-layout-production.cjs')({ window, until, output, app }); await cleanup(0); return; } // NEW: verify library layout and real previews without unrelated invitation workflows.
     await window.webContents.executeJavaScript(`localStorage.setItem('trellis.licenseWizard.v2', JSON.stringify({ version: '2', path: 'personal', contactGuidance: false, oathCompletedAt: new Date().toISOString(), name: 'Smoke Test', signature: 'Smoke Test', email: 'smoke@example.test' })); smokeUi.hideDialog(); smokeUi.showSplash(true);`);
     if (foldResume) { // NEW: verify durable preferences after the previous Electron app has quit completely.
-        await until(() => window.webContents.executeJavaScript("document.querySelector('.trellis-splash-login-status')?.textContent === 'Logged in as Fold Smoke'"), 'app restart identity'); // NEW
+        await until(() => window.webContents.executeJavaScript("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent === 'Fold Smoke'"), 'app restart identity'); // CHANGE
         await window.webContents.executeJavaScript('smokeUi.pickFile()'); // NEW
         await until(() => window.webContents.executeJavaScript('!!smokeUi.__trellisGardenHome.projectsRoot?.__focused'), 'app restart fold preferences'); // NEW
         assert.deepEqual(await window.webContents.executeJavaScript('(()=>{const state=smokeUi.__trellisGardenHome;return {private:state.projectSections.private.hidden,shared:state.projectSections.shared.hidden};})()'), { private: true, shared: false }); // NEW
@@ -436,7 +438,7 @@ async function runProjectSmoke() { // NEW
     await wait("!smokeUi.dialog?.container?.querySelector('input[placeholder=\"Recipient email\"]')", 'invitation canceled'); // NEW
     await expression("if(smokeUi.dialog?.container?.textContent.includes('Invite to garden project'))smokeUi.hideDialog()"); // NEW: cancel the retained scope selector as well before editing the canvas fixture.
     smokeStage = 'collaborator fixture and saved city'; // NEW
-    await expression("(async()=>{const graph=smokeUi.editor.graph;const created=Trellis.users.createUser('Fixture collaborator','fixture-pin',false);if(!created.ok)throw new Error(created.reason);const admin=Trellis.users.setUserAdmin(created.user.id,true);if(!admin.ok)throw new Error(admin.reason);await Trellis.sharing.settleObjectEdits();const catalog=await trellisGardenLibrary.cities();if(!catalog.cities.length)throw new Error('Missing bundled city catalog');const city=catalog.cities[0];await trellisGardenLibrary.setReferenceCity({cityId:city.cityId});const garden=Object.values(graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('city_id',city.cityId);graph.model.setValue(garden,value);if(graph.model.getCell(garden.id).getAttribute('city_id')!==city.cityId)throw new Error('The fixture city edit was rejected before saving.');await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject));TrellisGardenHome.showProjects(smokeUi,{focus:'open'});})()"); // NEW
+    await expression("(async()=>{const graph=smokeUi.editor.graph;const created={ok:true,user:{id:'fixture-collaborator',name:'Fixture collaborator',portableIdentityId:'fixture-collaborator-identity',admin:false,disabled:false}};const roster=Trellis.users._test.readStore();roster.users.push(created.user);Trellis.users._test.writeStore(roster);if(!created.ok)throw new Error(created.reason);const admin=Trellis.users.setUserAdmin(created.user.id,true);if(!admin.ok)throw new Error(admin.reason);await Trellis.sharing.settleObjectEdits();const catalog=await trellisGardenLibrary.cities();if(!catalog.cities.length)throw new Error('Missing bundled city catalog');const city=catalog.cities[0];await trellisGardenLibrary.setReferenceCity({cityId:city.cityId});const garden=Object.values(graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('city_id',city.cityId);graph.model.setValue(garden,value);if(graph.model.getCell(garden.id).getAttribute('city_id')!==city.cityId)throw new Error('The fixture city edit was rejected before saving.');await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject));TrellisGardenHome.showProjects(smokeUi,{focus:'open'});})()"); // NEW
     await wait("(()=>{const state=smokeUi.__trellisGardenHome;if(state.projectsStatus.textContent)throw new Error(state.projectsStatus.textContent);return state.communitiesRows?.querySelector('.trellis-home-garden')&&state.communitiesRows.textContent.includes('2 users');})()", 'membership classification'); // CHANGE: directory discovery can arrive before the locally refreshed membership/projection.
     assert.match(await expression('smokeUi.__trellisGardenHome.communitiesRows.textContent'), /2 users/); // NEW
     assert.match(await expression('smokeUi.__trellisGardenHome.communitiesRows.textContent'), /Fixture neighborhood/); // CHANGE
@@ -469,7 +471,7 @@ async function runProjectSmoke() { // NEW
     assert.equal(small.horizontalOverflow, false); assert.ok(small.width <= small.viewportWidth); assert.ok(small.height <= small.viewportHeight); // NEW
     await capture('projects-small.png'); // CHANGE // NEW
     await expression("[...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Close').click();smokeUi.showSplash(true)"); // NEW
-    await wait("document.querySelector('.trellis-splash-login-status')?.textContent==='Logged in as Project Smoke'", 'splash identity indication'); // NEW
+    await wait("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent==='Project Smoke'", 'splash identity indication'); // CHANGE
     await capture('splash-signed-in.png'); // CHANGE // NEW
     const result = { ok: true, splashIdentityStatus: true, signedOutLocalFiles: true, relocatedIdentityControls: true, starter, invitationHandoff: true, membershipClassification: true, communityGrouping: true, metadataRename: true, personalFilename: true, suffixPrivacy: true, unsavedEditPreserved: true, trashAndRestore: true, keyboardNavigation: true, smallWindow: small, output }; // CHANGE
     fs.writeFileSync(path.join(output, 'projects-checks.json'), JSON.stringify(result, null, 2)); console.log('PROJECTS_SMOKE:', JSON.stringify(result)); // NEW

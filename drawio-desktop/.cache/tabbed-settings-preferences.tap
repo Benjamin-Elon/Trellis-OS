@@ -1,0 +1,779 @@
+TAP version 13
+# Subtest: createModuleAtPoint creates a regular module at requested coordinates
+ok 1 - createModuleAtPoint creates a regular module at requested coordinates
+  ---
+  duration_ms: 187.0345
+  type: 'test'
+  ...
+# Subtest: createModuleAtPoint creates garden module with settings-needed event
+ok 2 - createModuleAtPoint creates garden module with settings-needed event
+  ---
+  duration_ms: 70.2144
+  type: 'test'
+  ...
+# Subtest: createModuleAtPoint creates garden neighbor modules including roadmap when available
+ok 3 - createModuleAtPoint creates garden neighbor modules including roadmap when available
+  ---
+  duration_ms: 37.8452
+  type: 'test'
+  ...
+# Subtest: garden creation falls back to partial cluster when roadmap manager is unavailable
+ok 4 - garden creation falls back to partial cluster when roadmap manager is unavailable
+  ---
+  duration_ms: 36.5962
+  type: 'test'
+  ...
+# Subtest: new blank diagram fileLoaded auto-creates a focused garden cluster
+ok 5 - new blank diagram fileLoaded auto-creates a focused garden cluster
+  ---
+  duration_ms: 42.3372
+  type: 'test'
+  ...
+# Subtest: new garden suppression excludes existing objects and later companion repairs
+ok 6 - new garden suppression excludes existing objects and later companion repairs
+  ---
+  duration_ms: 227.238
+  type: 'test'
+  ...
+# Subtest: new blank diagram seeder ignores unflagged or nonempty diagrams
+ok 7 - new blank diagram seeder ignores unflagged or nonempty diagrams
+  ---
+  duration_ms: 77.1996
+  type: 'test'
+  ...
+# Subtest: createModuleAtPoint creates team module
+ok 8 - createModuleAtPoint creates team module
+  ---
+  duration_ms: 78.2679
+  type: 'test'
+  ...
+# Subtest: garden companion team repair does not backfill starter team content
+ok 9 - garden companion team repair does not backfill starter team content
+  ---
+  duration_ms: 14.4441
+  type: 'test'
+  ...
+# Subtest: createModuleAtPoint creates task module
+ok 10 - createModuleAtPoint creates task module
+  ---
+  duration_ms: 14.2441
+  type: 'test'
+  ...
+# Subtest: garden companion team repair reuses typed team module
+ok 11 - garden companion team repair reuses typed team module
+  ---
+  duration_ms: 15.6244
+  type: 'test'
+  ...
+# Subtest: garden companion task repair reuses typed task module and mirrors access
+ok 12 - garden companion task repair reuses typed task module and mirrors access
+  ---
+  duration_ms: 30.9768
+  type: 'test'
+  ...
+# Subtest: regular modules collapse around their geometry center
+ok 13 - regular modules collapse around their geometry center
+  ---
+  duration_ms: 11.9563
+  type: 'test'
+  ...
+# Subtest: moved collapsed modules expand around their moved center
+ok 14 - moved collapsed modules expand around their moved center
+  ---
+  duration_ms: 10.1988
+  type: 'test'
+  ...
+# Subtest: typed modules and nested submodules use center-stable folding
+ok 15 - typed modules and nested submodules use center-stable folding
+  ---
+  duration_ms: 29.3867
+  type: 'test'
+  ...
+# Subtest: center-stable module folding excludes non-module and explicitly non-collapsible cells
+ok 16 - center-stable module folding excludes non-module and explicitly non-collapsible cells
+  ---
+  duration_ms: 9.7362
+  type: 'test'
+  ...
+# Subtest: empty removal targets preserve expanded, collapsed, mixed, and empty selections
+    # Subtest: expanded selection, includeEdges=false
+    ok 1 - expanded selection, includeEdges=false
+      ---
+      duration_ms: 9.3941
+      type: 'test'
+      ...
+    # Subtest: expanded selection, includeEdges=undefined
+    ok 2 - expanded selection, includeEdges=undefined
+      ---
+      duration_ms: 9.0752
+      type: 'test'
+      ...
+    # Subtest: collapsed selection, includeEdges=false
+    ok 3 - collapsed selection, includeEdges=false
+      ---
+      duration_ms: 12.7533
+      type: 'test'
+      ...
+    # Subtest: collapsed selection, includeEdges=undefined
+    ok 4 - collapsed selection, includeEdges=undefined
+      ---
+      duration_ms: 15.9111
+      type: 'test'
+      ...
+    # Subtest: mixed selection, includeEdges=false
+    ok 5 - mixed selection, includeEdges=false
+      ---
+      duration_ms: 8.1905
+      type: 'test'
+      ...
+    # Subtest: mixed selection, includeEdges=undefined
+    ok 6 - mixed selection, includeEdges=undefined
+      ---
+      duration_ms: 8.1883
+      type: 'test'
+      ...
+    # Subtest: empty selection, includeEdges=false
+    ok 7 - empty selection, includeEdges=false
+      ---
+      duration_ms: 14.882
+      type: 'test'
+      ...
+    # Subtest: empty selection, includeEdges=undefined
+    ok 8 - empty selection, includeEdges=undefined
+      ---
+      duration_ms: 8.5938
+      type: 'test'
+      ...
+    1..8
+ok 17 - empty removal targets preserve expanded, collapsed, mixed, and empty selections
+  ---
+  duration_ms: 88.435
+  type: 'test'
+  ...
+# Subtest: null and omitted removal targets still use the selected module
+ok 18 - null and omitted removal targets still use the selected module
+  ---
+  duration_ms: 16.4623
+  type: 'test'
+  ...
+# Subtest: explicit removal targets do not substitute a different selected module
+ok 19 - explicit removal targets do not substitute a different selected module
+  ---
+  duration_ms: 8.6342
+  type: 'test'
+  ...
+# Subtest: delete on expanded module folds without deleting
+ok 20 - delete on expanded module folds without deleting
+  ---
+  duration_ms: 34.4396
+  type: 'test'
+  ...
+# Subtest: workspace handle drag suppresses module delete lifecycle
+ok 21 - workspace handle drag suppresses module delete lifecycle
+  ---
+  duration_ms: 11.3653
+  type: 'test'
+  ...
+# Subtest: delete on folded standalone module confirms and removes descendants
+ok 22 - delete on folded standalone module confirms and removes descendants
+  ---
+  duration_ms: 39.7249
+  type: 'test'
+  ...
+# Subtest: delete on expanded garden folds cluster root without deleting neighbors
+ok 23 - delete on expanded garden folds cluster root without deleting neighbors
+  ---
+  duration_ms: 19.1175
+  type: 'test'
+  ...
+# Subtest: delete on folded garden confirms and removes typed cluster with descendants
+ok 24 - delete on folded garden confirms and removes typed cluster with descendants
+  ---
+  duration_ms: 16.0566
+  type: 'test'
+  ...
+# Subtest: delete on folded garden companion is blocked
+ok 25 - delete on folded garden companion is blocked
+  ---
+  duration_ms: 35.4213
+  type: 'test'
+  ...
+# Subtest: mixed delete removes ordinary cells while folding expanded modules
+ok 26 - mixed delete removes ordinary cells while folding expanded modules
+  ---
+  duration_ms: 10.333
+  type: 'test'
+  ...
+# Subtest: garden cluster deletion requires delete permission for every descendant
+ok 27 - garden cluster deletion requires delete permission for every descendant
+  ---
+  duration_ms: 43.4194
+  type: 'test'
+  ...
+# Subtest: folded module deletion cancels when confirmation is unavailable
+ok 28 - folded module deletion cancels when confirmation is unavailable
+  ---
+  duration_ms: 9.7842
+  type: 'test'
+  ...
+# Subtest: folded leaf module deletion tolerates null child lists
+ok 29 - folded leaf module deletion tolerates null child lists
+  ---
+  duration_ms: 8.6526
+  type: 'test'
+  ...
+# Subtest: folded module deletion does not re-prompt when Roadmap Manager wraps after Modules
+ok 30 - folded module deletion does not re-prompt when Roadmap Manager wraps after Modules
+  ---
+  duration_ms: 29.2007
+  type: 'test'
+  ...
+# Subtest: module cells cannot be dropped under non-module parents
+ok 31 - module cells cannot be dropped under non-module parents
+  ---
+  duration_ms: 9.1262
+  type: 'test'
+  ...
+# Subtest: only regular modules can be dropped under regular modules
+ok 32 - only regular modules can be dropped under regular modules
+  ---
+  duration_ms: 74.7298
+  type: 'test'
+  ...
+# Subtest: invalid nested modules are restored to root with page position preserved
+ok 33 - invalid nested modules are restored to root with page position preserved
+  ---
+  duration_ms: 16.2199
+  type: 'test'
+  ...
+# Subtest: protected trellis objects clamp by module type
+ok 34 - protected trellis objects clamp by module type
+  ---
+  duration_ms: 118.6004
+  type: 'test'
+  ...
+# Subtest: regular module children can drag past right and bottom to grow the module
+ok 35 - regular module children can drag past right and bottom to grow the module
+  ---
+  duration_ms: 21.2454
+  type: 'test'
+  ...
+# Subtest: regular module children clamp at left and top edges
+ok 36 - regular module children clamp at left and top edges
+  ---
+  duration_ms: 23.1731
+  type: 'test'
+  ...
+# Subtest: team and task module ordinary children do not use regular outside growth
+ok 37 - team and task module ordinary children do not use regular outside growth
+  ---
+  duration_ms: 98.1782
+  type: 'test'
+  ...
+# Subtest: role cards clamp to team modules and role internals clamp to their role parent
+ok 38 - role cards clamp to team modules and role internals clamp to their role parent
+  ---
+  duration_ms: 29.7629
+  type: 'test'
+  ...
+# Subtest: mixed protected selections share one clamped delta
+ok 39 - mixed protected selections share one clamped delta
+  ---
+  duration_ms: 13.4275
+  type: 'test'
+  ...
+# Subtest: protected cells reject drops outside their current module
+ok 40 - protected cells reject drops outside their current module
+  ---
+  duration_ms: 16.8643
+  type: 'test'
+  ...
+# Subtest: CELLS_MOVED clamps leaked protected cells instead of reparenting to root
+ok 41 - CELLS_MOVED clamps leaked protected cells instead of reparenting to root
+  ---
+  duration_ms: 12.0341
+  type: 'test'
+  ...
+# Subtest: garden child moves do not auto-shrink the garden module
+ok 42 - garden child moves do not auto-shrink the garden module
+  ---
+  duration_ms: 13.3901
+  type: 'test'
+  ...
+# Subtest: kanban cards can move to another board lane while lanes remain fixed
+ok 43 - kanban cards can move to another board lane while lanes remain fixed
+  ---
+  duration_ms: 8.9777
+  type: 'test'
+  ...
+# Subtest: promptSetModuleMargin updates style and reapplies module sizing
+ok 44 - promptSetModuleMargin updates style and reapplies module sizing
+  ---
+  duration_ms: 47.6079
+  type: 'test'
+  ...
+# Subtest: module margin prompt can be requested through the fallback graph event
+ok 45 - module margin prompt can be requested through the fallback graph event
+  ---
+  duration_ms: 22.8527
+  type: 'test'
+  ...
+# Subtest: module margin API updates style and reapplies module sizing without prompt
+ok 46 - module margin API updates style and reapplies module sizing without prompt
+  ---
+  duration_ms: 10.9284
+  type: 'test'
+  ...
+# Subtest: garden module margin API ignores legacy internal margin values
+ok 47 - garden module margin API ignores legacy internal margin values
+  ---
+  duration_ms: 13.7593
+  type: 'test'
+  ...
+# Subtest: garden module resize cannot shrink below child contents
+ok 48 - garden module resize cannot shrink below child contents
+  ---
+  duration_ms: 17.0941
+  type: 'test'
+  ...
+# Subtest: garden module resize restores only undersized dimensions
+ok 49 - garden module resize restores only undersized dimensions
+  ---
+  duration_ms: 36.0481
+  type: 'test'
+  ...
+# Subtest: garden module resize minimum ignores legacy internal margin
+ok 50 - garden module resize minimum ignores legacy internal margin
+  ---
+  duration_ms: 17.4456
+  type: 'test'
+  ...
+# Subtest: empty garden module resize honors base minimum
+ok 51 - empty garden module resize honors base minimum
+  ---
+  duration_ms: 13.2547
+  type: 'test'
+  ...
+# Subtest: garden resize minimum does not normalize negative child positions
+ok 52 - garden resize minimum does not normalize negative child positions
+  ---
+  duration_ms: 13.6814
+  type: 'test'
+  ...
+# Subtest: module margin can be set through the fallback graph event
+ok 53 - module margin can be set through the fallback graph event
+  ---
+  duration_ms: 24.0197
+  type: 'test'
+  ...
+# Subtest: module external margin API stores spacing and pushes neighbors
+ok 54 - module external margin API stores spacing and pushes neighbors
+  ---
+  duration_ms: 9.8725
+  type: 'test'
+  ...
+# Subtest: created modules find free space without moving existing modules
+ok 55 - created modules find free space without moving existing modules
+  ---
+  duration_ms: 8.1628
+  type: 'test'
+  ...
+# Subtest: creation placement is deterministic in a dense layout and respects every existing margin
+ok 56 - creation placement is deterministic in a dense layout and respects every existing margin
+  ---
+  duration_ms: 116.2682
+  type: 'test'
+  ...
+# Subtest: new garden cluster moves as a complete unit around protected collapsed modules
+ok 57 - new garden cluster moves as a complete unit around protected collapsed modules
+  ---
+  duration_ms: 15.3433
+  type: 'test'
+  ...
+# Subtest: moved modules push neighbors using the move vector
+ok 58 - moved modules push neighbors using the move vector
+  ---
+  duration_ms: 8.314
+  type: 'test'
+  ...
+# Subtest: moved typed top-level modules still push neighbors
+ok 59 - moved typed top-level modules still push neighbors
+  ---
+  duration_ms: 20.9858
+  type: 'test'
+  ...
+# Subtest: resized modules push neighbors on expanded edges
+ok 60 - resized modules push neighbors on expanded edges
+  ---
+  duration_ms: 8.1278
+  type: 'test'
+  ...
+# Subtest: shrunk modules pull nearby right-side neighbors to the exact external margin
+ok 61 - shrunk modules pull nearby right-side neighbors to the exact external margin
+  ---
+  duration_ms: 9.2147
+  type: 'test'
+  ...
+# Subtest: programmatic module margin growth preserves external margins
+ok 62 - programmatic module margin growth preserves external margins
+  ---
+  duration_ms: 8.4523
+  type: 'test'
+  ...
+# Subtest: programmatic module margin shrink pulls nearby neighbors to the exact external margin
+ok 63 - programmatic module margin shrink pulls nearby neighbors to the exact external margin
+  ---
+  duration_ms: 26.9667
+  type: 'test'
+  ...
+# Subtest: shrunk modules leave neighbors beyond three external margins in place
+ok 64 - shrunk modules leave neighbors beyond three external margins in place
+  ---
+  duration_ms: 8.5486
+  type: 'test'
+  ...
+# Subtest: programmatic module margin no-op leaves neighbors in place
+ok 65 - programmatic module margin no-op leaves neighbors in place
+  ---
+  duration_ms: 8.3288
+  type: 'test'
+  ...
+# Subtest: empty canvas click renders root module overlay buttons
+ok 66 - empty canvas click renders root module overlay buttons
+  ---
+  duration_ms: 42.2338
+  type: 'test'
+  ...
+# Subtest: overlay buttons create the selected module type at stored click point and hide
+ok 67 - overlay buttons create the selected module type at stored click point and hide
+  ---
+  duration_ms: 63.8535
+  type: 'test'
+  ...
+# Subtest: module context menu omits module type conversion actions
+ok 68 - module context menu omits module type conversion actions
+  ---
+  duration_ms: 22.4064
+  type: 'test'
+  ...
+# Subtest: clicking an existing cell does not render the root module overlay
+ok 69 - clicking an existing cell does not render the root module overlay
+  ---
+  duration_ms: 10.142
+  type: 'test'
+  ...
+# Subtest: overlay dismisses on Escape and outside graph gesture
+ok 70 - overlay dismisses on Escape and outside graph gesture
+  ---
+  duration_ms: 22.2995
+  type: 'test'
+  ...
+# Subtest: empty canvas click while overlay is active dismisses without reopening
+ok 71 - empty canvas click while overlay is active dismisses without reopening
+  ---
+  duration_ms: 33.0232
+  type: 'test'
+  ...
+# Subtest: selecting one team module renders the team management overlay
+ok 72 - selecting one team module renders the team management overlay
+  ---
+  duration_ms: 28.808
+  type: 'test'
+  ...
+# Subtest: selecting team sections and role cards renders permissions in their overlays
+ok 73 - selecting team sections and role cards renders permissions in their overlays
+  ---
+  duration_ms: 41.5116
+  type: 'test'
+  ...
+# Subtest: team sections lazily migrate direct role cards into Unassigned
+ok 74 - team sections lazily migrate direct role cards into Unassigned
+  ---
+  duration_ms: 19.5557
+  type: 'test'
+  ...
+# Subtest: team-aware role insertion uses selected named team section
+ok 75 - team-aware role insertion uses selected named team section
+  ---
+  duration_ms: 43.4336
+  type: 'test'
+  ...
+# Subtest: role cards can use active team sections as live drop targets
+ok 76 - role cards can use active team sections as live drop targets
+  ---
+  duration_ms: 51.7438
+  type: 'test'
+  ...
+# Subtest: dragged role cards reparent to the team section containing their center
+ok 77 - dragged role cards reparent to the team section containing their center
+  ---
+  duration_ms: 54.6443
+  type: 'test'
+  ...
+# Subtest: dragged role cards stay in their team when their center lands in a gap
+ok 78 - dragged role cards stay in their team when their center lands in a gap
+  ---
+  duration_ms: 34.052
+  type: 'test'
+  ...
+# Subtest: dragged unassigned role cards reparent into named team sections
+ok 79 - dragged unassigned role cards reparent into named team sections
+  ---
+  duration_ms: 48.8255
+  type: 'test'
+  ...
+# Subtest: dragged role cards do not reparent into archived team sections
+ok 80 - dragged role cards do not reparent into archived team sections
+  ---
+  duration_ms: 32.8921
+  type: 'test'
+  ...
+# Subtest: manual team section enlargement persists after resize events
+ok 81 - manual team section enlargement persists after resize events
+  ---
+  duration_ms: 22.1745
+  type: 'test'
+  ...
+# Subtest: team section resize restores only dimensions undersized for role contents
+ok 82 - team section resize restores only dimensions undersized for role contents
+  ---
+  duration_ms: 60.7817
+  type: 'test'
+  ...
+# Subtest: resized team sections push neighboring sections away
+ok 83 - resized team sections push neighboring sections away
+  ---
+  duration_ms: 17.6495
+  type: 'test'
+  ...
+# Subtest: dragged team sections stay fixed while neighbors restore the minimum spacing
+ok 84 - dragged team sections stay fixed while neighbors restore the minimum spacing
+  ---
+  duration_ms: 35.9246
+  type: 'test'
+  ...
+# Subtest: resized team sections restore spacing by shortest movement instead of resize vector
+ok 85 - resized team sections restore spacing by shortest movement instead of resize vector
+  ---
+  duration_ms: 20.5101
+  type: 'test'
+  ...
+# Subtest: dragged team sections push Unassigned sections out of the 20px minimum spacing
+ok 86 - dragged team sections push Unassigned sections out of the 20px minimum spacing
+  ---
+  duration_ms: 36.7367
+  type: 'test'
+  ...
+# Subtest: dragged team sections push archived sections out of the 20px minimum spacing
+ok 87 - dragged team sections push archived sections out of the 20px minimum spacing
+  ---
+  duration_ms: 9.4738
+  type: 'test'
+  ...
+# Subtest: Add Team creates the next section below unassigned active and archived teams
+ok 88 - Add Team creates the next section below unassigned active and archived teams
+  ---
+  duration_ms: 54.7597
+  type: 'test'
+  ...
+# Subtest: team module overlay edits labels without graph action side effects
+ok 89 - team module overlay edits labels without graph action side effects
+  ---
+  duration_ms: 23.5625
+  type: 'test'
+  ...
+# Subtest: team section overlay edits labels with the module overlay name field behavior
+ok 90 - team section overlay edits labels with the module overlay name field behavior
+  ---
+  duration_ms: 55.5979
+  type: 'test'
+  ...
+# Subtest: module label API writes garden and team labels with clone-backed undo values
+ok 91 - module label API writes garden and team labels with clone-backed undo values
+  ---
+  duration_ms: 30.3892
+  type: 'test'
+  ...
+# Subtest: linked team module overlay uses a single editable team label field
+ok 92 - linked team module overlay uses a single editable team label field
+  ---
+  duration_ms: 30.9974
+  type: 'test'
+  ...
+# Subtest: garden team overlay set permissions opens team permission mode
+ok 93 - garden team overlay set permissions opens team permission mode
+  ---
+  duration_ms: 43.908
+  type: 'test'
+  ...
+# Subtest: team role overlay stays suppressed while team permission mode is active
+ok 94 - team role overlay stays suppressed while team permission mode is active
+  ---
+  duration_ms: 47.3061
+  type: 'test'
+  ...
+# Subtest: team module overlay position is not clamped to the viewport
+ok 95 - team module overlay position is not clamped to the viewport
+  ---
+  duration_ms: 24.2637
+  type: 'test'
+  ...
+# Subtest: first click selecting a team module shows role overlay next to the click
+ok 96 - first click selecting a team module shows role overlay next to the click
+  ---
+  duration_ms: 30.2113
+  type: 'test'
+  ...
+# Subtest: first click selecting a team section shows team overlay next to the click
+ok 97 - first click selecting a team section shows team overlay next to the click
+  ---
+  duration_ms: 21.6572
+  type: 'test'
+  ...
+# Subtest: selecting regular or garden modules does not render the role card overlay
+ok 98 - selecting regular or garden modules does not render the role card overlay
+  ---
+  duration_ms: 45.2031
+  type: 'test'
+  ...
+# Subtest: role overlay button creates role card from stored click point and focuses name
+ok 99 - role overlay button creates role card from stored click point and focuses name
+  ---
+  duration_ms: 45.8619
+  type: 'test'
+  ...
+# Subtest: context menu add role card uses one top-level model transaction and focuses name
+ok 100 - context menu add role card uses one top-level model transaction and focuses name
+  ---
+  duration_ms: 50.6596
+  type: 'test'
+  ...
+# Subtest: role overlay button falls back to top-left content placement
+ok 101 - role overlay button falls back to top-left content placement
+  ---
+  duration_ms: 24.4813
+  type: 'test'
+  ...
+# Subtest: role overlay margin button opens the combined module margins dialog
+ok 102 - role overlay margin button opens the combined module margins dialog
+  ---
+  duration_ms: 50.5519
+  type: 'test'
+  ...
+# Subtest: standalone team module margin dialog uses diagram units
+ok 103 - standalone team module margin dialog uses diagram units
+  ---
+  duration_ms: 53.8597
+  type: 'test'
+  ...
+# Subtest: clicking the already-selected team module hides role overlay without reopening
+ok 104 - clicking the already-selected team module hides role overlay without reopening
+  ---
+  duration_ms: 18.6229
+  type: 'test'
+  ...
+# Subtest: clicking the already-selected team section hides team overlay without reopening
+ok 105 - clicking the already-selected team section hides team overlay without reopening
+  ---
+  duration_ms: 36.0186
+  type: 'test'
+  ...
+# Subtest: role overlay hides on Escape, outside gesture, model change, and view change
+ok 106 - role overlay hides on Escape, outside gesture, model change, and view change
+  ---
+  duration_ms: 40.7225
+  type: 'test'
+  ...
+# Subtest: new role cards use v2 compact roster profile geometry
+ok 107 - new role cards use v2 compact roster profile geometry
+  ---
+  duration_ms: 19.0071
+  type: 'test'
+  ...
+# Subtest: v2 role card summary syncs name and role without prefixing value fields
+ok 108 - v2 role card summary syncs name and role without prefixing value fields
+  ---
+  duration_ms: 31.0937
+  type: 'test'
+  ...
+# Subtest: legacy role cards are not rewritten by summary sync
+ok 109 - legacy role cards are not rewritten by summary sync
+  ---
+  duration_ms: 17.0428
+  type: 'test'
+  ...
+# Subtest: single clicking role text fields starts editing
+ok 110 - single clicking role text fields starts editing
+  ---
+  duration_ms: 118.0279
+  type: 'test'
+  ...
+# Subtest: single click editing ignores role labels image boxes drags double clicks and modifiers
+ok 111 - single click editing ignores role labels image boxes drags double clicks and modifiers
+  ---
+  duration_ms: 62.9962
+  type: 'test'
+  ...
+# Subtest: empty role image slot has no add-image overlay and keeps context affordances
+ok 112 - empty role image slot has no add-image overlay and keeps context affordances
+  ---
+  duration_ms: 22.7419
+  type: 'test'
+  ...
+# Subtest: clicking the role card does not open the native image picker
+ok 113 - clicking the role card does not open the native image picker
+  ---
+  duration_ms: 33.8918
+  type: 'test'
+  ...
+# Subtest: existing role image does not render an add-image overlay
+ok 114 - existing role image does not render an add-image overlay
+  ---
+  duration_ms: 36.6836
+  type: 'test'
+  ...
+# Subtest: clicking the photo box opens native image picker and creates the avatar
+ok 115 - clicking the photo box opens native image picker and creates the avatar
+  ---
+  duration_ms: 39.5466
+  type: 'test'
+  ...
+# Subtest: canceling the native role image picker leaves the photo unchanged
+ok 116 - canceling the native role image picker leaves the photo unchanged
+  ---
+  duration_ms: 53.2161
+  type: 'test'
+  ...
+# Subtest: clicking an existing role avatar replaces it with a native image
+ok 117 - clicking an existing role avatar replaces it with a native image
+  ---
+  duration_ms: 50.2952
+  type: 'test'
+  ...
+# Subtest: User Preferences works without a project and immediate choices survive Cancel without graph edits
+ok 118 - User Preferences works without a project and immediate choices survive Cancel without graph edits
+  ---
+  duration_ms: 549.9891
+  type: 'test'
+  ...
+# Subtest: User Preferences rejects a reference-city save from a superseded identity
+ok 119 - User Preferences rejects a reference-city save from a superseded identity
+  ---
+  duration_ms: 308.2397
+  type: 'test'
+  ...
+# Subtest: Settings tabs support arrow keys and keep native draft controls mounted
+ok 120 - Settings tabs support arrow keys and keep native draft controls mounted
+  ---
+  duration_ms: 85.0824
+  type: 'test'
+  ...
+1..120
+# tests 128
+# suites 0
+# pass 128
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10444.8591

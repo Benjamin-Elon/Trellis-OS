@@ -1706,8 +1706,8 @@ Draw.loadPlugin(function (ui) {
         const users = trellisUsersApi();
         if (!users) { alertShareStatus("Trellis Users is unavailable."); return; }
         if (typeof users.openMessagesDialog === "function") { users.openMessagesDialog({ scopeCell: moduleCell }); return; }
-        if (typeof users.showAuthDialog === "function" && (!users.isEnabled || !users.isEnabled() || !users.isLoggedIn || !users.isLoggedIn())) {
-            users.showAuthDialog({ blocking: false, message: users.isEnabled && users.isEnabled() ? "Log in to review access messages." : "Enable users before reviewing access messages." });
+        if (typeof users.showAccessUnavailable === "function" && (!users.isEnabled || !users.isEnabled() || !users.isLoggedIn || !users.isLoggedIn())) {
+            users.showAccessUnavailable(); // CHANGE
             return;
         }
         alertShareStatus("Access messages are unavailable in this Trellis build.");
@@ -2035,49 +2035,9 @@ Draw.loadPlugin(function (ui) {
         preview.render(); // NEW
     }
 
-    function openEnableUsersForShareDialog() {
-        const users = trellisUsersApi();
-        const overlay = document.createElement("div");
-        overlay.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:" + TRELLIS_DIALOG_Z + ";background:rgba(0,0,0,.24);display:flex;align-items:flex-start;justify-content:center;padding-top:80px;box-sizing:border-box;";
-        const box = document.createElement("div");
-        box.style.cssText = "width:380px;max-width:calc(100vw - 32px);background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:6px;box-shadow:0 10px 28px rgba(0,0,0,.28);padding:14px;font:13px Arial,sans-serif;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const title = document.createElement("div");
-        title.textContent = "Enable users";
-        title.style.cssText = "font-weight:700;font-size:15px;margin-bottom:8px;";
-        const hint = document.createElement("div");
-        hint.textContent = "Create the first admin before inviting people to selected areas."; // CHANGE
-        hint.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin-bottom:8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const name = document.createElement("input");
-        name.type = "text";
-        name.placeholder = "Admin name";
-        const pin = document.createElement("input");
-        pin.type = "password";
-        pin.placeholder = "PIN";
-        [name, pin].forEach(function (input) { input.style.cssText = "box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid var(--trellis-surface-border,#D1D5DB);border-radius:4px;font:13px Arial,sans-serif;margin-bottom:8px;"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const status = document.createElement("div");
-        status.style.cssText = "min-height:18px;color:var(--trellis-red,#b91c1c);margin-bottom:8px;"; // CHANGE: this status only reports failures.
-        const buttons = document.createElement("div");
-        buttons.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
-        const cancel = createToolbarButton("Cancel", "Close", "close"); // CHANGE: enable-users cancellation uses the red outline.
-        const enable = createToolbarButton("Enable", "Enable users and continue sharing", "add");
-        cancel.addEventListener("click", function () { closeShareDialog(overlay); });
-        enable.addEventListener("click", function () {
-            const result = users.enableUsers(name.value, pin.value);
-            if (!result.ok) { status.textContent = result.reason; return; }
-            closeShareDialog(overlay);
-            setTimeout(openShareGardenCanvasDialog, 0);
-        });
-        buttons.appendChild(cancel);
-        buttons.appendChild(enable);
-        box.appendChild(title);
-        box.appendChild(hint);
-        box.appendChild(name);
-        box.appendChild(pin);
-        box.appendChild(status);
-        box.appendChild(buttons);
-        overlay.appendChild(box);
-        mountShareDialog(overlay, name); // CHANGE: apply the same focus isolation to first-admin setup.
-    }
+    function openProjectSetupForShare() { // CHANGE
+        window.TrellisGardenHome?.showProjects(ui); // CHANGE
+    } // CHANGE
 
     let pendingShareAttempt = null; // NEW: one invitation flow per active editor context.
 
@@ -2091,10 +2051,10 @@ Draw.loadPlugin(function (ui) {
         const state = shareSelectionState();
         if (!state.ok) { alertShareStatus(state.reason); return; }
         if (!users || typeof users.isEnabled !== "function" || !users.isEnabled()) {
-            openEnableUsersForShareDialog();
+            openProjectSetupForShare();
             return;
         }
-        if (!users.isLoggedIn || !users.isLoggedIn()) { alertShareStatus("Log in before sharing this garden project."); return; } // CHANGE: project terminology.
+        if (!users.isLoggedIn || !users.isLoggedIn()) { alertShareStatus("Your Trellis identity needs active project membership before sharing."); return; } // CHANGE: project terminology.
         const bridge = window.trellisShare;
         if (!bridge || typeof bridge.getSyncthingShareInfo !== "function" || typeof bridge.openEmailDraft !== "function") {
             alertShareStatus("Syncthing sharing is unavailable in this Trellis build.");

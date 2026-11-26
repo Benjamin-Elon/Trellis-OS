@@ -1,3 +1,4 @@
+const identityFixture = require('./project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Real native model, Users, attribution and checked session history; all data is isolated in memory. */ // NEW
 const fs = require('node:fs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
@@ -11,8 +12,8 @@ module.exports = function fixture(t) {
     Object.assign(editor, { graph, undoManager: undo, setStatus: message => notices.push(message) }); // NEW
     const ui = { editor, getCurrentFile: () => file, getFileData: () => w.mxUtils.getXml(new w.mxCodec().encode(model)), hideDialog() {}, actions: { get: key => actions.get(key), addAction(key, funct) { const action = { funct, setToggleAction() {}, setSelectedCallback() {} }; actions.set(key, action); return action; } }, menus: { get: () => ({ funct() {} }), addMenuItems() {} } }; // NEW
     model.addListener(w.mxEvent.UNDO, (_sender, event) => undo.undoableEditHappened(event.getProperty('edit'))); // NEW
-    w.Draw = { loadPlugin: callback => callback(ui) }; load('plugins/garden_planner_plugins/Trellis_Users.js'); // NEW
-    const users = w.Trellis.users; users.enableUsers('Alice', '1234'); load('plugins/garden_planner_plugins/Created_Change_Map.js'); w.Date.now = () => time; // NEW
+    w.Draw = { loadPlugin: callback => callback(ui) }; load('plugins/garden_planner_plugins/Trellis_Users.js'); identityFixture.register(w.Trellis.users, w, graph); // CHANGE // NEW
+    const users = w.Trellis.users; identityFixture.seedProject(users, 'Alice'); load('plugins/garden_planner_plugins/Created_Change_Map.js'); w.Date.now = () => time; // NEW
     const value = attributes => { const node = w.mxUtils.createXmlDocument().createElement('object'); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value)); return node; }; // NEW
     const create = (id, attributes = {}, parent) => graph.insertVertex(parent || graph.getDefaultParent(), id, value({ label: id, ...attributes }), 30, 30, 100, 60); // NEW
     const patch = (cell, attributes) => { const node = cell.value.cloneNode(true); for (const [key, value] of Object.entries(attributes)) if (value == null) node.removeAttribute(key); else node.setAttribute(key, String(value)); model.setValue(cell, node); }; // NEW

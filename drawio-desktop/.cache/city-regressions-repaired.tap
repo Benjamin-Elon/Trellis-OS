@@ -1,0 +1,63 @@
+TAP version 13
+# (node:30348) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+1..0
+# Subtest: test\\project-location-planner.test.mjs
+ok 1 - test\\project-location-planner.test.mjs
+  ---
+  duration_ms: 15975.148
+  type: 'test'
+  ...
+# Subtest: community creation waits for its new starter garden to finish setup
+ok 2 - community creation waits for its new starter garden to finish setup
+  ---
+  duration_ms: 1026.3373
+  type: 'test'
+  ...
+# Subtest: Add garden creates and configures once, retains admission failure, and retries the same garden
+ok 3 - Add garden creates and configures once, retains admission failure, and retries the same garden
+  ---
+  duration_ms: 698.3917
+  type: 'test'
+  ...
+# Subtest: community home-city groups and pending requests stay distinct from the gardens own cities
+ok 4 - community home-city groups and pending requests stay distinct from the gardens own cities
+  ---
+  duration_ms: 303.8722
+  type: 'test'
+  ...
+# Subtest: account creation retains fields while a failed city catalog retries and rejects a missing city
+ok 5 - account creation retains fields while a failed city catalog retries and rejects a missing city
+  ---
+  duration_ms: 225.2743
+  type: 'test'
+  ...
+# Subtest: failed home-city settings save preserves the selected city and search draft
+ok 6 - failed home-city settings save preserves the selected city and search draft
+  ---
+  duration_ms: 234.6488
+  type: 'test'
+  ...
+# (node:29044) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: setup city manager stages a new city, preserves it across templates and commits it with settings
+ok 7 - setup city manager stages a new city, preserves it across templates and commits it with settings
+  ---
+  duration_ms: 3606.9467
+  type: 'test'
+  ...
+# Subtest: community city prefills first setup by exact ID and remains editable
+ok 8 - community city prefills first setup by exact ID and remains editable
+  ---
+  duration_ms: 3301.3516
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16936.4909

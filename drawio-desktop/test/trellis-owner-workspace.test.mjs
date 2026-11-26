@@ -286,7 +286,8 @@ test('administrator cannot relink its account to another owner workspace', async
     ]) { // CHANGE
         const updated = inspectDiagram(before.xml); change(updated.store.users); // CHANGE
         for (const cell of updated.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(updated.store)); // CHANGE
-        await assert.rejects(f.store.action('editor', 'a', { kind: 'save', proposalId: id, baseXml: before.xml, xml: updated.document.serialize(), usersPolicyAction: true }), { code: 'OWNER_WORKSPACE_REJECTED' }); // CHANGE
+        const denied = await f.store.action('editor', 'a', { kind: 'save', proposalId: id, baseXml: before.xml, xml: updated.document.serialize(), usersPolicyAction: true }); // CHANGE: roster validation rejects identity changes before owner-workspace processing.
+        assert.equal(denied.ok, false); assert.match(denied.reason, /roster/); // CHANGE
     } // CHANGE
     const suspended = inspectDiagram(before.xml); suspended.store.users.find(user => user.id === 'b').disabled = true; // CHANGE
     for (const cell of suspended.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(suspended.store)); // CHANGE

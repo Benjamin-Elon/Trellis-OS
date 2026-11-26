@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: Garden Settings validates both budgets and activates legacy limits only on save
+not ok 1 - Garden Settings validates both budgets and activates legacy limits only on save
+  ---
+  duration_ms: 1424.5942
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\planting-circle-limits.test.cjs:200:1'
+  failureType: 'unhandledRejection'
+  error: 'Garden references are still loading. Reopen Garden Settings.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    showGardenSettingsDialog (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2043:32)
+    openGardenSettingsDialogWithOverlaySuppressed (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2966:30)
+    HTMLButtonElement.eval (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2773:23)
+    HTMLButtonElement.callTheUserObjectsOperation (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\generated\EventListener.js:26:30)
+    innerInvokeEventListeners (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:350:25)
+    invokeEventListeners (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:286:3)
+    HTMLButtonElementImpl._dispatch (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:233:9)
+    fireAnEvent (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\helpers\events.js:18:36)
+    HTMLButtonElementImpl.click (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\nodes\HTMLElement-impl.js:85:5)
+    HTMLButtonElement.click (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\generated\HTMLElement.js:108:34)
+  ...
+# Subtest: Garden Settings budget fields are disabled for a content coordinator
+not ok 2 - Garden Settings budget fields are disabled for a content coordinator
+  ---
+  duration_ms: 474.6082
+  type: 'test'
+  location: 'C:\\Users\\user\\Desktop\\Trellis for Drawio\\drawio-desktop\\test\\planting-circle-limits.test.cjs:213:1'
+  failureType: 'unhandledRejection'
+  error: 'Garden references are still loading. Reopen Garden Settings.'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    showGardenSettingsDialog (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2043:32)
+    openGardenSettingsDialogWithOverlaySuppressed (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2966:30)
+    HTMLButtonElement.eval (eval at loadPlantTilerMxGraph (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\test\helpers\plant-tiler-mxgraph-harness.cjs:27:12), <anonymous>:2773:23)
+    HTMLButtonElement.callTheUserObjectsOperation (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\generated\EventListener.js:26:30)
+    innerInvokeEventListeners (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:350:25)
+    invokeEventListeners (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:286:3)
+    HTMLButtonElementImpl._dispatch (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\events\EventTarget-impl.js:233:9)
+    fireAnEvent (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\helpers\events.js:18:36)
+    HTMLButtonElementImpl.click (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\nodes\HTMLElement-impl.js:85:5)
+    HTMLButtonElement.click (C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\node_modules\jsdom\lib\jsdom\living\generated\HTMLElement.js:108:34)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4745.4352

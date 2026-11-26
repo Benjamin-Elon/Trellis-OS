@@ -239,7 +239,7 @@
     const surfaces = Object.freeze({ share: 'people', 'source-create': 'irrigation-source', 'source-edit': 'irrigation-source', 'bed-setup': 'irrigation-bed', 'share-invite': 'people', 'community-create': 'community', 'community-admit': 'community', 'join-request': 'access', 'join-waiting': 'access', delivery: 'share-delivery', device: 'sync-device', sync: 'sync' }); // CHANGE
     /** Both entry points use these exact native task groups; dynamic validators only append corrections. */ // NEW
     const workflows = Object.freeze({ // NEW
-        settings: [['settings-source', 'settings-source'], ['settings-identity', 'settings-name', 'settings-city'], ['settings-dimensions', 'settings-units', 'settings-bed-width', 'settings-bed-length'], ['settings-save', 'settings-save']], // NEW
+        settings: [['settings-source', 'settings-source'], ['settings-identity', 'settings-name'], ['settings-location', 'settings-city'], ['settings-dimensions', 'settings-units', 'settings-bed-width', 'settings-bed-length'], ['settings-save', 'settings-save']], // CHANGE: project location and garden identity live on different tabs.
         allocation: [['allocation-selection', 'allocation-week', 'allocation-crop'], ['allocation-setup', 'allocation-bed', 'allocation-defaults'], ['allocation-commit', 'allocation-preview', 'allocation-create']], // NEW
         irrigation: [['irrigation-source', 'irrigation-source'], ['irrigation-bed', 'irrigation-bed'], ['irrigation-connect', 'irrigation-connect']], // NEW
         'source-create': [['source-create-details', 'source-label', 'source-connector', 'source-size'], ['source-create-supply', 'source-flow', 'source-pressure', 'source-commit']], // NEW

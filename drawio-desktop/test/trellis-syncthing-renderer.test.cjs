@@ -1337,3 +1337,41 @@ test('local-only garden author change can discard to the saved native file', asy
     changing = h.sharing.prepareAuthorChange(); await choose('Discard changes'); assert.equal(await changing, true); assert.equal(reads, 1); // CHANGE
     assert.equal(h.ui.getFileData(), 'saved local garden'); // CHANGE
 }); // CHANGE
+
+/** Confirmed loss must retire the absent generation, including when only private fields were edited. */ // CHANGE
+async function lostClaimHarness(t, release) { // CHANGE
+    let revision = 100, holds = [activeHold()], losses = []; // CHANGE
+    const snapshot = () => observation(++revision, holds, { losses }); // CHANGE
+    const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async input => { // CHANGE
+        if (input.kind === 'release') { await release?.(input); holds = holds.filter(hold => !input.claimIds.includes(hold.claimId)); losses = losses.filter(loss => !input.claimIds.includes(loss.claimId)); } // CHANGE
+        return { ok: true, collaboration: snapshot() }; // CHANGE
+    } }); await settle(); // CHANGE
+    const panel = h.window.document.createElement('section'); panel.innerHTML = '<input value="private field">'; h.window.document.body.append(panel); // CHANGE
+    const editor = h.sharing.registerEditor({ kind: 'planting', targets: [activeHold().key], element: panel, capture: () => ({ notes: panel.firstChild.value }), save: async () => true, discard: () => panel.remove() }); await editor.acquire(); // CHANGE
+    return { ...h, editor, snapshot, expire() { holds = []; losses = [{ key: activeHold().key, claimId: activeHold().claimId, code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); }, replace() { holds = [{ ...activeHold(), claimId: 'replacement' }]; h.fireActivity(snapshot()); }, holds: () => holds }; // CHANGE
+} // CHANGE
+async function lossUntil(predicate) { for (let i = 0; i < 200 && !predicate(); i++) await settle(); assert.ok(predicate(), 'claim cleanup should settle'); } // CHANGE
+test('duplicate field-only loss notifications release their exact claim once without a graph save', async t => { // CHANGE
+    const h = await lostClaimHarness(t); h.expire(); h.expire(); await lossUntil(() => h.calls.some(call => call.activity?.kind === 'release')); await settle(); // CHANGE
+    const releases = h.calls.filter(call => call.activity?.kind === 'release'); assert.equal(releases.length, 1); assert.deepEqual(Array.from(releases[0].activity.claimIds), ['claim-a']); assert.equal(h.editor.active(), false); assert.equal(h.current.modified, false); // CHANGE
+    assert.equal(h.calls.some(call => ['save', 'discard-holds'].includes(call.collaboration?.kind)), false); // CHANGE
+}); // CHANGE
+test('a delayed ended-claim release leaves a replacement hold untouched', async t => { // CHANGE
+    let finish; const h = await lostClaimHarness(t, () => new Promise(resolve => { finish = resolve; })); h.expire(); await lossUntil(() => !!finish); h.replace(); finish(); await lossUntil(() => h.calls.some(call => /discarded/.test(call.status))); // CHANGE
+    assert.equal(h.holds()[0].claimId, 'replacement'); assert.equal(h.holds().length, 1); // CHANGE
+}); // CHANGE
+test('failed terminal release blocks reacquisition and the existing discard retry finishes cleanup', async t => { // CHANGE
+    let fail = true; const h = await lostClaimHarness(t, () => { if (fail) throw new Error('Release storage unavailable'); }); h.expire(); await lossUntil(() => h.calls.some(call => call.status?.includes('Discard failed.'))); // CHANGE
+    const fresh = h.sharing.registerEditor({ kind: 'inventory', targets: [activeHold().key], capture: () => ({}), save: async () => true, discard() {} }); await assert.rejects(fresh.acquire(), /Release storage unavailable/); fresh.dispose(); // CHANGE
+    fail = false; h.calls.findLast(call => call.status?.includes('Discard failed.')).callback(); const retry = [...h.window.document.querySelectorAll('button')].find(node => node.textContent === 'Retry discard'); assert.ok(retry); retry.click(); // CHANGE
+    await lossUntil(() => h.calls.filter(call => call.activity?.kind === 'release').length === 2); await settle(); assert.deepEqual(h.holds(), []); // CHANGE
+}); // CHANGE
+test('a save rejected during confirmed loss completes its own rollback without joining the cleanup waiting for it', async t => { // CHANGE
+    const h = await lostClaimHarness(t); let finishSave, saveCount = 0, saved = false; h.setXml('unfinished graph changes'); h.current.modified = true; // CHANGE
+    h.bridge.collaborationAction = async input => { // CHANGE
+        if (input.kind === 'save' && ++saveCount === 1) return new Promise(resolve => { finishSave = () => resolve({ ok: false, code: 'HOLD_LOST', targets: [activeHold().key], reason: 'Hold expired', collaboration: h.snapshot() }); }); // CHANGE
+        return { ok: true, xml: input.kind === 'discard-holds' ? h.current.data : input.xml || h.ui.getFileData(), discardedKeys: input.kind === 'discard-holds' ? [activeHold().key] : [], collaboration: h.snapshot() }; // CHANGE
+    }; // CHANGE
+    const saving = new Promise((resolve, reject) => h.current.save(false, resolve, reject)).then(() => { saved = true; }); await lossUntil(() => !!finishSave); h.expire(); await settle(); finishSave(); await lossUntil(() => saved); await saving; await settle(); // CHANGE
+    assert.equal(h.calls.filter(call => call.activity?.kind === 'release').length, 1); assert.equal(h.current.isModified(), false); // CHANGE
+}); // CHANGE

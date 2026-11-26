@@ -1,0 +1,5 @@
+
+
+{"char":false,"open":true,"active":"BUTTON","events":[{"type":"keydown","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keyup","key":"ArrowDown","tag":"BUTTON","text":"Buenos Aires"}]}
+{"char":true,"open":false,"active":"SUMMARY","events":[{"type":"keydown","key":"Enter","tag":"INPUT","text":""},{"type":"keyup","key":"Enter","tag":"INPUT","text":""},{"type":"keydown","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keyup","key":"ArrowDown","tag":"BUTTON","text":"Buenos Aires"},{"type":"keydown","key":"Enter","tag":"BUTTON","text":"Buenos Aires"},{"type":"keypress","key":"Enter","tag":"BUTTON","text":"Buenos Aires"},{"type":"click","tag":"BUTTON","text":"Buenos Aires"},{"type":"keyup","key":"Enter","tag":"SUMMARY","text":"Buenos Aires, Buenos Aires, Ar"}]}
+

@@ -77,6 +77,7 @@ async function setup(f, content = xml()) {
     await fs.writeFile(source, content);
     f.service.setContext(1, { diagramPath: source, diagramId: 'diagram-1', userId: 'admin' });
     const result = await f.service.setupCanvas(1, { diagramPath: source, diagramId: 'diagram-1', xml: content });
+    if (content.includes('trellis_references_json')) result.xml = (await f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' })).xml; // CHANGE: protocol fixtures edit accepted compact references.
     return { source, result };
 }
 
@@ -521,8 +522,8 @@ test('approval validates admin identity, links device to pending user, and rejec
     assert.equal((await a.service.listRequests(1, { shareId: result.shareId })).requests.find(item => item.id === duplicate.requestId).status, 'rejected');
 });
 test('content-derived invitation claims validate account setup before creating a signed role', async t => { // NEW
-    const f = await fixture(t), before = xml().replace('id="board"', 'id="board" garden_module="1"').replace('</root>', '<object id="team" team_module="1" trellis_garden_module_id="board" trellis_owner_user_id="admin"><mxCell vertex="1" parent="board"/></object></root>'), { result } = await setup(f, before); // CHANGE
-    const document = inspectDiagram(result.xml), roster = document.store; roster.users.push({ id: 'invite-user', name: 'Invited gardener', email: 'invite@example.org' }); roster.pendingUsers = []; roster.invites = roster.invites.map(invite => ({ ...invite, status: 'accepted' })); // NEW
+    const f = await fixture(t), before = xml().replace('id="board"', 'id="board" garden_module="1" trellis_references_json="' + escape(JSON.stringify(globalThis.TrellisReferenceCore.newStore({}))) + '"').replace('</root>', '<object id="team" team_module="1" trellis_garden_module_id="board" trellis_owner_user_id="admin"><mxCell vertex="1" parent="board"/></object></root>'), { result } = await setup(f, before); // CHANGE
+    const document = inspectDiagram(result.xml), roster = document.store; roster.users.push({ id: 'invite-user', name: 'Invited gardener', email: 'invite@example.org', portableIdentityId: 'identity-invite-user' }); roster.pendingUsers = []; roster.invites = roster.invites.map(invite => ({ ...invite, status: 'accepted' })); // NEW
     for (const cell of document.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(roster)); // NEW
     const after = document.document.serialize().replace('</root>', '<object id="invited-role" trellis_role_user_id="invite-user" trellis_role_garden_module_id="board" trellis_role_team_module_id="team"><mxCell vertex="1" parent="team" style="role_card=1;"/></object></root>'); // NEW
     f.service.setContext(2, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'invite-user' }); // NEW
@@ -585,7 +586,7 @@ test('pending invitation approval rechecks the sender and lets them revoke after
     const a = await fixture(t, 'A'), b = await fixture(t, 'B'); // CHANGE
     const initial = inspectDiagram(xml({ store: { pendingUsers: [], invites: [] }, grants: [] })); // CHANGE
     const garden = initial.cells.find(cell => cell.id === 'board').node; // CHANGE
-    garden.setAttribute('garden_module', '1'); // CHANGE
+    garden.setAttribute('garden_module', '1'); garden.setAttribute('trellis_references_json', JSON.stringify(globalThis.TrellisReferenceCore.newStore({}))); // CHANGE: invitation tests use current garden definitions.
     garden.setAttribute('trellis_access_grants_json', JSON.stringify([{ userId: 'alice', preset: 'gardener' }])); // CHANGE
     const { result } = await setup(a, initial.document.serialize()); // CHANGE
     const invited = inspectDiagram(result.xml); // CHANGE
@@ -623,7 +624,7 @@ test('disabled collaborators are removed but open access preserves effective mem
     const state = inspectDiagram(result.xml);
     state.store.pendingUsers = [];
     state.store.invites[0].status = 'accepted';
-    state.store.users.push({ id: 'invite-user', name: 'Invited', email: 'invite@example.org', disabled: false }); // CHANGE
+    state.store.users.push({ id: 'invite-user', name: 'Invited', email: 'invite@example.org', disabled: false, portableIdentityId: 'identity-invite-user' }); // CHANGE
     state.cells.find(cell => cell.id === '1').node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // CHANGE
     a.service.setContext(2, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'invite-user' }); // CHANGE
     const accepted = await a.service.collaborationAction(2, { shareId: result.shareId, kind: 'save', proposalId: 'accept-invitation', baseXml: result.xml, xml: state.document.serialize(), usersPolicyAction: true }); // CHANGE
@@ -1014,3 +1015,16 @@ test('publication retains dependencies written during a scan and ignores failed 
     await publication.write(path.join(canvas.folderPath,second),{});await assert.rejects(publication.write(path.join(canvas.folderPath,failed),{}),{code:'EIO'});release();await announcing; // NEW
     await publication.announce(canvas,[]);assert.deepEqual(scans,[first,second]); // NEW
 }); // NEW
+
+test('native renderer authors require their active identity binding and session generation', async t => { // CHANGE
+    let active = { identityId: 'identity-admin', generation: 1 }; // CHANGE
+    const f = await fixture(t, 'A', { identityId: 'identity-admin', getIdentitySession: () => active }), parsed = inspectDiagram(xml()); // CHANGE
+    parsed.store.users.forEach(user => { user.portableIdentityId = 'identity-' + user.id; }); parsed.cells.find(cell => cell.id === '1').node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); // CHANGE
+    const { result } = await setup(f, parsed.document.serialize()); // CHANGE
+    const context = userId => f.service.setContext(1, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId }); // CHANGE
+    context('admin'); assert.equal((await f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' })).ok, true); // CHANGE
+    context('bob'); await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity|membership/i); // CHANGE
+    context('admin'); active = { ...active, generation: 2 }; await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity changed/i); // CHANGE
+    active = { identityId: 'identity-bob', generation: 3 }; context('bob'); await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity changed/i); // CHANGE
+    active = null; context('admin'); await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity changed/i); // CHANGE
+}); // CHANGE

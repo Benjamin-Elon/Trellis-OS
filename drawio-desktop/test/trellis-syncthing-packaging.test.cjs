@@ -106,6 +106,31 @@ test('a native menu failure disposes the partial tray and its status subscriptio
     assert.equal(destroyed, true); assert.equal(unsubscribed, true); // NEW
 }); // NEW
 
+test('tray disposal destroys the native icon despite unsubscribe failure and suppresses late callbacks', { skip: process.platform === 'linux' }, async () => { // NEW
+    const { createSharingTray } = await import('../src/main/trellis-sharing-tray.js'); // NEW
+    let notify, unsubscribes = 0, destroys = 0, updates = 0; // NEW
+    class FakeTray extends EventEmitter { setToolTip() { updates++; } setContextMenu() {} destroy() { destroys++; } } // NEW
+    const controller = await createSharingTray({ app: {}, Tray: FakeTray, Menu: { buildFromTemplate: value => value }, nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize() { return this; } }) }, iconPath: 'fixture', service: { listStatus: () => [], onStatus(callback) { notify = callback; return () => { unsubscribes++; throw Error('Unsubscribe failed'); }; } }, openWindow() {} }); // NEW
+    assert.throws(() => controller.dispose(), /Unsubscribe failed/); notify(); controller.dispose(); // NEW
+    assert.equal(destroys, 1); assert.equal(unsubscribes, 1); assert.equal(updates, 1); // NEW
+}); // NEW
+
+test('native destruction can retry without repeating unsubscribe or reviving callbacks', { skip: process.platform === 'linux' }, async () => { // NEW
+    const { createSharingTray } = await import('../src/main/trellis-sharing-tray.js'); // NEW
+    let destroys = 0, unsubscribes = 0, destroyed = false; // NEW
+    class FakeTray extends EventEmitter { setToolTip() {} setContextMenu() {} isDestroyed() { return destroyed; } destroy() { if (++destroys === 1) throw Error('Native failure'); destroyed = true; } } // NEW
+    const controller = await createSharingTray({ app: {}, Tray: FakeTray, Menu: { buildFromTemplate: value => value }, nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize() { return this; } }) }, iconPath: 'fixture', service: { listStatus: () => [], onStatus: () => () => { unsubscribes++; } }, openWindow() {} }); // NEW
+    assert.throws(() => controller.dispose(), /Native failure/); controller.dispose(); controller.dispose(); // NEW
+    assert.equal(destroys, 2); assert.equal(unsubscribes, 1); assert.equal(destroyed, true); // NEW
+}); // NEW
+
+test('partial tray initialization preserves its original error when cleanup also fails', { skip: process.platform === 'linux' }, async () => { // NEW
+    const { createSharingTray } = await import('../src/main/trellis-sharing-tray.js'); let destroys = 0; // NEW
+    class FakeTray extends EventEmitter { setToolTip() {} setContextMenu() { throw Error('Original menu failure'); } destroy() { destroys++; } } // NEW
+    await assert.rejects(createSharingTray({ app: {}, Tray: FakeTray, Menu: { buildFromTemplate: value => value }, nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize() { return this; } }) }, iconPath: 'fixture', service: { listStatus: () => [], onStatus: () => () => { throw Error('Unsubscribe failure'); } }, openWindow() {} }), error => error.message === 'Original menu failure' && error.cause.message === 'Original menu failure'); // NEW
+    assert.equal(destroys, 1); // NEW
+}); // NEW
+
 test('Electron file filter admits bundled media and managed images and blocks private files', async () => { // CHANGE: execute the production callback rather than duplicating its decision logic.
     const source = await fs.readFile(path.join(__dirname, '../src/main/electron.js'), 'utf8');
     const ast = require('@babel/parser').parse(source, { sourceType: 'module' });

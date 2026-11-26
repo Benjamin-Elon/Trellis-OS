@@ -6,6 +6,8 @@ const path = require('node:path'); // NEW
 const os = require('node:os'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, dialog, ipcMain, session } = require('electron'); // CHANGE
+const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+const quitFixture = createFixtureQuit(app, dialog); // NEW
 const profile = process.env.TRELLIS_LIFECYCLE_PROFILE; // NEW
 const mode = process.env.TRELLIS_LIFECYCLE_MODE || 'quit'; // NEW
 if (!profile || path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('trellis-lifecycle-')) throw new Error('Only an isolated lifecycle profile is accepted.'); // NEW
@@ -18,8 +20,8 @@ app.on('second-instance', () => { setImmediate(() => process.stdout.write('LIFEC
 dialog.showErrorBox = (title, message) => { console.error('LIFECYCLE_ERROR:', title, message); }; // NEW
 dialog.showMessageBoxSync = (_window, options) => options.title === 'Confirm' ? 1 : 0; // NEW: only isolated sample documents are discarded.
 process.on('uncaughtException', error => { console.error('LIFECYCLE_UNCAUGHT:', error.stack); app.exit(1); }); // NEW
-process.on('unhandledRejection', error => { console.error('LIFECYCLE_UNHANDLED:', error.stack || error); app.exit(1); }); // NEW
-const bound = setTimeout(() => { console.error('LIFECYCLE_TIMEOUT'); app.quit(); setTimeout(() => app.exit(1), 16000).unref(); }, mode === 'hold' ? 90000 : 60000); // CHANGE: leave time for the duplicate process to finish under Windows load.
+process.on('unhandledRejection', error => { console.error('LIFECYCLE_UNHANDLED:', error.stack || error); quitFixture(1); }); // CHANGE
+const bound = setTimeout(() => { console.error('LIFECYCLE_TIMEOUT'); quitFixture(1); }, mode === 'hold' ? 90000 : 60000); // CHANGE: failure exits retain the full graceful shutdown budget.
 function quit() { if (quitStarted) return; quitStarted = true; mode === 'close' && windows[0] && !windows[0].isDestroyed() ? windows[0].close() : app.quit(); } // NEW
 app.on('quit', () => console.log('LIFECYCLE_NATIVE_QUIT')); // NEW
 app.on('will-quit', () => { // CHANGE: remove pending per-window listeners even when startup or shutdown fails.
@@ -141,4 +143,4 @@ const control = setInterval(() => { if (fs.existsSync(path.join(profile, String(
 app.whenReady().then(() => { // CHANGE: configure only the isolated session before production starts creating windows.
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true })); // CHANGE: external fonts and scripts cannot delay lifecycle readiness.
     return import(pathToFileURL(path.join(__dirname, '../../src/main/electron.js'))); // CHANGE
-}).catch(error => { console.error(error); app.exit(1); }); // CHANGE
+}).catch(error => { console.error(error); quitFixture(1); }); // CHANGE

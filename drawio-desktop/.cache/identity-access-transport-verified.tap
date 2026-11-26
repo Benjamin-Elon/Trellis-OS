@@ -1,0 +1,1219 @@
+TAP version 13
+# Subtest: whole emails and nested quoting parse one invitation; incomplete, ambiguous and expired inputs fail
+ok 1 - whole emails and nested quoting parse one invitation; incomplete, ambiguous and expired inputs fail
+  ---
+  duration_ms: 10.5472
+  type: 'test'
+  ...
+# Subtest: preview has no transport side effects or secrets; requests resume across restarts without duplicate registration
+ok 2 - preview has no transport side effects or secrets; requests resume across restarts without duplicate registration
+  ---
+  duration_ms: 68.2727
+  type: 'test'
+  ...
+# Subtest: a journal written before an interrupted registration reconstructs the same approval exchange
+ok 3 - a journal written before an interrupted registration reconstructs the same approval exchange
+  ---
+  duration_ms: 28.2627
+  type: 'test'
+  ...
+# Subtest: readiness requires approval and a valid matching diagram; unavailable peers do not imply approval
+ok 4 - readiness requires approval and a valid matching diagram; unavailable peers do not imply approval
+  ---
+  duration_ms: 56.9972
+  type: 'test'
+  ...
+# Subtest: first opening verifies the exact approved join before library registration and rechecks authority
+ok 5 - first opening verifies the exact approved join before library registration and rechecks authority
+  ---
+  duration_ms: 44.5711
+  type: 'test'
+  ...
+# Subtest: completion secrets require the watched project, linkage must be saved, and catalog failure retries without losing progress
+ok 6 - completion secrets require the watched project, linkage must be saved, and catalog failure retries without losing progress
+  ---
+  duration_ms: 131.9841
+  type: 'test'
+  ...
+# Subtest: session-only secrets give a restart notice and repasting restores completion inputs
+ok 7 - session-only secrets give a restart notice and repasting restores completion inputs
+  ---
+  duration_ms: 67.3702
+  type: 'test'
+  ...
+# Subtest: requests cannot cross identities or a changed login generation
+ok 8 - requests cannot cross identities or a changed login generation
+  ---
+  duration_ms: 29.6822
+  type: 'test'
+  ...
+# Subtest: existing-member invitations are distinguished without creating a second collaborator
+ok 9 - existing-member invitations are distinguished without creating a second collaborator
+  ---
+  duration_ms: 22.938
+  type: 'test'
+  ...
+# Subtest: repasting repairs a damaged local journal and completed requests still honor lost project access
+ok 10 - repasting repairs a damaged local journal and completed requests still honor lost project access
+  ---
+  duration_ms: 54.2429
+  type: 'test'
+  ...
+# Subtest: a fresh invitation replaces an unapproved request and supersedes its old journal without another registration
+ok 11 - a fresh invitation replaces an unapproved request and supersedes its old journal without another registration
+  ---
+  duration_ms: 24.9045
+  type: 'test'
+  ...
+# Subtest: managed starter saves require confirmation and normal autosave returns after completion
+ok 12 - managed starter saves require confirmation and normal autosave returns after completion
+  ---
+  duration_ms: 540.7623
+  type: 'test'
+  ...
+# Subtest: latest-saved recovery uses normal file loading and preserves the saving block after a failed load
+ok 13 - latest-saved recovery uses normal file loading and preserves the saving block after a failed load
+  ---
+  duration_ms: 106.8972
+  type: 'test'
+  ...
+# Subtest: automation hold activity is boolean for absent, connected and disconnected legacy forms
+ok 14 - automation hold activity is boolean for absent, connected and disconnected legacy forms
+  ---
+  duration_ms: 46.6622
+  type: 'test'
+  ...
+# Subtest: registered editor completion leaves pending local holds inactive before persistence
+ok 15 - registered editor completion leaves pending local holds inactive before persistence
+  ---
+  duration_ms: 40.5572
+  type: 'test'
+  ...
+# Subtest: an initialized empty pending index avoids reading planting dependencies during hover checks
+ok 16 - an initialized empty pending index avoids reading planting dependencies during hover checks
+  ---
+  duration_ms: 43.6301
+  type: 'test'
+  ...
+# Subtest: activity badges keep full opaque labels and open only on activation
+ok 17 - activity badges keep full opaque labels and open only on activation
+  ---
+  duration_ms: 618.9168
+  type: 'test'
+  ...
+# Subtest: activity details restore the current badge on Close or Escape and let outside clicks proceed
+ok 18 - activity details restore the current badge on Close or Escape and let outside clicks proceed
+  ---
+  duration_ms: 192.8842
+  type: 'test'
+  ...
+# Subtest: clicking another activity badge switches directly without outside dismissal or graph input
+ok 19 - clicking another activity badge switches directly without outside dismissal or graph input
+  ---
+  duration_ms: 116.7982
+  type: 'test'
+  ...
+# Subtest: pending-only object status updates automatically without a refresh control or content changes
+ok 20 - pending-only object status updates automatically without a refresh control or content changes
+  ---
+  duration_ms: 106.8155
+  type: 'test'
+  ...
+# Subtest: live object rows preserve focused actions while independent sessions and ownership change
+ok 21 - live object rows preserve focused actions while independent sessions and ownership change
+  ---
+  duration_ms: 56.2392
+  type: 'test'
+  ...
+# Subtest: same-user different-device activity cannot save this window even if its session ID matches
+ok 22 - same-user different-device activity cannot save this window even if its session ID matches
+  ---
+  duration_ms: 37.9909
+  type: 'test'
+  ...
+# Subtest: status save actions retain failures, coalesce clicks and reuse project-wide persistence for retry
+ok 23 - status save actions retain failures, coalesce clicks and reuse project-wide persistence for retry
+  ---
+  duration_ms: 73.4548
+  type: 'test'
+  ...
+# Subtest: status actions use existing conflict review and uncertain-ownership handoff workflows
+ok 24 - status actions use existing conflict review and uncertain-ownership handoff workflows
+  ---
+  duration_ms: 87.2122
+  type: 'test'
+  ...
+# Subtest: sync overview omits historical object notices while object details retain them
+ok 25 - sync overview omits historical object notices while object details retain them
+  ---
+  duration_ms: 144.2908
+  type: 'test'
+  ...
+# Subtest: failed hold requests and stale observations retain notices; author changes invalidate pending actions
+ok 26 - failed hold requests and stale observations retain notices; author changes invalidate pending actions
+  ---
+  duration_ms: 74.8775
+  type: 'test'
+  ...
+# Subtest: hidden or detached status controls cannot submit after saving begins or the document changes
+ok 27 - hidden or detached status controls cannot submit after saving begins or the document changes
+  ---
+  duration_ms: 75.794
+  type: 'test'
+  ...
+# Subtest: viewing and next-turn reports remain independent from pending work and actual holds
+ok 28 - viewing and next-turn reports remain independent from pending work and actual holds
+  ---
+  duration_ms: 38.9562
+  type: 'test'
+  ...
+# Subtest: automatic viewing expiry removes the badge and leaves open details and focus intact until reconnection
+ok 29 - automatic viewing expiry removes the badge and leaves open details and focus intact until reconnection
+  ---
+  duration_ms: 65.8457
+  type: 'test'
+  ...
+# Subtest: canvas people update from live sessions without replacing the dialog or focused management controls
+ok 30 - canvas people update from live sessions without replacing the dialog or focused management controls
+  ---
+  duration_ms: 70.0865
+  type: 'test'
+  ...
+# Subtest: canvas roster counts signed-in people once and ignores background computers and object activity
+ok 31 - canvas roster counts signed-in people once and ignores background computers and object activity
+  ---
+  duration_ms: 97.7883
+  type: 'test'
+  ...
+# Subtest: missing people data shows no exact total and unauthenticated views request sign-in
+ok 32 - missing people data shows no exact total and unauthenticated views request sign-in
+  ---
+  duration_ms: 41.3515
+  type: 'test'
+  ...
+# Subtest: sync status keeps transport and access states distinct from the canvas people count
+ok 33 - sync status keeps transport and access states distinct from the canvas people count
+  ---
+  duration_ms: 50.3037
+  type: 'test'
+  ...
+# Subtest: management is collapsed, preserves pause and admin workflows, and keeps joining elsewhere
+ok 34 - management is collapsed, preserves pause and admin workflows, and keeps joining elsewhere
+  ---
+  duration_ms: 97.8752
+  type: 'test'
+  ...
+# Subtest: sync dialog surfaces local save failure, coalesces retries and retains focus through updates
+ok 35 - sync dialog surfaces local save failure, coalesces retries and retains focus through updates
+  ---
+  duration_ms: 101.4689
+  type: 'test'
+  ...
+# Subtest: sync dialog exposes conflict review above collapsed management and uses the existing review workflow
+ok 36 - sync dialog exposes conflict review above collapsed management and uses the existing review workflow
+  ---
+  duration_ms: 66.85
+  type: 'test'
+  ...
+# Subtest: save countdown refreshes at five seconds, rounds up, and restarts on edits and typing
+ok 37 - save countdown refreshes at five seconds, rounds up, and restarts on edits and typing
+  ---
+  duration_ms: 34.0558
+  type: 'test'
+  ...
+# Subtest: countdown refreshes and edits preserve warning text and actionable status controls
+ok 38 - countdown refreshes and edits preserve warning text and actionable status controls
+  ---
+  duration_ms: 25.2518
+  type: 'test'
+  ...
+# Subtest: native saved status yields to the next countdown and failed saves retain their error through ticks
+ok 39 - native saved status yields to the next countdown and failed saves retain their error through ticks
+  ---
+  duration_ms: 40.4934
+  type: 'test'
+  ...
+# Subtest: retained conflict state cannot freeze owned save progress for subsequent edits
+ok 40 - retained conflict state cannot freeze owned save progress for subsequent edits
+  ---
+  duration_ms: 70.3785
+  type: 'test'
+  ...
+# Subtest: manual save skips the countdown and an active save retains progress while newer edits wait
+ok 41 - manual save skips the countdown and an active save retains progress while newer edits wait
+  ---
+  duration_ms: 37.9895
+  type: 'test'
+  ...
+# Subtest: explicit revoke saves promote a waiting autosave and capture a second revoke after the active save
+ok 42 - explicit revoke saves promote a waiting autosave and capture a second revoke after the active save
+  ---
+  duration_ms: 37.4306
+  type: 'test'
+  ...
+# Subtest: quiet expiry shows editing access until the automatic save can submit
+ok 43 - quiet expiry shows editing access until the automatic save can submit
+  ---
+  duration_ms: 33.2246
+  type: 'test'
+  ...
+# Subtest: undo and author or document invalidation clear countdown ownership and reject stale callbacks
+ok 44 - undo and author or document invalidation clear countdown ownership and reject stale callbacks
+  ---
+  duration_ms: 55.9417
+  type: 'test'
+  ...
+# Subtest: a save adopts its newer permission policy even when its activity observation is older than a heartbeat
+ok 45 - a save adopts its newer permission policy even when its activity observation is older than a heartbeat
+  ---
+  duration_ms: 136.4466
+  type: 'test'
+  ...
+# Subtest: unversioned durable claims cannot become native activity holds during startup
+ok 46 - unversioned durable claims cannot become native activity holds during startup
+  ---
+  duration_ms: 57.5192
+  type: 'test'
+  ...
+# Subtest: older empty transport status cannot lose a freshly observed activity hold
+ok 47 - older empty transport status cannot lose a freshly observed activity hold
+  ---
+  duration_ms: 37.5195
+  type: 'test'
+  ...
+# Subtest: fresh confirmation cancels suspected loss when a heartbeat already restored ownership
+ok 48 - fresh confirmation cancels suspected loss when a heartbeat already restored ownership
+  ---
+  duration_ms: 46.9795
+  type: 'test'
+  ...
+# Subtest: disconnected presence keeps an unrequested editor writable without recovery or a countdown
+ok 49 - disconnected presence keeps an unrequested editor writable without recovery or a countdown
+  ---
+  duration_ms: 33.7145
+  type: 'test'
+  ...
+# Subtest: sync overview leaves disconnected editing ownership and release deadlines on the object
+ok 50 - sync overview leaves disconnected editing ownership and release deadlines on the object
+  ---
+  duration_ms: 56.1635
+  type: 'test'
+  ...
+# Subtest: failed confirmation leaves the graph and editors unchanged and reports unconfirmed status
+ok 51 - failed confirmation leaves the graph and editors unchanged and reports unconfirmed status
+  ---
+  duration_ms: 27.1826
+  type: 'test'
+  ...
+# Subtest: activity for a previous author and out-of-order action replies cannot replace current ownership
+ok 52 - activity for a previous author and out-of-order action replies cannot replace current ownership
+  ---
+  duration_ms: 20.7756
+  type: 'test'
+  ...
+# Subtest: an older claim refusal cannot replace a newer confirmed activity hold
+ok 53 - an older claim refusal cannot replace a newer confirmed activity hold
+  ---
+  duration_ms: 53.8045
+  type: 'test'
+  ...
+# Subtest: a confirmation older than an intervening heartbeat cannot freeze the restored editor
+ok 54 - a confirmation older than an intervening heartbeat cannot freeze the restored editor
+  ---
+  duration_ms: 45.6902
+  type: 'test'
+  ...
+# Subtest: generated and presentation edits save without activity holds; mixed edits claim only manual targets
+ok 55 - generated and presentation edits save without activity holds; mixed edits claim only manual targets
+  ---
+  duration_ms: 31.897
+  type: 'test'
+  ...
+# Subtest: guided completion initializes the account view and claims its protected transition before saving
+ok 56 - guided completion initializes the account view and claims its protected transition before saving
+  ---
+  duration_ms: 26.9396
+  type: 'test'
+  ...
+# Subtest: a rejected hold generation is discarded and removed before saving the surviving local draft
+ok 57 - a rejected hold generation is discarded and removed before saving the surviving local draft
+  ---
+  duration_ms: 36.7465
+  type: 'test'
+  ...
+# Subtest: rollback failure leaves the modified draft open and does not report save success
+ok 58 - rollback failure leaves the modified draft open and does not report save success
+  ---
+  duration_ms: 35.225
+  type: 'test'
+  ...
+# Subtest: a successful in-flight save settles before a late status loss can recover its accepted actions
+ok 59 - a successful in-flight save settles before a late status loss can recover its accepted actions
+  ---
+  duration_ms: 47.1841
+  type: 'test'
+  ...
+# Subtest: explicit refresh receives notifications without decoding or applying incoming canvas content
+ok 60 - explicit refresh receives notifications without decoding or applying incoming canvas content
+  ---
+  duration_ms: 31.3659
+  type: 'test'
+  ...
+# Subtest: lost parent holds discard their nested native dialog without changing an unrelated top dialog
+ok 61 - lost parent holds discard their nested native dialog without changing an unrelated top dialog
+  ---
+  duration_ms: 28.6264
+  type: 'test'
+  ...
+# Subtest: same-user permission revalidation leaves unsaved content and its view untouched
+ok 62 - same-user permission revalidation leaves unsaved content and its view untouched
+  ---
+  duration_ms: 27.008
+  type: 'test'
+  ...
+# Subtest: native Synchronize and force Reload enter review without merging incoming content or clearing local edits
+ok 63 - native Synchronize and force Reload enter review without merging incoming content or clearing local edits
+  ---
+  duration_ms: 47.3695
+  type: 'test'
+  ...
+# Subtest: forced author change discards the previous draft and rejects a queued save under the next user
+ok 64 - forced author change discards the previous draft and rejects a queued save under the next user
+  ---
+  duration_ms: 27.8225
+  type: 'test'
+  ...
+# Subtest: explicit autosave keeps A2/B0 displayed while the accepted history source contains A2/B1
+ok 65 - explicit autosave keeps A2/B0 displayed while the accepted history source contains A2/B1
+  ---
+  duration_ms: 44.1876
+  type: 'test'
+  ...
+# Subtest: explicit naming notifications do not patch accepted content into the stale view
+ok 66 - explicit naming notifications do not patch accepted content into the stale view
+  ---
+  duration_ms: 38.0605
+  type: 'test'
+  ...
+# Subtest: old diagrams retain native local editing, watching and assets while reviewed re-sharing can be canceled
+ok 67 - old diagrams retain native local editing, watching and assets while reviewed re-sharing can be canceled
+  ---
+  duration_ms: 33.8218
+  type: 'test'
+  ...
+# Subtest: an initial collaboration claim defers its XML snapshot until the queued capture
+ok 68 - an initial collaboration claim defers its XML snapshot until the queued capture
+  ---
+  duration_ms: 22.3156
+  type: 'test'
+  ...
+# Subtest: v3 first save uses the signed snapshot rather than an editor-normalized initial document
+ok 69 - v3 first save uses the signed snapshot rather than an editor-normalized initial document
+  ---
+  duration_ms: 37.1425
+  type: 'test'
+  ...
+# Subtest: collaborative save completion emits the native notification after the filename save gate opens
+ok 70 - collaborative save completion emits the native notification after the filename save gate opens
+  ---
+  duration_ms: 25.0179
+  type: 'test'
+  ...
+# Subtest: a delayed previous-project refresh cannot initialize the newly opened project with old sharing context
+ok 71 - a delayed previous-project refresh cannot initialize the newly opened project with old sharing context
+  ---
+  duration_ms: 16.6262
+  type: 'test'
+  ...
+# Subtest: clean remote replacement is trusted synchronization and revalidates the current session
+ok 72 - clean remote replacement is trusted synchronization and revalidates the current session
+  ---
+  duration_ms: 45.9952
+  type: 'test'
+  ...
+# Subtest: history remains local until save and exports only the saved checkpoint
+ok 73 - history remains local until save and exports only the saved checkpoint
+  ---
+  duration_ms: 36.4842
+  type: 'test'
+  ...
+# Subtest: unsaved canvas setup serializes current graph data rather than stale file data
+ok 74 - unsaved canvas setup serializes current graph data rather than stale file data
+  ---
+  duration_ms: 26.6377
+  type: 'test'
+  ...
+# Subtest: first share waits for editor confirmation without calling a browser prompt
+ok 75 - first share waits for editor confirmation without calling a browser prompt
+  ---
+  duration_ms: 18.4925
+  type: 'test'
+  ...
+# Subtest: cancelling first-share confirmation leaves the canvas untouched
+ok 76 - cancelling first-share confirmation leaves the canvas untouched
+  ---
+  duration_ms: 23.088
+  type: 'test'
+  ...
+# Subtest: Join is available outside the gate and never opens a missing canvas as a blank file
+ok 77 - Join is available outside the gate and never opens a missing canvas as a blank file
+  ---
+  duration_ms: 52.4995
+  type: 'test'
+  ...
+# Subtest: shared image rendering resolves assets without changing stored relative paths
+ok 78 - shared image rendering resolves assets without changing stored relative paths
+  ---
+  duration_ms: 40.1683
+  type: 'test'
+  ...
+# Subtest: moving an existing canvas updates recent files without removing other providers
+ok 79 - moving an existing canvas updates recent files without removing other providers
+  ---
+  duration_ms: 35.7887
+  type: 'test'
+  ...
+# Subtest: history arriving after remote XML refreshes the clean baseline but not newer local work
+ok 80 - history arriving after remote XML refreshes the clean baseline but not newer local work
+  ---
+  duration_ms: 24.4196
+  type: 'test'
+  ...
+# Subtest: saved history delegates published ancestry to transport without scanning private history
+ok 81 - saved history delegates published ancestry to transport without scanning private history
+  ---
+  duration_ms: 47.3468
+  type: 'test'
+  ...
+# Subtest: saving with storage details open does not request recursive archive accounting
+ok 82 - saving with storage details open does not request recursive archive accounting
+  ---
+  duration_ms: 18.6808
+  type: 'test'
+  ...
+# Subtest: v3 always autosaves through the journal and never invokes a competing raw file save
+ok 83 - v3 always autosaves through the journal and never invokes a competing raw file save
+  ---
+  duration_ms: 29.0439
+  type: 'test'
+  ...
+# Subtest: v3 failed durability leaves the draft modified and reports failure once
+ok 84 - v3 failed durability leaves the draft modified and reports failure once
+  ---
+  duration_ms: 22.8206
+  type: 'test'
+  ...
+# Subtest: explicit object forms wait for collaborative durability and receive save rejection before discarding their private drafts
+ok 85 - explicit object forms wait for collaborative durability and receive save rejection before discarding their private drafts
+  ---
+  duration_ms: 38.7664
+  type: 'test'
+  ...
+# Subtest: managed comment settlement promotes a waiting autosave and exposes discussion from the completed save
+ok 86 - managed comment settlement promotes a waiting autosave and exposes discussion from the completed save
+  ---
+  duration_ms: 72.0798
+  type: 'test'
+  ...
+# Subtest: guided approval forms retain typing and focus during live status updates
+ok 87 - guided approval forms retain typing and focus during live status updates
+  ---
+  duration_ms: 41.4266
+  type: 'test'
+  ...
+# Subtest: add-computer empty state explains missing users and disables invitation creation
+ok 88 - add-computer empty state explains missing users and disables invitation creation
+  ---
+  duration_ms: 63.4279
+  type: 'test'
+  ...
+# Subtest: peer updates returned during a save preserve newer typing and do not become local reversions
+ok 89 - peer updates returned during a save preserve newer typing and do not become local reversions
+  ---
+  duration_ms: 36.464
+  type: 'test'
+  ...
+# Subtest: unavailable clipboard selects the handoff text and explains how to copy it
+ok 90 - unavailable clipboard selects the handoff text and explains how to copy it
+  ---
+  duration_ms: 59.1401
+  type: 'test'
+  ...
+# Subtest: zero peers cannot conceal pause or revocation, and unsaved drafts are not reported as saved
+ok 91 - zero peers cannot conceal pause or revocation, and unsaved drafts are not reported as saved
+  ---
+  duration_ms: 52.3325
+  type: 'test'
+  ...
+# Subtest: plain local saves retain native saving without sharing checkpoints, exports, or collaboration ticks
+ok 92 - plain local saves retain native saving without sharing checkpoints, exports, or collaboration ticks
+  ---
+  duration_ms: 29.2705
+  type: 'test'
+  ...
+# Subtest: unchanged managed context and presence ticks never refresh or patch the graph
+ok 93 - unchanged managed context and presence ticks never refresh or patch the graph
+  ---
+  duration_ms: 24.831
+  type: 'test'
+  ...
+# Subtest: clean incoming content decodes once, diffs native pages, and keeps shadow pages independent
+ok 94 - clean incoming content decodes once, diffs native pages, and keeps shadow pages independent
+  ---
+  duration_ms: 32.7248
+  type: 'test'
+  ...
+# Subtest: semantically empty native patches update the baseline without model, session, or history work
+ok 95 - semantically empty native patches update the baseline without model, session, or history work
+  ---
+  duration_ms: 29.2661
+  type: 'test'
+  ...
+# Subtest: overlapping file notifications and timer ticks serialize reads and reject old-document replies
+ok 96 - overlapping file notifications and timer ticks serialize reads and reject old-document replies
+  ---
+  duration_ms: 35.5253
+  type: 'test'
+  ...
+# Subtest: a synchronous batch captures XML once and save completion reuses the native model revision
+ok 97 - a synchronous batch captures XML once and save completion reuses the native model revision
+  ---
+  duration_ms: 42.6159
+  type: 'test'
+  ...
+# Subtest: asset availability invalidates rendered images without a whole-graph refresh
+ok 98 - asset availability invalidates rendered images without a whole-graph refresh
+  ---
+  duration_ms: 20.6911
+  type: 'test'
+  ...
+# Subtest: partial acceptance advances its baseline across a rejected edit
+ok 99 - partial acceptance advances its baseline across a rejected edit
+  ---
+  duration_ms: 23.0861
+  type: 'test'
+  ...
+# Subtest: partial acceptance advances its baseline across newer typing
+ok 100 - partial acceptance advances its baseline across newer typing
+  ---
+  duration_ms: 21.6232
+  type: 'test'
+  ...
+# Subtest: requests without model revision tracking retain one active and one latest pending capture
+ok 101 - requests without model revision tracking retain one active and one latest pending capture
+  ---
+  duration_ms: 27.0606
+  type: 'test'
+  ...
+# Subtest: overlapping collaborative saves share a covered revision and complete every caller once
+ok 102 - overlapping collaborative saves share a covered revision and complete every caller once
+  ---
+  duration_ms: 39.2567
+  type: 'test'
+  ...
+# Subtest: typing after capture receives a later save and does not clear the newer modified draft
+ok 103 - typing after capture receives a later save and does not clear the newer modified draft
+  ---
+  duration_ms: 39.8933
+  type: 'test'
+  ...
+# Subtest: a failed coalesced write fails each subscriber once and permits a fresh retry
+ok 104 - a failed coalesced write fails each subscriber once and permits a fresh retry
+  ---
+  duration_ms: 23.6786
+  type: 'test'
+  ...
+# Subtest: invitation preparation shares the covering save, reports stages, and rejects a document switch
+ok 105 - invitation preparation shares the covering save, reports stages, and rejects a document switch
+  ---
+  duration_ms: 26.0594
+  type: 'test'
+  ...
+# Subtest: a prepared invitation releases completed sender holds without another save
+ok 106 - a prepared invitation releases completed sender holds without another save
+  ---
+  duration_ms: 21.6622
+  type: 'test'
+  ...
+# Subtest: native save cancellation rejects invitation preparation without generating its block
+ok 107 - native save cancellation rejects invitation preparation without generating its block
+  ---
+  duration_ms: 22.6856
+  type: 'test'
+  ...
+# Subtest: early watcher events await coalesced readiness and Windows paths match the managed project
+ok 108 - early watcher events await coalesced readiness and Windows paths match the managed project
+  ---
+  duration_ms: 26.301
+  type: 'test'
+  ...
+# Subtest: recovery notice opens collaboration through click without editing the document
+ok 109 - recovery notice opens collaboration through click without editing the document
+  ---
+  duration_ms: 51.2056
+  type: 'test'
+  ...
+# Subtest: recovery notice opens collaboration through Enter without editing the document
+ok 110 - recovery notice opens collaboration through Enter without editing the document
+  ---
+  duration_ms: 45.8142
+  type: 'test'
+  ...
+# Subtest: recovery notice opens collaboration through   without editing the document
+ok 111 - recovery notice opens collaboration through   without editing the document
+  ---
+  duration_ms: 55.7214
+  type: 'test'
+  ...
+# Subtest: recovery notice rejects a stale document before activation
+ok 112 - recovery notice rejects a stale document before activation
+  ---
+  duration_ms: 21.0794
+  type: 'test'
+  ...
+# Subtest: recovery notice rejects a stale document during refresh
+ok 113 - recovery notice rejects a stale document during refresh
+  ---
+  duration_ms: 25.2511
+  type: 'test'
+  ...
+# Subtest: recovery notice rejects a stale author before activation
+ok 114 - recovery notice rejects a stale author before activation
+  ---
+  duration_ms: 36.4768
+  type: 'test'
+  ...
+# Subtest: recovery notice rejects a stale author during refresh
+ok 115 - recovery notice rejects a stale author during refresh
+  ---
+  duration_ms: 30.0599
+  type: 'test'
+  ...
+# Subtest: a document switch cancels readiness and drops its delayed watcher event
+ok 116 - a document switch cancels readiness and drops its delayed watcher event
+  ---
+  duration_ms: 25.0648
+  type: 'test'
+  ...
+# Subtest: verified watcher reconciliation clears obsolete warnings but preserves unresolved drafts
+ok 117 - verified watcher reconciliation clears obsolete warnings but preserves unresolved drafts
+  ---
+  duration_ms: 22.2622
+  type: 'test'
+  ...
+# Subtest: history export retains its captured saved checkpoint when a newer recorder event arrives
+ok 118 - history export retains its captured saved checkpoint when a newer recorder event arrives
+  ---
+  duration_ms: 46.5473
+  type: 'test'
+  ...
+# Subtest: native synchronization text gets a keyboard control whose callback expires with its file
+ok 119 - native synchronization text gets a keyboard control whose callback expires with its file
+  ---
+  duration_ms: 19.3939
+  type: 'test'
+  ...
+# Subtest: opening readiness waits for login restoration but permits an unauthenticated managed garden
+ok 120 - opening readiness waits for login restoration but permits an unauthenticated managed garden
+  ---
+  duration_ms: 29.2949
+  type: 'test'
+  ...
+# Subtest: opening readiness reports classification errors and cancels obsolete document waiters
+ok 121 - opening readiness reports classification errors and cancels obsolete document waiters
+  ---
+  duration_ms: 29.2765
+  type: 'test'
+  ...
+# Subtest: confirmed access loss discards entries, blocks old callbacks and never calls recovery storage
+ok 122 - confirmed access loss discards entries, blocks old callbacks and never calls recovery storage
+  ---
+  duration_ms: 52.6352
+  type: 'test'
+  ...
+# Subtest: empty conflict review disables resolution actions and exposes no recovery controls
+ok 123 - empty conflict review disables resolution actions and exposes no recovery controls
+  ---
+  duration_ms: 48.4911
+  type: 'test'
+  ...
+# Subtest: deliberate author change requires save/discard/cancel under the outgoing author
+ok 124 - deliberate author change requires save/discard/cancel under the outgoing author
+  ---
+  duration_ms: 43.2727
+  type: 'test'
+  ...
+# Subtest: discard before author change loads verified content without a draft write
+ok 125 - discard before author change loads verified content without a draft write
+  ---
+  duration_ms: 45.5421
+  type: 'test'
+  ...
+# Subtest: local-only garden author change can discard to the saved native file
+ok 126 - local-only garden author change can discard to the saved native file
+  ---
+  duration_ms: 49.7072
+  type: 'test'
+  ...
+# Subtest: duplicate field-only loss notifications release their exact claim once without a graph save
+ok 127 - duplicate field-only loss notifications release their exact claim once without a graph save
+  ---
+  duration_ms: 38.9968
+  type: 'test'
+  ...
+# Subtest: a delayed ended-claim release leaves a replacement hold untouched
+ok 128 - a delayed ended-claim release leaves a replacement hold untouched
+  ---
+  duration_ms: 48.7138
+  type: 'test'
+  ...
+# Subtest: failed terminal release blocks reacquisition and the existing discard retry finishes cleanup
+ok 129 - failed terminal release blocks reacquisition and the existing discard retry finishes cleanup
+  ---
+  duration_ms: 48.7121
+  type: 'test'
+  ...
+# Subtest: a save rejected during confirmed loss completes its own rollback without joining the cleanup waiting for it
+ok 130 - a save rejected during confirmed loss completes its own rollback without joining the cleanup waiting for it
+  ---
+  duration_ms: 29.6491
+  type: 'test'
+  ...
+# (node:20904) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: administrative and invitation authority ignores unaccepted projection edits and missing projections
+ok 131 - administrative and invitation authority ignores unaccepted projection edits and missing projections
+  ---
+  duration_ms: 1428.8315
+  type: 'test'
+  ...
+# Subtest: linked identity removal retires source device access, survives repeated delivery, and fences a late enrollment
+ok 132 - linked identity removal retires source device access, survives repeated delivery, and fences a late enrollment
+  ---
+  duration_ms: 6232.5133
+  type: 'test'
+  ...
+# Subtest: inactive peer membership rejects requests and polling never enumerates the retained request journal
+ok 133 - inactive peer membership rejects requests and polling never enumerates the retained request journal
+  ---
+  duration_ms: 257.8065
+  type: 'test'
+  ...
+# Subtest: production receipt publication recovers after a partial temporary write without accepting a save twice
+ok 134 - production receipt publication recovers after a partial temporary write without accepting a save twice
+  ---
+  duration_ms: 1272.4175
+  type: 'test'
+  ...
+# Subtest: activity observes current ownership without exposing draft storage or reading old drafts
+ok 135 - activity observes current ownership without exposing draft storage or reading old drafts
+  ---
+  duration_ms: 217.085
+  type: 'test'
+  ...
+# Subtest: scoped activity completes independently while a content commit is stalled
+ok 136 - scoped activity completes independently while a content commit is stalled
+  ---
+  duration_ms: 700.0297
+  type: 'test'
+  ...
+# Subtest: reviewed re-sharing preserves the old registration, assets and archives and rejects changed review inputs
+ok 137 - reviewed re-sharing preserves the old registration, assets and archives and rejects changed review inputs
+  ---
+  duration_ms: 435.581
+  type: 'test'
+  ...
+# Subtest: interrupted re-sharing retries its preserved transaction while the original remains usable
+ok 138 - interrupted re-sharing retries its preserved transaction while the original remains usable
+  ---
+  duration_ms: 290.5255
+  type: 'test'
+  ...
+# Subtest: old protocol undefined opens locally without starting sharing and survives new v5 creation
+ok 139 - old protocol undefined opens locally without starting sharing and survives new v5 creation
+  ---
+  duration_ms: 286.2542
+  type: 'test'
+  ...
+# Subtest: old protocol 1 opens locally without starting sharing and survives new v5 creation
+ok 140 - old protocol 1 opens locally without starting sharing and survives new v5 creation
+  ---
+  duration_ms: 341.7404
+  type: 'test'
+  ...
+# Subtest: old protocol 2 opens locally without starting sharing and survives new v5 creation
+ok 141 - old protocol 2 opens locally without starting sharing and survives new v5 creation
+  ---
+  duration_ms: 1025.2174
+  type: 'test'
+  ...
+# Subtest: mixed invalid registrations are reported and retained without blocking a valid project
+ok 142 - mixed invalid registrations are reported and retained without blocking a valid project
+  ---
+  duration_ms: 1850.3935
+  type: 'test'
+  ...
+# Subtest: structurally corrupt registry files remain errors and are never overwritten
+ok 143 - structurally corrupt registry files remain errors and are never overwritten
+  ---
+  duration_ms: 354.5973
+  type: 'test'
+  ...
+# Subtest: local-only assets are scoped to the watched document and directory aliases cannot escape its folder
+ok 144 - local-only assets are scoped to the watched document and directory aliases cannot escape its folder
+  ---
+  duration_ms: 320.9369
+  type: 'test'
+  ...
+# Subtest: missing local-only files are unavailable and their registrations remain intact
+ok 145 - missing local-only files are unavailable and their registrations remain intact
+  ---
+  duration_ms: 157.9843
+  type: 'test'
+  ...
+# Subtest: failed configuration cleanup stops the paused daemon while local diagrams remain openable
+ok 146 - failed configuration cleanup stops the paused daemon while local diagrams remain openable
+  ---
+  duration_ms: 146.3876
+  type: 'test'
+  ...
+# Subtest: a retained file restored on disk is local-only even when its old registration was marked removed
+ok 147 - a retained file restored on disk is local-only even when its old registration was marked removed
+  ---
+  duration_ms: 128.4161
+  type: 'test'
+  ...
+# Subtest: a new service instance reopens a valid v5 registration and restores accepted state offline
+ok 148 - a new service instance reopens a valid v5 registration and restores accepted state offline
+  ---
+  duration_ms: 3317.1051
+  type: 'test'
+  ...
+# Subtest: new setup rejects explicit old versions and descriptors require supported versions before launch
+ok 149 - new setup rejects explicit old versions and descriptors require supported versions before launch
+  ---
+  duration_ms: 85.8472
+  type: 'test'
+  ...
+# Subtest: handoffs reject unsupported schemas or protocols without starting the recipient or approving devices
+ok 150 - handoffs reject unsupported schemas or protocols without starting the recipient or approving devices
+  ---
+  duration_ms: 7868.756
+  type: 'test'
+  ...
+# Subtest: v5 sharing synchronizes only assets and protocol files, and local conflict copies do not block processing
+ok 151 - v5 sharing synchronizes only assets and protocol files, and local conflict copies do not block processing
+  ---
+  duration_ms: 431.8088
+  type: 'test'
+  ...
+# (node:20904) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# Subtest: member connection observations expire and are invalidated by polling failure and shutdown
+ok 152 - member connection observations expire and are invalidated by polling failure and shutdown
+  ---
+  duration_ms: 740.8346
+  type: 'test'
+  ...
+# Subtest: presence and coordinator heartbeats continue while garden processing is blocked
+ok 153 - presence and coordinator heartbeats continue while garden processing is blocked
+  ---
+  duration_ms: 921.2715
+  type: 'test'
+  ...
+# Subtest: startup leaves an unchanged unopened garden deferred until it is selected
+ok 154 - startup leaves an unchanged unopened garden deferred until it is selected
+  ---
+  duration_ms: 462.8236
+  type: 'test'
+  ...
+# Subtest: an incoming accepted head prepares an unopened garden and catches up its projection
+ok 155 - an incoming accepted head prepares an unopened garden and catches up its projection
+  ---
+  duration_ms: 2229.2412
+  type: 'test'
+  ...
+# Subtest: v5 setup isolates records, keeps a backup, and permits local saving after transport stops
+ok 156 - v5 setup isolates records, keeps a backup, and permits local saving after transport stops
+  ---
+  duration_ms: 934.6543
+  type: 'test'
+  ...
+# Subtest: approval completion requires the signed acknowledgement for that exact request
+ok 157 - approval completion requires the signed acknowledgement for that exact request
+  ---
+  duration_ms: 1853.3726
+  type: 'test'
+  ...
+# Subtest: diagram parser supports compressed pages and rejects unsafe or duplicate page identities
+ok 158 - diagram parser supports compressed pages and rejects unsafe or duplicate page identities
+  ---
+  duration_ms: 4.2921
+  type: 'test'
+  ...
+# Subtest: startup is single-flight, private, pinned, and removes unrelated defaults
+ok 159 - startup is single-flight, private, pinned, and removes unrelated defaults
+  ---
+  duration_ms: 304.997
+  type: 'test'
+  ...
+# Subtest: unmanaged share lookup does not launch Syncthing or register a folder
+ok 160 - unmanaged share lookup does not launch Syncthing or register a folder
+  ---
+  duration_ms: 189.9377
+  type: 'test'
+  ...
+# Subtest: managed setup moves a verified original and copies only explicitly referenced assets
+ok 161 - managed setup moves a verified original and copies only explicitly referenced assets
+  ---
+  duration_ms: 447.0158
+  type: 'test'
+  ...
+# Subtest: missing referenced asset leaves the original usable and no registered share
+ok 162 - missing referenced asset leaves the original usable and no registered share
+  ---
+  duration_ms: 81.6147
+  type: 'test'
+  ...
+# Subtest: invite blocks exclude local paths; join produces a reply and rejects duplicate setup
+ok 163 - invite blocks exclude local paths; join produces a reply and rejects duplicate setup
+  ---
+  duration_ms: 400.576
+  type: 'test'
+  ...
+# Subtest: interrupted join configuration retains a reloadable pending registration without adopting unrelated folders
+ok 164 - interrupted join configuration retains a reloadable pending registration without adopting unrelated folders
+  ---
+  duration_ms: 706.7746
+  type: 'test'
+  ...
+# Subtest: approval validates admin identity, links device to pending user, and rejects replay
+ok 165 - approval validates admin identity, links device to pending user, and rejects replay
+  ---
+  duration_ms: 1479.0145
+  type: 'test'
+  ...
+# Subtest: content-derived invitation claims validate account setup before creating a signed role
+ok 166 - content-derived invitation claims validate account setup before creating a signed role
+  ---
+  duration_ms: 1775.9706
+  type: 'test'
+  ...
+# Subtest: read-only visitor invitations qualify for native device approval without editing capabilities
+ok 167 - read-only visitor invitations qualify for native device approval without editing capabilities
+  ---
+  duration_ms: 608.3684
+  type: 'test'
+  ...
+# Subtest: three-device manifests form a mesh and retain queued remote-admin changes while coordinator is offline
+ok 168 - three-device manifests form a mesh and retain queued remote-admin changes while coordinator is offline
+  ---
+  duration_ms: 2297.9408
+  type: 'test'
+  ...
+# Subtest: pending invitation approval rechecks the sender and lets them revoke after losing garden access
+ok 169 - pending invitation approval rechecks the sender and lets them revoke after losing garden access
+  ---
+  duration_ms: 1383.1419
+  type: 'test'
+  ...
+# Subtest: disabled collaborators are removed but open access preserves effective membership
+ok 170 - disabled collaborators are removed but open access preserves effective membership
+  ---
+  duration_ms: 4347.5672
+  type: 'test'
+  ...
+# Subtest: history export requires the saved file hash and validates immutable imports
+ok 171 - history export requires the saved file hash and validates immutable imports
+  ---
+  duration_ms: 469.417
+  type: 'test'
+  ...
+# Subtest: forged membership is rejected and stopped services show unknown connection counts
+ok 172 - forged membership is rejected and stopped services show unknown connection counts
+  ---
+  duration_ms: 794.8386
+  type: 'test'
+  ...
+# Subtest: additional-device invitations preserve existing accounts, rotate independently, and count distinct users
+ok 173 - additional-device invitations preserve existing accounts, rotate independently, and count distinct users
+  ---
+  duration_ms: 10068.5227
+  type: 'test'
+  ...
+# Subtest: resending a Users invitation invalidates device replies prepared with the old code
+ok 174 - resending a Users invitation invalidates device replies prepared with the old code
+  ---
+  duration_ms: 10425.6937
+  type: 'test'
+  ...
+# Subtest: receiving a pre-approval manifest does not revoke or pause a pending join
+ok 175 - receiving a pre-approval manifest does not revoke or pause a pending join
+  ---
+  duration_ms: 6577.7653
+  type: 'test'
+  ...
+# Subtest: managed rename retains sharing identity while excluding the local projection
+ok 176 - managed rename retains sharing identity while excluding the local projection
+  ---
+  duration_ms: 1423.7299
+  type: 'test'
+  ...
+# Subtest: tampered binaries and unsupported architectures never launch
+ok 177 - tampered binaries and unsupported architectures never launch
+  ---
+  duration_ms: 222.0707
+  type: 'test'
+  ...
+# Subtest: failed coordinator recovery restores the original registration and editable context
+ok 178 - failed coordinator recovery restores the original registration and editable context
+  ---
+  duration_ms: 1400.1942
+  type: 'test'
+  ...
+# Subtest: managed setup relocates relative HTML file links and retains web links
+ok 179 - managed setup relocates relative HTML file links and retains web links
+  ---
+  duration_ms: 367.8076
+  type: 'test'
+  ...
+# Subtest: Quit during a pending startup response does not restore readiness or restart the child
+ok 180 - Quit during a pending startup response does not restore readiness or restart the child
+  ---
+  duration_ms: 358.8985
+  type: 'test'
+  ...
+# Subtest: daemon crashes consume a bounded retry budget and explicit restart resets it
+ok 181 - daemon crashes consume a bounded retry budget and explicit restart resets it
+  ---
+  duration_ms: 6295.6326
+  type: 'test'
+  ...
+# Subtest: concurrent stops share one graceful shutdown and observe synchronous exit
+ok 182 - concurrent stops share one graceful shutdown and observe synchronous exit
+  ---
+  duration_ms: 56.6953
+  type: 'test'
+  ...
+# Subtest: unresponsive shutdown REST is bounded and forces only the owned daemon
+ok 183 - unresponsive shutdown REST is bounded and forces only the owned daemon
+  ---
+  duration_ms: 99.09
+  type: 'test'
+  ...
+# Subtest: a disconnected shutdown response still permits the daemon to finish gracefully
+ok 184 - a disconnected shutdown response still permits the daemon to finish gracefully
+  ---
+  duration_ms: 77.6296
+  type: 'test'
+  ...
+# Subtest: a successful kill request without exit is reported as failed termination
+ok 185 - a successful kill request without exit is reported as failed termination
+  ---
+  duration_ms: 3060.5147
+  type: 'test'
+  ...
+# Subtest: Quit during identity generation observes its exit and never launches serve afterwards
+ok 186 - Quit during identity generation observes its exit and never launches serve afterwards
+  ---
+  duration_ms: 48.5522
+  type: 'test'
+  ...
+# Subtest: old startup replies cannot stop or clear a replacement daemon
+ok 187 - old startup replies cannot stop or clear a replacement daemon
+  ---
+  duration_ms: 312.0025
+  type: 'test'
+  ...
+# Subtest: Pause All preserves identity metadata pause across refresh and restart
+ok 188 - Pause All preserves identity metadata pause across refresh and restart
+  ---
+  duration_ms: 125.8812
+  type: 'test'
+  ...
+# Subtest: private sharing paths cannot be read through generic IPC or copied as assets
+ok 189 - private sharing paths cannot be read through generic IPC or copied as assets
+  ---
+  duration_ms: 52.6506
+  type: 'test'
+  ...
+# Subtest: automatic sign-in registration is one-time and does not override later opt-outs
+ok 190 - automatic sign-in registration is one-time and does not override later opt-outs
+  ---
+  duration_ms: 339.8701
+  type: 'test'
+  ...
+# Subtest: v3 coordinator departure promotes a connected successor and preserves the project and genesis
+ok 191 - v3 coordinator departure promotes a connected successor and preserves the project and genesis
+  ---
+  duration_ms: 8258.3119
+  type: 'test'
+  ...
+# Subtest: v3 ordinary member departure waits for an applied acknowledgement and retains the administrator
+ok 192 - v3 ordinary member departure waits for an applied acknowledgement and retains the administrator
+  ---
+  duration_ms: 8690.7808
+  type: 'test'
+  ...
+# Subtest: departure blocks offline successors and pending requests retain their files through a disconnection
+ok 193 - departure blocks offline successors and pending requests retain their files through a disconnection
+  ---
+  duration_ms: 9503.4874
+  type: 'test'
+  ...
+# Subtest: a forged handover manifest cannot replace the previously trusted coordinator
+ok 194 - a forged handover manifest cannot replace the previously trusted coordinator
+  ---
+  duration_ms: 5763.6953
+  type: 'test'
+  ...
+# Subtest: v3 a fresh invitation reapproves a departed device without reviving its old setup
+ok 195 - v3 a fresh invitation reapproves a departed device without reviving its old setup
+  ---
+  duration_ms: 12484.0105
+  type: 'test'
+  ...
+# Subtest: an interrupted roster commit resumes after restartable storage failure without losing the successor
+ok 196 - an interrupted roster commit resumes after restartable storage failure without losing the successor
+  ---
+  duration_ms: 11597.9554
+  type: 'test'
+  ...
+# Subtest: local-only membership is disabled until peer proposals qualify
+ok 197 - local-only membership is disabled until peer proposals qualify
+  ---
+  duration_ms: 38.928
+  type: 'test'
+  ...
+# Subtest: publication hints request exact Syncthing subpaths and never scan a whole save archive
+ok 198 - publication hints request exact Syncthing subpaths and never scan a whole save archive
+  ---
+  duration_ms: 659.4444
+  type: 'test'
+  ...
+# Subtest: project publication coalesces encrypted dependencies for a device-only backup without exposing private paths
+ok 199 - project publication coalesces encrypted dependencies for a device-only backup without exposing private paths
+  ---
+  duration_ms: 2.6375
+  type: 'test'
+  ...
+# Subtest: publication retains dependencies written during a scan and ignores failed immutable writes
+ok 200 - publication retains dependencies written during a scan and ignores failed immutable writes
+  ---
+  duration_ms: 1.5563
+  type: 'test'
+  ...
+# Subtest: native renderer authors require their active identity binding and session generation
+ok 201 - native renderer authors require their active identity binding and session generation
+  ---
+  duration_ms: 377.5629
+  type: 'test'
+  ...
+1..201
+# tests 201
+# suites 0
+# pass 201
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 149801.4756

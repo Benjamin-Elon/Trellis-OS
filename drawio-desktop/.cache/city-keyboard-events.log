@@ -1,0 +1,5 @@
+
+{"char":false,"open":true,"active":"INPUT","events":[{"type":"keydown","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keyup","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keydown","key":"Enter","tag":"INPUT","text":""},{"type":"keyup","key":"Enter","tag":"INPUT","text":""}]}
+{"char":true,"open":true,"active":"INPUT","events":[{"type":"keydown","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keyup","key":"ArrowDown","tag":"INPUT","text":""},{"type":"keydown","key":"Enter","tag":"INPUT","text":""},{"type":"keypress","key":"Enter","tag":"INPUT","text":""},{"type":"keyup","key":"Enter","tag":"INPUT","text":""}]}
+
+

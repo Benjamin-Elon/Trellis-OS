@@ -1,2 +1,5 @@
 # CHANGE: Linked development checkouts remain local and registered with Git.
 /.worktrees/
+
+# CHANGE: Keep downloaded playlist media and generated transcripts local.
+/drawio-desktop/youtube_playlist/

@@ -31,6 +31,13 @@ dialog DOM, task editing, graph writes, and runtime event bridges remain in
   surface until an explicit concurrency change is approved.
 - The calculation contract below supersedes the original split-only calculation assumptions. <!-- CHANGE -->
 
+## Crop selector sections <!-- CHANGE -->
+
+- Only the scheduler crop picker has collapsible lifecycle sections: Annual, Biennial, Perennial, and Uncategorized. Nonempty sections show independent heading buttons with chevrons, counts, and accessible expansion state; each defaults to collapsed. Plant editor and variety pickers retain their existing behavior. <!-- CHANGE -->
+- Expansion is a local personal preference, keyed by stable lifecycle and portable user identity across gardens, or by project and legacy user. It survives reopening and restarts without changing garden XML or undo history. Pending identities and signed-out choices stay in memory; invalid preferences default to collapsed and failed writes retain session choices. User changes reload the appropriate state. <!-- CHANGE -->
+- Searching temporarily opens matching sections, shows matching counts, and disables collapse. Clearing search restores saved expansion; search never writes expansion preferences. Lifecycle filters and suitability refreshes retain section choices, selection, and keyboard focus where the focused item remains available. The synthetic Current selection group remains visible when the lifecycle filter excludes its crop. <!-- CHANGE -->
+- Toggling a section never selects a crop. Selecting a crop retains the existing selection and popup-closing flow. Escape from anywhere in the popup closes it, stops propagation to the scheduler, and returns focus to the picker trigger. <!-- CHANGE -->
+
 ## Calculation contract <!-- CHANGE -->
 
 Annual and biennial harvest scheduling requires a finite, positive GDD budget.
@@ -138,34 +145,33 @@ The dialog uses two tabs.
    - Plant selector, add action, edit action
    - Variety selector, add action, edit action
    - Variety status
+   - Lifespan end below variety information, visible and editable only for perennials; this remains the end date for the current planting. <!-- CHANGE -->
 4. Growing method: planting method and grown-for stage; the year and bed no longer appear here. <!-- CHANGE -->
-5. Sowing Window
-   - Derived sowing-season selector, including its window dates; no duplicate Sowing window or Transplant window row <!-- CHANGE -->
-   - Season end or perennial lifespan end
-   - Explain Sowing Range action
-6. Timeline
+5. Timeline; the separate Feasibility card is removed, while the summary's Feasibility status remains. <!-- CHANGE -->
+   - Existing Sowing season / Transplant season selector directly below the heading, including its window dates and allocation lock; it stays mounted outside the chart container during redraws. <!-- CHANGE -->
    - Earliest and latest labels
    - Selected-date marker
    - Validity status
-   - Compact transplant lead (transplant methods only), calculated days to first harvest, and harvest-window summaries; no additional interval bars. <!-- CHANGE -->
-   - T opens the minimal lead editor for indoor starts and cuttings; purchased/outdoor transplants retain their existing action because they have no nursery lead. HS opens read-only first-harvest details; HE opens harvest-window editing. Hover/focus shows the milestone, full date, relevant duration, and available click action. Harvest popovers retain matching task-rule shortcuts; nursery transplant tasks remain in the Tasks tab. <!-- CHANGE -->
-7. Planting
-   - Sow date or planting date
-8. Timing controls remain mounted in a hidden host for existing calculations, save, and recovery. The separate Harvest card and visible transplant Override checkbox are removed. <!-- CHANGE -->
-9. Advanced (collapsed by default): minimum yield multiplier first, followed by Climate model and existing advanced actions. Yield defaults, limits, calculation/recovery behavior, and allocation locking are unchanged. <!-- CHANGE -->
-10. Preview, Save, and Cancel actions <!-- CHANGE -->
+   - Nursery methods retain the compact transplant-lead shortcut. Sow/transplant-date, days-to-first-harvest, and harvest-window summary items are removed; dates and harvest settings open through their existing milestone markers. <!-- CHANGE -->
+   - The existing rail from sowing to first harvest has a persistent blue highlight at 50% opacity, with fully opaque “N days from sowing” below the span, including nursery time. Hovering or focusing HS raises the fill and continuation indicators to 100% opacity; Escape, popovers, and interaction cleanup restore 50% without hiding the interval or label. The label stays within the chart. Clipped intervals show continuation arrows and the full duration; same-day intervals show a tick and zero days. Missing, reversed, or wholly off-axis intervals show no overlay. The overlay ignores pointer events. <!-- CHANGE -->
+   - S opens sow-date editing for direct sowing, or read-only calculated sow details for nursery transplants. T opens transplant-date editing, combined with lead days for indoor starts and cuttings; the lead shortcut focuses the lead field in that editor. HS opens read-only first-harvest details; HE opens harvest-window editing. Hover/focus shows the milestone, full date, relevant duration, and available click action. Harvest popovers retain matching task-rule shortcuts; nursery transplant tasks remain in the Tasks tab. Task shortcuts and selectable task rows open the permanent task editor and focus its first enabled field. Split mode reveals the selected row and editor within their own scroll regions; stacked mode reveals the editor in the scheduler body. Add Task also reveals its editor; recovery preserves its existing scroll behavior. Delayed reveals are cancelled when the editor changes, navigation occurs, or the dialog closes. <!-- CHANGE -->
+6. Planting is shown only for perennials, which retain their existing Planting date field because their timeline is hidden. For other crops the card is removed; warnings, overlap/companion guidance and allocation lifecycle controls appear beneath timeline summaries. <!-- CHANGE -->
+7. Timing controls remain mounted in a hidden host for existing calculations, save, and recovery. The separate Harvest card and visible transplant Override checkbox are removed. <!-- CHANGE -->
+8. Advanced (collapsed by default): minimum yield multiplier first, followed by Climate model and existing advanced actions, including Explain Sowing Range for non-perennials. Yield defaults, limits, calculation/recovery behavior, and allocation locking are unchanged. <!-- CHANGE -->
+9. Preview, Save, and Cancel actions <!-- CHANGE -->
 
 ### Tasks tab
 
 1. Tasks for this planting and current method <!-- CHANGE -->
 2. Compact Starting recipe selector above the full-width timeline, with a Customized for this planting badge <!-- CHANGE -->
 3. Timeline filters and preview, independent of task-rule editing <!-- CHANGE -->
-4. Add Task, restore missing built-in tasks, and two-line task summaries with Edit and outlined Delete actions <!-- CHANGE -->
-5. Inline task editor <!-- CHANGE -->
+4. Task rules on the left, with Add Task, restore missing built-in tasks, and selectable two-line summaries. The selected row has a blue border and background; row buttons support Enter/Space and expose their selected state. Edit and Delete buttons are removed from the list. <!-- CHANGE -->
+5. A permanent editor on the right initially says “Select a task to edit, or add a task.” Existing fields and validation are reused. Apply task stages the rule, refreshes the list/timeline, and leaves the same editor open and clean; the dialog Save commits the planting. Cancel discards the editor draft and clears selection. Delete appears only in an existing task's editor, with one combined confirmation for built-in tasks and/or unfinished changes; additions have no visible Delete action. Selection follows rule identity, including after list refresh or rule removal. <!-- CHANGE -->
 6. Unchecked Save these tasks as a new recipe, revealing only a name field; current crop, method and grown-for stage supply compatibility <!-- CHANGE -->
 7. Import recipes… below a divider outside dropdown search results; it opens the existing manager and saves independently <!-- CHANGE -->
 8. Exactly one newly imported compatible recipe is used after protecting customized tasks and drafts; multiple imports retain the selection <!-- CHANGE -->
-9. One scrolling workspace and a visible footer, retaining drafts through resize and tab changes <!-- CHANGE -->
+9. At workspace widths of at least 900 px and scheduler-body heights of at least 420 px, the task list and editor scroll independently beneath the full-width recipe selector and timeline. Panel headings/actions and the main footer stay visible; the timeline is capped at one-third of body height and scrolls internally. The draggable divider defaults to one-third list width, with 260 px list and 480 px editor minimums. Arrow keys adjust the divider; Home/End select its limits. Its ratio is remembered locally per portable user/device, using the established project/user fallback for legacy identities. Unresolved/signed-out preferences remain session-only. Resizing clamps the rendered ratio without overwriting the saved preference; pointer cancellation or identity changes do not save unfinished drags. Narrow or short windows stack the list above the editor with one outer scrollbar. Retained form DOM preserves unfinished input through tab changes and resizing. Save-as-recipe controls remain beneath both panels. <!-- CHANGE -->
+10. Switching tasks or choosing Add Task with an unfinished edit offers Save and switch, Discard and switch, and Keep editing. Invalid input or failed validation retains the current editor; clicking the selected task does not rebuild it. Recipe replacement keeps its existing discard confirmation, and main Save still requires applying or cancelling the unfinished task edit. Asynchronous rendering/validation cannot replace a newer editor or silently apply subsequently changed input. <!-- CHANGE -->
 
 ### Mode-dependent rendering
 
@@ -186,15 +192,15 @@ For non-perennial plants:
 
 ### Timeline timing editors <!-- CHANGE -->
 
-- Transplant and harvest-window editors show only the title, whole-day input, applicable default controls, validation errors, existing task-rule shortcut, and Cancel/Apply. A small Use crop default action appears only for a planting-specific transplant lead. Harvest-window editing omits predicted-date and explanatory blocks. <!-- CHANGE -->
+- The direct-sow date editor contains a date input and Cancel/Apply. The combined transplant editor contains transplant date, lead days, applicable lead-default controls, validation errors when needed, and Cancel/Apply. Purchased/outdoor transplants have a date-only editor. Allocation dates remain read-only. Harvest-window editing retains its whole-day input, default controls and matching task shortcut. A small Use crop default action appears only for a planting-specific transplant lead. Harvest-window editing omits predicted-date and explanatory blocks. <!-- CHANGE -->
 - Marker hover/focus and timing-summary tooltips show the milestone name, date including year, and relevant duration: transplant lead, days from sowing, or configured harvest window. Interactive triggers include their actual click action; locked timing editors advertise viewing settings. The static first-harvest summary has no click instruction. Accessible marker names match their tooltips. Missing values show Unavailable. Preview-only sowing warnings, nearby-planting context, and boundary tooltips retain their existing content. <!-- CHANGE -->
-- Transplant Apply validates against the existing assessment without changing the entered number. Invalid input shows its reason and actual valid ranges, including gaps, and disables Apply. Valid input preserves the transplant date and moves sowing. Use crop default resumes inheritance only when the inherited value is valid. <!-- CHANGE -->
+- Transplant Apply validates against the existing assessment without changing the entered number. Invalid input shows its reason and actual valid ranges, including gaps, and disables Apply. The proposed transplant date and lead are assessed together. Lead-only changes preserve the transplant date and move sowing; changing both applies the pair atomically. Date-only changes preserve inherited lead status. No date is saved as a crop default. Use crop default resumes inheritance only when the inherited value is valid. <!-- CHANGE -->
 - Harvest editing accepts non-negative whole days, including zero, and retains the matching task-rule action. First-harvest details show only the full date, N days from sowing, an optional matching Edit task rule action, and Close. Days to first harvest stays calculated from sowing, including nursery time. <!-- CHANGE -->
 - Apply updates the canonical draft through existing recalculation and task refresh. Cancel, Escape, close, outside pointer interaction, context changes, and timeline replacement discard unapplied input. Keyboard users return to the trigger or its replacement summary after closing or applying. Popovers are clamped to the dialog and viewport. <!-- CHANGE -->
-- Timeline popovers anchor to their corresponding T, HS, or HE marker even when opened from a summary. The opening control remains the focus-return target. A missing marker falls back to the opening summary. Stable lifecycle-stage attributes identify markers independently of their labels and task dots. <!-- CHANGE -->
+- Timeline popovers anchor to their corresponding S, T, HS, or HE marker even when opened from a summary. The opening control remains the focus-return target. A missing marker falls back to the opening summary. Stable lifecycle-stage attributes identify markers independently of their labels and task dots. <!-- CHANGE -->
 - The preferred bottom-right corner is 8px above and left of the marker's top-left corner, with no automatic side flipping. Containment takes precedence at edges: clamp to the visible dialog/viewport intersection with an 8px inset and allow internal scrolling for oversized content. <!-- CHANGE -->
 - Timeline popovers are absolutely positioned in the scheduler root's local coordinate system so draw.io's translated dialog wrapper cannot displace viewport-based measurements. Validation updates, popover/root size observers, scrolling, and viewport resizing remeasure their position; closing disconnects observers and listeners, including queued stale callbacks. Other shared popover callers retain their existing placement. <!-- CHANGE -->
-- The unchecked Also save as default checkbox targets the selected variety, or the base plant without a variety. Apply stages only the selected field; main Save commits the planting before attempting optional defaults through existing permission, concurrency, reference, and retry paths. Scheduler cancellation writes no optional timing default. <!-- CHANGE -->
+- The transplant checkbox explicitly says “Also save lead days as default”; dates are never included. The unchecked default checkbox targets the selected variety, or the base plant without a variety. Apply stages only the selected field; main Save commits the planting before attempting optional defaults through existing permission, concurrency, reference, and retry paths. Scheduler cancellation writes no optional timing default. <!-- CHANGE -->
 - Applied timing defaults are included in draft recovery and allocation previews, with allocation writes deferred until planting creation. Crop/variety changes clear pending intent. Other edits retain existing automatic lead adjustment; automatic adjustments remain planting-specific and clear pending transplant-default intent. <!-- CHANGE -->
 - The configured harvest duration is stored as the planting's harvest_window_days attribute and restored when reopening, including zero and windows shortened by growing conditions. Legacy plantings without the attribute continue to initialize from their crop default. <!-- CHANGE -->
 - Allocation lifecycle locks, perennial visibility, and the dedicated defaults editor's existing Save semantics remain in effect. <!-- CHANGE -->
@@ -1144,3 +1150,8 @@ visible on tiny circles and may overlap. Selection and LOD expansion do not expo
 a separate mature-size label frame. Model font styles and export painting retain
 the native mature-size label; preview visibility remains owned by the preview.
 <!-- CHANGE -->
+
+### Sowing-window explanations <!-- CHANGE -->
+
+- The color legend and native band tooltips are removed. Hover or keyboard focus on each green segment shows Valid sowing window with that exact segment’s start/end in sowing-date coordinates, including nursery time. Yellow segments show their own range and scheduling warnings. Grey continuation shows its preview range and the year-switch explanation. <!-- CHANGE -->
+- Clicking a window pins its explanation without changing any dates. Enter/Space activates the focused segment; Escape, outside interaction or timeline/context replacement dismisses it. Pointer travel into the explanation keeps it open. The existing warning-popover lifecycle is shared; window popovers use above-left placement, dialog/viewport clamping, internal scrolling and size-observer cleanup. <!-- CHANGE -->

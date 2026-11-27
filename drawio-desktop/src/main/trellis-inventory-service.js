@@ -7,7 +7,7 @@ import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seed
 import { hasCanvasAccess, inspectDiagram } from './trellis-share-protocol.js'; // NEW
 import { readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
-import { projectSavedCsa, savedCsaPlan } from './trellis-csa-projection.js'; // NEW
+import { projectSavedCsa, savedCsaPlan, assertCsaPublication } from './trellis-csa-projection.js'; // CHANGE
 const seeds = globalThis.TrellisSeedsCore; // NEW
 export function createInventoryService({ identities, library }) { // NEW
     async function session() { await identities.requireSession(); const value = identities.session(); if (!value) throw new Error('Log in to manage inventories.'); return { ...value }; } // NEW
@@ -165,6 +165,7 @@ export function createInventoryService({ identities, library }) { // NEW
     /** Return publication choices from a committed older or current plan, never an editor draft. */ // NEW
     async function csaPreview(input) { // NEW
         return access(input.garden, async context => { // CHANGE
+            assertCsaPublication(context.accepted.xml, input.year); // NEW
             if (!context.can('manage_csa') && !context.can('publish_csa')) throw new Error('Current CSA garden authority is required.'); // NEW
             const position = context.accepted.acceptedPosition; // NEW
             const source = savedCsaPlan({ xml: await portableProjectXml(context.accepted.xml, path.dirname(context.canvas.path)), epoch: position?.epoch, sequence: position?.sequence, headHash: position?.hash }, input.garden, input.year, context.workspace.value); // CHANGE // CHANGE

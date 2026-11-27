@@ -865,7 +865,7 @@ test('plant tiler exposes a read-only draft group preview helper', () => {
 test('planting groups and plant circles disable native editor connectors', () => { // CHANGE
     const source = readPlantTilerSource(); // CHANGE
     const circleStyle = sourceSlice(source, 'function plantCircleStyle', 'function groupFrameStyle'); // CHANGE
-    const groupStyle = sourceSlice(source, 'function groupFrameStyle', 'let __dbPathCached'); // CHANGE
+    const groupStyle = sourceSlice(source, 'function groupFrameStyle', 'async function queryAll'); // CHANGE: the native reference-query boundary replaced the removed global database cache.
     assert.match(circleStyle, /"connectable=0"/); // CHANGE
     assert.match(groupStyle, /"connectable=0"/); // CHANGE
 }); // CHANGE

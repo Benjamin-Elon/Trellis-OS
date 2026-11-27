@@ -1,18 +1,22 @@
 /** Exercise first-attempt creation, readiness delays, retry, history and reopening through the actual production UI. */ // NEW
 const assert = require('node:assert/strict'); // NEW
-const fs = require('node:fs'); // NEW
+const fs = require('node:fs');
+const { fullImage } = require('./project-images.cjs'); // CHANGE: the real creation form requires an explicit project cover. // NEW
 module.exports = async function firstOpen({ window, until }) { // NEW
     const run = source => window.webContents.executeJavaScript(source, true); // NEW
     const wait = (source, label) => until(() => run(source), label, 20000); // NEW
-    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'First Open',password:'first-open-test-password'})).then(()=>true)`); // NEW
-    await wait(`document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent==='First Open'`, 'first-open identity'); // CHANGE
-    for (const [index, mode] of ['delayed', 'warm', 'retry'].entries()) { // NEW
+    const session = await run('trellisIdentity.getSession()'); assert.ok(session?.identityId); // CHANGE: the shared production host authenticates before initial file loading.
+    await wait(`document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent===${JSON.stringify(session.username)}`, 'first-open identity'); // CHANGE
+    await run(`(async()=>{const session=await trellisIdentity.getSession();await trellisIdentity.saveProfile({identityId:session.identityId,generation:session.generation,profile:{displayName:'First Open'}});})()`); // CHANGE: share the fixture's expected public name explicitly.
+    for (const [index, mode] of (process.env.TRELLIS_FIRST_OPEN_SCENARIOS === 'retry' ? ['retry'] : process.env.TRELLIS_FIRST_OPEN_SCENARIOS === 'normal' ? ['delayed', 'warm'] : ['delayed', 'warm', 'retry']).entries()) { // NEW
         await run(`while(smokeUi.dialogs?.length)smokeUi.hideDialog();smokeUi.pickFile();void 0;`); // NEW
-        await wait(`!!smokeUi.__trellisGardenHome.privateRows?.querySelector('.trellis-home-form') || [...document.querySelectorAll('button')].some(button=>button.textContent==='Create New Private Garden Project'&&!button.disabled)`, 'private project creation controls'); // NEW
+        await wait(`!!smokeUi.__trellisGardenHome.privateRows?.querySelector('.trellis-home-form') || [...document.querySelectorAll('button')].some(button=>button.dataset.quickstartProjectKind==='private'&&!button.disabled)`, 'private project creation controls'); // NEW
         if (mode === 'delayed') await run(`window.firstOpenReady=Trellis.sharing.whenDocumentReady;window.firstOpenGate=new Promise(resolve=>window.releaseFirstOpen=resolve);Trellis.sharing.whenDocumentReady=()=>firstOpenGate.then(()=>firstOpenReady());void 0;`); // NEW
         if (mode === 'retry') await run(`window.firstOpenFactory=smokeUi.editor.graph.__trellisModules.createModuleAtPoint;smokeUi.editor.graph.__trellisModules.createModuleAtPoint=function(){this.createModuleAtPoint=firstOpenFactory;throw new Error('Injected starter failure');};void 0;`); // NEW
         const name = 'First open ' + mode; // NEW
-        await run(`(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(button=>button.textContent==='Create New Private Garden Project').click();root.querySelector('input[aria-label="Project name"]').value=${JSON.stringify(name)};root.querySelector('form').requestSubmit();root.querySelector('form')?.requestSubmit();})()`); // NEW
+        await run(`(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;root.querySelector('summary[aria-label="Create"]').click();[...root.querySelectorAll('button')].find(button=>button.dataset.quickstartProjectKind==='private').click();root.querySelector('input[aria-label="Project name"]').value=${JSON.stringify(name)};const form=smokeUi.__trellisGardenHome.creationForm;form.querySelector('.trellis-avatar-control').trellisAvatarStorageKey.write(${JSON.stringify(fullImage)});form.requestSubmit();form.requestSubmit();})()`); // NEW
+        await wait(`[...document.querySelectorAll('button')].some(button=>button.textContent==='Use these details') || [...document.querySelectorAll('.trellis-garden-loading button')].some(button=>button.textContent==='Retry') || smokeUi.getCurrentFile()?.fileObject?.path?.includes(${JSON.stringify(name)})`, 'project profile review or project opening'); // CHANGE: creation requires a deliberate public-profile snapshot.
+        await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Use these details')?.click();void 0;`); // CHANGE
         if (mode === 'delayed') { // NEW
             await wait(`!!smokeUi.getCurrentFile()?.fileObject?.path?.includes('First open delayed')`, 'created project opens while readiness is delayed'); // NEW
             assert.equal(await run(`Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length`), 0); // NEW
@@ -26,7 +30,7 @@ module.exports = async function firstOpen({ window, until }) { // NEW
             await wait(`!firstOpenRecovery.isConnected`, 'retry opens the existing project'); // NEW
         } // NEW
         await wait(`!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-city]')`, 'required settings before starter completion'); // CHANGE
-        await run(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('input[placeholder="Search city, country, or region"]'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE: creation and retry finish through the same explicit settings confirmation as ordinary users.
+        await run(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('.trellis-city-popup input'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE: creation and retry finish through the same explicit settings confirmation as ordinary users.
         await wait(`(()=>{const error=document.querySelector('.trellis-home-open');if(error)throw new Error(error.textContent);return !smokeUi.__trellisGardenHome.creating&&!smokeUi.getCurrentFile()?.__trellisSaveBatch&&Object.values(smokeUi.editor.graph.model.cells).some(cell=>cell.getAttribute?.('garden_module')==='1');})()`, 'complete starter cluster on first opening'); // NEW
         await run(`Trellis.history.refresh().then(()=>Trellis.history.flushForSharing()).then(()=>true)`); // NEW
         await wait(`!!smokeUi.editor.graph.__ccHistoryStorage && Number.isFinite(smokeUi.editor.graph.__ccHistoryStorage.historyBytes)`, 'initialized native history'); // NEW

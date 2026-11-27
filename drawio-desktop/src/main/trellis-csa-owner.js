@@ -4,7 +4,7 @@ import { canonical, digest, safeId, inspectDiagram } from './trellis-share-proto
 import { createExchangeVault } from './trellis-exchange-vault.js';
 import { createExchangeArchive } from './trellis-exchange-archive.js';
 import { createOwnerWorkspaces, workspaceId, ownerFacts, workspacePrincipal } from './trellis-owner-workspace.js';
-import { savedCsaPlan, projectSavedCsa } from './trellis-csa-projection.js';
+import { savedCsaPlan, projectSavedCsa, assertCsaPublication } from './trellis-csa-projection.js'; // CHANGE
 import { createCsaSeason, applyCsaOperation, csaMemberView, csaPlanLock, csaFailure, csaActivityRows } from './trellis-csa-domain.js';
 import { portableProjectXml } from './trellis-reference-snapshots.js'; // NEW
 import { permissions, permissionSnapshot } from './trellis-permission-policy.js';
@@ -165,6 +165,7 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
             const actor = await context(state, request, season); operation.at = now();
             let output, corrected;
             if (operation.kind === 'csa.publish') {
+                assertCsaPublication(state.xml, operation.data.year); // NEW: enforce at accepted publication, independently of renderer controls and previews.
                 assert(!request.seasonId.startsWith('csa-contacts-') && !request.seasonId.startsWith('csa-budget-'), 'Choose a new season identity.'); // NEW
                 assert(!found && actor.owner && actor.member, 'Choose a new CSA season as its verified owner.');
                 assert(!Object.values(state.exchangeRecords || {}).some(head => head.csa?.owner === actor.identityId && head.csa.active), 'Close the owner’s active season before publishing a replacement.');

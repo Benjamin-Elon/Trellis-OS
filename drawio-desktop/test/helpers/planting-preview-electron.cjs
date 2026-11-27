@@ -5,6 +5,7 @@ const { app, BrowserWindow } = require('electron'); // CHANGE
 const { createRegularSpacingFixture } = require('./regular-spacing-preview.cjs'); // CHANGE
 const { measurePreviewGeometry } = require('./planting-preview-geometry.cjs'); // CHANGE
 const root = process.env.TRELLIS_PREVIEW_ROOT || path.resolve(__dirname, '../..'); // CHANGE
+let previewStage = 'renderer setup'; // CHANGE: retain the failing native workflow without printing full renderer scripts.
 app.commandLine.appendSwitch('disable-gpu'); // CHANGE
 app.commandLine.appendSwitch('disable-frame-rate-limit'); // CHANGE: the hidden software renderer otherwise delivers native animation frames at 1 Hz despite backgroundThrottling:false.
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: software rendering avoids a separate GPU subprocess in restricted Windows test environments.
@@ -14,7 +15,7 @@ const profile = path.join(app.getPath('temp'), 'trellis-planting-preview-' + pro
 app.whenReady().then(async () => { // CHANGE
     const win = new BrowserWindow({ show: false, width: 1000, height: 750, webPreferences: { sandbox: false, backgroundThrottling: false } }); // CHANGE
     try { // CHANGE
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:900px;height:650px;overflow:auto"></div></body>')); // CHANGE
+        const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:900px;height:650px;overflow:auto"></div></body>'); await win.loadFile(host); // CHANGE: captured native definitions use the application's secure file-origin crypto API.
         await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // CHANGE
         const webapp = path.join(root, 'drawio/src/main/webapp'); // CHANGE
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // CHANGE
@@ -33,7 +34,7 @@ app.whenReady().then(async () => { // CHANGE
         allocate = allocate.replace('return { open, close, renderScheduleProgress,', 'return { renderGhost, open, close, renderScheduleProgress,'); // CHANGE
         allocate = allocate.replace('window.USL.allocate = Object.assign', 'window.previewAllocateController = AllocateController; window.USL.allocate = Object.assign'); // CHANGE
         await win.webContents.executeJavaScript(allocate); // CHANGE
-        const result = await win.webContents.executeJavaScript(` // CHANGE
+        previewStage = 'Allocate ghost geometry'; const result = await win.webContents.executeJavaScript(` // CHANGE
             (async () => { // CHANGE
                 const xml=attrs=>{const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value]of Object.entries(attrs))node.setAttribute(key,value);return node;}; // CHANGE
                 const parent=graph.insertVertex(null,'outer','',70,50,3500,3500); // CHANGE
@@ -127,7 +128,7 @@ app.whenReady().then(async () => { // CHANGE
         if (process.env.TRELLIS_PREVIEW_SCREENSHOT) fs.writeFileSync(process.env.TRELLIS_PREVIEW_SCREENSHOT, (await win.webContents.capturePage()).toPNG()); // CHANGE
         await win.webContents.executeJavaScript(` // CHANGE
             window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true; // CHANGE
-            window.defaultFixturePlant={plant_id:1,plant_name:'Radish',annual:1,biennial:0,perennial:0,lifespan_years:1,overwinter_ok:0,days_maturity:30,days_transplant:0,days_germ:5,harvest_window_days:7,tbase_c:5,tmin_c:0,topt_low_c:15,topt_high_c:25,tmax_c:40,yield_per_plant_kg:1,spacing_cm:30}; // CHANGE
+            window.defaultFixturePlant={plant_id:1,plant_name:'Radish',annual:1,biennial:0,perennial:0,lifespan_years:1,overwinter_ok:0,days_maturity:30,gdd_to_maturity:475.85,days_transplant:0,days_germ:5,harvest_window_days:7,tbase_c:5,tmin_c:0,topt_low_c:15,topt_high_c:25,tmax_c:40,yield_per_plant_kg:1,spacing_cm:30}; // CHANGE: the thermal calculation needs an explicit maturity budget.
             window.defaultFixtureCity={city_id:1,city_name:'Test City',last_spring_frost_doy:1}; // CHANGE
             for(let month=1;month<=12;month++){defaultFixtureCity['avg_monthly_high_c'+month]=22;defaultFixtureCity['avg_monthly_low_c'+month]=18;} // CHANGE
             window.dbBridge={resolvePath:async()=>({dbPath:'electron-defaults'}),open:async()=>({dbId:'electron-defaults'}),close:async()=>{},exec:async()=>({}),query:async(id,sql)=>{ // CHANGE
@@ -141,9 +142,12 @@ app.whenReady().then(async () => { // CHANGE
             window.defaultFixtureUi={editor:{graph},actions:{get:()=>null},showDialog(node){window.defaultFixtureDialog=node;node.style.cssText+=';position:fixed;top:20px;left:2vw;width:96vw;height:85vh;z-index:20000;box-shadow:0 2px 12px #aaa;';document.body.appendChild(node);},hideDialog(){defaultFixtureDialog?.remove();}}; // CHANGE
             window.Draw={loadPlugin:callback=>callback(defaultFixtureUi)};void 0; // CHANGE
         `); // CHANGE
+        previewStage = 'allocation lifecycle and defaults'; // CHANGE
+        await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'js/trellis-reference-core.js'),'utf8')); // CHANGE: the SQL renderer fixture explicitly supplies its captured catalog owner.
         for (const name of ['Garden_Scheduler_Shared_Core.js','Garden_Scheduler_Annual_Core.js','Garden_Scheduler_Perennial_Core.js','Garden_Scheduler_Dialog.js']) { // CHANGE
             await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'plugins/garden_planner_plugins',name),'utf8')); // CHANGE
         } // CHANGE
+        await win.webContents.executeJavaScript(`(()=>{const C=TrellisReferenceCore,store=C.putCatalogBatch(C.newStore({}),Object.fromEntries(C.CATALOGS.map(kind=>[kind,{version:1,items:[]}]))),garden=previewFixtureState.moduleCell;garden.setAttribute(C.ATTR,JSON.stringify(store));graph.__trellisReferences={gardenFor:cell=>{for(let next=cell;next;next=next.parent)if(next.getAttribute?.('garden_module')==='1')return next;return null;},read:()=>store};const captured=__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__.forReferenceScope({store,manifestId:store.current,garden,defaultsSave:true,bridge:dbBridge,filterRows:(_table,rows)=>rows});Object.assign(USL.scheduler,captured.schedulerApi);window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__=captured;})()`); // CHANGE: use the existing explicit model-test scope; production queries never gain a fallback to the fixture SQL bridge.
         await win.webContents.executeJavaScript(` // CHANGE
             (async()=>{ // CHANGE
                 const hooks=__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__,plant=new hooks.PlantModel(defaultFixturePlant),city=new hooks.CityClimate(defaultFixtureCity); // CHANGE
@@ -174,9 +178,9 @@ app.whenReady().then(async () => { // CHANGE
         await win.webContents.executeJavaScript(` // CHANGE
             (async()=>{ // CHANGE
                 [...defaultFixtureDialog.querySelectorAll('button')].find(button=>button.textContent.startsWith('Tasks')).click(); // CHANGE
-                for(let attempt=0;attempt<200&&!defaultFixtureDialog.querySelector('[data-allocation-save-tasks]');attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
-                const checkbox=defaultFixtureDialog.querySelector('[data-allocation-save-tasks]'); // CHANGE
-                if(!checkbox?.checked||!checkbox.disabled||!defaultFixtureDialog.querySelector('[data-allocation-required-field="tasks"]')?.textContent.includes('Required default not saved'))throw new Error('Tasks required-default indicators are unavailable'); // CHANGE
+                for(let attempt=0;attempt<200&&!defaultFixtureDialog.querySelector('[aria-label="Save these tasks as a new recipe"]');attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
+                const checkbox=defaultFixtureDialog.querySelector('[aria-label="Save these tasks as a new recipe"]'); // CHANGE
+                if(!checkbox||checkbox.checked||checkbox.disabled||defaultFixtureDialog.querySelector('[data-allocation-required-field="tasks"]')?.getBoundingClientRect().height)throw new Error('Tasks must offer optional recipe creation without requiring a reusable default'); // CHANGE
                 [...defaultFixtureDialog.querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();await defaultFixturePending; // CHANGE
             })(); // CHANGE
         `); // CHANGE
@@ -185,7 +189,7 @@ app.whenReady().then(async () => { // CHANGE
                 const hooks=__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__,status=await hooks.resolveAllocationDefaultStatus(defaultFixtureDraft); // CHANGE
                 window.defaultFixtureDialog=null;window.taskFixturePending=hooks.openAllocationScheduleDialog(defaultFixtureUi,defaultFixtureDraft,{previewOnly:true,defaultStatus:status,requiredDefaults:status.missing,focusMissingDefault:'tasks'}); // CHANGE
                 for(let attempt=0;attempt<400&&!defaultFixtureDialog;attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
-                const section=[...defaultFixtureDialog.querySelectorAll('[data-trellis-surface="section"]')].find(section=>section.textContent.includes('Generated task timeline')); // CHANGE
+                const section=[...defaultFixtureDialog.querySelectorAll('[data-trellis-surface="section"]')].find(section=>section.textContent.includes('Task timeline')); // CHANGE
                 for(let attempt=0;attempt<400&&!section.textContent.includes('task occurrences shown');attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
                 if(!section.textContent.includes('task occurrences shown'))throw new Error('Direct Tasks opening did not initialize the timeline: '+section.textContent); // CHANGE
                 [...defaultFixtureDialog.querySelectorAll('button')].find(button=>button.textContent==='Edit').click(); // CHANGE
@@ -200,7 +204,7 @@ app.whenReady().then(async () => { // CHANGE
                 (async()=>{ // CHANGE
                     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // CHANGE
                     const dialog=defaultFixtureDialog,instructions=dialog.querySelector('[aria-label="Task instructions"]'),body=dialog.querySelector('.usl-scheduler-body'); // CHANGE
-                    const section=[...dialog.querySelectorAll('[data-trellis-surface="section"]')].find(section=>section.textContent.includes('Generated task timeline')); // CHANGE
+                    const section=[...dialog.querySelectorAll('[data-trellis-surface="section"]')].find(section=>section.textContent.includes('Task timeline')); // CHANGE
                     return {width:innerWidth,timelineRows:section.lastElementChild.children.length,editorVisible:instructions.getBoundingClientRect().height>0,bodyFits:body.scrollWidth<=body.clientWidth+1}; // CHANGE
                 })(); // CHANGE
             `)); // CHANGE
@@ -234,8 +238,8 @@ app.whenReady().then(async () => { // CHANGE
                         [...defaultFixtureDialog.querySelectorAll('.usl-scheduler-tab')].find(button=>button.textContent===${JSON.stringify(tab)}).click(); // CHANGE
                         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // CHANGE
                         const dialog=defaultFixtureDialog,body=dialog.querySelector('.usl-scheduler-body'),save=[...dialog.querySelectorAll('button')].find(button=>button.textContent==='Save plant defaults'),rect=save.getBoundingClientRect(),bounds=dialog.getBoundingClientRect(); // CHANGE
-                        const toggle=dialog.querySelector(${JSON.stringify(tab==='Tasks'?'[data-allocation-save-tasks]':'[data-allocation-save-lifecycle]')}); // CHANGE
-                        return {tab:${JSON.stringify(tab)},width:innerWidth,locked:toggle.checked&&toggle.disabled,noOp:save.disabled,bodyFits:body.scrollWidth<=body.clientWidth+1,saveVisible:rect.width>0&&rect.left>=bounds.left-1&&rect.right<=bounds.right+1&&rect.bottom<=bounds.bottom+1}; // CHANGE
+                        const toggle=dialog.querySelector(${JSON.stringify(tab==='Tasks'?'[aria-label="Save these tasks as a new recipe"]':'[data-allocation-save-lifecycle]')}); // CHANGE
+                        return {tab:${JSON.stringify(tab)},width:innerWidth,locked:toggle.matches('[data-allocation-save-lifecycle]')?toggle.checked&&toggle.disabled:!toggle.checked&&!toggle.disabled,noOp:save.disabled,bodyFits:body.scrollWidth<=body.clientWidth+1,saveVisible:rect.width>0&&rect.left>=bounds.left-1&&rect.right<=bounds.right+1&&rect.bottom<=bounds.bottom+1}; // CHANGE
                     })(); // CHANGE
                 `)); // CHANGE
                 if(process.env.TRELLIS_EDIT_DEFAULTS_SCREENSHOT)fs.writeFileSync(process.env.TRELLIS_EDIT_DEFAULTS_SCREENSHOT+'-'+tab+'-'+width+'.png',(await win.webContents.capturePage()).toPNG()); // CHANGE
@@ -277,7 +281,7 @@ app.whenReady().then(async () => { // CHANGE
         for (const name of ['Garden_Roadmap_Core.js', 'Garden_Roadmap_Manager.js', 'Modules_Standalone.js']) { // CHANGE: exercise display geometry from the actual personal projection plugin.
             await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // CHANGE
         } // CHANGE
-        const regularSpacing = await win.webContents.executeJavaScript(` // CHANGE
+        previewStage = 'regular spacing'; const regularSpacing = await win.webContents.executeJavaScript(` // CHANGE
             (async()=>{ // CHANGE
                 const fixture=await (${createRegularSpacingFixture.toString()})(window,graph),checks=[]; window.regularSpacingFixture=fixture; // CHANGE
                 const entry=await fixture.open(),before=fixture.serialize(),field=fixture.edit(entry); // CHANGE
@@ -386,10 +390,11 @@ app.whenReady().then(async () => { // CHANGE
         } // CHANGE
         const rotatedSpacing={checks:[],undoCleared:true,redoCleared:true}; // CHANGE
         for(const [angle,bedAngle] of [[0,37],[37,-30],[90,0],[-30,90]]){ // CHANGE
+            previewStage = 'rotated spacing ' + angle; // CHANGE
             const angleWindow=new BrowserWindow({show:false,width:1000,height:750,webPreferences:{sandbox:false,backgroundThrottling:false}}); // CHANGE
             try { // CHANGE
-                await angleWindow.loadURL('data:text/html,'+encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:900px;height:650px;overflow:auto"></div></body>')); // CHANGE
-                await angleWindow.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // CHANGE
+                await angleWindow.loadFile(host); // CHANGE: each isolated graph window uses the same secure fixture host.
+                await angleWindow.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;'); // CHANGE: geometry-only windows use the existing explicit model-test scheduler surface. // CHANGE
                 await angleWindow.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'mxgraph/mxClient.js'),'utf8')); // CHANGE
                 await angleWindow.webContents.executeJavaScript('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;'); // CHANGE
                 await angleWindow.webContents.executeJavaScript(` // CHANGE
@@ -450,6 +455,6 @@ app.whenReady().then(async () => { // CHANGE
     await new Promise((resolve, reject) => process.stdout.write(result + '\n', error => error ? reject(error) : resolve())); // CHANGE: app.exit must not truncate the machine-readable result.
     app.exit(0); // CHANGE
 }).catch(async error => { // CHANGE: startup, assertion and cleanup errors all remain failures.
-    try { await new Promise(resolve => process.stderr.write((error.stack || String(error)) + '\n', resolve)); } // CHANGE: flush diagnostics before terminating the fixture.
+    try { await new Promise(resolve => process.stderr.write('Planting preview stage: ' + previewStage + '\n' + (error.stack || String(error)) + '\n', resolve)); } // CHANGE: flush bounded workflow diagnostics before terminating the fixture.
     finally { app.exit(1); } // CHANGE
 }); // CHANGE

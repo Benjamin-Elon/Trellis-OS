@@ -52,7 +52,46 @@
         const schemaReady = ['CityWeatherMonthly', 'CityWeatherForecastDaily'].every(table => context.store.schema[table]?.columns.some(column => column.name === (table === 'CityWeatherMonthly' ? 'weather_month' : 'forecast_date'))); // NEW
         if (!schemaReady) help.textContent = 'This catalog lacks current weather tables. City data can still be edited manually; generation requires a current catalog.'; // NEW
         const originalTitles = new Map(Object.values(fields).map(field => [field, field.title]));
-        function clearHighlights() { for (const field of Object.values(fields)) { delete field.dataset.cityGenerated; field.style.boxShadow = ''; field.title = originalTitles.get(field); } }
+        const comparisons = new Map(); // NEW: one successful update's baseline, in the form's displayed units and formats.
+        /** Refresh only generation-changed fields; editing back to the baseline hides their comparison. */ // NEW
+        function refreshComparison(field) { // NEW
+            const comparison = comparisons.get(field); // NEW
+            if (!comparison) return; // NEW
+            const changed = field.value !== comparison.beforeValue; // NEW
+            comparison.previous.hidden = !changed; // NEW
+            if (changed) field.dataset.cityGenerated = 'true'; else delete field.dataset.cityGenerated; // NEW
+            field.style.boxShadow = changed ? 'inset 3px 0 var(--trellis-blue,#2563eb)' : comparison.styles.boxShadow; // NEW
+            field.title = changed ? `${originalTitles.get(field)} Before update: ${comparison.beforeValue || '(blank)'}. Current value; editable before saving.` : originalTitles.get(field); // NEW
+            if (changed) field.setAttribute('aria-describedby', [comparison.describedBy, comparison.previous.id].filter(Boolean).join(' ')); // NEW
+            else if (comparison.describedBy === null) field.removeAttribute('aria-describedby'); else field.setAttribute('aria-describedby', comparison.describedBy); // NEW
+        } // NEW
+        /** Keep the actual input intact so number validation, focus, and the monthly grid continue to work. */ // NEW
+        function showComparison(field, beforeValue) { // NEW
+            const wrapper = document.createElement('span'), previous = document.createElement('span'); // NEW
+            wrapper.dataset.cityComparison = 'true'; // NEW
+            wrapper.style.cssText = 'display:flex;flex:1 1 0;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0;max-width:100%'; // NEW
+            previous.id = `city-before-${root.crypto.randomUUID()}`; // NEW
+            previous.textContent = `${beforeValue || '(blank)'} →`; // NEW
+            previous.setAttribute('aria-label', `Before update: ${beforeValue || '(blank)'}.`); // NEW
+            previous.style.cssText = 'max-width:100%;overflow-wrap:anywhere;color:var(--trellis-surface-muted,inherit)'; // NEW
+            const styles = Object.fromEntries(['width', 'minWidth', 'flex', 'boxSizing', 'boxShadow'].map(key => [key, field.style[key]])); // NEW
+            const onInput = () => refreshComparison(field); // NEW
+            comparisons.set(field, { beforeValue, wrapper, previous, styles, describedBy: field.getAttribute('aria-describedby'), onInput }); // NEW
+            field.replaceWith(wrapper); wrapper.append(previous, field); // NEW
+            field.style.width = '0'; field.style.minWidth = '0'; field.style.flex = '1 1 8ch'; field.style.boxSizing = 'border-box'; // NEW
+            field.addEventListener('input', onInput); refreshComparison(field); // NEW
+        } // NEW
+        /** Remove comparison markup and restore each input's original layout and accessible description. */ // NEW
+        function clearHighlights() { // CHANGE
+            for (const [field, comparison] of comparisons) { // NEW
+                field.removeEventListener('input', comparison.onInput); // NEW
+                comparison.wrapper.replaceWith(field); // NEW
+                for (const [key, value] of Object.entries(comparison.styles)) field.style[key] = value; // NEW
+                if (comparison.describedBy === null) field.removeAttribute('aria-describedby'); else field.setAttribute('aria-describedby', comparison.describedBy); // NEW
+                delete field.dataset.cityGenerated; field.title = originalTitles.get(field); // NEW
+            } // NEW
+            comparisons.clear(); // NEW
+        } // CHANGE
         function cancel() { version++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); }
         function guard() { if (disposed || stale || !container.isConnected) throw new Error('Reopen City Manager before generating city data.'); context.guard(); }
         function location() { return Object.fromEntries(['city_name', 'country_name', 'country_code', 'region_name', 'region_code', 'latitude', 'longitude', 'timezone'].map(key => [key, ['latitude', 'longitude'].includes(key) ? (fields[key].value.trim() ? Number(fields[key].value) : null) : fields[key].value.trim()])); }
@@ -90,7 +129,7 @@
                 const row = { ...read(), ...result.city }; applying = true;
                 try { fill(row); } finally { applying = false; }
                 pending = result; selected = location(); clearHighlights();
-                for (const field of Object.values(fields)) if (beforeValues.get(field) !== field.value) { field.dataset.cityGenerated = 'true'; field.style.boxShadow = 'inset 3px 0 var(--trellis-blue,#2563eb)'; field.title = `${originalTitles.get(field)} Previously: ${beforeValues.get(field) || '(blank)'}. Generated value; editable before saving.`; }
+                for (const field of Object.values(fields)) if (beforeValues.get(field) !== field.value) showComparison(field, beforeValues.get(field)); // CHANGE: reveal the pre-update values beside the editable results.
                 const history = result.provenance.history;
                 const labels = result.city.climate_band ? `\nOptional benchmark labels: ${result.city.climate_band}; major city: ${result.city.is_major_city ? 'yes' : 'no'}.` : ''; // NEW
                 status.textContent = `Generated ${history.startYear}–${history.endYear} history. Fetched ${result.provenance.fetchedAt}. Review highlighted values before saving.${labels}\n${result.warnings.join('\n')}`; // CHANGE
@@ -118,8 +157,8 @@
         const timer = root.setInterval(() => { if (disposed) return; try { context.guard(); } catch { profileChanged(); } }, 500);
         const api = {
             load() { if (applying) return; cancel(); pending = null; clearHighlights(); selected = existingId() == null ? null : location(); matches.hidden = true; status.textContent = ''; enable(); },
-            async save(row, saveCity) { guard(); if (busy) throw new Error('Wait for generation or cancel it before saving.'); return pending ? saveGenerated(context, row, pending, saveCity) : saveCity(); },
-            dispose() { disposed = true; cancel(); root.clearInterval(timer); unsubscribe?.(); offIdentity?.(); offLock?.(); for (const key of geographyFields) fields[key].removeEventListener('input', invalidate); }
+            async save(row, saveCity) { guard(); if (busy) throw new Error('Wait for generation or cancel it before saving.'); const saved = await (pending ? saveGenerated(context, row, pending, saveCity) : saveCity()); clearHighlights(); return saved; }, // CHANGE: failed saves retain comparisons for review.
+            dispose() { disposed = true; cancel(); clearHighlights(); root.clearInterval(timer); unsubscribe?.(); offIdentity?.(); offLock?.(); for (const key of geographyFields) fields[key].removeEventListener('input', invalidate); } // CHANGE: release comparison listeners and restore the original form.
         };
         enable(); return api;
     }

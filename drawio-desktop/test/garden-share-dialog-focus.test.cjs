@@ -39,6 +39,7 @@ function createFixture(t, users = {}, file = { __trellisDisplayName: "Benny’s 
         } // NEW
     }; // NEW
     const ui = { getCurrentFile() { return file; }, currentPage: {} }; // NEW
+    const projectSetups = []; dom.window.TrellisGardenHome = { showProjects(candidate) { projectSetups.push(candidate); } }; // CHANGE: membership setup delegates to the existing native project library.
     dom.window.requestAnimationFrame = callback => { timers.push(callback); return callback; }; // NEW
     dom.window.cancelAnimationFrame = callback => { const index = timers.indexOf(callback); if (index >= 0) timers.splice(index, 1); }; // NEW
     const context = vm.createContext({
@@ -81,7 +82,7 @@ function createFixture(t, users = {}, file = { __trellisDisplayName: "Benny’s 
             scopes.forEach((scope, index) => cells.set(scope.id, { id: scope.id, x: 2500 * index, y: 60, width: 130, height: 100, visible: true })); // NEW
             context.openShareInviteDialog(scopes, {}, choices); // CHANGE
         }, // CHANGE
-        openEnable() { context.openEnableUsersForShareDialog(); },
+        openSetup() { context.openProjectSetupForShare(); }, projectSetups, // CHANGE
         flushTimers() { while (timers.length) timers.shift()(); }
     };
 }
@@ -120,21 +121,10 @@ test('share initial focus follows queued editor focus restoration', (t) => {
     assert.equal(fixture.document.activeElement, fixture.document.querySelector('input[type=email]'));
 });
 
-test('enable-users setup also isolates input events and restores initial focus', (t) => {
-    const reason = 'Enter an admin name.'; // NEW
-    const fixture = createFixture(t, { enableUsers: () => ({ ok: false, reason }) }); // CHANGE
-    fixture.openEnable();
-    fixture.graph.focus();
-    fixture.flushTimers();
-    const name = fixture.document.querySelector('input[type=text]');
-    assert.equal(fixture.document.activeElement, name);
-    fixture.document.addEventListener('mousedown', (event) => event.preventDefault());
-    const event = new fixture.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
-    name.dispatchEvent(event);
-    assert.equal(event.defaultPrevented, false);
-    [...fixture.document.querySelectorAll('button')].find(button => button.textContent === 'Enable').click(); // NEW
-    const feedback = [...fixture.document.querySelectorAll('[role=dialog] div')].find(node => node.textContent === reason); // NEW
-    assert.equal(feedback?.style.color, 'var(--trellis-red,#b91c1c)'); // NEW
+test('first-share setup delegates membership to the project library without creating a legacy authentication dialog', (t) => { // CHANGE
+    const fixture = createFixture(t); fixture.graph.focus(); fixture.openSetup(); fixture.flushTimers(); // CHANGE
+    assert.deepEqual(fixture.projectSetups, [fixture.ui]); // CHANGE
+    assert.equal(fixture.document.querySelector('[role=dialog]'), null); assert.equal(fixture.document.activeElement, fixture.graph); // CHANGE: the delegated surface owns focus instead of a delayed legacy setup callback.
 });
 
 test('Escape closes share and cancelled dialogs cannot steal focus later', (t) => {
@@ -150,7 +140,7 @@ test('Escape closes share and cancelled dialogs cannot steal focus later', (t) =
     fixture.flushTimers();
     assert.equal(fixture.document.activeElement, fixture.graph);
 
-    fixture.openEnable();
+    fixture.openShare(); // CHANGE: cancellation still covers the current invitation dialog's deferred focus work.
     const cancel = Array.from(fixture.document.querySelectorAll('button')).find((button) => button.textContent === 'Cancel');
     cancel.click();
     fixture.flushTimers();

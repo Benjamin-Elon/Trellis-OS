@@ -3,13 +3,16 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-member-hub.js'), 'utf8'); // NEW
 const { assertButtonContract } = require('./helpers/button-contract.cjs'); // CHANGE
 const settle = () => new Promise(resolve => setTimeout(resolve, 30)); // NEW
-function fixture(t) { // NEW
+function fixture(t, { profiles = false } = {}) { // NEW
     const dom = new JSDOM('<!doctype html><button id="account">Alex</button><textarea id="editor">Unsaved garden draft</textarea>', { url: 'https://trellis.test', runScripts: 'outside-only', pretendToBeVisual: true });
     t.after(() => dom.window.close()); const w = dom.window, calls = [], listeners = {}, group = { key: 'garden-key', kind: 'project', id: 'garden', name: 'Willow Garden', count: 1, canSend: true, canManageAccess: false };
     let identity = { identityId: 'alex', username: 'Alex', generation: 1 }, count = 1;
     const item = { id: 'conversation', groupKey: group.key, kind: 'conversation', label: 'Maya', participants: ['alex', 'maya'], unread: true };
     Object.defineProperty(w.document, 'hasFocus', { value: () => true });
-    w.trellisIdentity = { getSession: async () => identity, onLocked: fn => { listeners.lock = fn; }, onStatus: fn => { listeners.identity = fn; }, lock: async () => { identity = null; listeners.lock(); } };
+    const identityListeners = new Set(); listeners.identity = (value = { session: identity }) => Promise.all([...identityListeners].map(listener => listener(value))); // NEW
+    w.trellisIdentity = { getSession: async () => identity, onLocked: fn => { listeners.lock = fn; }, onStatus: fn => { identityListeners.add(fn); return () => identityListeners.delete(fn); }, lock: async () => { identity = null; listeners.lock(); } }; // CHANGE
+    let personalProfile = { displayName: 'Alex', aboutMe: 'Original introduction' }; // NEW
+    if (profiles) { w.trellisIdentity.getProfile = async () => ({ profile: personalProfile }); w.trellisIdentity.saveProfile = async input => { calls.push(['profile', input]); personalProfile = input.profile; return { profile: personalProfile }; }; for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); } // NEW
     w.trellisMemberHub = {
         summary: async () => ({ identityId: identity?.identityId, groups: [group], count, complete: true, canManageAccess: false }),
         inbox: async () => ({ identityId: identity?.identityId, groups: [group], rows: [item], count, complete: true }),
@@ -22,6 +25,7 @@ function fixture(t) { // NEW
         members: async () => [{ id: 'alex', name: 'Alex' }, { id: 'maya', name: 'Maya' }], startConversation: async () => ({ id: 'conversation', participants: item.participants })
     };
     w.Draw = { loadPlugin() {} }; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE: exercise the real shared style contract.
+    w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-quickstart-catalog.js'), 'utf8')); // NEW
     w.eval(source); const ui = { getCurrentFile: () => null }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);
     const click = label => { const control = [...w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.textContent.trim().startsWith(label)); assert.ok(control, 'missing button: ' + label); control.click(); };
     return { w, ui, controller, anchor, click, calls, listeners, identity: value => { identity = value; } }; // CHANGE
@@ -70,6 +74,77 @@ test('regular members enter grouped Messages, expand and return without losing d
     assert.ok(f.calls.some(([name, args]) => name === 'read' && args.through === 3));
 }); // NEW
 
+/** A complete primary gesture catches click-through after a canceled pointer default. */ // CHANGE
+function gesture(f, target) { target.dispatchEvent(new f.w.MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })); target.dispatchEvent(new f.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 })); } // CHANGE
+
+test('outside gestures close either mode without swallowing clean actions, owned help or inside drags', async t => { // CHANGE
+    const f = fixture(t); await settle(); const outside = f.w.document.createElement('button'); f.w.document.body.append(outside); let actions = 0; outside.addEventListener('click', event => { actions++; outside.focus(); event.stopPropagation(); }); // CHANGE
+    for (const expanded of [false, true]) { // CHANGE
+        await f.controller.open({ view: 'inbox', anchor: f.anchor }); if (expanded) { f.click('↗ Expand'); await settle(); } // CHANGE
+        const panel = f.w.document.querySelector('.trellis-member-hub'), guide = f.w.document.createElement('button'); f.w.document.body.append(guide); f.ui.editor = { graph: { __trellisQuickstart: { getCompanion: owner => owner === panel ? guide : null } } }; // CHANGE
+        gesture(f, guide); assert.equal(f.controller.getState().visible, true); // CHANGE
+        panel.dispatchEvent(new f.w.MouseEvent('pointerdown', { bubbles: true, button: 0 })); outside.dispatchEvent(new f.w.MouseEvent('click', { bubbles: true, button: 0, detail: 1 })); assert.equal(f.controller.getState().visible, true); // CHANGE
+        outside.dispatchEvent(new f.w.MouseEvent('pointerdown', { bubbles: true, button: 2 })); assert.equal(f.controller.getState().visible, true); // CHANGE
+        const before = actions; gesture(f, outside); assert.equal(f.controller.getState().visible, false); assert.equal(actions, before + 1); assert.equal(f.w.document.activeElement, outside); guide.remove(); // CHANGE
+    } // CHANGE
+    f.anchor.click(); await settle(); assert.equal(f.controller.getState().visible, true); gesture(f, f.anchor); await settle(); assert.equal(f.controller.getState().visible, false); f.anchor.click(); await settle(); assert.equal(f.controller.getState().visible, true); // CHANGE
+}); // CHANGE
+
+test('message exit decisions protect both drafts, contain focus, and acknowledge only retained text', async t => { // CHANGE
+    const f = fixture(t); await settle(); await ownConversation(f); type(f, composer(f), 'Unsent draft'); editRow(f, 'own-one'); await settle(); type(f, inline(f), 'Unfinished correction'); inline(f).focus(); inline(f).setSelectionRange(2, 6); // CHANGE
+    const hiding = f.controller.hide(), prompt = f.w.document.querySelector('.trellis-member-exit-prompt'); assert.ok(prompt); assert.equal(f.w.document.activeElement.textContent, 'Continue editing'); assertButtonContract(prompt); // CHANGE
+    assert.equal(await f.controller.open({ view: 'account' }), false); assert.equal(f.w.document.querySelectorAll('.trellis-member-exit-prompt').length, 1); // CHANGE
+    const first = prompt.querySelector('button'), last = prompt.querySelector('button:last-child'); last.focus(); last.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); assert.equal(f.w.document.activeElement, first); // CHANGE
+    first.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); assert.equal(f.w.document.activeElement, last); // CHANGE
+    decide(f, 'Continue editing'); assert.equal(await hiding, false); assert.equal(f.w.document.activeElement, inline(f)); assert.equal(inline(f).selectionStart, 2); assert.equal(inline(f).selectionEnd, 6); // CHANGE
+    const kept = f.controller.hide(); decide(f, 'Keep draft'); assert.equal(await kept, true); assert.equal(f.calls.some(([name]) => ['send', 'edit'].includes(name)), false); // CHANGE
+    await ownConversation(f); editRow(f, 'own-one'); await settle(); assert.equal(composer(f).value, 'Unsent draft'); assert.equal(inline(f).value, 'Unfinished correction'); assert.equal(await f.controller.hide(), true); assert.equal(f.w.document.querySelector('.trellis-member-exit-prompt'), null); // CHANGE
+    await ownConversation(f); editRow(f, 'own-one'); await settle(); type(f, composer(f), 'Changed after retention'); const discarded = f.controller.hide(); decide(f, 'Discard'); assert.equal(await discarded, true); // CHANGE
+    await ownConversation(f); editRow(f, 'own-one'); await settle(); assert.equal(composer(f).value, ''); assert.equal(inline(f).value, 'First message'); // CHANGE
+}); // CHANGE
+
+test('dirty outside gestures consume background actions and Escape returns to the existing draft', async t => { // CHANGE
+    const f = fixture(t); await settle(); await ownConversation(f); type(f, composer(f), 'Stay here'); composer(f).focus(); const outside = f.w.document.createElement('button'); f.w.document.body.append(outside); let actions = 0; outside.addEventListener('click', () => actions++); // CHANGE
+    gesture(f, outside); const prompt = f.w.document.querySelector('.trellis-member-exit-prompt'); assert.ok(prompt); assert.equal(actions, 0); gesture(f, outside); assert.equal(actions, 0); assert.equal(f.w.document.querySelectorAll('.trellis-member-exit-prompt').length, 1); // CHANGE
+    prompt.querySelector('button').dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); assert.equal(f.w.document.querySelector('.trellis-member-exit-prompt'), null); assert.equal(f.w.document.activeElement, composer(f)); assert.equal(composer(f).value, 'Stay here'); // CHANGE
+    gesture(f, outside); decide(f, 'Discard'); await settle(); assert.equal(f.controller.getState().visible, false); assert.equal(actions, 0); gesture(f, outside); assert.equal(actions, 1); // CHANGE
+}); // CHANGE
+
+test('programmatic navigation waits for a profile decision and Save exits only after successful persistence', async t => { // CHANGE
+    const f = fixture(t, { profiles: true }); await settle(); await f.controller.open({ view: 'profile' }); await settle(); const field = f.w.document.querySelector('[data-profile-field=aboutMe]'); type(f, field, 'Save before navigation'); field.focus(); // CHANGE
+    let navigation = f.controller.open({ view: 'inbox', anchor: f.anchor }); decide(f, 'Continue editing'); assert.equal(await navigation, false); assert.equal(f.controller.getState().view, 'profile'); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]'), field); // CHANGE
+    const save = f.w.trellisIdentity.saveProfile; f.w.trellisIdentity.saveProfile = async () => { throw Error('Profile storage unavailable'); }; navigation = f.controller.open({ view: 'inbox' }); decide(f, 'Save'); assert.equal(await navigation, false); assert.equal(field.value, 'Save before navigation'); assert.match(f.w.document.querySelector('.trellis-member-body').textContent, /Profile storage unavailable/); // CHANGE
+    f.w.trellisIdentity.saveProfile = save; navigation = f.controller.open({ view: 'inbox' }); decide(f, 'Save'); assert.equal(await navigation, true); assert.equal(f.controller.getState().view, 'inbox'); assert.equal(f.calls.find(([kind]) => kind === 'profile')[1].profile.aboutMe, 'Save before navigation'); // CHANGE
+    await f.controller.open({ view: 'profile' }); await settle(); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'Save before navigation'); assert.equal(await f.controller.hide(), true); // CHANGE
+}); // CHANGE
+
+test('invalid profile text is dirty and lock invalidates a pending save and its navigation', async t => { // CHANGE
+    const f = fixture(t, { profiles: true }); await settle(); await f.controller.open({ view: 'profile' }); await settle(); const email = f.w.document.querySelector('[data-profile-field=email]'); type(f, email, 'invalid-email'); let hiding = f.controller.hide(); decide(f, 'Save'); assert.equal(await hiding, false); assert.equal(f.controller.getState().visible, true); assert.match(f.w.document.querySelector('.trellis-member-body').textContent, /valid contact email/); // CHANGE
+    type(f, email, 'alex@example.test'); let finish; f.w.trellisIdentity.saveProfile = () => new Promise(resolve => { finish = resolve; }); hiding = f.controller.hide(); decide(f, 'Save'); await settle(); assert.equal([...f.w.document.querySelectorAll('.trellis-member-exit-prompt button')].every(button => button.disabled), true); assert.equal(await f.controller.hide(), false); // CHANGE
+    f.identity(null); f.listeners.lock(); assert.equal(await hiding, false); finish({}); await settle(); assert.equal(f.w.document.querySelector('.trellis-member-hub'), null); // CHANGE
+}); // CHANGE
+
+test('an uncertain Send can be retained but cannot be discarded or retried with a different operation', async t => { // CHANGE
+    const f = fixture(t); await settle(); await ownConversation(f); const attempts = []; f.w.trellisMemberHub.send = async args => { attempts.push(args); if (attempts.length === 1) throw Object.assign(Error('Uncertain outcome'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); return { state: 'queued' }; }; // CHANGE
+    type(f, composer(f), 'Send once'); f.click('Send'); await settle(); const hiding = f.controller.hide(); const discard = [...f.w.document.querySelectorAll('.trellis-member-exit-prompt button')].find(button => button.textContent === 'Discard'); assert.equal(discard.disabled, true); decide(f, 'Keep draft'); assert.equal(await hiding, true); // CHANGE
+    await ownConversation(f); assert.equal(composer(f).readOnly, true); f.click('Confirm send'); await settle(); assert.equal(attempts.length, 2); assert.equal(attempts[0].operationId, attempts[1].operationId); assert.equal(composer(f).value, ''); // CHANGE
+}); // CHANGE
+
+test('destroying a hub clears its decision and removes document interception', async t => { // CHANGE
+    const f = fixture(t); await settle(); await ownConversation(f); type(f, composer(f), 'Private draft'); const hiding = f.controller.hide(); for (const destroy of f.ui.destroyFunctions) destroy(); assert.equal(await hiding, false); assert.equal(f.w.document.querySelector('.trellis-member-hub'), null); // CHANGE
+    let actions = 0; const outside = f.w.document.createElement('button'); f.w.document.body.append(outside); outside.addEventListener('click', () => actions++); gesture(f, outside); assert.equal(actions, 1); assert.equal(await f.controller.open(), false); // CHANGE
+}); // CHANGE
+
+test('expanded Messages includes its owned guide in keyboard containment without losing the editor draft', async t => { // NEW
+    const f = fixture(t); await settle(); await f.controller.open({ view: 'inbox' }); f.click('↗ Expand'); await settle(); // NEW
+    const panel = f.w.document.querySelector('.trellis-member-expanded'), guide = f.w.document.createElement('section'); // NEW
+    for (const label of ['Back', 'Next']) { const button = f.w.document.createElement('button'); button.textContent = label; guide.append(button); } f.w.document.body.append(guide); // NEW
+    f.ui.editor = { graph: { __trellisQuickstart: { getCompanion: owner => owner === panel ? guide : null } } }; // NEW
+    const first = panel.querySelector('button'), last = guide.lastElementChild; last.focus(); last.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); assert.equal(f.w.document.activeElement, first); // NEW
+    first.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); assert.equal(f.w.document.activeElement, last); // NEW
+    assert.equal(f.w.document.getElementById('editor').value, 'Unsaved garden draft'); assert.equal(panel.dataset.quickstartSection, 'messages'); // NEW
+}); // NEW
+
 test('Member hub actions and dynamically rebuilt messaging controls follow the semantic contract', async t => { // CHANGE
     const f = fixture(t), variant = label => [...f.w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.firstChild?.nodeValue?.trim() === label)?.dataset.trellisButtonVariant; // CHANGE: badges are separate from the action label.
     await settle(); await f.controller.open(); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
@@ -115,6 +190,7 @@ const inline = f => f.w.document.querySelector('.trellis-member-inline-editor te
 const composer = f => f.w.document.querySelector('.trellis-member-composer textarea'); // CHANGE
 function type(f, input, text) { input.value = text; input.dispatchEvent(new f.w.Event('input')); } // CHANGE
 function editRow(f, id) { f.w.document.querySelector('[data-message-id="' + id + '"] .trellis-member-edit-button').click(); } // CHANGE
+function decide(f, label) { const control = [...f.w.document.querySelectorAll('.trellis-member-exit-prompt button')].find(button => button.textContent === label); assert.ok(control, 'missing exit choice: ' + label); control.click(); } // CHANGE
 
 test('inline controls replace message actions while composer and edit drafts stay independent', async t => {
     const f = fixture(t); await settle(); await ownConversation(f);
@@ -122,13 +198,13 @@ test('inline controls replace message actions while composer and edit drafts sta
     const row = inline(f).closest('article'); assert.equal(row.dataset.messageId, 'own-one');
     assert.deepEqual([...row.querySelectorAll('button')].map(button => button.textContent), ['Save edit', 'Cancel edit']);
     assert.equal(f.w.document.activeElement, inline(f)); assert.equal(composer(f).value, 'New message draft');
-    type(f, inline(f), 'First edit draft'); editRow(f, 'own-two'); await settle();
+    type(f, inline(f), 'First edit draft'); editRow(f, 'own-two'); decide(f, 'Keep draft'); await settle(); // CHANGE
     assert.equal(inline(f).value, 'Second message'); assert.equal(f.calls.filter(([name]) => name === 'end').length, 1);
     editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First edit draft');
     f.click('Cancel edit'); await settle(); assert.equal(inline(f), null);
     assert.equal(f.w.document.activeElement, f.w.document.querySelector('[data-message-id="own-one"] .trellis-member-edit-button'));
-    editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First message');
-    type(f, inline(f), 'Discard with Escape'); inline(f).dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First edit draft'); // CHANGE: leaving an acknowledged draft does not silently discard its retained copy.
+    type(f, inline(f), 'Discard with Escape'); inline(f).dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); decide(f, 'Discard'); await settle(); // CHANGE
     editRow(f, 'own-one'); await settle(); assert.equal(inline(f).value, 'First message'); assert.equal(composer(f).value, 'New message draft');
 }); // CHANGE
 
@@ -141,7 +217,7 @@ test('refresh, expansion and sending preserve inline text, selection and the act
     type(f, composer(f), 'Send independently'); f.click('Send'); await settle();
     assert.equal(inline(f).value, 'Keep this edit'); assert.equal(composer(f).value, ''); assert.equal(f.calls.filter(([name]) => name === 'end').length, 0);
     f.click('\u2199 Compact'); await settle(); assert.equal(inline(f).value, 'Keep this edit');
-    f.controller.hide(); await settle(); assert.equal(f.calls.filter(([name]) => name === 'end').length, 1);
+    const hiding = f.controller.hide(); decide(f, 'Keep draft'); await hiding; assert.equal(f.calls.filter(([name]) => name === 'end').length, 1); // CHANGE
 }); // CHANGE
 
 test('save waits for acceptance, prevents duplicates, validates whitespace and supports keyboard submission', async t => {
@@ -162,7 +238,7 @@ test('uncertain inline saves retry the original operation and explicit rejection
     type(f, inline(f), 'Exactly one edit'); f.click('Save edit'); await settle(); assert.equal(inline(f).readOnly, true); assert.ok(inline(f).closest('form').textContent.includes('Confirm edit'));
     f.click('Confirm edit'); await settle(); assert.equal(attempts[0].operationId, attempts[1].operationId); assert.equal(attempts[0].sessionId, attempts[1].sessionId);
     editRow(f, 'own-one'); await settle(); f.w.trellisMemberHub.edit = async () => { throw Object.assign(Error('Message changed'), { code: 'MEMBER_MESSAGE_REJECTED' }); };
-    type(f, inline(f), 'Keep rejected draft'); f.click('Save edit'); await settle(); assert.equal(inline(f).value, 'Keep rejected draft'); assert.equal(inline(f).readOnly, false); f.click('Cancel edit'); assert.equal(inline(f), null);
+    type(f, inline(f), 'Keep rejected draft'); f.click('Save edit'); await settle(); assert.equal(inline(f).value, 'Keep rejected draft'); assert.equal(inline(f).readOnly, false); f.click('Cancel edit'); decide(f, 'Discard'); await settle(); assert.equal(inline(f), null); // CHANGE
 }); // CHANGE
 
 test('delayed acquisition cannot reopen a hidden editor and locks erase inline drafts', async t => {
@@ -192,7 +268,17 @@ test('revisiting an uncertain edit confirms its original version and session wit
     const f = fixture(t); await settle(); const rows = await ownConversation(f); editRow(f, 'own-one'); await settle();
     const attempts = []; f.w.trellisMemberHub.edit = async args => { attempts.push(args); if (attempts.length === 1) throw Object.assign(Error('Uncertain'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); return { state: 'accepted' }; };
     type(f, inline(f), 'Original immutable correction'); f.click('Save edit'); await settle();
-    rows[0].version = 4; rows[0].text = 'Original immutable correction'; f.controller.hide(); await ownConversation(f);
+    rows[0].version = 4; rows[0].text = 'Original immutable correction'; const hiding = f.controller.hide(); decide(f, 'Keep draft'); await hiding; await ownConversation(f); // CHANGE
     editRow(f, 'own-one'); await settle(); assert.equal(f.calls.filter(([name]) => name === 'begin').length, 1); f.click('Confirm edit'); await settle();
     assert.equal(attempts[0].operationId, attempts[1].operationId); assert.equal(attempts[0].expectedVersion, attempts[1].expectedVersion); assert.equal(attempts[0].sessionId, attempts[1].sessionId);
 }); // CHANGE
+
+
+test('My profile retains drafts on status updates, retries saves and confirms discard on Back or Close', async t => { // CHANGE
+    const f = fixture(t, { profiles: true }); await settle(); await f.controller.open(); f.click('My profile'); await settle(); const field = f.w.document.querySelector('[data-profile-field=aboutMe]'); assert.ok(field); field.value = 'Unsaved introduction'; // NEW
+    f.listeners.status(); await f.listeners.identity(); await new Promise(resolve => setTimeout(resolve, 220)); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]'), field); assert.equal(field.value, 'Unsaved introduction'); // NEW
+    const save = f.w.trellisIdentity.saveProfile; f.w.trellisIdentity.saveProfile = async () => { throw Error('Injected profile failure'); }; f.click('Save profile'); await settle(); assert.match(f.w.document.querySelector('.trellis-member-body').textContent, /Injected profile failure/); assert.equal(field.value, 'Unsaved introduction'); // NEW
+    f.w.trellisIdentity.saveProfile = save; f.click('Save profile'); await settle(); assert.equal(f.calls.filter(([kind]) => kind === 'profile').length, 1); assert.equal(f.calls.find(([kind]) => kind === 'profile')[1].profile.aboutMe, 'Unsaved introduction'); // NEW
+    field.value = 'Discard on back'; f.click('← Member hub'); assert.equal(field.isConnected, true); decide(f, 'Discard'); await settle(); assert.equal(field.isConnected, false); f.click('My profile'); await settle(); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'Unsaved introduction'); // CHANGE
+    f.w.document.querySelector('[data-profile-field=aboutMe]').value = 'Discard on close'; f.w.document.querySelector('.trellis-member-close').click(); decide(f, 'Discard'); await settle(); await f.controller.open({ view: 'profile' }); await settle(); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'Unsaved introduction'); assert.equal(f.w.document.getElementById('editor').value, 'Unsaved garden draft'); // CHANGE
+}); // NEW

@@ -43,13 +43,13 @@ function fixture(t) { // NEW
 test('project use saves with native undo, survives reload, and rejects stale Settings drafts', t => { // NEW
     const f = fixture(t), A = f.window.TrellisProjectLicense, values = [], host = f.window.document.createElement('div'); f.window.document.body.append(host); // NEW
     const settings = A.settings(f.ui, (label, control) => { values.push([label, control]); host.append(control); }, true); // NEW
-    const select = host.querySelector('select'), organization = host.querySelector('input'); assert.equal(select.value, 'unsure'); assert.match(host.textContent, /does not grant approval/); // NEW
-    select.value = 'commercial'; organization.value = 'Garden cooperative'; settings.validate(); settings.apply(); // NEW
-    assert.deepEqual(JSON.parse(JSON.stringify(A.read(f.ui))), declaration); f.undoManager.undo(); assert.equal(A.read(f.ui), null); f.undoManager.redo(); // NEW
+    const toggle = host.querySelector('[aria-label="Project use"]'), organization = host.querySelector('[aria-label="Project organisation (optional)"]'); assert.equal(toggle.getAttribute('role'), 'group'); assert.equal(toggle.querySelector('button').getAttribute('aria-pressed'), 'true'); assert.equal(host.querySelector('input[readonly]'), null); assert.equal(host.querySelector('select'), null); // CHANGE
+    f.ui.confirm = (_message, yes) => yes(); host.querySelectorAll('button')[1].click(); organization.value = 'Garden cooperative'; settings.validate(); settings.apply(); // CHANGE
+    assert.deepEqual(JSON.parse(JSON.stringify(A.summary(A.read(f.ui)))), declaration); f.undoManager.undo(); assert.equal(A.read(f.ui), null); f.undoManager.redo(); // CHANGE
     const saved = f.window.mxUtils.getXml(new f.window.mxCodec().encode(f.graph.getModel())), doc = f.window.mxUtils.parseXml(saved); new f.window.mxCodec(doc).decode(doc.documentElement, f.graph.getModel()); // NEW
-    assert.deepEqual(JSON.parse(JSON.stringify(A.read(f.ui))), declaration); assert.throws(() => settings.validate(), /changed/); // NEW
+    assert.deepEqual(JSON.parse(JSON.stringify(A.summary(A.read(f.ui)))), declaration); assert.throws(() => settings.validate(), /changed/); // CHANGE
     f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ admin: false }) }; assert.throws(() => A.write(f.ui, declaration), /administrator/); // NEW
-    const viewer = f.window.document.createElement('div'); A.settings(f.ui, (_label, control) => viewer.append(control), false); assert.equal(viewer.querySelector('select').disabled, true); // NEW
+    const viewer = f.window.document.createElement('div'), viewerSettings = A.settings(f.ui, (_label, control) => viewer.append(control), false); assert.equal(viewer.querySelector('button').disabled, true); assert.equal(viewerSettings.changed(), false); viewerSettings.validate(); // CHANGE
 }); // NEW
 test('ordinary local files acquire one stable metadata identity when project use is first saved', t => { // NEW
     const f = fixture(t), A = f.window.TrellisProjectLicense, layer = f.graph.getDefaultParent(); f.graph.getModel().setValue(layer, 'Local garden'); // NEW

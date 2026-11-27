@@ -1205,7 +1205,7 @@ Draw.loadPlugin(function (ui) {
     function applyScheduleModel(state) {
         if (!state) return;
         const scanning = state.scheduleProgress?.phase !== "complete"; // CHANGE
-        const retainChoice = scanning && (state.awaitingBedSelection || state.refreshingDefaults); // CHANGE: partial scan results cannot invalidate the selected crop and week.
+        const retainChoice = state.awaitingBedSelection || scanning && state.refreshingDefaults; // CHANGE: a completed background scan cannot erase the crop/week retained after history dismissed its preview; a deliberate bed choice resumes validation.
         if (!retainChoice) chooseFirstActionWeek(state); // CHANGE
         state.opportunityModel = buildSowWeekOpportunityModel(state, state.weekIndex);
         if (!retainChoice && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE

@@ -232,3 +232,10 @@ test('reset removes private recovery notices and a successful source save remain
     const f = recoveryFixture(t); f.source({ accepted: 'older accepted source' }); f.editor.checkpoint(); await f.expire(); f.source({ accepted: 'source' }); f.ready(); await recoveryUntil(() => !f.restoreButton().disabled); // CHANGE
     f.instance.reset(); assert.equal(f.notice(), null); assert.equal(f.restores, 0); // CHANGE
 }); // CHANGE
+
+test('completing a clean editor retires its pending automatic touch without reporting a stale edit', async t => { // CHANGE
+    let delayed = false, releaseValidation; const f = fixture(t, { validate: () => delayed ? new Promise(resolve => { releaseValidation = resolve; }) : undefined }); // CHANGE
+    const editor = f.register('garden'); await editor.acquire(); delayed = true; editor.touch(); // CHANGE
+    await editor.complete(); releaseValidation(); await new Promise(setImmediate); // CHANGE
+    assert.equal(editor.dirty(), false); assert.deepEqual(f.calls.filter(call => call[0] === 'status'), []); assert.equal(f.calls.filter(call => call[0] === 'release').length, 1); // CHANGE
+}); // CHANGE

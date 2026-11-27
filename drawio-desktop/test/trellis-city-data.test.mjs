@@ -171,3 +171,83 @@ test('editor requires explicit lookup selection and ignores cancelled or stale p
     assert.equal(fields.gdd_annual.value, '100'); assert.equal(generateButton.disabled, true); assert.equal(cancelled.length, 2); lockListener(); version = 2;
     await assert.rejects(api.save(read(), async () => ({})), /Reopen/); assert.deepEqual(errors, []);
 }); // NEW
+
+/** Exercise comparison lifecycle with real controls and controllable generation/save boundaries. */ // NEW
+function comparisonFixture(t) { // NEW
+    const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' }), w = dom.window, container = w.document.querySelector('main'); // NEW
+    const fields = {}, errors = [], writes = []; let request; // NEW
+    for (const [key, value] of Object.entries({ city_id: 1, ...city, gdd_annual: 0, gdd_base_c: 5, last_spring_frost_p50_doy: '04-20', first_fall_frost_p50_doy: '', avg_monthly_low_c1: -11.5 })) { // NEW
+        const field = w.document.createElement('input'); field.type = ['city_id', 'gdd_annual', 'gdd_base_c', 'avg_monthly_low_c1'].includes(key) ? 'number' : 'text'; // NEW
+        field.value = value; field.title = key; field.style.width = '100%'; field.style.boxShadow = 'none'; container.append(field); fields[key] = field; // NEW
+    } // NEW
+    fields.gdd_annual.setAttribute('aria-describedby', 'existing-help'); // NEW
+    const help = w.document.createElement('span'); help.id = 'existing-help'; help.textContent = 'Existing field help'; container.append(help); // NEW
+    w.trellisCityData = { lookup: async () => ({ locations: [city] }), generate: () => new Promise((resolve, reject) => { request = { resolve, reject }; }), cancel: async () => {}, onProgress: () => () => {} }; // NEW
+    w.eval(fs.readFileSync(new URL('js/trellis-city-data.js', webapp), 'utf8')); // NEW
+    const read = () => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])); // NEW
+    const button = (text, fn) => { const node = w.document.createElement('button'); node.textContent = text; node.addEventListener('click', fn); return node; }; // NEW
+    const context = { guard() {}, store: { schema: { Cities: { columns: [] }, CityWeatherMonthly: { columns: [{ name: 'weather_month' }], pk: [] }, CityWeatherForecastDaily: { columns: [{ name: 'forecast_date' }], pk: [] } } }, bridge: { open: async () => ({ dbId: 'test' }), close: async () => {}, exec: async (_id, sql) => writes.push(sql) } }; // NEW
+    const api = w.TrellisCityData.installEditor({ container, before: null, context, fields, read, fill(row) { for (const [key, value] of Object.entries(row)) fields[key].value = value; api.load(); }, existingId: () => 1, button, showError: message => errors.push(message) }); // NEW
+    api.load(); t.after(() => { api.dispose(); w.close(); }); // NEW
+    const click = text => [...container.querySelectorAll('button')].find(node => node.textContent === text).click(); // NEW
+    const settle = () => new Promise(resolve => setImmediate(resolve)); // NEW
+    const result = values => ({ city: values, monthly: [], forecast: [], warnings: [], provenance: { history: { startYear: 2023, endYear: 2025 }, fetchedAt: today.toISOString() } }); // NEW
+    async function update(values) { click('Update city data'); request.resolve(result(values)); await settle(); } // NEW
+    function edit(key, value) { fields[key].value = value; fields[key].dispatchEvent(new w.Event('input')); } // NEW
+    return { w, container, fields, api, errors, writes, read, click, settle, result, request: () => request, update, edit }; // NEW
+} // NEW
+
+test('city comparisons show changed values in display format and follow manual edits and repeated updates', async t => { // NEW
+    const f = comparisonFixture(t), gdd = f.fields.gdd_annual; // NEW
+    await f.update({ gdd_annual: 1843, gdd_base_c: 5, last_spring_frost_p50_doy: '04-27', first_fall_frost_p50_doy: '11-26', avg_monthly_low_c1: -9.5 }); // NEW
+    const previous = field => field.parentElement.querySelector('span'); // NEW
+    assert.equal(previous(gdd).textContent, '0 →'); assert.equal(gdd.type, 'number'); assert.equal(gdd.value, '1843'); // NEW
+    assert.equal(previous(f.fields.last_spring_frost_p50_doy).textContent, '04-20 →'); // NEW
+    assert.equal(previous(f.fields.first_fall_frost_p50_doy).textContent, '(blank) →'); // NEW
+    assert.equal(previous(f.fields.avg_monthly_low_c1).textContent, '-11.5 →'); assert.equal(f.fields.avg_monthly_low_c1.value, '-9.5'); // NEW
+    assert.equal(f.fields.gdd_base_c.closest('[data-city-comparison]'), null); assert.equal(f.container.querySelectorAll('[data-city-comparison]').length, 4); // NEW
+    assert.equal(previous(gdd).getAttribute('aria-label'), 'Before update: 0.'); // NEW
+    assert.equal(gdd.getAttribute('aria-describedby'), `existing-help ${previous(gdd).id}`); assert.equal(f.w.document.getElementById(previous(gdd).id), previous(gdd)); // NEW
+    gdd.focus(); f.edit('gdd_annual', '0'); assert.equal(previous(gdd).hidden, true); assert.equal(gdd.dataset.cityGenerated, undefined); // NEW
+    assert.equal(gdd.getAttribute('aria-describedby'), 'existing-help'); assert.equal(gdd.title, 'gdd_annual'); assert.equal(gdd.style.boxShadow, 'none'); // NEW
+    f.edit('gdd_annual', '1777'); assert.equal(previous(gdd).hidden, false); assert.equal(gdd.dataset.cityGenerated, 'true'); assert.equal(f.w.document.activeElement, gdd); // NEW
+    f.edit('gdd_base_c', '6'); assert.equal(f.fields.gdd_base_c.closest('[data-city-comparison]'), null); // NEW
+    await f.update({ gdd_annual: 1900 }); assert.equal(previous(gdd).textContent, '1777 →'); assert.equal(f.container.querySelectorAll('[data-city-comparison]').length, 1); // NEW
+    assert.equal(f.container.querySelector('[data-city-comparison] [data-city-comparison]'), null); // NEW
+    await f.update({ gdd_annual: 1900 }); assert.equal(f.container.querySelector('[data-city-comparison]'), null); // NEW
+    assert.equal(gdd.style.width, '100%'); assert.equal(gdd.style.flex, ''); assert.equal(gdd.getAttribute('aria-describedby'), 'existing-help'); // NEW
+    assert.deepEqual(f.errors, []); assert.deepEqual(f.writes, []); // NEW
+}); // NEW
+
+test('failed and cancelled updates preserve comparisons; only successful saves clear them', async t => { // NEW
+    const f = comparisonFixture(t), gdd = f.fields.gdd_annual; await f.update({ gdd_annual: 1843 }); // NEW
+    const comparison = gdd.parentElement; f.click('Update city data'); f.request().reject(new Error('Generation unavailable')); await f.settle(); // NEW
+    assert.equal(gdd.parentElement, comparison); assert.equal(gdd.value, '1843'); // NEW
+    f.click('Update city data'); const cancelled = f.request(); f.click('Cancel generation'); cancelled.resolve(f.result({ gdd_annual: 9999 })); await f.settle(); // NEW
+    assert.equal(gdd.parentElement, comparison); assert.equal(gdd.value, '1843'); assert.deepEqual(f.writes, []); // NEW
+    await assert.rejects(f.api.save(f.read(), async () => { throw new Error('Save unavailable'); }), /Save unavailable/); // NEW
+    assert.equal(gdd.parentElement, comparison); assert.ok(f.writes.includes('ROLLBACK;')); // NEW
+    f.edit('gdd_annual', '1800'); const saved = await f.api.save(f.read(), async () => f.read()); // NEW
+    assert.equal(saved.gdd_annual, '1800'); assert.ok(f.writes.includes('COMMIT;')); assert.equal(f.container.querySelector('[data-city-comparison]'), null); // NEW
+    assert.equal(gdd.parentElement, f.container); assert.equal(gdd.style.width, '100%'); assert.equal(gdd.getAttribute('aria-describedby'), 'existing-help'); // NEW
+    assert.equal(gdd.title, 'gdd_annual'); assert.equal(gdd.style.boxShadow, 'none'); f.edit('gdd_annual', '1700'); assert.equal(gdd.dataset.cityGenerated, undefined); // NEW
+}); // NEW
+
+test('city comparisons are removed on editor resets and disposal', async t => { // NEW
+    for (const reset of ['load', 'history', 'location', 'lookup', 'selection', 'dispose']) await t.test(reset, async t => { // NEW
+        const f = comparisonFixture(t); await f.update({ gdd_annual: 1843 }); // NEW
+        if (reset === 'load') f.api.load(); // NEW
+        if (reset === 'history') f.container.querySelector('[aria-label="City history years"]').dispatchEvent(new f.w.Event('change')); // NEW
+        if (reset === 'location') f.edit('city_name', 'Another city'); // NEW
+        if (reset === 'lookup' || reset === 'selection') { // NEW
+            f.click('Find city'); await f.settle(); // NEW
+            if (reset === 'selection') { // NEW
+                const matches = f.container.querySelector('[aria-label="Matching city locations"]'); matches.value = '0'; matches.dispatchEvent(new f.w.Event('change')); // NEW
+                await f.update({ gdd_annual: 1900 }); matches.dispatchEvent(new f.w.Event('change')); // NEW
+            } // NEW
+        } // NEW
+        if (reset === 'dispose') f.api.dispose(); // NEW
+        assert.equal(f.container.querySelector('[data-city-comparison]'), null); assert.equal(f.container.querySelector('[data-city-generated]'), null); // NEW
+        assert.equal(f.fields.gdd_annual.getAttribute('aria-describedby'), 'existing-help'); assert.equal(f.fields.gdd_annual.style.width, '100%'); // NEW
+    }); // NEW
+}); // NEW

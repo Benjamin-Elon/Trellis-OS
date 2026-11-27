@@ -19,7 +19,7 @@ export function createLibraryNaming({ identities, own, getEntry, catalog, localS
         const verifiedMember = state ? !!user && hasCanvasAccess(state, user.id) : !local?.available && entry.summary?.accessible !== false; // NEW
         const namingReady = !!shared && !!user && verifiedMember; // CHANGE
         const displayName = naming.displayName(shared || entry.name, personalSuffix); // NEW
-        return { projectName: shared, suffix: personalSuffix, displayName, name: displayName, filename: local?.filename || null, path: local?.path || null, folderPath: local?.folderPath || null, available: !!local?.available, canRename: namingReady && !!user.admin, canEditSuffix: verifiedMember && !!shared, namingReady, filenamePending: !!local?.filenamePending, namingError: local?.namingError || '' }; // CHANGE
+        return { projectName: shared, suffix: personalSuffix, displayName, name: displayName, filename: local?.filename || null, path: local?.path || null, folderPath: local?.folderPath || null, available: !!local?.available, canEditImages: verifiedMember && !!user?.admin, canRename: namingReady && !!user.admin, canEditSuffix: verifiedMember && !!shared, namingReady, filenamePending: !!local?.filenamePending, namingError: local?.namingError || '' }; // CHANGE
     } // NEW
     async function suffix(identityId, diagramId) { // NEW
         const records = await verifiedRecords(identityId, directory(identityId)); // NEW

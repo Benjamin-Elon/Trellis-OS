@@ -12,8 +12,8 @@
         ['Choose the year you want to work on. Plan, Allocate and the garden reports follow that year.', '[data-trellis-quickstart="plan"]']
     ]);
     section('settings', 'Garden settings', 'Garden', [
-        ['Choose the garden identity and location. Keep existing values when they already describe your garden.', '[data-trellis-quickstart="settings-name"]'],
-        ['Check the units, garden dimensions and default bed sizes. These defaults guide later layout work.', '[data-trellis-quickstart="settings-units"]'],
+        ['Use the Garden tab for the garden name and layout defaults, and the Project tab for the shared growing location.', '[data-trellis-quickstart="settings-name"]'], // CHANGE
+        ['Check the garden units and default bed sizes. Change garden dimensions on the canvas.', '[data-trellis-quickstart="settings-units"]'], // CHANGE
         ['Review the settings before using the native save control. Reading this guide does not save changes.', '[data-trellis-quickstart="settings-save"]']
     ]);
     section('layout', 'Beds and layout', 'Garden', [
@@ -57,10 +57,35 @@
         ['Review the schedule before saving. Existing tasks and completed work follow the scheduler’s native update rules.']
     ]);
     section('succession', 'Bed succession', 'Planning', [
-        ['Select a bed to inspect its plantings across the planning season.'],
-        ['Compare planting and harvest windows before choosing the next available planting slot.'],
-        ['Use the native planting controls to change a schedule. Review overlap warnings before saving.']
+        ['Select a planting to inspect Occupancy above its bed or overlapping planting cluster.'], // CHANGE
+        ['Read the dated bars and Today marker. The selected planting and plantings sharing its growing period remain fully visible; other periods are dimmed.'], // CHANGE
+        ['Select an Occupancy row to switch plantings. Previous and Next also navigate the succession; these viewing controls do not change planting dates.'] // CHANGE
     ]);
+    section('manual-succession', 'Create a succession', 'Planning', [ // NEW
+        ['Select an allocated annual planting, then use Add Turnover to schedule a successor in the same bed footprint.'], // NEW
+        ['Review the crop, growing method, timing and tasks, then Preview and Save. The successor may continue into the next year.'], // NEW
+        ['Open every available planting view and select both plantings through Occupancy to complete the walkthrough lesson.'] // NEW
+    ]); // NEW
+    section('planting-overlay', 'Planting views', 'Planning', [ // NEW
+        ['Cards shows linked tasks when available. Schedule shows their timing; selecting either view leaves saved planting data unchanged.'], // NEW
+        ['Spacing shows planting spacing and offsets. Apply commits reviewed edits; leaving or cancelling a draft discards it. Viewing this lesson requires no spacing edit.'], // NEW
+        ['Use Add Turnover on an annual planting with complete occupancy dates to create its succession. The scheduler checks available crops and capacity.'] // NEW
+    ]); // NEW
+    section('project-settings', 'Project settings', 'Tools', [ // NEW
+        ['The Project tab contains the shared growing city and project-use declaration. Project administrators control these settings.'], // NEW
+        ['Save City saves catalog data separately. OK in Settings activates the reviewed city climate for future calculations; existing plantings retain their captured climate.'], // NEW
+        ['OK saves pending Project and Garden settings together. Cancel discards those pending settings but retains city records already saved by the city editor.'] // NEW
+    ]); // NEW
+    section('preferences', 'User Preferences', 'Tools', [ // NEW
+        ['Open Settings, then User Preferences for personal appearance, contextual help, Quickstart offers and narration. These switches save immediately, including when Settings is cancelled.'], // NEW
+        ['Save reference city sets your personal location for nearby-project discovery. It does not change the shared growing city.'], // NEW
+        ['My profile has its own Save profile action. All populated personal details follow your linked role cards across projects.'] // NEW
+    ]); // NEW
+    section('profile', 'Personal profile', 'Projects', [ // NEW
+        ['Add an optional photo, display name, About me and contact details. Save or cancel the photo crop before saving the profile.'], // NEW
+        ['Save profile updates your identity and linked projects, including downloaded projects that are closed. Project titles and notes stay separate.'], // NEW
+        ['Project setup uses My profile automatically. Pending project updates retry at your next session, or use Retry pending updates in My profile.'] // NEW
+    ]); // NEW
     section('team', 'Teams and roles', 'Modules', [
         ['Add a team, then use Add Role Card to create a role. Name it and, when permitted, link the intended Trellis user.'], // CHANGE
         ['Review primary and secondary team membership before assigning work or team-based permissions.'],
@@ -131,7 +156,7 @@
         ['Wait for the native operation to finish and review its status. Quickstart never starts a restore.']
     ]);
     section('projects', 'Garden projects', 'Projects', [
-        ['Choose a local or shared garden project, or use the creation and joining controls.'],
+        ['Choose a garden project or use Create and Join. A project image is optional; save or cancel an active image crop before creating the project. Review your personal details before sharing them with the project.'], // CHANGE: guidance follows optional creation images.
         ['Review the project identity, access and local availability before opening or downloading it.'],
         ['Use the project’s native rename, copy and removal controls. Read each confirmation before changing stored projects.']
     ]);
@@ -151,7 +176,7 @@
         ['Submit through the native sharing controls and review delivery or approval status. Reading this guide does not send an invitation.']
     ]);
     section('community', 'Community sharing', 'Projects', [
-        ['Choose an existing community or create a community using a garden you administer.'],
+        ['Choose an existing community or create one using a garden you administer. A new community needs a name and home city; a new garden needs a name and can optionally include an image.'], // CHANGE: community creation does not require a garden image.
         ['Review the selected project and garden description before submitting an admission request.'],
         ['Track the native approval status. Community membership alone does not grant garden access.']
     ]);
@@ -216,9 +241,10 @@
         ['Check the named area and choose the access preset you need. Add an optional note explaining the request.'], // NEW
         ['Use Send Request when ready. A pending request does not grant access; review the native response before continuing.'] // NEW
     ]); // NEW
-    section('messages', 'Access and reference messages', 'Projects', [ // NEW
-        ['Review each message’s area, sender and requested change. Access requests and reference proposals retain their separate native review controls.'], // NEW
-        ['Use the available response controls only after reviewing the request. The guide does not approve, deny or send a reply.'] // NEW
+    section('messages', 'Messages and conversations', 'Projects', [ // CHANGE
+        ['Messages combines conversations, access requests, reference proposals and Exchange activity. Choose the intended project or community; Expand opens the larger workspace.'], // CHANGE
+        ['Review the audience before sending text. Shared conversations include current members; private conversations keep their selected participants. Muting affects attention, not visible unread history.'], // NEW
+        ['Follow native sending, edit and confirmation status. Uncertain edits retain their draft and use Confirm edit; workflow requests open their own review controls.'] // CHANGE
     ]); // NEW
     section('seed-listing', 'Publish a seed listing', 'Management', [ // NEW
         ['Choose the community, listing type, owned garden and crop or variety for this listing.'], // NEW
@@ -240,14 +266,15 @@
     /** Both entry points use these exact native task groups; dynamic validators only append corrections. */ // NEW
     const workflows = Object.freeze({ // NEW
         settings: [['settings-source', 'settings-source'], ['settings-identity', 'settings-name'], ['settings-location', 'settings-city'], ['settings-dimensions', 'settings-units', 'settings-bed-width', 'settings-bed-length'], ['settings-save', 'settings-save']], // CHANGE: project location and garden identity live on different tabs.
+        scheduler: [['schedule-identity', 'schedule-crop', 'schedule-method'], ['schedule-timing', 'schedule-dates', 'schedule-season'], ['schedule-tasks-review', 'schedule-tasks', 'schedule-recipe'], ['schedule-preview', 'schedule-preview'], ['schedule-commit', 'schedule-save']], // NEW: contextual help and the succession journey use the same native groups.
         allocation: [['allocation-selection', 'allocation-week', 'allocation-crop'], ['allocation-setup', 'allocation-bed', 'allocation-defaults'], ['allocation-commit', 'allocation-preview', 'allocation-create']], // NEW
         irrigation: [['irrigation-source', 'irrigation-source'], ['irrigation-bed', 'irrigation-bed'], ['irrigation-connect', 'irrigation-connect']], // NEW
         'source-create': [['source-create-details', 'source-label', 'source-connector', 'source-size'], ['source-create-supply', 'source-flow', 'source-pressure', 'source-commit']], // NEW
         'source-edit': [['source-edit-details', 'source-label', 'source-connector', 'source-size'], ['source-edit-supply', 'source-flow', 'source-pressure', 'source-commit']], // NEW
         'bed-setup': [['bed-layout', 'bed-orientation', 'bed-rows', 'bed-rowSpacing', 'bed-spacing'], ['bed-supply', 'bed-inletPart', 'bed-rowPart', 'bed-summary']], // NEW
         'share-invite': [['share-recipient', 'share-create'], ['share-access', 'share-role', 'share-coordination', 'share-areas', 'share-submit', 'share-status']], // NEW
-        'community-create': [['community-identity', 'community-name', 'community-description'], ['community-project', 'community-garden', 'community-newName', 'community-gardenDescription', 'community-submit', 'community-status']], // NEW
-        'community-admit': [['community-admission', 'community-garden', 'community-gardenDescription', 'community-submit', 'community-status']], // NEW
+        'community-create': [['community-identity', 'community-name', 'community-description', 'community-location'], ['community-project', 'community-garden', 'community-newName', 'projects-image', 'community-gardenDescription', 'community-submit', 'community-status']], // CHANGE
+        'community-admit': [['community-admission', 'community-garden', 'community-newName', 'projects-image', 'community-gardenDescription', 'community-submit', 'community-status']], // CHANGE
         'join-request': [['join-person', 'join-details', 'join-name'], ['join-submit', 'join-sender', 'join-request']], // NEW
         'join-waiting': [['join-approval', 'join-reply-text', 'join-reply'], ['join-email-reply', 'join-reply-sender', 'join-email']] // NEW
     }); // NEW
@@ -260,9 +287,14 @@
         'crop-picker': [['selection', 'plan-crop-search', 'plan-crop-add'], ['apply', 'plan-crop-apply']], // NEW
         'package-picker': [['selection', 'plan-package-add'], ['apply', 'plan-package-apply']], // NEW
         scheduler: [['planting', 'schedule-crop', 'schedule-method', 'schedule-dates'], ['tasks', 'schedule-tasks', 'schedule-recipe'], ['save', 'schedule-save']], // NEW
+        'manual-succession': [['source', 'planting-add-turnover'], ['schedule', 'schedule-save'], ['navigate', 'succession-edit']], // NEW
+        'planting-overlay': [['views', 'planting-view-cards', 'planting-view-schedule'], ['spacing', 'planting-view-spacing'], ['turnover', 'planting-add-turnover']], // NEW
+        'project-settings': [['project', 'settings-city'], ['city', 'settings-city'], ['save']], // NEW: the shared footer remains outside this tab's owner.
+        preferences: [['switches', 'preferences-switches'], ['location', 'preferences-location'], ['profile', 'preferences-profile']], // NEW
+        profile: [['details', 'profile-fields'], ['save', 'profile-save'], ['review']], // NEW: sharing consent is explained without demanding a second, unrelated form.
         'task-card': [['identity', 'task-card-identity'], ['fields', 'task-card-fields'], ['save', 'task-card-save']], // NEW
         'access-request': [['area', 'request-area', 'request-fields'], ['send', 'request-send']], // NEW
-        messages: [['review', 'message-list'], ['response', 'message-list']], // NEW
+        messages: [['review', 'message-list'], ['audience', 'message-list', 'message-composer'], ['response', 'message-status', 'message-list']], // CHANGE
         'seed-listing': [['source', 'listing-source'], ['details', 'listing-details'], ['terms', 'listing-terms'], ['publish', 'listing-publish']], // NEW
         'csa-publication': [['source', 'csa-source'], ['details', 'csa-details'], ['prices', 'csa-prices'], ['publish', 'csa-confirm', 'csa-submit']], // NEW
         succession: [['bed', 'succession-bed'], ['windows', 'succession-windows'], ['edit', 'succession-edit']], // NEW
@@ -280,7 +312,7 @@
         'api-keys': [['provider', 'keys-provider'], ['credentials', 'keys-value', 'keys-save'], ['status', 'keys-status']], // NEW
         updates: [['version', 'updates-version'], ['links', 'updates-links']], // NEW
         database: [['database', 'database-status'], ['backup', 'database-backup'], ['restore', 'database-restore']], // NEW
-        projects: [['choose', 'projects-list', 'create-project', 'join-start'], ['availability', 'projects-status'], ['manage', 'projects-actions']], // NEW
+        projects: [['choose', 'projects-list', 'create-project', 'join-start', 'projects-image'], ['availability', 'projects-status'], ['manage', 'projects-actions']], // CHANGE
         accounts: [['identity', 'account-identity'], ['pairing', 'account-devices'], ['security', 'account-security']], // NEW
         access: [['invitation', 'join-text', 'join-continue'], ['approval', 'join-continue', 'join-request'], ['open', 'join-open']], // NEW
         people: [['recipient', 'share-create'], ['access', 'share-role', 'share-areas'], ['delivery', 'share-submit', 'share-status']], // NEW
@@ -297,13 +329,13 @@
         csa: [['publication', 'csa-publish'], ['enrollment', 'csa-enrollment'], ['pickup', 'csa-manage-pickups'], ['revisions', 'csa-revisions']] // NEW
     }; // NEW
     for (const [key, groups] of Object.entries(controls)) sections[key] = Object.freeze({ ...sections[key], groups: Object.freeze(groups.map(([id, ...targets], index) => Object.freeze({ id, targets: Object.freeze(targets), text: sections[key].steps[index].text, explanationOnly: !targets.length }))) }); // NEW
-    for (const key of ['settings', 'allocation', 'irrigation']) sections[key] = Object.freeze({ ...sections[key], groups: Object.freeze(workflows[key].map(([id, ...targets]) => Object.freeze({ id, targets: Object.freeze(targets), message: id, explanationOnly: false }))) }); // NEW
+    for (const key of ['settings', 'allocation', 'irrigation', 'scheduler']) sections[key] = Object.freeze({ ...sections[key], groups: Object.freeze(workflows[key].map(([id, ...targets]) => Object.freeze({ id, targets: Object.freeze(targets), message: id, explanationOnly: false }))) }); // CHANGE
     const planMessages = ['confirmThePlanningYearThenUseAdd', 'forTheSelectedCropChooseAVariety', 'chooseTheSelectedCropSHarvestWindow', 'plan-crop-packages', 'openSelfSufficiencyThenUseManagePackages', 'forTheSelectedCropSDemandLine', 'reviewPlanCheckReadTheWarningsAnd', 'saveThePlanWhenPlanCheckAllows']; // NEW
     sections.plan = Object.freeze({ ...sections.plan, groups: Object.freeze(planGroups.map((id, index) => Object.freeze({ id, message: planMessages[index], targets: Object.freeze([]), dynamic: true, explanationOnly: false }))) }); // NEW
     for (const [key, parent, indices] of [['irrigation-source', 'irrigation', [0]], ['irrigation-bed', 'irrigation', [1, 2]], ['share-delivery', 'people', [2]], ['sync-device', 'sync', [1, 2]], ['orientation', 'garden'], ['view-plan', 'plan'], ['view-plantings', 'allocation']]) if (sections[parent].groups) sections[key] = Object.freeze({ ...sections[key], groups: Object.freeze(indices ? indices.map(index => sections[parent].groups[index]) : sections[parent].groups) }); // NEW
     const resolveSurface = key => sections[key] ? key : Object.prototype.hasOwnProperty.call(surfaces, key) ? surfaces[key] : undefined; // CHANGE
     const journeys = Object.freeze({ // NEW: full walkthroughs and contextual help share their section identifiers.
-        creator: Object.freeze([['settings', 'Garden and settings'], ['layout', 'Create your layout'], ['irrigation', 'Connect one irrigated bed', true], ['plan', 'Plan your year'], ['allocation', 'Allocate a planting'], ['people', 'Share with a user or device', true], ['community', 'Share with a community', true]]),
+        creator: Object.freeze([['settings', 'Garden and settings'], ['layout', 'Create your layout'], ['irrigation', 'Connect one irrigated bed', true], ['plan', 'Plan your year'], ['allocation', 'Allocate a planting'], ['manual-succession', 'Create and explore a succession'], ['people', 'Share with a user or device', true], ['community', 'Share with a community', true]]), // CHANGE
         invitee: Object.freeze([['access', 'Join and open the project'], ['orientation', 'Find your garden and layout'], ['view-plan', 'Find the year plan'], ['view-plantings', 'Find allocated plantings']])
     });
     /** Incomplete reads preserve the last confirmed baseline; acknowledgements belong to exact authority keys. */ // NEW

@@ -2,6 +2,31 @@ const identityFixture = require('./helpers/project-identity-fixture.cjs'); // CH
 /** Undo/Redo checks execute against native mxGraph changes and the production permission core. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'), fixture = require('./helpers/session-history-fixture.cjs'); // NEW
 
+test('field runtime clocks round-trip consecutive progress and annotation commands through native history', async t => { // CHANGE
+    const h = fixture(t), task = h.create('task', { kanban_card: '1', workflow_state: 'TODO' }); h.undo.clear(); // CHANGE
+    h.w.trellisField = {}; h.w.trellisIdentity = { getSession: async () => ({ identityId: 'history-fixture', deviceId: 'desktop' }), onStatus() {} }; // CHANGE: transport alone is mocked; field tracking, native changes, history and permissions are production code.
+    h.load('js/trellis-field-protocol.js'); h.load('js/trellis-field-runtime.js'); h.w.TrellisFieldRuntime.install(h.ui); await Promise.resolve(); // CHANGE
+    h.patch(task, { workflow_state: 'DONE', completed: '2026-11-26' }); h.advance(); h.patch(task, { card_note: 'Check soil' }); // CHANGE
+    const version = () => JSON.parse(task.getAttribute('trellis_field_versions_json')); const edited = version(); // CHANGE
+    assert.equal(h.undo.history.length, 2); assert.equal(h.undo.undo(), true); assert.equal(task.getAttribute('card_note') || '', ''); // CHANGE
+    assert.ok(version().annotation.counter > edited.annotation.counter); assert.equal(h.undo.undo(), true); assert.equal(task.getAttribute('workflow_state'), 'TODO'); // CHANGE
+    assert.ok(version().progress.counter > edited.progress.counter); assert.equal(h.undo.redo(), true); assert.equal(task.getAttribute('workflow_state'), 'DONE'); // CHANGE
+    assert.equal(h.undo.redo(), true); assert.equal(task.getAttribute('card_note'), 'Check soil'); assert.deepEqual(h.notices, []); // CHANGE
+}); // CHANGE
+
+test('local field clocks preserve native Undo and Redo while remote clocks remain conflicts', t => { // CHANGE
+    const h = fixture(t), name = 'trellis_field_versions_json', version = counter => ({ time: counter, deviceId: 'desktop', counter }); // CHANGE
+    const a = { progress: version(1) }, b = { progress: version(2) }, c = { progress: version(3) }; // CHANGE
+    const cell = h.create('task', { [name]: JSON.stringify(a) }); h.undo.clear(); h.patch(cell, { label: 'Phone progress', [name]: JSON.stringify(b) }); // CHANGE
+    assert.equal(h.undo.undo(), true); // CHANGE
+    h.remote(() => h.patch(cell, { [name]: JSON.stringify(c) })); h.graph.__trellisSessionHistory.rebaseFieldVersions(cell, ['progress'], b, a, c); // CHANGE: the producer reports the exact clocks observed in its native reversal.
+    assert.equal(h.undo.redo(), true); assert.equal(cell.getAttribute('label'), 'Phone progress'); // CHANGE
+    const remote = { progress: { time: 9, deviceId: 'phone', counter: 9 }, annotation: version(4) }; h.remote(() => h.patch(cell, { [name]: JSON.stringify(remote) })); // CHANGE
+    h.graph.__trellisSessionHistory.rebaseFieldVersions(cell, ['annotation'], {}, {}, { annotation: version(4) }); // CHANGE
+    assert.equal(h.undo.undo(), false, 'an unrelated local annotation clock cannot bless incoming progress'); assert.equal(cell.getAttribute('label'), 'Phone progress'); // CHANGE
+    assert.match(h.notices.at(-1), /changed/); // CHANGE
+}); // CHANGE
+
 test('edit, saved boundary, Undo/save and Redo/save retain historical attribution', async t => {
     const h = fixture(t), cell = h.create('object'), actor = h.users.getCurrentUser().id; h.undo.clear(); // NEW
     const original = cell.value.outerHTML, baseline = h.ui.getFileData(); h.advance(); h.patch(cell, { label: 'Saved edit' }); const edited = cell.value.outerHTML, saved = h.ui.getFileData(); // NEW
@@ -18,6 +43,20 @@ test('historical absent, former-user and changed-role attribution survives an au
     const historical = cell.value.outerHTML; h.undo.clear(); h.patch(cell, { label: 'Current edit' }); // NEW
     assert.equal(h.undo.undo(), true); assert.equal(cell.value.outerHTML, historical); // NEW
 });
+
+test('field acknowledgments survive Undo and Redo without retiring an independent task command', t => { // CHANGE
+    const h = fixture(t), task = h.create('task'), metadata = h.graph.getDefaultParent(); h.undo.clear(); h.patch(task, { label: 'Phone update' }); // CHANGE
+    const receipts = JSON.stringify([{ id: 'phone:1', status: 'applied' }]); h.remote(() => h.patch(metadata, { trellis_field_acknowledgments_json: receipts })); // CHANGE
+    assert.equal(h.undo.undo(), true); assert.equal(task.getAttribute('label'), 'task'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE
+    assert.equal(h.undo.redo(), true); assert.equal(task.getAttribute('label'), 'Phone update'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE
+    h.remote(() => h.patch(metadata, { label: 'Changed ancestor', trellis_field_acknowledgments_json: '[]' })); assert.equal(h.undo.undo(), false); assert.equal(task.getAttribute('label'), 'Phone update'); // CHANGE: other ancestor changes still invalidate the entry.
+}); // CHANGE
+
+test('an acknowledgment change still conflicts when history owns the metadata object itself', t => { // CHANGE
+    const h = fixture(t), metadata = h.graph.getDefaultParent(); h.undo.clear(); h.patch(metadata, { label: 'Local metadata edit' }); // CHANGE
+    const receipts = JSON.stringify([{ id: 'phone:2', status: 'applied' }]); h.remote(() => h.patch(metadata, { trellis_field_acknowledgments_json: receipts })); // CHANGE
+    assert.equal(h.undo.undo(), false); assert.equal(metadata.getAttribute('label'), 'Local metadata edit'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE: the dependency exception cannot reverse a receipt ledger.
+}); // CHANGE
 
 test('conflicted entries are retired and the next independent entry is undone with notice', t => {
     const h = fixture(t), first = h.create('first'), second = h.create('second'); h.undo.clear(); // NEW

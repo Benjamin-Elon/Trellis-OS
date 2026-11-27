@@ -25,11 +25,11 @@ test('bed saves preserve dirty schedule and task drafts, update previews and rem
     const before = f.schedulerConfig.capture(), year = dialog.querySelector('[aria-label="Season start year"]'); // CHANGE
     year.value = '2027'; f.dispatch(year, 'input'); await waitFor(() => f.schedulerConfig.capture().formState.seasonStartYear === 2027); // CHANGE
     const draft = f.schedulerConfig.capture(); draft.taskRules[0].title = 'Keep my task edit'; await f.schedulerConfig.restore(draft); // CHANGE
-    const date = dialog.querySelector('input[type=date]').value; assert.equal(f.schedulerEditor.dirty(), true); // CHANGE
+    const date = f.schedulerConfig.capture().formState.startISO; assert.equal(f.schedulerEditor.dirty(), true); // CHANGE: read the sow date independently of the lifespan field's DOM position.
     await f.editBed(); assert.equal(f.stack.length, 2); assert.equal(f.decisions.includes('decision'), false); // CHANGE
     const sun = f.bedControl('Sun exposure'); assert.ok(sun); sun.value = 'full_sun'; f.dispatch(sun, 'change'); // CHANGE
     f.button('Save').click(); await waitFor(() => f.stack.length === 1); // CHANGE
-    assert.equal(f.getDialog(), dialog); assert.equal(year.value, '2027'); assert.equal(dialog.querySelector('input[type=date]').value, date); // CHANGE
+    assert.equal(f.getDialog(), dialog); assert.equal(year.value, '2027'); assert.equal(f.schedulerConfig.capture().formState.startISO, date); // CHANGE: verify the selected sow date rather than the first date control.
     const after = f.schedulerConfig.capture(); assert.equal(after.formState.bedProfile.sunExposure, 'full_sun'); assert.equal(after.taskRules[0].title, 'Keep my task edit'); // CHANGE
     assert.equal(f.schedulerEditor.dirty(), true); assert.equal(f.crop.getAttribute('season_start_year'), '2026'); // CHANGE
     const bedApi = f.api.__testWindow.TrellisGardenBeds; assert.equal(bedApi.readBedConditions(f.bed).sunExposure, 'full_sun'); // CHANGE
@@ -94,7 +94,7 @@ test('a saved bed change invalidates the already-saved schedule fingerprint', as
 }); // CHANGE
 
 test('global Save applies bed changes and awaits refreshed inputs before saving the retained schedule', async t => { // CHANGE
-    const f = createSchedulerSummaryFixture(t), dialog = await f.open(), date = dialog.querySelector('input[type=date]').value; // CHANGE
+    const f = createSchedulerSummaryFixture(t); await f.open(); const date = f.schedulerConfig.capture().formState.startISO; // CHANGE: Crop now mounts lifespan end before the sow-date control.
     await f.editBed(); const sun = f.bedControl('Sun exposure'); sun.value = 'full_sun'; f.dispatch(sun, 'change'); // CHANGE
     await f.holds.commitOpenEditors(); // CHANGE
     assert.equal(f.api.__testWindow.TrellisGardenBeds.readBedConditions(f.bed).sunExposure, 'full_sun'); // CHANGE

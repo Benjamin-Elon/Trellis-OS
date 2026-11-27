@@ -1,0 +1,62 @@
+/** Project image validation and the ordinary-save administrator boundary. */ // NEW
+import test from 'node:test'; // NEW
+import assert from 'node:assert/strict'; // NEW
+import fixtures from './helpers/project-images.cjs'; // NEW
+import { images, projectImages, withProjectImages, imageVersion } from '../src/main/trellis-project-images.js'; // NEW
+import { validateProjectNameChange } from '../src/main/trellis-project-naming.js'; // NEW
+import { projectSummary } from '../src/main/trellis-project-summary.js'; // NEW
+import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
+const escape = text => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;'); // NEW
+const xml = () => '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="garden" trellis_history_id="garden" trellis_users_json="' + escape(JSON.stringify({ usersEnabled: true, users: [{ id: 'admin', admin: true }, { id: 'member', admin: false }] })) + '"><mxCell parent="0"/></object></root></mxGraphModel>'; // NEW
+const record = () => ({ version: 1, full: fixtures.fullImage, thumbnail: fixtures.thumbnailImage }); // NEW
+
+test('landscape thumbnails round-trip their format and enforce the matching PNG dimensions', () => { // CHANGE
+    const thumbnail = { ...fixtures.thumbnailImage, dataUrl: fixtures.png(96, 54), editing: { ...fixtures.thumbnailImage.editing, shape: 'landscape' } }; // CHANGE
+    const saved = withProjectImages(xml(), { version: 1, full: fixtures.fullImage, thumbnail }); // CHANGE
+    assert.equal(projectImages(inspectDiagram(saved)).thumbnail.editing.shape, 'landscape'); // CHANGE
+    const summary = projectSummary(saved, [], true).projectImages; // CHANGE
+    assert.equal(summary.thumbnail.shape, 'landscape'); assert.equal(summary.thumbnail.dataUrl, thumbnail.dataUrl); // CHANGE
+    assert.doesNotMatch(JSON.stringify(summary), /sourceDataUrl|editing/); // CHANGE
+    assert.throws(() => images.photo({ ...thumbnail, dataUrl: fixtures.png(96, 96) }, 'thumbnail'), /dimensions/); // CHANGE
+    assert.throws(() => images.photo({ ...thumbnail, editing: { ...thumbnail.editing, shape: 'circle' } }, 'thumbnail'), /dimensions/); // CHANGE
+    assert.doesNotThrow(() => validateProjectNameChange(xml(), saved, 'admin')); // CHANGE
+    assert.throws(() => validateProjectNameChange(xml(), saved, 'member'), /administrator/); // CHANGE
+}); // CHANGE
+test('public project images preserve crops and masks without editing sources', () => { // NEW
+    const value = record(); value.thumbnail = { ...value.thumbnail, editing: { ...value.thumbnail.editing, shape: 'hexagon' } }; // NEW
+    const saved = withProjectImages(xml(), value), result = projectSummary(saved, [], true).projectImages; // NEW
+    assert.equal(result.full.dataUrl, value.full.dataUrl); assert.equal(result.thumbnail.shape, 'hexagon'); // NEW
+    assert.doesNotMatch(JSON.stringify(result), /sourceDataUrl|editing|centerX|zoom/); // NEW
+    assert.equal(projectImages(inspectDiagram(saved)).thumbnail.editing.sourceDataUrl, value.thumbnail.editing.sourceDataUrl); // NEW
+}); // NEW
+test('only accepted active administrators may change or remove image metadata', () => { // NEW
+    const initial = xml(), added = withProjectImages(initial, record()); // NEW
+    assert.throws(() => validateProjectNameChange(initial, added, 'member'), /administrator/); // NEW
+    assert.doesNotThrow(() => validateProjectNameChange(initial, added, 'admin')); // NEW
+    const forgedAdmin = added.replace('&quot;admin&quot;:false', '&quot;admin&quot;:true'); // NEW
+    assert.throws(() => validateProjectNameChange(initial, forgedAdmin, 'member'), /administrator/); // NEW
+    assert.throws(() => validateProjectNameChange(added, initial, 'admin'), /instead of removing/); // NEW
+    const duplicate = added.replace('</root>', '<object id="second" ' + images.ATTR + '="' + escape(JSON.stringify(record())) + '"><mxCell parent="1"/></object></root>'); // NEW
+    assert.throws(() => projectImages(inspectDiagram(duplicate)), /one document identity/); // NEW
+}); // NEW
+test('legacy missing images and inherited thumbnails remain explicit', () => { // NEW
+    assert.equal(projectImages(inspectDiagram(xml())), null); // NEW
+    const fullOnly = { version: 1, full: fixtures.fullImage, thumbnail: null }; // NEW
+    const first = withProjectImages(xml(), fullOnly), customized = withProjectImages(first, record()), reset = withProjectImages(customized, fullOnly); // NEW
+    assert.doesNotThrow(() => validateProjectNameChange(customized, reset, 'admin')); // NEW
+    assert.equal(projectImages(inspectDiagram(reset)).thumbnail, null); // NEW
+    assert.equal(imageVersion(projectImages(inspectDiagram(reset)).full), imageVersion(images.normalize(fullOnly).full)); // NEW
+}); // NEW
+test('moving an image between same-ID metadata cells on different pages requires an administrator', () => { // NEW
+    const model = withProjectImages(xml(), record()), bare = xml(); // NEW
+    const before = '<mxfile><diagram id="first">' + model + '</diagram><diagram id="second">' + bare + '</diagram></mxfile>'; // NEW
+    const after = '<mxfile><diagram id="first">' + bare + '</diagram><diagram id="second">' + model + '</diagram></mxfile>'; // NEW
+    assert.throws(() => validateProjectNameChange(before, after, 'member'), /administrator/); // NEW
+    assert.doesNotThrow(() => validateProjectNameChange(before, after, 'admin')); // NEW
+}); // NEW
+test('project photos reject remote references, invalid crop data and incorrect raster dimensions', () => { // NEW
+    assert.throws(() => images.normalize({ version: 1 }), /required/); // NEW
+    for (const dataUrl of ['https://example.test/image.png', fixtures.png(96, 96), 'data:image/png;base64,AAAA']) assert.throws(() => images.photo({ ...fixtures.fullImage, dataUrl }, 'full')); // NEW
+    assert.throws(() => images.photo({ ...fixtures.fullImage, editing: { ...fixtures.fullImage.editing, zoom: 5 } }, 'full'), /crop/); // NEW
+    assert.throws(() => images.photo({ ...fixtures.fullImage, editing: { ...fixtures.fullImage.editing, sourceDataUrl: fixtures.png(1025, 1) } }, 'full'), /dimensions/); // NEW
+}); // NEW

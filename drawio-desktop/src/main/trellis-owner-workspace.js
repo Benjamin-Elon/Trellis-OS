@@ -14,6 +14,7 @@ import { verifyCommunityAuthority } from './trellis-community-current-state.js';
 import { tradeTermsDigest } from './trellis-exchange-preparation.js'; // CHANGE
 import { createOwnerAccountingHistory } from './trellis-owner-accounting-history.js'; // CHANGE
 import { csaPlanLock } from './trellis-csa-domain.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 import { applyExchangeRecord } from './trellis-exchange-records.js'; // CHANGE
 import { inventoryContext, inventoryCommandState, inventoryMaintenanceState } from './trellis-inventory-commands.js'; // CHANGE
 const W = globalThis.TrellisOwnerWorkspaceCore; // CHANGE
@@ -230,7 +231,8 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
                 const savedPlans = importing ? Object.values(proposed.plans) : command?.kind === 'plan.publish' ? [proposed.plans[command.year]] : []; // CHANGE
                 for (const plan of savedPlans) if (Object.hasOwn(plan.csa || {}, 'recurrence')) { // CHANGE
                     csaCalendar = true; // CHANGE
-                    if (plan.csa.enabled) domain(() => globalThis.TrellisAllocationCore.planPickupDates(plan)); // CHANGE: validate managed saves and imports at acceptance.
+                    const policy = globalThis.TrellisProjectLicense, parsed = inspectDiagram(state.xml); // NEW
+                    if (plan.csa.enabled && policy.enabled(policy.fromCells(parsed.cells, cell => cell.node), Number(plan.year))) domain(() => globalThis.TrellisAllocationCore.planPickupDates(plan)); // CHANGE: inactive commercial rows cannot block a noncommercial plan save.
                 } // CHANGE
                 if (!importing) tasks = domain(() => W.sowings(facts.cells, facts.gardenKeys, proposed)); // CHANGE
                 if (importing) next = proposed; // CHANGE

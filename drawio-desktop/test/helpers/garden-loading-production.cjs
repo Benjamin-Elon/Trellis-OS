@@ -1,3 +1,4 @@
+const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 /** Verify the loading card in production Chromium and IPC using only the disposable smoke profile. */ // NEW
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // NEW
 module.exports = async function gardenLoading({ window, until, profile, output }) { // NEW
@@ -27,18 +28,42 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // NEW
     assert.equal(fs.existsSync(recovery), true); fs.unlinkSync(recovery); // NEW: Ignore leaves the disposable recovery data intact.
     await run(`loadingObserver.disconnect();smokeUi.editor.graph.__trellisQuickstart?.close();void 0;`); // NEW
-    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Loading Fixture',password:'loading-fixture-password'})).then(()=>true)`); // NEW
-    await wait(`smokeUi.__trellisGardenHome.session?.username==='Loading Fixture'`, 'loading identity'); // NEW
-    const project = await run(`trellisGardenLibrary.create({name:'Managed loading garden'})`); // NEW
+    const session = await run('trellisIdentity.getSession()'); assert.ok(session?.identityId); // CHANGE: reuse the shared host's real licensed session.
+    // CHANGE: the real IPC session above establishes identity; an unopened library has no hydrated account panel.
+    const project = await run(`trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Managed loading garden'})`); // NEW
     await run(`window.loadingCards=new Set();window.downloadSeen=false;window.downloadObserver=new MutationObserver(()=>{const card=document.querySelector('.trellis-garden-loading');if(card){loadingCards.add(card);if(card.querySelector('[data-open-stage=download][data-state=active]'))downloadSeen=true;}});downloadObserver.observe(document.body,{subtree:true,childList:true});window.loadingResult=null;TrellisGardenHome.openPath(smokeUi,null,{download:${JSON.stringify(project.entry.diagramId)}}).then(value=>loadingResult=value,error=>loadingResult=String(error));void 0;`); // NEW
-    await wait(`!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-save]')`, 'required starter settings after loading'); // CHANGE
+    await until(() => run(`!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-save]')`), 'required starter settings after loading'); // CHANGE: native settings preparation uses the host's existing production-readiness bound, within its unchanged overall work deadline.
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // CHANGE
-    await run(`(()=>{const form=smokeUi.dialog.container,units=form.querySelector('[data-trellis-quickstart=settings-units]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));form.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
-    await wait(`loadingResult!==null`, 'managed garden access and starter readiness'); // NEW
+    await run(`(()=>{const form=smokeUi.dialog.container,units=form.querySelector('[data-trellis-quickstart=settings-units]'),search=form.querySelector('.trellis-city-popup input');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));form.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+    await until(() => run(`loadingResult!==null`), 'managed garden access and starter readiness'); // CHANGE: native saving and access verification are production work, not a short keyboard-feedback check.
     assert.equal(await run('loadingResult'), true); // NEW
     assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-garden-loading')`), true); // NEW
     assert.equal(await run(`Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length`), 1); // NEW
     assert.equal(await run(`downloadObserver.disconnect();downloadSeen&&loadingCards.size===1`), true); // NEW
+    // NEW: hold the frozen preload bridge's real IPC response while reopening a verified member's saved garden.
+    await run(`smokeUi.editor.graph.__trellisQuickstart?.close();Promise.resolve(smokeUi.fileLoaded(null,true)).then(()=>true)`); // NEW
+    const { ipcMain: accessIpc } = require('electron'), [accessHandler] = accessIpc.listeners('rendererReq'), accessReplies = []; // NEW
+    // Native status broadcasts also carry authenticated proof; hold both real IPC paths at this boundary. // CHANGE
+    const identityStatuses = [], nativeSend = window.webContents.send; // CHANGE
+    window.webContents.send = function(channel, ...args) { if (channel === 'trellisIdentityStatus') { identityStatuses.push(args); return; } return nativeSend.call(this, channel, ...args); }; // CHANGE
+    function releaseIdentityStatuses() { window.webContents.send = nativeSend; for (const args of identityStatuses.splice(0)) nativeSend.call(window.webContents, 'trellisIdentityStatus', ...args); } // CHANGE
+    assert.ok(accessHandler); const holdAccess = (event, args) => { if (args.action === 'trellisIdentity' && args.method === 'getSession') { accessReplies.push(() => accessHandler(event, args)); return; } return accessHandler(event, args); }; // NEW
+    accessIpc.removeListener('rendererReq', accessHandler); accessIpc.on('rendererReq', holdAccess); // NEW
+    try { // NEW
+        await run(`window.accessDenialSeen=false;window.accessObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&(node.matches('.trellis-users-access-unavailable')||node.querySelector('.trellis-users-access-unavailable')))accessDenialSeen=true;});accessObserver.observe(document.body,{childList:true,subtree:true});window.loadingResult=null;TrellisGardenHome.openPath(smokeUi,${JSON.stringify(project.path)}).then(value=>loadingResult=value,error=>loadingResult=String(error));void 0;`); // NEW
+        await until(() => accessReplies.length > 0 && run(`!!document.querySelector('.trellis-garden-loading')&&smokeUi.getCurrentFile()!=null`), 'garden membership IPC held', 20000); // NEW
+        await new Promise(resolve => setTimeout(resolve, 250)); // NEW: permit deferred startup callbacks and multiple Chromium paints.
+        assert.ok(accessReplies.length > 0); // CHANGE: profile/photo observers also read the identity; Users unit tests assert exact membership-read coalescing while this native check retains the opaque loader and no-denial guarantees.
+        const heldAccess = await run(`(()=>{const loader=document.querySelector('.trellis-garden-loading');return {loader:!!loader&&!loader.hidden,focus:!!loader?.contains(document.activeElement),graphEnabled:smokeUi.editor.graph.isEnabled(),user:!!Trellis.users.getCurrentUser(),accessOverlay:!!document.querySelector('.trellis-users-access-overlay'),denied:accessDenialSeen};})()`); // CHANGE: name each real membership boundary in failures.
+        assert.deepEqual(heldAccess,{loader:true,focus:true,graphEnabled:false,user:false,accessOverlay:false,denied:false}); // CHANGE: the actual native access guard remains strict. // NEW
+        fs.writeFileSync(path.join(output, 'garden-access-checking.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+        accessIpc.removeListener('rendererReq', holdAccess); accessIpc.on('rendererReq', accessHandler); accessReplies.splice(0).forEach(reply => reply()); releaseIdentityStatuses(); // CHANGE
+        await wait(`loadingResult!==null`, 'garden membership IPC restored'); assert.equal(await run('loadingResult'), true); // NEW
+        assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-users-access-overlay,.trellis-garden-loading')&&!accessDenialSeen`), true); // NEW
+    } finally { // NEW
+        accessIpc.removeListener('rendererReq', holdAccess); if (!accessIpc.listeners('rendererReq').includes(accessHandler)) accessIpc.on('rendererReq', accessHandler); accessReplies.splice(0).forEach(reply => reply()); releaseIdentityStatuses(); // CHANGE
+        await run(`window.accessObserver?.disconnect();void 0;`); // NEW
+    } // NEW
     // NEW: create through the shipped Projects action and hold real reference preparation behind one opaque cover.
     const { ipcMain } = require('electron'), [handler] = ipcMain.listeners('rendererReq'); let releaseCreation, releaseCities, releaseTemplates, creationCalls = 0, holdCities = true, holdTemplates = true; // CHANGE
     assert.ok(handler); const intercept = (event, args) => { // CHANGE
@@ -50,8 +75,10 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     ipcMain.removeListener('rendererReq', handler); ipcMain.on('rendererReq', intercept); // NEW: the preload bridge is intentionally frozen; hold its real IPC boundary instead.
     try { // NEW
     await run(`window.creationOriginalInitialize=smokeUi.editor.graph.__trellisReferences.initialize;window.creationCards=new Set();window.creationObserver=new MutationObserver(()=>{const cover=document.querySelector('.trellis-garden-loading');if(cover)creationCards.add(cover)});creationObserver.observe(document.body,{childList:true,subtree:true});smokeUi.editor.graph.__trellisReferences.initialize=async function(...args){await new Promise(resolve=>{window.releaseCreationReferences=resolve});return creationOriginalInitialize.apply(this,args)};TrellisGardenHome.showProjects(smokeUi);void 0;`); // NEW
-    await wait(`!![...document.querySelectorAll('button')].find(node=>node.textContent==='Create New Private Garden Project'&&!node.disabled)`, 'new project controls'); // NEW
-    await run(`[...document.querySelectorAll('button')].find(node=>node.textContent==='Create New Private Garden Project').click();document.querySelector('input[aria-label="Project name"]').value='Covered creation';[...document.querySelectorAll('button')].find(node=>node.textContent==='Create project').click();void 0;`); // NEW
+    await wait(`!![...document.querySelectorAll('button')].find(node=>node.dataset.quickstartProjectKind==='private'&&!node.disabled)`, 'new project controls'); // NEW
+    await run(`smokeUi.__trellisGardenHome.projectsRoot.querySelector('summary[aria-label="Create"]').click();[...document.querySelectorAll('button')].find(node=>node.dataset.quickstartProjectKind==='private').click();document.querySelector('input[aria-label="Project name"]').value='Covered creation';const form=smokeUi.__trellisGardenHome.creationForm;form.querySelector('.trellis-avatar-control').trellisAvatarStorageKey.write(${JSON.stringify(fullImage)});form.requestSubmit();void 0;`); // NEW
+    await until(() => !!releaseCreation || run(`[...document.querySelectorAll('button')].some(button=>button.textContent==='Use these details')`), 'creation profile review or storage', 20000); // CHANGE
+    await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Use these details')?.click();void 0;`); // CHANGE: preserve the production privacy confirmation before storage begins.
     await until(() => !!releaseCreation && run(`!!document.querySelector('.trellis-garden-loading-starter')`), 'creation before storage completes', 20000); // CHANGE
     assert.equal(await run(`getComputedStyle(document.querySelector('.trellis-garden-loading-starter')).backgroundColor`), 'rgb(255, 253, 246)'); // NEW
     assert.equal(await run(`document.querySelector('.trellis-garden-loading h2').textContent`), 'Creating garden project…'); // NEW
@@ -65,7 +92,14 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     await until(() => !!releaseTemplates, 'starter template loading', 20000); // NEW
     assert.equal(await run(`!!document.querySelector('.trellis-garden-loading-starter')&&!document.querySelector('[data-trellis-quickstart=settings-name]')`), true); await releaseTemplates(); // NEW
     await wait(`!!document.querySelector('[data-trellis-quickstart=settings-name]')&&!document.querySelector('.trellis-garden-loading')`, 'creation settings handoff'); // NEW
-    assert.equal(await run(`document.activeElement===document.querySelector('[data-trellis-quickstart=settings-name]')&&!document.activeElement.closest('[inert]')&&!smokeUi.__trellisGardenOpening`), true); assert.equal(creationCalls, 1); // CHANGE
+    await wait(`(()=>{const panel=smokeUi.dialog.container.querySelector('[role=tabpanel]:not([hidden])');return panel?.contains(document.activeElement)&&!document.activeElement.closest('[inert]')&&!smokeUi.__trellisGardenOpening;})()`, 'creation settings initial focus'); assert.equal(creationCalls, 1); // CHANGE: a new project starts on Project Settings until its required city is chosen.
+    await run(`(()=>{const search=smokeUi.dialog.container.querySelector('.trellis-city-popup input');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();})()`); // CHANGE: complete the required project location before editing garden fields.
+    for (const selector of ['[data-settings-tab=garden]', '[data-trellis-quickstart=settings-name]']) { // CHANGE: navigate the current tabs with native pointer input, without assigning field focus.
+        const point = await run(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.scrollIntoView({block:'nearest'});const r=node.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`); // CHANGE
+        for (const type of ['mouseMove','mouseDown','mouseUp']) window.webContents.sendInputEvent({type,...point,button:'left',clickCount:1}); // CHANGE
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+    } // CHANGE
+    assert.equal(await run(`document.activeElement===document.querySelector('[data-trellis-quickstart=settings-name]')`), true); // CHANGE
     window.webContents.focus(); for (const keyCode of ' Native') window.webContents.sendInputEvent({ type: 'char', keyCode }); // NEW
     await wait(`document.querySelector('[data-trellis-quickstart=settings-name]').value.endsWith(' Native')`, 'native typing after creation'); // NEW
     fs.writeFileSync(path.join(output, 'garden-creation-settings.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW

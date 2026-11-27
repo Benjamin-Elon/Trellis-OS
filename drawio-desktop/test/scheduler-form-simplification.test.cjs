@@ -30,9 +30,10 @@ for (const mode of ['existing', 'bed-first', 'companion', 'turnover', 'allocatio
     else await f.open(); // CHANGE
     const dialog = f.getDialog(), summary = dialog.querySelector('[data-scheduler-bed-context]'); // CHANGE
     assert.equal(summary.style.display, ''); // CHANGE
-    assert.equal(summary.textContent, 'Raised bed (12 in) - Kitchen | Sun: full sun; Drainage: normal; Soil texture: clay; Wind: sheltered; Season extension: none'); // CHANGE
-    assert.equal(summary.title, summary.textContent); // CHANGE
-    assert.equal(summary.style.overflowWrap, 'anywhere'); // CHANGE
+    assert.equal(summary.textContent, 'Raised bed (12 in) - Kitchen ⌄'); assert.equal(summary.getAttribute('aria-label'), 'Bed conditions: Raised bed (12 in) - Kitchen'); // CHANGE
+    assert.equal(summary.getAttribute('aria-expanded'), 'false'); summary.click(); // CHANGE
+    assert.equal(dialog.ownerDocument.querySelector('.usl-scheduler-bed-conditions').textContent, 'Sun: full sun\nDrainage: normal\nSoil texture: clay\nWind: sheltered\nSeason extension: none'); // CHANGE
+    assert.equal(summary.getAttribute('aria-expanded'), 'true'); dialog.ownerDocument.querySelector('[aria-label="Close bed conditions"]').click(); assert.equal(summary.getAttribute('aria-expanded'), 'false'); // CHANGE
     assert.equal(row(dialog, 'City:'), undefined); // CHANGE
     const city = dialog.querySelector('.usl-city-picker'); // CHANGE
     assert.equal(city.parentElement.style.display, 'none'); // CHANGE
@@ -47,25 +48,35 @@ for (const mode of ['existing', 'bed-first', 'companion', 'turnover', 'allocatio
 for (const scenario of [ // CHANGE
     { name: 'missing conditions', profile: {}, expected: 'Raised bed (12 in) - Kitchen' }, // CHANGE
     { name: 'mixed unknown and known conditions', profile: { sunExposure: 'unknown', drainage: 'slow', seasonExtension: 'row_cover' }, expected: 'Raised bed (12 in) - Kitchen | Drainage: slow; Season extension: row cover' }, // CHANGE
-    { name: 'unnamed bed with known conditions', profile: { sunExposure: 'full_sun' }, label: '  ', expected: '' }, // CHANGE
+    { name: 'unnamed bed with known conditions', profile: { sunExposure: 'full_sun' }, label: '  ', expected: 'Garden Bed | Sun: full sun' }, // CHANGE
     { name: 'legacy name attribute', profile: {}, label: '', legacyName: 'Legacy kitchen', expected: 'Legacy kitchen' }, // CHANGE
     { name: 'generated bed type label', profile: {}, label: 'Raised bed (12 in)', expected: 'Raised bed (12 in)' } // CHANGE
 ]) test(`bed summary handles ${scenario.name} without exposing calculation defaults`, async t => { // CHANGE
     const f = fixture(t, scenario.profile, scenario.label); // CHANGE
     if (scenario.legacyName) f.bed.setAttribute('name', scenario.legacyName); // CHANGE
-    await f.open(); const summary = f.getDialog().querySelector('[data-scheduler-bed-context]'); // CHANGE
-    assert.equal(summary.textContent, scenario.expected); assert.equal(summary.title, scenario.expected); // CHANGE
-    assert.equal(summary.style.display, scenario.expected ? '' : 'none'); // CHANGE
+    await f.open(); const dialog = f.getDialog(), summary = dialog.querySelector('[data-scheduler-bed-context]'); // CHANGE
+    const [name, conditions] = scenario.expected.split(' | '); assert.equal(summary.textContent, name + ' ⌄'); assert.equal(summary.getAttribute('aria-label'), 'Bed conditions: ' + name); // CHANGE
+    assert.equal(summary.parentElement.hidden, false); summary.click(); assert.equal(dialog.ownerDocument.querySelector('.usl-scheduler-bed-conditions').textContent, conditions ? conditions.split('; ').join('\n') : 'No bed conditions recorded.'); dialog.ownerDocument.querySelector('[aria-label="Close bed conditions"]').click(); // CHANGE
     f.button('Cancel').click(); // CHANGE
 }); // CHANGE
 
 test('a crop outside every bed hides its context summary', async t => { // CHANGE
     const f = fixture(t, { sunExposure: 'full_sun' }); // CHANGE
     f.graph.getModel().setGeometry(f.crop, new f.window.mxGeometry(1000, 1000, 80, 100)); // CHANGE
-    await f.open(); const summary = f.getDialog().querySelector('[data-scheduler-bed-context]'); // CHANGE
-    assert.equal(summary.style.display, 'none'); assert.equal(summary.textContent, ''); assert.equal(summary.title, ''); // CHANGE
+    await f.open(); const dialog = f.getDialog(), summary = dialog.querySelector('[data-scheduler-bed-context]'); // CHANGE
+    assert.equal(summary.parentElement.parentElement.hidden, true); assert.equal(dialog.querySelector('[data-scheduler-has-bed]').dataset.schedulerHasBed, 'false'); summary.click(); assert.equal(dialog.ownerDocument.querySelector('[data-scheduler-bed-popover]'), null); // CHANGE
     f.button('Cancel').click(); // CHANGE
 }); // CHANGE
+
+test('native scheduler help reveals retained tabs and distinguishes Preview from Save', async t => { // NEW
+    const f = fixture(t); // CHANGE: the native scheduler harness already loads the production catalog in its VM.
+    const before = f.snapshot(); await f.open(); const dialog = f.getDialog(), owner = dialog.matches('[data-quickstart-surface="scheduler"]') ? dialog : dialog.querySelector('[data-quickstart-surface="scheduler"]'); // NEW
+    assert.equal(owner.dataset.quickstartObject, f.crop.id); assert.equal(owner.dataset.quickstartSchedulerMode, 'existing'); // NEW
+    const crop = owner.querySelector('[data-quickstart-controls~="schedule-crop"]'); owner.__trellisQuickstartView.revealTargets(['schedule-tasks']); await waitFor(() => owner.dataset.quickstartTab === 'tasks'); // NEW
+    owner.__trellisQuickstartView.revealTargets(['schedule-crop']); await waitFor(() => owner.dataset.quickstartTab === 'planting'); assert.equal(owner.querySelector('[data-quickstart-controls~="schedule-crop"]'), crop); // NEW
+    const preview = owner.querySelector('[data-quickstart-controls~="schedule-preview"]'), save = owner.querySelector('[data-quickstart-controls~="schedule-save"]'); assert.notEqual(preview, save); assert.equal(preview.textContent, 'Preview'); assert.equal(save.textContent, 'Save'); // NEW
+    assert.equal(f.snapshot(), before); f.button('Cancel').click(); // NEW
+}); // NEW
 
 test('minimum yield is first in collapsed Advanced and still recalculates and restores the draft', async t => { // CHANGE
     const f = fixture(t); let editor; // CHANGE
@@ -100,7 +111,7 @@ test('transplant and perennial modes keep the simplified fields and existing vis
     assert.equal(Array.from(perennial.querySelectorAll('.usl-scheduler-section')).find(section => section.querySelector('.usl-scheduler-section-heading').textContent === 'Timeline').style.display, 'none'); // CHANGE
     assert.equal(row(perennial, 'Days to first harvest:').style.display, 'none'); // CHANGE
     assert.equal(row(perennial, 'Lifespan end:').querySelector('input').disabled, false); // CHANGE
-    assert.equal(perennial.querySelector('[data-scheduler-bed-context]').textContent, 'Kitchen'); // CHANGE
+    assert.equal(perennial.querySelector('[data-scheduler-bed-context]').textContent, 'Kitchen ⌄'); // CHANGE
     assert.ok(row(perennial, 'Minimum yield multiplier:').closest('details')); // CHANGE
     f.button('Cancel').click(); // CHANGE
 }); // CHANGE

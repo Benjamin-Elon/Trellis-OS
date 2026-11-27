@@ -118,10 +118,10 @@ test('an administrator saves the project city once without creating module overr
 }); // NEW
 test('Garden Settings saves shared project use with its existing city and garden transaction', async t => { // NEW
     const f = fixture(t); f.load('js/trellis-project-license.js'); let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
-    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); const select = dialog.querySelector('[aria-label="Project use category"]'); assert.equal(select.value, ''); // NEW
-    select.value = 'commercial'; select.dispatchEvent(new f.window.Event('change')); dialog.querySelector('[aria-label="Project organisation (optional)"]').value = 'Community farm'; assert.match(dialog.textContent, /does not grant approval/); // NEW
+    f.ui.confirm = (_message, yes) => yes(); await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); const modes = dialog.querySelectorAll('[aria-label="Project use"] button'); assert.equal(modes[0].getAttribute('aria-pressed'), 'true'); // CHANGE: use the confirmed personal/commercial buttons in the current Settings form.
+    modes[1].click(); dialog.querySelector('[aria-label="Project organisation (optional)"]').value = 'Community farm'; assert.match(dialog.textContent, /does not grant approval/); // CHANGE
     dialog.querySelector('[data-trellis-quickstart="settings-save"]').click(); for (let count = 0; count < 30 && dialog.isConnected; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
-    assert.equal(dialog.isConnected, false, dialog.textContent); assert.deepEqual(JSON.parse(JSON.stringify(f.window.TrellisProjectLicense.read(f.ui))), { version: 1, category: 'commercial', organization: 'Community farm' }); // NEW
+    assert.equal(dialog.isConnected, false, dialog.textContent); const license = f.window.TrellisProjectLicense.read(f.ui); assert.equal(f.window.TrellisProjectLicense.enabled(license, f.window.TrellisProjectLicense.currentYear()), true); assert.equal(license.organization, 'Community farm'); // CHANGE: verify current-year use and organization at the existing atomic save boundary.
     assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); assert.equal(f.gardens[0].getAttribute('trellis_project_license_json') ?? null, null); // NEW
 }); // NEW
 

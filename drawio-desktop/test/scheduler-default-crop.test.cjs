@@ -172,7 +172,7 @@ test('yellow-only windows explain their risk with accessible segment labels', as
     await f.scheduler.openBedScheduleDialog(f.ui, f.bed); // CHANGE
     const dialog = f.getDialog(), segments = Array.from(dialog.querySelectorAll('[data-scheduler-risk]')); // CHANGE
     assert.ok(segments.length); assert.ok(segments.every(segment => segment.getAttribute('data-scheduler-risk') === 'warning')); // CHANGE
-    assert.ok(segments.every(segment => segment.getAttribute('role') === 'img' && segment.getAttribute('aria-label').includes('Warnings:'))); // CHANGE
+    assert.ok(segments.every(segment => segment.getAttribute('role') === 'button' && segment.getAttribute('aria-label').includes('scheduling warnings') && segment.getAttribute('aria-label').includes('Start:') && segment.getAttribute('aria-label').includes('End:'))); // CHANGE: interactive ranges expose their warning status and dates through keyboard-accessible button semantics.
     assert.ok(segments.every(segment => segment.style.background === 'rgb(254, 240, 138)' && segment.tabIndex === 0)); // CHANGE: the warning fill is a fixed chart pastel, not a UI border token.
     assert.match(dialog.textContent, /No dates without scheduling warnings/); // CHANGE
 }); // CHANGE

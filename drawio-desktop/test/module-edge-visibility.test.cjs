@@ -65,19 +65,25 @@ for (const style of ['edgeStyle=none;', 'edgeStyle=orthogonalEdgeStyle;']) test(
     } // CHANGE
 }); // CHANGE
 
-test('city filtering respects the containing module and every existing terminal', t => { // CHANGE
+test('legacy city metadata never excludes containing modules or terminals', t => { // CHANGE
     const h = fixture(t), one = h.module('one', 'one', 0), two = h.module('two', 'two', 650), a = h.vertex(one), b = h.vertex(two); // CHANGE
-    const visible = h.edge(a), free = h.edge(), owned = h.edge(null, null, two), hiddenSource = h.edge(b), hiddenTarget = h.edge(null, b), spanning = h.edge(a, b); // CHANGE
-    const ownerWins = h.edge(a, a, two); h.model.add(two, ownerWins); // CHANGE: native connection insertion otherwise reparents the edge to its terminals' module.
+    const edges = [h.edge(a), h.edge(), h.edge(null, null, two), h.edge(b), h.edge(null, b), h.edge(a, b)]; // CHANGE
     h.graph.clearSelection(); h.undo.clear(); const saved = h.xml(); // CHANGE
-    h.clusters().setCity('id:one'); // CHANGE
-    for (const cell of [visible, free]) painted(h, cell); // CHANGE
-    for (const cell of [owned, hiddenSource, hiddenTarget, spanning, ownerWins]) { assert.equal(h.clusters().isRendered(cell), false, cell.id + ' in ' + cell.parent.id); painted(h, cell, false); } // CHANGE
+    for (const cell of edges) { assert.equal(h.clusters().isRendered(cell), true); painted(h, cell); } // CHANGE
     assert.equal(h.undo.history.length, 0); assert.equal(h.xml(), saved); // CHANGE
-    h.clusters().setCity('all'); h.graph.foldCells(false, false, [one, two]); // CHANGE
-    for (const cell of [visible, free, owned, hiddenSource, hiddenTarget, spanning, ownerWins]) painted(h, cell); // CHANGE
-    assert.equal(h.undo.history.length, 0); // CHANGE
 }); // CHANGE
+
+/** Exercise the retained neighborhood budget instead of the retired city filter. */ // CHANGE
+function excludeDistantModule(h, distant) { // CHANGE
+    h.transaction(() => { // CHANGE
+        h.graph.foldCells(true, false, [distant]); // CHANGE
+        for (let index = 0; index < 1000; index++) { // CHANGE
+            const cell = new h.w.mxCell('', new h.w.mxGeometry(0, 0, 1, 1), 'swimlane;module=1;'); // CHANGE
+            cell.id = 'neighbor-' + index; cell.vertex = true; cell.collapsed = true; h.model.add(h.graph.getDefaultParent(), cell); // CHANGE
+        } // CHANGE
+    }); // CHANGE
+    assert.equal(h.clusters().isRendered(distant), false); h.undo.clear(); // CHANGE
+} // CHANGE
 
 test('collapsed parents and explicit visibility retain native behavior', t => { // CHANGE
     const h = fixture(t), parent = h.module('folded', 'one', 0), child = h.edge(null, null, parent), outside = h.edge(); // CHANGE
@@ -129,7 +135,7 @@ test('zoom, refresh and save/reopen preserve loose endpoint geometry and SVG pat
 test('filtered exports include eligible loose edges while normal saves retain excluded cells', t => { // CHANGE
     const h = fixture(t), one = h.module('one', 'one', 0), two = h.module('two', 'two', 650), a = h.vertex(one), b = h.vertex(two); // CHANGE
     const keep = [h.edge(a), h.edge(null, a), h.edge()], exclude = [h.edge(b), h.edge(null, b), h.edge(null, null, two), h.edge(a, b)]; // CHANGE
-    h.clusters().setCity('id:one'); // CHANGE
+    excludeDistantModule(h, two); // CHANGE
     const node = h.clusters().exportModel(), exported = new h.w.mxCodec(node.ownerDocument).decode(node), saved = h.xml(); // CHANGE
     keep.forEach(cell => assert.ok(exported.getCell(cell.id), cell.id)); // CHANGE
     exclude.forEach(cell => assert.equal(exported.getCell(cell.id), undefined, cell.id)); // CHANGE
@@ -142,7 +148,7 @@ test('hit testing finds visible free edges and skips edges in excluded modules',
     const free = h.edge(null, null, null, 'edgeStyle=none;'), owned = h.edge(null, null, two, 'edgeStyle=none;'); // CHANGE
     assert.equal(h.graph.getCellAt(315, 245, null, false, true), free); // CHANGE
     assert.equal(h.graph.getCellAt(965, 265, null, false, true), owned); // CHANGE
-    h.clusters().setCity('id:one'); // CHANGE
+    excludeDistantModule(h, two); // CHANGE
     assert.equal(h.graph.getCellAt(315, 245, null, false, true), free); // CHANGE
     assert.equal(h.graph.getCellAt(965, 265, null, false, true), null); // CHANGE
 }); // CHANGE

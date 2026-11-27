@@ -17,7 +17,7 @@ import { createCollaborationStore } from '../src/main/trellis-collaboration-stor
 const key = '["","a"]', capabilities = Object.freeze({ peerProposals: true }); // NEW
 const xml = label => '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;admin&quot;:true},{&quot;id&quot;:&quot;peer&quot;,&quot;admin&quot;:true},{&quot;id&quot;:&quot;visitor&quot;}],&quot;invites&quot;:[]}"><mxCell parent="0"/></object><object id="a" label="' + label + '"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW
 function keys() { const pair = crypto.generateKeyPairSync('ed25519'); return { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; } // NEW
-async function fixture(t, protocol = 5, overrides = {}) { // CHANGE
+async function fixture(t, protocol = 5, overrides = {}, initialXml = xml('Initial')) { // CHANGE: established identity bindings belong in accepted genesis, not an unauthorized roster save.
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-peer-stream-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-peer-stream-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
     const A = keys(), B = keys(), C = keys(), canvas = { protocolVersion: protocol, shareId: 'garden', diagramId: 'diagram', folderPath: root, coordinatorDeviceId: 'A', coordinatorPublicKey: A.publicKey, members: [{ deviceId: 'A', userId: 'admin', publicKey: A.publicKey }, { deviceId: 'B', userId: 'peer', publicKey: B.publicKey }, { deviceId: 'C', userId: 'visitor', publicKey: C.publicKey }] }; // NEW
@@ -25,7 +25,7 @@ async function fixture(t, protocol = 5, overrides = {}) { // CHANGE
     const writeImmutable = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx' }); }; // NEW
     const common = { canvas, writeAtomic, writeImmutable, capabilities }; // NEW
     const create = (id, pair, extra = {}) => createCurrentStateStore({ ...common, deviceId: id, keys: pair, profile: path.join(root, 'private', id), ...extra }); // NEW
-    const coordinator = create('A', A, overrides); await coordinator.initialize(xml('Initial')); // NEW
+    const coordinator = create('A', A, overrides); await coordinator.initialize(initialXml); // CHANGE
     const stream = (id, pair, extra = {}) => createPeerSubmissions({ ...common, deviceId: id, keys: pair, profile: path.join(root, 'private', id), ...extra }); // NEW
     const proposal = (id, label, userId = 'peer', pair = B, deviceId = 'B') => signRecord({ schema: protocol, shareId: 'garden', diagramId: 'diagram', id, deviceId, userId, sessionId: 'session', kind: 'save', at: 1000, ...diffObjects(xml('Initial'), xml(label)) }, pair.privateKey); // NEW
     return { root, canvas, A, B, C, coordinator, create, stream, proposal, writeAtomic, writeImmutable }; // NEW
@@ -387,9 +387,7 @@ for (const code of ['EXCHANGE_WANTED_CAPACITY', 'OWNER_WORKSPACE_REJECTED', 'EXC
     let attempts = 0; const f = await fixture(t, 5, { prepareWorkspaceEffects: async (_previous, _changed, proposal) => { // CHANGE
         if (proposal.kind !== 'workspace-command') return undefined; attempts++; // CHANGE
         throw Object.assign(new Error(attempts === 1 ? 'Interrupted dependency publication' : 'Private capacity details'), { code: attempts === 1 ? 'ENOSPC' : code }); // CHANGE
-    } }); // CHANGE
-    const before = (await f.coordinator.read()).xml, linked = before.replace('&quot;id&quot;:&quot;peer&quot;', '&quot;id&quot;:&quot;peer&quot;,&quot;portableIdentityId&quot;:&quot;bob&quot;'); // CHANGE
-    await f.coordinator.append({ userId: 'admin', sessionId: 'setup' }, 'save', { id: 'link-owner', ...diffObjects(before, linked) }); // CHANGE
+    } }, xml('Initial').replace('&quot;id&quot;:&quot;peer&quot;', '&quot;id&quot;:&quot;peer&quot;,&quot;portableIdentityId&quot;:&quot;bob&quot;')); // CHANGE: use a previously bound owner without weakening membership authorization.
     const follower = f.create('B', f.B), actor = { userId: 'peer', sessionId: 'owner' }; // CHANGE
     const envelope = signRecord({ kind: 'private-community-message', channelId: 'workspace-intent-garden', sender: { payload: { deviceId: 'B', publicKey: f.B.publicKey } } }, f.B.privateKey); // CHANGE
     const fields = { id: 'wanted-over-cap', workspace: { scope: { projectId: 'diagram', ownerIdentityId: 'bob' }, intentHash: 'a'.repeat(64), envelope } }; // CHANGE
@@ -402,5 +400,5 @@ for (const code of ['EXCHANGE_WANTED_CAPACITY', 'OWNER_WORKSPACE_REJECTED', 'EXC
     const outcome = (await peer.page()).entries[0].outcome; assert.equal(outcome.status, 'rejected'); assert.doesNotMatch(outcome.reason, /Private capacity details/); // CHANGE
     const restarted = f.create('B', f.B); await assert.rejects(restarted.append({ ...actor, sessionId: 'reopened' }, 'workspace-command', fields), { code: expected }); // CHANGE
     await assert.rejects(restarted.append(actor, 'workspace-command', { ...fields, workspace: { ...fields.workspace, intentHash: 'b'.repeat(64) } }), /reused/); // CHANGE
-    assert.equal(attempts, 2); assert.equal((await f.coordinator.read()).sequence, 1); // CHANGE
+    assert.equal(attempts, 2); assert.equal((await f.coordinator.read()).sequence, 0); // CHANGE: rejected private proposals cannot advance the accepted canvas.
 }); // CHANGE

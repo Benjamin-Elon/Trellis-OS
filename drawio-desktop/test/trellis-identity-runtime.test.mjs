@@ -1,3 +1,4 @@
+import { fullImage } from './helpers/project-images.cjs'; // NEW: new project fixtures require a cover.
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Real daemon identity pairing, catalog transfer, and selective diagram download.
 import test from 'node:test';
@@ -36,7 +37,7 @@ test('real paired desktops download a garden and resume an interrupted signed fi
     t.after(() => cleanupRuntimeServices(all, root)); // CHANGE
     const a = await client('a'), b = await client('b');
     const made = await a.identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'runtime-password' }); // CHANGE: identities require a catalog home city.
-    const garden = await a.library.create({ name: 'Runtime garden' });
+    const garden = await a.library.create({ fullImage, name: 'Runtime garden' });
     const request = (await b.identities.createPairRequest()).request;
     const setup = (await a.identities.approvePairRequest({ request })).setup;
     await b.identities.importSetup({ setup, password: 'runtime-password' });
@@ -91,7 +92,7 @@ test('real paired desktops download a garden and resume an interrupted signed fi
     await until(async () => { await b.library.processLifecycle(identityId); return (await b.library.lifecycle(identityId, garden.entry.diagramId)).state === 'purged'; }, 'Paired permanent deletion'); // NEW
     assert.equal((await b.library.list()).gardens.length, 0); assert.equal((await b.library.listTrash()).gardens.length, 0); // NEW
     t.diagnostic('Native paired lifecycle: Trash, Restore, permanent deletion, retained catalog identity, and no resurrection.'); // NEW
-    const revocationGarden = await a.library.create({ name: 'Native device revocation' }); // NEW
+    const revocationGarden = await a.library.create({ fullImage, name: 'Native device revocation' }); // NEW
     await until(async () => (await b.library.list()).gardens.some(entry => entry.diagramId === revocationGarden.entry.diagramId), 'Revocation garden catalog'); // NEW
     await b.library.download({ diagramId: revocationGarden.entry.diagramId }); // NEW
     await until(async () => { await a.library.processDownloads(identityId); return (await b.library.list()).gardens.find(entry => entry.diagramId === revocationGarden.entry.diagramId)?.available; }, 'Revocation garden download'); // NEW

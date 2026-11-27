@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const styleDocument = require('jsdom').JSDOM.fragment('').ownerDocument; // CHANGE: use the native CSS declaration contract without replacing the controller's DOM fixture.
 const { assertFootprintFrame } = require('./helpers/planting-preview-geometry.cjs'); // CHANGE
 
 const PLUGIN_PATH = path.join(__dirname, "..", "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Allocate_Planner.js");
@@ -20,7 +21,7 @@ function makeNode(ownerDocument) {
         return false;
     }
     const node = {
-        style: {}, dataset: {}, // CHANGE: shared HTML previews use owner metadata.
+        style: styleDocument.createElement('div').style, dataset: {}, // CHANGE: semantic styling can remove CSS properties just as it does in a browser.
         children: [],
         attributes: new Map(),
         listeners: new Map(),
@@ -503,13 +504,13 @@ test("Allocate open renders a progress state before sow-week scheduling complete
     assert.equal(allocateLayer.parentNode, controlLayer); // CHANGE: Allocate badges should be graph-local controls, not body-fixed nodes.
     assert.equal(badge.parentNode, allocateLayer); // CHANGE
     assert.equal(badge.textContent, "Good fit"); assert.match(badge.title, /Cilantro/); // CHANGE: details move to the accessible tooltip. // CHANGE
-    assert.match(badge.style.cssText, /position:absolute/); // CHANGE
+    assert.equal(badge.style.position, 'absolute'); // CHANGE: CSS declarations normalize whitespace while retaining the positioning contract.
     assert.equal(badge.style.left, "6px"); // CHANGE: bed badge position follows the rendered bed state, not scroll math.
     assert.equal(badge.style.top, "6px"); // CHANGE
     assert.equal(ghost.parentNode, annotationLayer); // CHANGE: draft ghost sits below controls on the graph annotation layer.
-    assert.match(ghost.style.cssText, /position:absolute/); // CHANGE
-    assert.match(ghost.style.cssText, /left:0/); // CHANGE
-    assert.match(ghost.style.cssText, /top:0/); // CHANGE
+    assert.equal(ghost.style.position, 'absolute'); // CHANGE: assert parsed layout properties instead of CSS serialization whitespace.
+    assert.equal(ghost.style.left, '0px'); // CHANGE
+    assert.equal(ghost.style.top, '0px'); // CHANGE
 
     api.__window.USL.allocate.close("cache-test");
     const reopened = await api.__window.USL.allocate.open(moduleCell, 2027);

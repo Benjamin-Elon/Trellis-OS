@@ -60,6 +60,7 @@ function fixture(t, options = {}) { // NEW
     w.eval(read('plugins/garden_planner_plugins/Garden_Structures.js')); // NEW
     const value = attrs => { const node = w.mxUtils.createXmlDocument().createElement('object'); Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value)); return node; }; // NEW
     const garden = graph.insertVertex(null, 'garden', value({ garden_module: '1', label: 'Garden', unit_system: options.units || 'metric' }), 100, 100, options.width || 1000, options.height || 700); // NEW
+    if (options.plugins?.includes('Garden_Irrigation_Planner.js')) require('./native-catalog-fixture.cjs').installNativeCatalogFixture({ window: w }, graph, garden); // CHANGE: isolated irrigation controls read an explicit native catalog projection.
     undo.clear(); // CHANGE: garden setup is outside each test's user history.
     const tick = () => new Promise(resolve => w.setTimeout(resolve, 15)); // NEW
     const serialized = () => w.mxUtils.getXml(new w.mxCodec().encode(model)); // NEW

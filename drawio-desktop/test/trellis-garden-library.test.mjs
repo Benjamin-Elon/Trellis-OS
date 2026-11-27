@@ -1,3 +1,4 @@
+import imageFixtures from './helpers/project-images.cjs'; // NEW
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Managed-library orchestration against the real file service and isolated REST transport.
 import test from 'node:test';
@@ -45,7 +46,7 @@ async function fixture(t, options = {}) { // CHANGE
 }
 
 test('library previews read saved visual cells without preparing projects or exposing private metadata', async t => { // NEW
-    const f = await fixture(t), garden = await f.library.create({ name: 'Preview garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const f = await fixture(t), garden = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Preview garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const state = inspectDiagram(await fs.readFile(garden.path, 'utf8')), doc = state.document.pages[0].doc, root = doc.getElementsByTagName('root')[0]; // NEW
     const object = doc.createElement('object'); object.setAttribute('id', 'preview-garden'); object.setAttribute('garden_module', '1'); object.setAttribute('label', 'Herb beds'); object.setAttribute('private_note', 'hidden'); // NEW
     const cell = doc.createElement('mxCell'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); object.appendChild(cell); root.appendChild(object); await fs.writeFile(garden.path, state.document.serialize()); // NEW
@@ -63,14 +64,14 @@ test('standalone previews accept only configured-folder files and respect identi
 }); // NEW
 
 test('new projects persist identity-bound members without project credentials', async t => { // CHANGE
-    const f = await fixture(t), created = await f.library.create({ name: 'Identity member contract' }); // CHANGE
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Identity member contract' }); // CHANGE
     const roster = inspectDiagram(await fs.readFile(created.path, 'utf8')).store; assert.equal(roster.users.length, 1); // CHANGE
     assert.equal(roster.users[0].portableIdentityId, f.identities.session().identityId); assert.equal(roster.users[0].admin, true); // CHANGE
     assert.equal(Object.hasOwn(roster.users[0], 'pinHash'), false); assert.equal(Object.hasOwn(roster.users[0], 'pinSalt'), false); // CHANGE
 }); // CHANGE
 
 test('selected garden preparation coalesces verification, reports failures, and permits retry', async t => { // NEW
-    const f = await fixture(t), garden = await f.library.create({ name: 'Selected garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const f = await fixture(t), garden = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Selected garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const prepare = daemon.prepareCanvas; let calls = 0; daemon.prepareCanvas = async input => { calls++; if (calls === 1) throw new Error('Retryable verification failure'); return prepare(input); }; // NEW
     await assert.rejects(f.library.prepareOpen({ path: garden.path }), /Retryable verification/); // NEW
     assert.equal((await f.library.prepareOpen({ path: garden.path })).path, garden.path); assert.equal(calls, 2); // NEW
@@ -78,7 +79,7 @@ test('selected garden preparation coalesces verification, reports failures, and 
 }); // NEW
 
 test('cached managed selections resolve the current path by ID and never fall through to standalone opening', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Cached filename' }), renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'Current filename' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Cached filename' }), renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'Current filename' }); // NEW
     const prepared = await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: path.join(f.root, 'unrelated.drawio') }); // NEW
     assert.equal(prepared.ok, true); assert.equal(prepared.path, renamed.path); assert.equal(prepared.diagramId, created.entry.diagramId); assert.equal(prepared.managed, true); // NEW
     await assert.rejects(f.library.prepareOpen({ diagramId: 'missing-project', path: renamed.path }), /no longer available/); // NEW
@@ -87,7 +88,7 @@ test('cached managed selections resolve the current path by ID and never fall th
 }); // NEW
 
 test('confirmed transport revocation is explicit even when connection state is syncing, while preparation failures remain errors', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Access changed' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Access changed' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const list = daemon.listCanvases, prepare = daemon.prepareCanvas; let revoked = false, fail = false, preparations = 0; // NEW
     daemon.listCanvases = async () => (await list()).map(row => ({ ...row, revoked, state: 'syncing' })); // NEW
     daemon.prepareCanvas = async input => { preparations++; if (fail) throw new Error('Storage unavailable'); return prepare(input); }; // NEW
@@ -128,7 +129,7 @@ for (const version of [undefined, 1, 2]) test('old library protocol ' + version 
     await assert.rejects(f.library.download({ diagramId: entry.diagramId }), /Sharing is disabled/); // CHANGE
     await assert.rejects(f.library.rename({ diagramId: entry.diagramId, name: 'Changed' }), /Sharing is disabled/); // CHANGE
     await assert.rejects(f.library.duplicate({ diagramId: entry.diagramId }), /Sharing is disabled/); // CHANGE
-    const created = []; for (const name of ['New private', 'New shared', 'New community']) { const project = await f.library.create({ name }); assert.equal(project.entry.protocolVersion, 5); created.push(project.entry.diagramId); } // CHANGE
+    const created = []; for (const name of ['New private', 'New shared', 'New community']) { const project = await f.library.create({ fullImage: imageFixtures.fullImage, name }); assert.equal(project.entry.protocolVersion, 5); created.push(project.entry.diagramId); } // CHANGE
     assert.deepEqual((await f.library.list()).gardens.map(garden => garden.diagramId).sort(), created.sort()); // CHANGE
     await (await f.identities.transport(identityId)).stop(); f.services.delete(identityId); // CHANGE: recreate identity, transport and library services against the same on-disk profile.
     const restartedIdentities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'identities'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // CHANGE
@@ -187,7 +188,7 @@ async function saveProject(f, created, xml) { // NEW
 
 /** Opt-in real-service benchmark; count expensive work as well as elapsed time. */ // NEW
 test('dialog listing benchmark reports cold warm and long-history work', { skip: !process.env.TRELLIS_DIALOG_BENCHMARK }, async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Benchmark garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Benchmark garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const counts = { reads: 0, writes: 0, historyReads: 0, registryScans: 0, naming: 0, verification: 0, namingMs: 0, verificationMs: 0 }; // NEW
     for (const [object, key, counter] of [[fs, 'readFile', 'reads'], [fs, 'writeFile', 'writes'], [daemon, 'listCanvases', 'registryScans'], [daemon, 'setProjectNaming', 'naming'], [f.identities, 'state', 'verification']]) { // NEW
         const original = object[key]; t.mock.method(object, key, async function(...args) { // NEW
@@ -205,7 +206,7 @@ test('dialog listing benchmark reports cold warm and long-history work', { skip:
 }); // NEW
 
 test('listing batches trust and registry reads without journal replay or filesystem writes', async t => { // NEW
-    const f = await fixture(t), first = await f.library.create({ name: 'One' }); await f.library.create({ name: 'Two' }); // NEW
+    const f = await fixture(t), first = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'One' }); await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Two' }); // NEW
     const daemon = await f.identities.transport(f.identities.session().identityId), list = daemon.listCanvases, state = f.identities.state, read = fs.readFile; let scans = 0, trust = 0, journals = 0; // NEW
     t.mock.method(daemon, 'listCanvases', async (...args) => { scans++; return list(...args); }); // NEW
     t.mock.method(f.identities, 'state', async (...args) => { trust++; return state(...args); }); // NEW
@@ -216,7 +217,7 @@ test('listing batches trust and registry reads without journal replay or filesys
 }); // NEW
 
 test('a newer verified directory loss blocks an older local replica and a direct opening attempt', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Older local replica' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Older local replica' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
     const accepted = daemon.libraryAccessEvidence({ shareId: created.entry.shareId, userId: created.entry.workerId }); assert.equal(accepted.accessible, true); // NEW
     await f.library.accessNotices.observe(session, [{ entityType: 'garden', entityId: created.entry.diagramId, accessible: false, evidence: { ...accepted.evidence, sequence: accepted.evidence.sequence + 1 }, display: { name: 'Older local replica', classification: 'shared', communityId: 'community', communityName: 'Original community' } }]); // NEW
     const listed = await f.library.list(); assert.equal(listed.gardens.length, 0); assert.ok(listed.accessRemovedDiagramIds.includes(created.entry.diagramId)); // NEW
@@ -227,7 +228,7 @@ test('a newer verified directory loss blocks an older local replica and a direct
 }); // NEW
 
 test('library reference proposals use the signed journal, correct page and identity-linked worker, with idempotent delivery', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Reference recipient' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = state.document.pages[0], doc = page.doc; // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Reference recipient' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = state.document.pages[0], doc = page.doc; // NEW
     const store = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }); // NEW
     const object = doc.createElement('object'); object.setAttribute('id', 'recipient'); object.setAttribute('garden_module', '1'); object.setAttribute('label', 'Recipient'); object.setAttribute('trellis_owner_user_id', created.entry.workerId); object.setAttribute(references.ATTR, JSON.stringify(store)); // NEW
     const cell = doc.createElement('mxCell'); cell.setAttribute('vertex', '1'); cell.setAttribute('parent', '1'); object.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(object); await saveProject(f, created, state.document.serialize()); // NEW
@@ -240,7 +241,7 @@ test('library reference proposals use the signed journal, correct page and ident
     assert.equal(log.requests.length, 1); assert.equal(log.requests[0].author, created.entry.workerId); assert.equal(log.requests[0].source.originalAuthor, 'source-worker'); assert.equal(references.externalReference(JSON.parse(saved.node.getAttribute(references.ATTR))), true); assert.equal(references.equal(await projectReference(saved.node.getAttribute(references.ATTR), path.dirname(created.path)), store), true); // CHANGE: definition identity survives the compact representation and proposal delivery.
 }); // NEW
 test('shared names and personal filenames preserve identity while suffixes stay outside shared descriptors', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Community/Garden' }), id = created.entry.diagramId; // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Community/Garden' }), id = created.entry.diagramId; // NEW
     assert.equal(path.basename(created.path), 'Community-Garden.drawio'); assert.equal(created.entry.protocolVersion, 5); // NEW
     const personalized = await f.library.setSuffix({ diagramId: id, suffix: 'Volunteer: west' }); // NEW
     assert.equal(personalized.name, 'Community/Garden - Volunteer: west'); assert.equal(personalized.filename, 'Community-Garden - Volunteer- west.drawio'); // NEW
@@ -256,7 +257,7 @@ test('shared names and personal filenames preserve identity while suffixes stay 
     const cleared = await f.library.setSuffix({ diagramId: id, suffix: '' }); assert.equal(cleared.filename, 'New Garden.drawio'); // NEW
 }); // NEW
 for (const boundary of ['private read', 'destination setup']) test('project copy fences identity logout at ' + boundary, async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Private source' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Private source' }), session = f.identities.session(), daemon = await f.identities.transport(session.identityId); // NEW
     const before = await daemon.listCanvases(); // NEW
     if (boundary === 'private read') { // NEW
         const read = daemon.workspaceAction.bind(daemon); // NEW
@@ -272,7 +273,7 @@ for (const boundary of ['private read', 'destination setup']) test('project copy
 }); // NEW
 
 test('forged rename actor fields cannot elevate a regular identity-linked member', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Protected' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Protected' }), state = inspectDiagram(await fs.readFile(created.path, 'utf8')); // NEW
     state.store.users[0].admin = false; state.store.users.push({ id: 'other-admin', portableIdentityId: 'identity-other-admin', admin: true }); // NEW
     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // CHANGE
     const document = state.document.pages[0].doc, module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'accessible-garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('trellis_access_open', '1'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE: the disclosed creator owns the new scope; forged rename fields still confer no privilege.
@@ -281,18 +282,18 @@ test('forged rename actor fields cannot elevate a regular identity-linked member
     const personalized = await f.library.setSuffix({ diagramId: created.entry.diagramId, suffix: 'Gardener' }); assert.equal(personalized.projectName, 'Protected'); assert.equal(personalized.canRename, false); // NEW
 }); // NEW
 test('suffix metadata is signed, identity-isolated, and survives Trash and restore', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Identity garden' }), session = f.identities.session(); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Identity garden' }), session = f.identities.session(); // NEW
     const result = await f.library.setSuffix({ diagramId: created.entry.diagramId, suffix: 'My role' }); // NEW
     const records = await f.library.verifiedRecords(session.identityId, path.join(f.identities.metadataRoot(session.identityId), 'project-suffixes')); // NEW
     assert.equal(records.at(-1).payload.suffix, 'My role'); // NEW
     await f.library.trash({ diagramId: created.entry.diagramId, confirm: true }); const trash = (await f.library.listTrash()).gardens[0]; // NEW
     await f.library.restore({ diagramId: created.entry.diagramId, trashId: trash.trashId }); const restored = (await f.library.list()).gardens[0]; // NEW
     assert.equal(restored.path, result.path); assert.equal(restored.suffix, 'My role'); // NEW
-    await f.identities.lock(); await f.identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Other identity', password: 'other-identity-password' }); const other = await f.library.create({ name: 'Identity garden' }); // NEW
+    await f.identities.lock(); await f.identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Other identity', password: 'other-identity-password' }); const other = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Identity garden' }); // NEW
     assert.equal((await f.library.list()).gardens[0].suffix, ''); assert.notEqual(other.path, restored.path); // NEW
 }); // NEW
 test('paired identity metadata carries suffix changes between controllers without changing the shared name', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Paired garden' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Paired garden' }); // NEW
     await f.library.setSuffix({ diagramId: created.entry.diagramId, suffix: 'My role' }); // NEW
     const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'naming-peer'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Naming peer' }), approved = await f.identities.approvePairRequest({ request: request.request }); // NEW
@@ -306,7 +307,7 @@ test('paired identity metadata carries suffix changes between controllers withou
 }); // NEW
 
 test('accepted identity device removal automatically retires garden access and fences enrollment even for gardens created later', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Device removal garden' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Device removal garden' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), sharingPublicKey = pair.publicKey.export({ type: 'spki', format: 'pem' }), sharingDeviceId = Array(8).fill('BBBBBBB').join('-'); // NEW
     const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'device-removal-peer'), transportFactory: async () => ({ getTransportIdentity: async () => ({ deviceId: sharingDeviceId, publicKey: sharingPublicKey }), configureIdentityMetadata: async () => ({ ok: true }), stop: async () => {} }), adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Device to retire' }); await f.identities.approvePairRequest({ request: request.request }); // NEW
@@ -316,12 +317,12 @@ test('accepted identity device removal automatically retires garden access and f
     assert.deepEqual(maintained.pendingDeviceRevocations, []); const descriptor = await daemon.libraryDescriptor(created.entry.shareId); assert.equal(descriptor.members.some(member => member.deviceId === sharingDeviceId), false); // NEW
     const proof = await daemon.communities.garden({ shareId: created.entry.shareId, identityId }); assert.equal(proof.proof.payload.members.some(member => member.devices.some(device => device.deviceId === sharingDeviceId)), false); // NEW
     await f.library.processDownloads(identityId); assert.equal((await daemon.libraryDescriptor(created.entry.shareId)).membershipVersion, descriptor.membershipVersion); // NEW
-    const later = await f.library.create({ name: 'Later garden' }); await f.library.processDownloads(identityId); // NEW
+    const later = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Later garden' }); await f.library.processDownloads(identityId); // NEW
     await assert.rejects(daemon.approveLibraryDevice({ shareId: later.entry.shareId, userId: later.entry.workerId, deviceId: sharingDeviceId, publicKey: sharingPublicKey }), /was revoked/); // NEW
 }); // NEW
 
 test('library device cleanup uses bounded commands for a long accepted removal history without dropping later devices', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Long removal history' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId), current = await f.identities.state(identityId), sharing = await daemon.getTransportIdentity(); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Long removal history' }), identityId = f.identities.session().identityId, daemon = await f.identities.transport(identityId), current = await f.identities.state(identityId), sharing = await daemon.getTransportIdentity(); // NEW
     const devices = Array.from({ length: 130 }, (_, index) => ({ id: 'personal-old-' + index, syncthingId: 'sharing-old-' + index, sharingPublicKey: sharing.publicKey })); // NEW
     const recorded = [...current.records, ...devices.flatMap((device, index) => [{ payload: { kind: 'add-device', id: 'enrollment-' + index, device } }, { payload: { kind: 'remove-device', id: 'removal-' + index, deviceId: device.id } }])]; // NEW
     t.mock.method(f.identities, 'state', async () => ({ ...current, records: recorded, revoked: devices.map(device => device.id) })); // NEW: exercise only maintenance batching; identity cryptographic acceptance has separate real pairing/removal coverage.
@@ -331,7 +332,7 @@ test('library device cleanup uses bounded commands for a long accepted removal h
     const descriptor = await daemon.libraryDescriptor(created.entry.shareId); assert.equal(descriptor.coordination.authority.payload.retiredMembers.filter(member => member.identityRevocation).length, 130); // NEW
 }); // NEW
 test('coordinator replacement retains the identity library worker and follows the new local project', async t => { // CHANGE
-    const f = await fixture(t), created = await f.library.create({ name: 'Community' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Community' }); // NEW
     const service = await f.identities.transport(f.identities.session().identityId); // NEW
     service.setContext(10, { diagramPath: created.path, diagramId: created.entry.diagramId, userId: created.entry.workerId }); // NEW
     const replacement = await service.recovery(10, { shareId: created.entry.shareId }); // CHANGE
@@ -343,7 +344,7 @@ test('coordinator replacement retains the identity library worker and follows th
     assert.equal((await f.library.prepareOpen({ diagramId: created.entry.diagramId, path: created.path })).path, replacement.diagramPath); // NEW: a cached stable ID must follow coordinator replacement as well as a rename.
 }); // NEW
 test('creation, rename, duplication and local deletion retain stable catalog identities', async t => {
-    const f = await fixture(t), created = await f.library.create({ name: 'Kitchen garden' });
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Kitchen garden' });
     assert.equal((await f.library.list()).gardens[0].available, true);
     const renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'Renamed' }); // CHANGE
     assert.equal(path.basename(renamed.path), 'Renamed.drawio'); assert.notEqual(renamed.path, created.path); created.path = renamed.path; // CHANGE
@@ -358,7 +359,7 @@ test('creation, rename, duplication and local deletion retain stable catalog ide
     assert.ok(f.logs.some(log => log.endpoint.startsWith('config/folders/') && log.method === 'DELETE'));
 });
 test('registry listing works stopped, and source changes/missing assets preserve the original', async t => {
-    const f = await fixture(t), created = await f.library.create({ name: 'Garden' });
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Garden' });
     const service = await f.identities.transport(f.identities.session().identityId); await service.stop();
     const before = f.logs.filter(log => log.endpoint === 'system/status').length;
     assert.equal((await service.listCanvases())[0].available, true);
@@ -388,7 +389,7 @@ test('local listing is signed-out, direct-folder only, isolates bad diagrams and
 }); // NEW
 test('summaries reclassify joined users, persist locations, and retain details after local removal', async t => { // NEW
     const city = { city_id: 'city', city_name: 'Origin', latitude: 0, longitude: 0 }; // NEW
-    const f = await fixture(t, { listCities: async () => [city] }), created = await f.library.create({ name: 'Shared fixture' }); // NEW
+    const f = await fixture(t, { listCities: async () => [city] }), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Shared fixture' }); // NEW
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'joined', portableIdentityId: 'identity-joined', admin: true }); // NEW
     const document = parsed.document.pages[0].doc, root = document.getElementsByTagName('root')[0], module = document.createElement('object'), cell = document.createElement('mxCell'); // NEW
     module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); module.appendChild(cell); root.appendChild(module); // CHANGE: match production creator ownership.
@@ -415,7 +416,7 @@ test('reference cities are signed, persist across controller recreation, and rea
 }); // NEW
 
 test('signed project descriptors with unsupported protocols are isolated from valid library entries', async t => { // CHANGE
-    const f = await fixture(t), created = await f.library.create({ name: 'Current project' }); // CHANGE
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Current project' }); // CHANGE
     const directory = path.join(f.identities.metadataRoot(f.identities.session().identityId), 'catalog'); // CHANGE
     for (const version of [undefined, 1, 2, 3, 99]) { // CHANGE
         const entry = { ...created.entry, diagramId: 'unsupported-' + version, shareId: 'unsupported-' + version, protocolVersion: version }; // CHANGE
@@ -429,7 +430,7 @@ test('signed project descriptors with unsupported protocols are isolated from va
 }); // CHANGE
 
 test('an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Valid project' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Valid project' }); // NEW
     const directory = path.join(f.identities.metadataRoot(f.identities.session().identityId), 'catalog'); // NEW
     await fs.writeFile(path.join(directory, 'tampered.json'), '{invalid'); // NEW
     const malformed = await f.identities.signAction('garden-record', { entry: { diagramId: 'missing-name', shareId: 'missing-name' } }); // NEW
@@ -440,7 +441,7 @@ test('an unverifiable catalog record cannot hide valid projects and strict mutat
 
 test('signed location snapshots survive a missing city catalog and revoked project access removes the row', async t => { // NEW
     let catalog = [{ city_id: 'city', city_name: 'Known city', latitude: 0, longitude: 0 }]; // NEW
-    const f = await fixture(t, { listCities: async () => catalog }), created = await f.library.create({ name: 'Cached geography' }); // NEW
+    const f = await fixture(t, { listCities: async () => catalog }), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Cached geography' }); // NEW
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), document = parsed.document.pages[0].doc; // NEW
     const module = document.createElement('object'), cell = document.createElement('mxCell'); module.setAttribute('id', 'garden'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('city_id', 'city'); cell.setAttribute('parent', '1'); module.appendChild(cell); document.getElementsByTagName('root')[0].appendChild(module); // CHANGE
     const reference = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references.newStore({})); module.setAttribute(references.ATTR, JSON.stringify(reference)); // NEW: use the current native scope contract in the revocation fixture.
@@ -455,7 +456,7 @@ test('signed location snapshots survive a missing city catalog and revoked proje
 }); // NEW
 
 test('starter completion survives later empty saves and verifies the registered saved project', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Starter lifecycle' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Starter lifecycle' }); // NEW
     assert.equal((await f.library.list()).gardens[0].starterPending, true); // NEW
     await assert.rejects(f.library.completeStarter({ path: created.path }), /Save the starter garden/); // NEW
     const xml = await fs.readFile(created.path, 'utf8'); // NEW
@@ -474,7 +475,7 @@ test('starter completion survives later empty saves and verifies the registered 
 
 /** Project retirement uses the real managed service and signed catalog. */ // NEW
 test('Trash removes the row, cancels invitations, restores the same project, and supports a second deletion', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Retain me' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Retain me' }); // NEW
     let parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); // CHANGE
     const metadata = parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node, document = metadata.ownerDocument; // CHANGE
     const garden = document.createElement('object'), model = document.createElement('mxCell'); // CHANGE: publish an existing invitation scope before proposing its roster/grant changes.
@@ -503,7 +504,7 @@ test('Trash removes the row, cancels invitations, restores the same project, and
 }); // NEW
 
 test('purge persists a terminal record and stale catalog/download records cannot resurrect the project', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Purge me' }), input = { diagramId: created.entry.diagramId, confirm: true }; // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Purge me' }), input = { diagramId: created.entry.diagramId, confirm: true }; // NEW
     await f.library.trash(input); const trash = (await f.library.listTrash()).gardens[0]; // NEW
     await f.library.purge({ ...input, trashId: trash.trashId }); // NEW
     assert.equal((await f.library.listTrash()).gardens.length, 0); assert.equal((await f.library.list()).gardens.length, 0); // NEW
@@ -515,7 +516,7 @@ test('purge persists a terminal record and stale catalog/download records cannot
 }); // NEW
 
 test('a project without a download can enter Trash and restore its unavailable library entry', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'No download' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'No download' }); // NEW
     await f.library.removeLocal({ diagramId: created.entry.diagramId, confirmLoss: true }); // NEW
     await f.library.trash({ diagramId: created.entry.diagramId, confirm: true }); // NEW
     const trash = (await f.library.listTrash()).gardens[0]; assert.match(trash.reason, /unavailable|Waiting/); // NEW
@@ -524,7 +525,7 @@ test('a project without a download can enter Trash and restore its unavailable l
 }); // NEW
 
 test('stale sole-user metadata cannot delete another member’s project', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Membership changed' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Membership changed' }); // NEW
     assert.equal((await f.library.actions({ diagramId: created.entry.diagramId })).canDelete, true); // NEW: warm the dialog's eligibility read before membership changes.
     const parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')); parsed.store.users.push({ id: 'other', portableIdentityId: 'identity-other', admin: true }); // NEW
     for (const cell of parsed.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); // NEW
@@ -550,7 +551,7 @@ test('standalone Trash is signed-out, preserves neighboring assets, and never ov
 }); // NEW
 
 test('paired lifecycle metadata converges and keeps late catalog updates out of the active list', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Paired deletion' }); // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Paired deletion' }); // NEW
     const peer = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'peer-trash'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const request = await peer.createPairRequest({ deviceName: 'Peer' }), approved = await f.identities.approvePairRequest({ request: request.request }); // NEW
     await peer.importSetup({ setup: approved.setup, password: 'library-password' }); const identityId = f.identities.session().identityId; await peer.unlock({ identityId, password: 'library-password' }); // NEW
@@ -564,7 +565,7 @@ test('paired lifecycle metadata converges and keeps late catalog updates out of 
 }); // NEW
 
 test('Home inventories use authenticated accepted saves, reject stale stock, and copies retain definitions without balances', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Inventory garden' }), document = inspectDiagram(await fs.readFile(created.path, 'utf8')).document, page = document.pages[0]; // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Inventory garden' }), document = inspectDiagram(await fs.readFile(created.path, 'utf8')).document, page = document.pages[0]; // NEW
     let store = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }); // NEW
     store = references.putCatalogBatch(store, { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'Rake' }] }, task_type_registry_json: { version: 1, items: [] }, equipment_capability_registry_json: { version: 1, items: [] } }); // NEW
     const cropRef = Object.entries(store.bindings).find(([, row]) => row.table === 'Plants')[0], S = globalThis.TrellisSeedsCore; // NEW
@@ -598,7 +599,7 @@ test('Home inventories use authenticated accepted saves, reject stale stock, and
 }); // NEW
 
 test('authenticated CSA previews select older saved plans and bind recalculation to accepted planting revisions', async t => { // NEW
-    const f = await fixture(t), created = await f.library.create({ name: 'Saved CSA source' }), parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = parsed.document.pages[0]; // NEW
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Saved CSA source' }), parsed = inspectDiagram(await fs.readFile(created.path, 'utf8')), page = parsed.document.pages[0]; // NEW
     const store = references.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }] } }), cropRef = Object.keys(store.bindings)[0]; // NEW
     const plan = { year: 2024, weekStartDow: 1, crops: [{ id: 'basil', plantId: '1', cropRef, kgPerPlant: 1, seedsReq: 20, shelfLifeDays: 0, packages: [{ unit: 'kg', baseType: 'kg', baseQty: 1 }] }], demandChannels: [], demands: [], csa: { enabled: true, boxesPerWeek: 10, start: '2024-06-03', end: '2024-06-09', components: [{ cropId: 'basil', qty: 1, unit: 'kg' }] } }; // NEW
     function addCell(id, parent, attrs) { const node = page.doc.createElement('object'), model = page.doc.createElement('mxCell'); model.setAttribute('vertex', '1'); model.setAttribute('parent', parent); node.appendChild(model); for (const [name, value] of Object.entries({ id, ...attrs })) node.setAttribute(name, typeof value === 'object' ? JSON.stringify(value) : value); page.doc.getElementsByTagName('root')[0].appendChild(node); } // NEW
@@ -628,7 +629,7 @@ test('standalone import rebinds the verified owner before authorization and encr
 }); // NEW
 
 test('preparation observers share work, receive its latest progress, and detach independently', async t => { // NEW
-    const f = await fixture(t), garden = await f.library.create({ name: 'Progress garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const f = await fixture(t), garden = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Progress garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const first = [], second = [], controller = new AbortController(); let b, c; // CHANGE
     const a = daemon.prepareCanvas({ shareId: garden.entry.shareId, onProgress: value => { // CHANGE
         first.push(value); controller.abort(); // CHANGE
@@ -640,7 +641,7 @@ test('preparation observers share work, receive its latest progress, and detach 
 }); // NEW
 
 test('opening a retained previous filename prepares the current registered projection', async t => { // CHANGE
-    const f = await fixture(t), created = await f.library.create({ name: 'Before rename' }); // CHANGE
+    const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Before rename' }); // CHANGE
     const renamed = await f.library.rename({ diagramId: created.entry.diagramId, name: 'After rename' }); // CHANGE
     assert.notEqual(renamed.path, created.path); assert.equal((await f.library.prepareOpen({ path: created.path })).path, renamed.path); // CHANGE
 }); // CHANGE
@@ -664,8 +665,57 @@ test('recipe sources include readable standalone projects and recheck access and
 }); // CHANGE
 
 
-test('project creators retain the explicitly reviewed profile with separate public contact and membership email', async t => { // NEW
+test('project creators use the signed personal profile and ignore project-specific text overrides', async t => { // NEW
     const f = await fixture(t), profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Garden Alice', aboutMe: 'Volunteer', email: '', phone: '555', website: 'https://example.test' }); // NEW
-    const created = await f.library.create({ name: 'Reviewed profile', projectProfile: profile }), roster = inspectDiagram(await fs.readFile(created.path, 'utf8')).store; // NEW
+    await f.identities.saveProfile({ ...f.identities.session(), profile }); // CHANGE
+    const created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Shared profile', projectProfile: { displayName: 'Ignored override' } }), roster = inspectDiagram(await fs.readFile(created.path, 'utf8')).store; // NEW
     assert.equal(roster.users[0].name, 'Garden Alice'); assert.deepEqual(roster.users[0].projectProfile, profile); assert.equal(roster.users[0].email, undefined); // NEW
 }); // NEW
+
+/** Exercise the real library bridge, accepted metadata action, conflict guard and projection. */ // NEW
+test('project images save independent targets through accepted edits', async t => { // CHANGE
+    const f = await fixture(t); // CHANGE: image absence is tested separately from saved-image edits.
+    const garden = await f.library.create({ name: 'Photo garden', fullImage: imageFixtures.fullImage }), diagramId = garden.entry.diagramId; // NEW
+    const first = await f.library.projectImages({ diagramId }); assert.equal(first.images.thumbnail, null); // NEW
+    const thumbnail = await f.library.setProjectImage({ diagramId, target: 'thumbnail', image: imageFixtures.thumbnailImage, expectedVersion: first.versions.thumbnail }); // NEW
+    const changed = imageFixtures.photo('full', [200, 100, 60]); // NEW
+    const cover = await f.library.setProjectImage({ diagramId, target: 'full', image: changed, expectedVersion: first.versions.full }); // NEW
+    assert.equal(cover.images.thumbnail.dataUrl, thumbnail.images.thumbnail.dataUrl); // NEW
+    await assert.rejects(f.library.setProjectImage({ diagramId, target: 'full', image: imageFixtures.fullImage, expectedVersion: first.versions.full }), /changed/); // NEW
+    await assert.rejects(f.library.setProjectImage({ diagramId, target: 'full', image: null, expectedVersion: cover.versions.full }), /instead of removing/); // NEW
+    const reset = await f.library.setProjectImage({ diagramId, target: 'thumbnail', image: null, expectedVersion: thumbnail.versions.thumbnail }); assert.equal(reset.images.thumbnail, null); // NEW
+    const listing = (await f.library.list()).gardens.find(row => row.diagramId === diagramId); assert.equal(listing.canEditImages, true); // NEW
+    assert.equal(listing.summary.projectImages.full.dataUrl, changed.dataUrl); assert.doesNotMatch(JSON.stringify(listing.summary.projectImages), /sourceDataUrl|editing/); // NEW
+}); // NEW
+
+/** Optional covers omit metadata; provided covers keep the same validation and accepted-edit boundary. */ // NEW
+test('image-less creation and duplication preserve absence and allow a cover to be added later', async t => { // NEW
+    const f = await fixture(t), bare = await f.library.create({ name: 'No image' }); // NEW
+    const explicit = await f.library.create({ name: 'Null image', fullImage: null }); // NEW
+    for (const project of [bare, explicit]) { // NEW
+        assert.doesNotMatch(await fs.readFile(project.path, 'utf8'), /trellis_project_images_json/); // NEW
+        assert.equal(project.entry.summary.projectImages, undefined); // NEW
+    } // NEW
+    const before = (await f.library.list()).gardens.length; // NEW
+    await assert.rejects(f.library.create({ name: 'Bad image', fullImage: {} }), /photo record/); // NEW
+    await assert.rejects(f.library.duplicate({ diagramId: bare.entry.diagramId, fullImage: {} }), /photo record/); // NEW
+    assert.equal((await f.library.list()).gardens.length, before); // NEW: invalid supplied images create no registered projects.
+    const copy = await f.library.duplicate({ diagramId: bare.entry.diagramId }); // NEW
+    assert.notEqual(copy.entry.diagramId, bare.entry.diagramId); assert.doesNotMatch(await fs.readFile(copy.path, 'utf8'), /trellis_project_images_json/); // NEW
+    const covered = await f.library.duplicate({ diagramId: bare.entry.diagramId, fullImage: imageFixtures.fullImage }); // NEW
+    const inherited = await f.library.duplicate({ diagramId: covered.entry.diagramId }); // NEW
+    assert.equal((await f.library.projectImages({ diagramId: inherited.entry.diagramId })).images.full.dataUrl, imageFixtures.fullImage.dataUrl); // NEW
+    const first = await f.library.projectImages({ diagramId: bare.entry.diagramId }); assert.equal(first.images, null); // NEW
+    await assert.rejects(f.library.setProjectImage({ diagramId: bare.entry.diagramId, target: 'thumbnail', image: imageFixtures.thumbnailImage, expectedVersion: first.versions.thumbnail }), /full project image/); // NEW
+    const added = await f.library.setProjectImage({ diagramId: bare.entry.diagramId, target: 'full', image: imageFixtures.fullImage, expectedVersion: first.versions.full }); // NEW
+    assert.equal(added.images.full.dataUrl, imageFixtures.fullImage.dataUrl); // NEW
+    await assert.rejects(f.library.setProjectImage({ diagramId: bare.entry.diagramId, target: 'full', image: null, expectedVersion: added.versions.full }), /instead of removing/); // NEW
+}); // NEW
+
+test('closed library projects publish the latest signed personal profile through native accepted state', async t => { // CHANGE
+    const f = await fixture(t), created = await f.library.create({ name: 'Closed profile project' }), session = f.identities.session(); // CHANGE
+    const profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Shared Alice', aboutMe: 'Canonical introduction', email: 'contact@example.test', phone: '555' }); // CHANGE
+    const saved = await f.identities.saveProfile({ ...session, profile }), targets = await f.library.profileTargets(), target = targets.find(target => target.diagramId === created.entry.diagramId); assert.ok(target); // CHANGE
+    await f.library.publishMemberProfile(target, profile, saved.revision, session, () => assert.equal(f.identities.session().generation, session.generation)); // CHANGE
+    const state = inspectDiagram(await fs.readFile(created.path, 'utf8')); assert.deepEqual(state.store.users[0].projectProfile, profile); assert.deepEqual(state.store.users[0].projectProfileRevision, saved.revision); assert.equal(state.store.users[0].admin, true); // CHANGE
+}); // CHANGE

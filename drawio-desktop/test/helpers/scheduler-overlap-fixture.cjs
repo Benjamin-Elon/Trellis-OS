@@ -29,7 +29,7 @@ function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
             return { rows }; // CHANGE
         } // CHANGE
     }; // CHANGE
-    const api = loadSchedulerHooks({ graph: h.graph, dbBridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry } }); // CHANGE
+    const api = loadSchedulerHooks({ graph: h.graph, dbBridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry, ...options.globals } }); // CHANGE: task-deletion tests can control the existing confirmation boundary.
     const C = api.__testWindow.TrellisReferenceCore, scope = api.__referenceScope; // CHANGE
     h.moduleCell.setAttribute(C.ATTR, JSON.stringify(scope.store)); scope.garden = h.moduleCell; // CHANGE
     h.graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => scope.store, catalog: (_cell, kind) => C.catalog(scope.store, kind), scopeForConsumer: () => h.moduleCell, // CHANGE: dialog fixtures expose explicit accepted native catalogs.

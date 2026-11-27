@@ -34,3 +34,13 @@ test('Settings tabs support arrow keys and keep native draft controls mounted', 
     assert.equal(shell.tab, 'garden'); assert.equal(h.w.document.activeElement, tabs[1]); assert.equal(input.value, 'Draft'); assert.equal(input.isConnected, true); // NEW
     tabs[1].dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Home', bubbles: true })); assert.equal(shell.tab, 'project'); assert.equal(shell.panels.garden.hidden, true); shell.dispose(); // NEW
 }); // NEW
+test('Performance controls save immediately, reject invalid input and survive Cancel without document changes', async t => { // NEW
+    const h = fixture(t), before = h.w.mxUtils.getXml(h.ui.getXmlFileData()); h.undoManager.clear(); // NEW
+    await h.w.TrellisSettings.open(h.ui, { tab: 'preferences' }); await tick(); const dialog = h.dialogs.at(-1); // NEW
+    const input = dialog.querySelector('[data-performance-setting=total]'), groups = dialog.querySelector('[data-performance-setting=expandedGroups]'); // NEW
+    assert.equal(input.value, '1000'); assert.equal(groups.value, '2'); assert.equal(groups.max, '10'); // NEW
+    input.value = '250'; input.dispatchEvent(new h.w.Event('change')); assert.equal(h.w.TrellisPerformance.install(h.ui).get().total, 250); // NEW
+    groups.value = '11'; groups.dispatchEvent(new h.w.Event('change')); assert.equal(groups.getAttribute('aria-invalid'), 'true'); assert.equal(h.w.TrellisPerformance.install(h.ui).get().expandedGroups, 2); // NEW
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // NEW
+    assert.equal(h.w.TrellisPerformance.install(h.ui).get().total, 250); assert.equal(h.w.mxUtils.getXml(h.ui.getXmlFileData()), before); assert.equal(h.undoManager.canUndo(), false); // NEW
+}); // NEW

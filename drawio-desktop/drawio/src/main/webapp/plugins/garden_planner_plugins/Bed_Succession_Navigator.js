@@ -2365,6 +2365,7 @@ Draw.loadPlugin(function (ui) {
         items.forEach(item => {
             const row = document.createElement('div');
             row.dataset.occupancyNavigatorRow = item.cellId;
+            row.tabIndex = 0; row.setAttribute('role', 'button'); row.setAttribute('aria-pressed', String(!!item.selected)); // NEW: Occupancy navigation supports the same native action from keyboard and pointer.
             window.TrellisQuickstartCatalog?.bindControls({ 'succession-edit': row }); // NEW: semantic guide targets retain native behavior.
             row.style.display = 'grid';
             row.style.gridTemplateColumns = '112px 1fr';
@@ -2378,9 +2379,13 @@ Draw.loadPlugin(function (ui) {
             row.addEventListener('mousedown', consumeEvt, { passive: false });
             row.addEventListener('click', function (evt) {
                 consumeEvt(evt);
-                const cell = item.cellId ? model.getCell(item.cellId) : null;
-                if (cell && model.isVertex(cell)) bringToFrontAndSelect(cell);
+                if (!row.isConnected || !rail.contains(row)) return; // NEW: replaced timeline rows cannot navigate or grant lesson credit.
+                const cell = item.cellId ? model.getCell(item.cellId) : null, focused = document.activeElement === row; // CHANGE
+                const quickstart = graph.__trellisQuickstart, capture = quickstart?.capture(); // NEW
+                if (cell && model.isVertex(cell)) { bringToFrontAndSelect(cell); quickstart?.recordPlantingAction?.('occupancy-select', capture, { plantingId: item.cellId }); } // CHANGE: native row navigation, rather than a selection observer, supplies the lesson evidence.
+                if (focused) requestAnimationFrame(() => { if (graph.getSelectionCell() === cell) [...document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === item.cellId)?.focus({ preventScroll: true }); }); // NEW: native selection may rebuild the focused row.
             });
+            row.addEventListener('keydown', function (evt) { if (evt.key === 'Enter' || evt.key === ' ') { consumeEvt(evt); row.click(); } }); // NEW: reuse the native row callback so each activation is reported once.
             const label = document.createElement('div');
             label.textContent = item.label || 'Planting';
             label.style.minWidth = '0';
@@ -2886,6 +2891,7 @@ Draw.loadPlugin(function (ui) {
         getSelectedClusterOccupancy: selectedClusterOccupancyFor,
         getSelectedBedOccupancy: selectedBedOccupancyFor, // CHANGE: bed/layout/capacity callers need center-in-bed occupancy separate from spatial cluster context.
         getSelectedClusterLayoutContext: selectedClusterLayoutContextFor, // CHANGE: selected overlays need cluster bounds and active rows without measuring Occupancy DOM.
+        sharesPlantingFootprint: significantOverlapCells, // NEW: reuse the navigator's native spatial-overlap rule for the succession lesson.
         resolveOccupiedBedMoveUnit: resolveOccupiedBedMoveUnit
     });
 

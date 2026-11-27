@@ -1,3 +1,4 @@
+import { fullImage } from './helpers/project-images.cjs'; // NEW: new project fixtures require a cover.
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 /** Opt-in loopback peers use the bundled daemon and isolated profiles; no folders are copied by the test. */ // NEW
 import test from 'node:test'; // NEW
@@ -49,14 +50,14 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             const saved = await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'save', baseXml: xml, xml: state.document.serialize(), usersPolicyAction: true }); assert.equal(saved.ok, true, saved.reason); await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'release' }); // NEW
         } // NEW
         async function garden(name, withInventory = false) { // CHANGE
-            const created = await library.create({ name }); let pointer, cropRefs; // CHANGE
-            if (withInventory) { // NEW: initialize accepted references with the module, using the production snapshot store.
+            const created = await library.create({ fullImage, name }); let pointer, cropRefs; // CHANGE
+            { // CHANGE: every native garden requires accepted references, including noninventory lifecycle scenarios.
                 const references = referenceCore.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Basil' }, ...(trading === 'sale' ? [{ plant_id: 2, plant_name: 'Dill' }] : [])] } }); // CHANGE
                 cropRefs = Object.keys(references.bindings); pointer = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references); // NEW
             } // NEW
             await edit(created, state => { // NEW
                 const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); node.setAttribute('trellis_owner_user_id', created.entry.workerId); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); // NEW
-                if (withInventory) node.setAttribute(referenceCore.ATTR, JSON.stringify(pointer)); // CHANGE
+                node.setAttribute(referenceCore.ATTR, JSON.stringify(pointer)); // CHANGE: all garden saves pass native-format validation.
             }); // CHANGE
             if (withInventory) { // CHANGE
                 const current = inspectDiagram(await fs.readFile(created.path, 'utf8')); // CHANGE
@@ -80,7 +81,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         try { return (await bob.library.importCurrent({ path: joined.diagramPath, diagramId: entry.entry.diagramId, userId })).ok; } // CHANGE
         catch (error) { if (['ENOENT', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) return false; throw error; } // CHANGE
     }, 120000, 40000); // CHANGE
-    const community = await runtimeOperation('create community', () => alice.communities.create({ diagramId: entry.entry.diagramId, name: 'Runtime community' })); await runtimeOperation('add target garden', () => alice.communities.addGarden({ communityId: community.communityId, diagramId: target.entry.diagramId })); // CHANGE
+    const community = await runtimeOperation('create community', () => alice.communities.create({ diagramId: entry.entry.diagramId, name: 'Runtime community', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country } })); await runtimeOperation('add target garden', () => alice.communities.addGarden({ communityId: community.communityId, diagramId: target.entry.diagramId })); // CHANGE
     function refreshDirectories() { // CHANGE
         for (const peer of [alice, bob]) { // CHANGE
             const previous = directoryRefreshes.get(peer); // CHANGE
@@ -336,7 +337,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             successful = true; return; // CHANGE
         } // CHANGE
         await submitExact('approve exact seed request', alice, { kind: 'trade.accept', target: agreementId, operationId: 'native-approval', data: { termsDigest: offered.termsDigest } }); // CHANGE
-        await eventually('both approvals are accepted', async () => (await alice.exchange.list({ agreementId })).trades[0]?.status === 'accepted', 90000); // CHANGE
+        await eventually('both approvals are accepted', async () => (await alice.exchange.list({ agreementId })).trades[0]?.status === 'accepted', 90000, 40000); // CHANGE: a private authority read has its own thirty-second native delivery window.
         assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); // CHANGE
         assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].seeds, 50); // CHANGE
         let activeTerms = offered.termsDigest; // CHANGE
@@ -436,7 +437,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     await runtimeOperation('transfer directory administration', () => alice.communities.setAdministrators({ communityId: community.communityId, identityIds: [bob.identityId] })); // CHANGE
     const bobDevice = (await bob.daemon.getTransportIdentity()).deviceId; let backupCopy; // CHANGE
     await eventually('automatic native backup verified readiness', async () => { // CHANGE
-        await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+        refreshDirectories(); // CHANGE: coalesce maintenance outside the bounded readiness observation; native background polls drive replication.
         const ready = (await bob.communities.listBackups({ communityId: community.communityId })).backups.find(row => row.shareId === backupTarget.entry.shareId); // CHANGE
         backupCopy = (await bob.daemon.listCanvases()).find(row => row.shareId === backupTarget.entry.shareId); return ready?.automatic === true && ready.ready === true && backupCopy?.available; // CHANGE
     }, 120000); // CHANGE
@@ -444,7 +445,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     const authority = await alice.daemon.libraryDescriptor(backupTarget.entry.shareId); assert.equal(authority.members.some(row => row.deviceId === bobDevice), false); // CHANGE
     const retained = await fs.readFile(backupCopy.path, 'utf8'); await bob.communities.detachGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
     await eventually('native detached backup authority revoked', async () => { // CHANGE
-        await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
+        refreshDirectories(); // CHANGE: observe revocation without serially rerunning both devices' maintenance inside one check.
         const current = await alice.daemon.communities.garden({ shareId: backupTarget.entry.shareId, identityId: alice.identityId }); // CHANGE
         return !current.proof.payload.backupApproval && !(await bob.communities.listBackups({ communityId: community.communityId })).backups.some(row => row.shareId === backupTarget.entry.shareId); // CHANGE
     }, 90000); assert.equal(await fs.readFile(backupCopy.path, 'utf8'), retained); // CHANGE

@@ -14,7 +14,7 @@ if (!profile || path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()
 for (const name of ['app-data', 'documents', 'user-data', 'session-' + process.pid]) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('documents', path.join(profile, 'documents')); // NEW
 app.setPath('userData', path.join(profile, 'user-data')); app.setPath('sessionData', path.join(profile, 'session-' + process.pid)); // NEW
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+app.disableHardwareAcceleration(); // CHANGE: keep Chromium's normal separate GPU process for deterministic hidden-window startup.
 const windows = [], initializedWindows = new Set(), readinessCleanups = new Set(); let quitStarted = false, quitTimer; // CHANGE
 app.on('second-instance', () => { setImmediate(() => process.stdout.write('LIFECYCLE_REUSED: ' + windows.filter(win => !win.isDestroyed()).length + '\n')); }); // NEW: acknowledge the owner processing a relaunch without depending on a delay.
 dialog.showErrorBox = (title, message) => { console.error('LIFECYCLE_ERROR:', title, message); }; // NEW
@@ -36,9 +36,9 @@ function watchWindowReadiness(win) { // CHANGE
     const finish = () => { // CHANGE
         if (win.isDestroyed() || !loaded || !appReady) return; // CHANGE
         initializedWindows.add(contentsId); cleanup(); process.stdout.write('LIFECYCLE_READY: ' + contentsId + '\n'); // CHANGE: machine-readable IDs must not acquire FORCE_COLOR numeric formatting.
-        if (mode === 'draft-recovery') { verifyDraftRecovery(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
-        else if (mode === 'single-window') { verifySingleWindow(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
-        else if (mode === 'invite-file') { verifyInvitationFile(win).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
+        if (mode === 'draft-recovery') { authenticateDocumentFixture(win).then(() => verifyDraftRecovery(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
+        else if (mode === 'single-window') { authenticateDocumentFixture(win).then(() => verifySingleWindow(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
+        else if (mode === 'invite-file') { authenticateDocumentFixture(win).then(() => verifyInvitationFile(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
         else if (mode !== 'hold' && !quitTimer) quitTimer = setTimeout(quit, mode === 'timeout' ? 30 : 0); // CHANGE: schedule Close/Quit only after the production close handshake is installed.
     }; // CHANGE
     const receive = event => { if (!win.isDestroyed() && event.sender.id === contentsId && event.senderFrame === contents.mainFrame) { appReady = true; finish(); } }; // CHANGE
@@ -46,6 +46,12 @@ function watchWindowReadiness(win) { // CHANGE
     const closed = () => { console.error('LIFECYCLE_ERROR: window closed before readiness:', contentsId); cleanup(); }; // CHANGE
     readinessCleanups.add(cleanup); ipcMain.on('app-load-finished', receive); contents.on('did-finish-load', didLoad); win.once('closed', closed); // CHANGE
 } // CHANGE
+/** Document workflows authenticate through real IPC before awaiting the gated editor callback. */ // CHANGE
+async function authenticateDocumentFixture(win) { // CHANGE
+    await win.webContents.executeJavaScript(`(async()=>{Draw.loadPlugin(ui=>{window.lifecycleFixtureUi=ui;});if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Lifecycle Test',password:'isolated-lifecycle-test-password',keepLoggedIn:true,license:{version:'3',termsVersion:'2',oathCompletedAt:new Date().toISOString(),name:'Lifecycle Test',signature:'Lifecycle Test',email:'lifecycle@example.test'}});}const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE
+    const deadline=Date.now()+30000;while(!await win.webContents.executeJavaScript('!!window.lifecycleFixtureUi && TrellisIdentityGate.isReady(lifecycleFixtureUi) && !lifecycleFixtureUi.openingFile')){if(Date.now()>deadline)throw Error('Lifecycle fixture authentication did not settle');await new Promise(resolve=>setTimeout(resolve,25));} // CHANGE
+} // CHANGE
+
 /** Opening a document with a retained draft must still offer the existing recovery dialog. */ // NEW
 async function verifyDraftRecovery(win) { // NEW
     const filename = path.join(profile, 'documents', 'Retained.drawio'), draftPath = path.join(profile, 'documents', '.$Retained.drawio.dtmp'); // NEW
@@ -104,7 +110,7 @@ async function verifySingleWindow(win) { // NEW
     await run('singleUi.getCurrentFile().savingFile = false'); assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), next); // NEW
     app.emit('open-file', { preventDefault() {} }, path.join(profile, 'documents', 'Missing.drawio')); await until('singleErrors.length === 1'); // NEW
     assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), next); assert.equal(windows.length, 1); // NEW
-    await run('singleUi.getCurrentFile().setModified(false)'); console.log('LIFECYCLE_SINGLE_WINDOW: passed'); // NEW
+    await run('singleUi.fileLoaded(null,true).then(()=>true)'); console.log('LIFECYCLE_SINGLE_WINDOW: passed'); // CHANGE: retire the asserted disposable document before testing normal application Quit.
 } // NEW
 /** Drive both the initial command line and the running instance's native file handoff in a disposable editor. */ // NEW
 async function verifyInvitationFile(win) { // NEW
@@ -119,7 +125,7 @@ async function verifyInvitationFile(win) { // NEW
     await run('new Promise(resolve => Draw.loadPlugin(ui => { window.inviteUi = ui; resolve(); }))'); // NEW
     await until(previewed('Cold garden')); // NEW
     assert.equal(await run('inviteUi.getCurrentFile() == null'), true); // NEW
-    assert.equal(await run(`[...document.querySelectorAll('.trellis-join-guide button')].find(button => button.textContent === 'Request to join').disabled`), true); // NEW
+    assert.equal(await run(`[...document.querySelectorAll('.trellis-join-guide button')].find(button => button.textContent === 'Request to join').disabled`), false); // CHANGE: authenticated onboarding enables the explicit join action without submitting it.
     const diagram = path.join(profile, 'documents', 'Open garden.drawio'); // NEW
     fs.writeFileSync(diagram, '<mxfile><diagram id="garden"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'); // NEW
     await run('inviteUi.hideDialog(); void 0;'); // NEW

@@ -83,6 +83,101 @@ function contextualSurface(f, section = 'equipment') {
     return { owner, heading, draft, help: () => owner.querySelector('[data-trellis-quickstart-help]') };
 }
 
+/** Controllable native observations isolate pair validation and action fencing from rendering. */ // NEW
+async function successionLesson(f, options = {}) { // NEW
+    const year = f.state().progress.year, bed = f.cell('succession-bed', { garden_bed: '1' }, f.garden); // NEW
+    const source = f.cell('succession-source', { tiler_group: '1', annual: '1', plant_name: 'Radish', allocation_source: 'year_plan', allocation_year: year, allocation_plan_crop_id: 'crop', sow_date: year + '-04-01', harvest_end: year + '-05-01' }, f.garden); // NEW
+    const successor = f.cell('succession-next', { tiler_group: '1', annual: '1', plant_name: 'Carrot', derived_mode: 'turnover', derived_source_group_id: source.id, sow_date: (options.nextYear ? year + 1 : year) + '-06-01', harvest_end: (options.nextYear ? year + 1 : year) + '-08-01' }, f.garden); // NEW
+    const footprint = cell => ({ groupId: cell.id, bedId: cell.getAttribute('test_other_bed') || bed.id, bedEntryISO: cell.getAttribute('sow_date'), harvestEndISO: cell.getAttribute('harvest_end') }); // NEW
+    f.w.USL.tiler = { listPlantingFootprints: () => f.garden.children.filter(cell => cell.getAttribute('tiler_group') === '1').map(footprint) }; // NEW
+    f.graph.__trellisBedSuccessionNavigator = { sharesPlantingFootprint: (a, b) => !a.getAttribute('test_disjoint') && !b.getAttribute('test_disjoint') }; // NEW
+    f.graph.__trellisPlantingGroup = { overlay: { getAvailableViews: () => options.noCards ? ['schedule', 'spacing'] : ['cards', 'schedule', 'spacing'] } }; // NEW
+    const owner = f.w.document.createElement('section'), heading = f.w.document.createElement('h2'); owner.append(heading); f.w.document.body.append(owner); // NEW
+    const viewButtons = new Map(); // NEW
+    for (const view of f.graph.__trellisPlantingGroup.overlay.getAvailableViews(source)) { // NEW
+        const button = f.target('planting-view-' + view, 'button', owner); button.dataset.plantingView = view; button.textContent = view; viewButtons.set(view, button); // NEW
+        button.addEventListener('click', () => { const token = f.api.capture(); for (const [name, control] of viewButtons) control.setAttribute('aria-pressed', String(name === view)); f.api.recordPlantingAction('overlay-view', token, { plantingId: owner.dataset.quickstartObject, view }); }); // CHANGE: native notifications identify their owning planting rather than borrowing selection.
+    } // NEW
+    const rail = f.w.document.createElement('section'); f.w.TrellisQuickstartCatalog.bindSurface(rail, 'succession'); f.w.document.body.append(rail); // NEW
+    const rows = new Map(); for (const cell of [source, successor]) { const row = f.w.document.createElement('button'); row.dataset.occupancyNavigatorRow = cell.id; row.textContent = cell.id; rail.append(row); rows.set(cell.id, row); row.addEventListener('click', () => { const token = f.api.capture(); f.select(cell); f.w.TrellisQuickstartCatalog.bindSurface(owner, 'planting-overlay', { gardenId: f.garden.id, objectId: cell.id }, heading); f.api.recordPlantingAction('occupancy-select', token, { plantingId: cell.id }); }); } // NEW
+    f.select(source); f.w.TrellisQuickstartCatalog.bindSurface(owner, 'planting-overlay', { gardenId: f.garden.id, objectId: source.id }, heading); // NEW
+    await stage(f, 'manual-succession'); // NEW
+    async function complete() { for (const button of viewButtons.values()) { button.click(); await f.flush(); } for (const row of rows.values()) { row.click(); await f.flush(); } } // NEW
+    return { source, successor, bed, owner, rail, rows, viewButtons, complete }; // NEW
+} // NEW
+
+test('succession requires a saved linked pair and every native viewing action, including next-year successors', async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f, { nextYear: true }); // NEW
+    assert.equal(f.state().completion['manual-succession'], false); assert.match(f.text(), /Choose Cards/); // NEW
+    f.api.refresh(); await f.flush(); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    for (const button of lesson.viewButtons.values()) { button.click(); await f.flush(); } // NEW
+    assert.match(f.text(), /source planting's row/); lesson.rows.get(lesson.source.id).click(); await f.flush(); // NEW
+    assert.equal(f.state().completion['manual-succession'], false); assert.match(f.text(), /successor's row/); // NEW
+    lesson.rows.get(lesson.successor.id).click(); await f.flush(); assert.equal(f.state().completion['manual-succession'], true); // NEW
+    assert.equal(f.state().progress.stage, 'people'); // NEW
+    f.garden.children.splice(f.garden.children.indexOf(lesson.successor), 1); f.model.emit('change'); await f.flush(); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    f.garden.children.push(lesson.successor); f.model.emit('change'); await f.flush(); assert.equal(f.state().completion['manual-succession'], true); // NEW
+}); // NEW
+
+for (const [label, attrs] of [['unrelated source', { derived_source_group_id: 'someone-else' }], ['companion', { derived_mode: 'companion' }], ['another bed', { test_other_bed: 'different-bed' }], ['disjoint footprint', { test_disjoint: '1' }], ['missing dates', { harvest_end: '' }], ['simultaneous occupancy', { sow_date: '2000-01-01' }]]) test('succession rejects ' + label, async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f); for (const [key, value] of Object.entries(attrs)) lesson.successor.value.setAttribute(key, value); // NEW
+    await lesson.complete(); assert.equal(f.state().completion['manual-succession'], false); // NEW
+}); // NEW
+
+test('succession excludes perennial and undated sources and does not pool credit between pairs', async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f, { noCards: true }); // NEW
+    for (const button of lesson.viewButtons.values()) button.click(); await f.flush(); // NEW
+    const token = f.api.capture(); lesson.successor.value.setAttribute('derived_source_group_id', 'other'); f.api.recordPlantingAction('occupancy-select', token, { plantingId: lesson.source.id }); // NEW
+    assert.equal(f.state().completion['manual-succession'], false); lesson.successor.value.setAttribute('derived_source_group_id', lesson.source.id); // NEW
+    lesson.source.value.setAttribute('perennial', '1'); f.model.emit('change'); await f.flush(); assert.match(f.text(), /Allocate an annual planting/); // CHANGE
+    lesson.source.value.setAttribute('perennial', '0'); lesson.source.value.setAttribute('sow_date', ''); f.api.refresh(); await f.flush(); assert.match(f.text(), /Allocate an annual planting/); // NEW
+}); // NEW
+
+test('contextual review and stale identity, year or source captures cannot grant succession credit', async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f, { noCards: true }); const original = f.api.capture(); // NEW
+    f.api.show({ section: 'planting-overlay', context: { ownerElement: lesson.owner, objectId: lesson.source.id } }); await f.flush(); // NEW
+    for (const button of lesson.viewButtons.values()) button.click(); await f.flush(); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    f.press('Resume walkthrough'); await f.flush(); assert.match(f.text(), /Choose Schedule/); // NEW
+    for (const [key, value] of Object.entries({ year: original.year + 1, identity: 'other', diagramId: 'other', pageId: 'other', gardenId: 'other', sourcePlantingId: 'other', successorPlantingId: 'other' })) f.api.recordPlantingAction('overlay-view', { ...original, [key]: value }, { plantingId: lesson.source.id, view: 'schedule' }); // CHANGE: every captured binding dimension must match the active lesson.
+    f.api.refresh(); await f.flush(); assert.match(f.text(), /Choose Schedule/); await lesson.complete(); assert.equal(f.state().completion['manual-succession'], true); // NEW
+}); // NEW
+
+test('creator advances from a saved plan through allocation and verified succession before sharing', async () => { // NEW
+    const f = fixture(); f.cell('bed', { garden_bed: '1' }, f.garden); f.select(f.garden); await start(f); f.press('Skip for now'); await f.flush(); // NEW
+    assert.equal(f.state().progress.stage, 'plan'); f.plan(samplePlan(f.state().progress.year)); await f.flush(); assert.equal(f.state().progress.stage, 'allocation'); // NEW
+    const lesson = await successionLesson(f, { noCards: true }); assert.equal(f.state().progress.stage, 'manual-succession'); assert.equal(f.state().completion.allocation, true); // NEW
+    assert.equal(f.state().completion['manual-succession'], false); await lesson.complete(); assert.equal(f.state().progress.stage, 'people'); // NEW
+    f.api.record('people', f.api.capture()); await f.flush(); assert.equal(f.state().progress.stage, 'community'); f.press('Skip for now'); await f.flush(); // NEW
+    assert.equal(f.state().progress.stage, 'finish'); f.press('Finish'); await f.flush(); assert.equal(f.state().preferences.completed, true); assert.equal(f.state().completion['manual-succession'], true); // CHANGE: finishing remains the existing explicit user action.
+}); // NEW
+
+test('native scheduler groups navigate without saving or completing the succession', async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f); f.garden.children.splice(f.garden.children.indexOf(lesson.successor), 1); lesson.owner.remove(); lesson.rail.remove(); // NEW
+    const { node } = companionWorkflow(f, 'scheduler', { left: 100, top: 80, width: 450, height: 500 }); node.dataset.quickstartObject = lesson.source.id; node.dataset.quickstartSchedulerMode = 'turnover'; // NEW
+    let revealed = 0; node.__trellisQuickstartView = { revealTargets() { revealed++; } }; // NEW
+    for (const name of ['schedule-crop', 'schedule-method', 'schedule-dates', 'schedule-season', 'schedule-tasks', 'schedule-recipe', 'schedule-preview', 'schedule-save']) { const input = f.target(name, 'input', node); input.value = 'Unchanged native draft'; } // NEW
+    await f.flush(); for (let step = 1; step < 5; step++) { assert.match(f.text(), new RegExp('Step ' + step + ' of 5')); f.press('Next'); await f.flush(); } // NEW
+    assert.match(f.text(), /Choose Save/); assert.ok(revealed); assert.ok([...node.querySelectorAll('input')].every(input => input.value === 'Unchanged native draft')); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    node.remove(); await f.flush(); assert.match(f.text(), /Add Turnover/); // NEW
+}); // NEW
+
+test('succession credit stays with its source pair and stops accepting actions after permission loss', async () => { // NEW
+    const f = fixture(); await start(f); const lesson = await successionLesson(f, { noCards: true }); lesson.viewButtons.get('schedule').click(); await f.flush(); const oldCapture = f.api.capture(); // NEW
+    const attrs = cell => Object.fromEntries([...cell.value.attributes].map(attribute => [attribute.name, attribute.value])); // NEW
+    const other = f.cell('other-source', { ...attrs(lesson.source), plant_name: 'Other annual' }, f.garden); f.cell('other-successor', { ...attrs(lesson.successor), derived_source_group_id: other.id }, f.garden); f.model.emit('change'); await f.flush(); // NEW
+    f.choose('Source planting', other.id); f.select(other); f.w.TrellisQuickstartCatalog.bindSurface(lesson.owner, 'planting-overlay', { gardenId: f.garden.id, objectId: other.id }); await f.flush(); f.api.recordPlantingAction('overlay-view', oldCapture, { plantingId: other.id, view: 'schedule' }); // CHANGE
+    f.api.recordPlantingAction('overlay-view', f.api.capture(), { plantingId: other.id, view: 'spacing' }); await f.flush(); assert.match(f.text(), /Choose Schedule/); // NEW
+    f.choose('Source planting', lesson.source.id); f.select(lesson.source); f.w.TrellisQuickstartCatalog.bindSurface(lesson.owner, 'planting-overlay', { gardenId: f.garden.id, objectId: lesson.source.id }); await f.flush(); assert.match(f.text(), /Choose Spacing/); // CHANGE
+    f.graph.__trellisUsers.canEditCell = () => false; await lesson.complete(); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    f.graph.__trellisUsers.canEditCell = () => true; await lesson.complete(); assert.equal(f.state().completion['manual-succession'], true); // NEW
+}); // NEW
+
+test('a reused Messages host reports a topic change instead of silently adopting profile controls', async () => { // NEW
+    const f = fixture(), native = contextualSurface(f, 'messages'); await f.flush(); native.help().click(); await f.flush(); // NEW
+    f.w.TrellisQuickstartCatalog.bindSurface(native.owner, 'profile'); f.api.refresh(); await f.flush(); assert.match(f.text(), /workflow now refers to a different object/); // NEW
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'profile'); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+}); // NEW
+
 test('help categories contain every topic exactly once without changing management authority', async () => { // NEW
     const f = fixture(), catalog = f.w.TrellisQuickstartCatalog; // NEW
     const keys = catalog.browserCategories.flatMap(category => category.sections); // NEW
@@ -127,7 +222,7 @@ test('help browsing retains focused drafts, contextual positions, narration stat
 test('browsing from a walkthrough suspends only on topic selection and resumes the same journey', async () => { // NEW
     const f = fixture(); await start(f); await stage(f, 'plan'); const before = JSON.stringify(f.state().preferences.contexts); // NEW
     const details = f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); details.open = false; // NEW
-    assert.match(f.text(), /Plan your year · Stage 4 of 7/); f.press('Browse help'); await f.flush(); // NEW
+    assert.match(f.text(), /Plan your year · Stage 4 of 8/); f.press('Browse help'); await f.flush(); // CHANGE
     assert.equal(f.state().section, null); assert.equal(JSON.stringify(f.state().preferences.contexts), before); // NEW
     f.w.document.querySelector('[data-quickstart-topic="crop-picker"]').focus(); f.press('Crop selection'); await f.flush(); assert.equal(f.state().section, 'crop-picker'); // NEW
     assert.equal(f.w.document.activeElement.getAttribute('aria-live'), 'polite'); // NEW
@@ -140,7 +235,7 @@ test('walkthrough milestones keep tracking committed work while its help browser
     const f = fixture(); await start(f); assert.equal(f.state().progress.stage, 'layout'); // NEW
     f.press('Browse help'); await f.flush(); f.cell('new-bed', { garden_bed: '1' }, f.garden); f.model.emit('change'); await f.flush(); // NEW
     assert.equal(f.state().progress.stage, 'irrigation'); assert.ok(f.w.document.querySelector('.trellis-quickstart-browsing')); // NEW
-    f.press('Back to current step'); await f.flush(); assert.match(f.text(), /Connect one irrigated bed · Stage 3 of 7/); // NEW
+    f.press('Back to current step'); await f.flush(); assert.match(f.text(), /Connect one irrigated bed · Stage 3 of 8/); // CHANGE
 }); // NEW
 
 test('business help is grouped by activity while native authority revocation removes restricted topics', async () => { // NEW
@@ -530,7 +625,7 @@ test('management form subsections retain the confirmed responsibility across pro
 
 test('every contextual group declares semantic targets, dynamic resolution or an explicit explanation', () => { // NEW
     const f = fixture(), catalog = f.w.TrellisQuickstartCatalog, directory = path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins'); // NEW
-    const native = fs.readdirSync(directory).filter(name => name.endsWith('.js')).map(name => fs.readFileSync(path.join(directory, name), 'utf8')).join('\n') + fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8'); // NEW
+    const scripts = path.join(directory, '../../js'); const native = [...fs.readdirSync(directory).filter(name => name.endsWith('.js')).map(name => path.join(directory, name)), ...fs.readdirSync(scripts).filter(name => /^trellis-.*\.js$/.test(name) && !/quickstart|narration/.test(name)).map(name => path.join(scripts, name))].map(filename => fs.readFileSync(filename, 'utf8')).join('\n'); // CHANGE: check native application owners as well as plugins.
     for (const section of Object.values(catalog.sections)) { // NEW
         assert.ok(section.groups?.length, section.key); const ids = new Set(); // NEW
         for (const group of section.groups) { assert.equal(ids.has(group.id), false, section.key + ':' + group.id); ids.add(group.id); assert.ok(group.text || f.w.TrellisNarrationCatalog.text(group.message)); assert.ok(group.targets.length || group.dynamic || group.explanationOnly, section.key + ':' + group.id); for (const target of group.targets) assert.ok(native.includes("'" + target + "'") || native.includes('"' + target + '"'), section.key + ': missing native ' + target); } // NEW
@@ -860,6 +955,7 @@ test('identity changes reject stale callbacks and isolate suppression across dia
 test('ordinary dismissal reoffers, completion suppresses, and manual launch still works', async () => { // NEW
     const f = fixture(); await f.flush(); f.press('Close'); f.open(); await f.flush(); assert.equal(f.state().offering, true);
     await start(f); const year = f.state().progress.year; f.cell('bed', { garden_bed: '1' }, f.garden); f.cell('planting', { tiler_group: '1', allocation_source: 'year_plan', allocation_year: year, allocation_plan_crop_id: 'crop' }, f.garden); f.plan(samplePlan(year)); await f.flush();
+    const lesson = await successionLesson(f); await lesson.complete(); // NEW: creator completion includes the verified succession exercise.
     for (const key of ['irrigation', 'people', 'community']) { await stage(f, key); f.press('Skip for now'); await f.flush(); }
     const finish = [...f.w.document.querySelectorAll('button')].find(node => node.textContent === 'Finish'); assert.equal(finish.disabled, false); finish.click(); f.open(); await f.flush(); assert.equal(f.state().offering, false);
     f.api.show(); await f.flush(); assert.equal(f.state().active, true);
@@ -986,7 +1082,7 @@ test('pickers keep manual group navigation and only a committed plan advances th
     await f.flush(); assert.ok(week.classList.contains('trellis-quickstart-target') && crop.classList.contains('trellis-quickstart-target')); // NEW
     f.cell('preview', { tiler_group: '1' }, f.garden); f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'allocation'); // NEW
     f.cell('planting', { tiler_group: '1', allocation_source: 'year_plan', allocation_year: f.state().progress.year, allocation_plan_crop_id: 'crop' }, f.garden); // NEW
-    f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'people'); // NEW
+    f.model.emit('change'); await f.flush(); assert.equal(f.state().progress.stage, 'manual-succession'); // CHANGE
     assert.ok(closeAllocation.classList.contains('trellis-quickstart-target')); allocate.remove(); await f.flush(); // NEW
 }); // CHANGE
 
@@ -1130,10 +1226,10 @@ test('community forms guide their own fields and keep submission tied to the cur
     const f = fixture(); await start(f); await stage(f, 'community'); // NEW
     const { node: projects } = companionWorkflow(f, 'projects', { left: 200, top: 50, width: 500, height: 500 }); // NEW
     const form = f.w.document.createElement('form'); form.dataset.quickstartForm = 'community-create'; projects.appendChild(form); // NEW
-    const name = f.target('community-name', 'input', form), description = f.target('community-description', 'input', form), garden = f.target('community-garden', 'select', form); // NEW
+    const name = f.target('community-name', 'input', form), description = f.target('community-description', 'input', form), location = f.target('community-location', 'div', form), garden = f.target('community-garden', 'select', form); // CHANGE
     for (const key of ['diagram-a', '__new']) { const option = f.w.document.createElement('option'); option.value = key; garden.appendChild(option); } // NEW
     const newName = f.target('community-newName', 'input', form); newName.hidden = true; f.target('community-gardenDescription', 'input', form); f.target('community-submit', 'button', form); // NEW
-    await f.flush(); assert.ok(name.classList.contains('trellis-quickstart-target') && description.classList.contains('trellis-quickstart-target')); // NEW
+    await f.flush(); assert.ok(name.classList.contains('trellis-quickstart-target') && description.classList.contains('trellis-quickstart-target') && location.classList.contains('trellis-quickstart-target')); assert.match(f.text(), /home city/); // CHANGE
     f.press('Next'); await f.flush(); assert.ok(garden.classList.contains('trellis-quickstart-target')); assert.doesNotMatch(f.text(), /Choose this walkthrough/); // NEW
     garden.value = '__new'; newName.hidden = false; garden.dispatchEvent(new f.w.Event('change', { bubbles: true })); await f.flush(); // NEW
     assert.match(f.text(), /name for the new garden/); assert.match(f.text(), /Choose this walkthrough/); // NEW

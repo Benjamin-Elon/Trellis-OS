@@ -1,6 +1,6 @@
 # Trellis layered surfaces
 
-Trellis dialogs and floating panels share an explicit surface hierarchy. Section builders retain ownership of spacing, scrolling, disclosure state, focus, dragging, and stacking. Shared CSS supplies surface colors, borders, radii, and main-section elevation.
+Trellis dialogs and floating panels share an explicit surface hierarchy. Section builders retain ownership of spacing, scrolling, disclosure state, focus, dragging, and stacking. Shared CSS supplies theme-dependent colors, borders, radii, and card elevation. Warm Parchment favors a continuous canvas and quiet header bands; Midnight retains its existing layered appearance. <!-- CHANGE -->
 
 ## Applying roles
 
@@ -8,13 +8,14 @@ Add `trellis-surfaces` to the component's palette owner, then set `data-trellis-
 
 | Role | Use | Appearance |
 | --- | --- | --- |
-| `canvas` | Scroll body or background between sections | Base mixed with 6% ink |
-| `section` | Main section or card | Base, neutral border, 8px radius, small shadow |
-| `header` | Existing section heading | Base mixed with 10% ink |
-| `inset` | Nested group | Base mixed with 3% ink, border, 6px radius |
+| `canvas` | Scroll body or background between sections | Opaque `surface-canvas` <!-- CHANGE --> |
+| `group` | Structural wrapper, community or membership group | Canvas, no border, radius or shadow <!-- NEW --> |
+| `section` | Distinct content card | Base, neutral border, 8px radius; shadow only in Midnight <!-- CHANGE --> |
+| `header` | Existing group or table heading | Quiet `surface-header` band <!-- CHANGE --> |
+| `inset` | Nested group | Parchment: canvas, no border/radius; Midnight: existing inset fill, border and 6px radius <!-- CHANGE --> |
 | `entry` | Individual record or compact content surface | Base and neutral border color; existing border width remains |
 
-Direct headers inside an inset use the inset shade, so nested headings have less contrast than main headings. Header corners inherit the parent radius without introducing clipping. Roles do not set padding, margins, positioning, z-index, overflow, animation, or text color. Tables, selected rows, warnings, status chips, previews, and controls keep their existing treatments.
+Direct headers inside Parchment insets use the quiet header band; Midnight retains its inset-shade headings. Header corners inherit the parent radius without introducing clipping. Roles do not set padding, margins, positioning, z-index, overflow, animation, or text color. Tables, selected rows, warnings, status chips, previews, and controls retain their semantic treatments. Floating surfaces remain opaque and keep their own shadows. <!-- CHANGE -->
 
 `Trellis.ui.ensureSurfaceStyles(document)` installs the stylesheet once per document. The shared plugin invokes it before editor installation; callers rendering into another document can invoke it with that document. Reloading the plugin does not duplicate styles.
 
@@ -30,7 +31,7 @@ This contract applies to the project library, Year Planner, Scheduler, Equipment
 
 ## Palette ownership
 
-`--trellis-surface-base` defaults to white and `--trellis-surface-ink` to `#172033`. Canvas, header, inset, border, and shadow are derived/customizable properties under the same prefix. The border mixes 24% ink into the base; section shadow is `0 1px 3px rgba(0,0,0,.12)`.
+The startup stylesheet and shared fallback palette use the same Warm Parchment values: base `#FFFDFA`, canvas/inset `#FAF7F0`, header `#F2ECE2`, border `#E2D9CC`, ink `#3D352C`, and muted ink `#6B6054`. Card elevation is separate from floating-surface shadows. Theme-dependent structural properties are documented in [Dialog appearance](dialog-appearance.md). <!-- CHANGE -->
 
 Override base and ink on the palette owner to preserve an existing palette. Quickstart retains `#F5F0E6` beige. Projects and splash/license cards retain warm off-white. Inventories retain their existing editor-variable fallbacks.
 
@@ -49,7 +50,7 @@ Only forms that already inherit the editor palette use `data-trellis-surface-the
 | Object details, comments, alerts | Panel header; comments canvas; resolved/unresolved groups: section; private composer: inset; posted comments: entry |
 | People/access/team permissions | Main people sections: section; user/subject groups: inset; labels: header |
 | Sharing/activity and incoming reviews | Existing shells; technical/recovery disclosures: inset; incoming groups: section; before/after: inset |
-| Projects, identity, invitations | Warm canvas; project/join/access-request groups: section; identity/pending invitation groups: inset |
+| Projects, identity, invitations | Library section/community/membership/join/access-request wrappers: group; project cards retain their outlines; identity forms: inset <!-- CHANGE --> |
 | Splash/license/support | Warm information/license/contact cards: section; headings: header; source and shipped bundle aligned |
 | Guide, inventories, references, API keys, task hours, planting overlays, Updates & Links | Existing groups receive roles appropriate to their current structure |
 | Roadmap, garden settings, city manager | Simple forms keep one surface; city monthly normals and existing planting-overlay groups receive nested roles |

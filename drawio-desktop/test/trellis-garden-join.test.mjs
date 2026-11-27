@@ -9,9 +9,10 @@ import { encodeBlock } from '../src/main/trellis-share-protocol.js'; // NEW
 const invite = overrides => ({ protocolVersion: 5, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: 'trellis-v5-share', filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // CHANGE
 const block = overrides => encodeBlock('INVITE', invite(overrides)); // NEW
 
-test('reviewed profile omissions survive join restart and preparation without changing invitation email', async t => { // NEW
+test('verified personal profiles survive join restart and ignore project-specific overrides', async t => { // NEW
     const f = await fixture(t), projectProfile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Volunteer', email: '', phone: '555', aboutMe: 'I grow food.' }); // NEW
-    const request = await f.service.start({ text: block(), displayName: 'Volunteer', projectProfile }); await f.ready(); // NEW
+    f.identities.getProfile = async () => ({ profile: projectProfile, revision: { time: 1, recordId: 'profile-1' } }); // CHANGE
+    const request = await f.service.start({ text: block(), displayName: 'Volunteer', projectProfile: { displayName: 'Ignored override' } }); await f.ready(); // NEW
     const restarted = f.make(), ready = await restarted.prepare({ id: request.id }, 1); // NEW
     assert.deepEqual(ready.projectProfile, projectProfile); assert.equal(ready.email, 'member@example.org'); assert.equal(ready.projectProfile.email, ''); // NEW
 }); // NEW
@@ -29,7 +30,7 @@ async function fixture(t, options = {}) { // NEW
     const library = { async importCurrent(input) { imports++; assert.equal(input.path, filename); if (failImport) { failImport = false; throw new Error('Catalog disk full'); } return { path: filename }; } }; // NEW
     const make = extra => createGardenJoinService({ identities, library, protect: text => Buffer.from(text).toString('base64'), unprotect: text => Buffer.from(text, 'base64').toString(), validateWatchedPath: async (_caller, candidate) => { if (candidate !== watched) throw new Error('Wrong watched project'); }, ...options, ...extra }); // NEW
     t.after(() => fs.rm(root, { recursive: true, force: true })); // NEW
-    return { root, filename, registry, make, transport, service: make(), joins: () => joins, imports: () => imports, switchIdentity: value => { session = value; }, setWatched: value => { watched = value; }, setReason: value => { reason = value; }, failImport: () => { failImport = true; }, ready: async (identityId = '') => { Object.assign(registry[0], { pending: false, available: true }); await fs.writeFile(filename, xml(identityId)); } }; // NEW
+    return { root, filename, registry, make, transport, identities, service: make(), joins: () => joins, imports: () => imports, switchIdentity: value => { session = value; }, setWatched: value => { watched = value; }, setReason: value => { reason = value; }, failImport: () => { failImport = true; }, ready: async (identityId = '') => { Object.assign(registry[0], { pending: false, available: true }); await fs.writeFile(filename, xml(identityId)); } }; // NEW
 } // NEW
 
 test('whole emails and nested quoting parse one invitation; incomplete, ambiguous and expired inputs fail', () => { // NEW

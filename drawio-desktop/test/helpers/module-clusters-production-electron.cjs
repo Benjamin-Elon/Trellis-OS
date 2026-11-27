@@ -1,3 +1,4 @@
+const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Load the real application and plugin set against a private local garden. */ // NEW
@@ -23,7 +24,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding'); // NEW
 app.commandLine.appendSwitch('disable-background-timer-throttling'); // NEW
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'); // NEW
 app.commandLine.appendSwitch('js-flags', '--expose-gc'); // NEW
-let win, stage = 'startup', closing = false; const rendererErrors = []; // NEW
+let win, stage = 'startup', closing = false, diagnosing = false; const rendererErrors = []; // NEW
 app.on('browser-window-created', (_event, created) => { // NEW
     win = created; if (process.argv.includes('--saving-redesign')) created.showInactive(); else created.hide(); created.webContents.setBackgroundThrottling(false); // CHANGE: qualify a visible window while preserving focus in the user's session.
     created.webContents.on('console-message', event => { // NEW
@@ -32,7 +33,8 @@ app.on('browser-window-created', (_event, created) => { // NEW
     }); // NEW
     created.webContents.on('render-process-gone', (_event, details) => { if (!closing) { console.error('Renderer exited:', details); finish(1); } }); // NEW
 }); // NEW
-const timeout = setTimeout(() => { console.error('Production cluster validation timed out at', stage); finish(1); }, 600000); // NEW
+const timeout = setTimeout(() => { void reportFailure(new Error('Production cluster validation timed out at ' + stage)); }, 600000); // CHANGE: retain the existing work deadline and capture the pending readiness boundary.
+const stopWatcher = process.env.TRELLIS_FIXTURE_STOP_FILE ? setInterval(() => { if (fs.existsSync(process.env.TRELLIS_FIXTURE_STOP_FILE)) void reportFailure(new Error('Parent requested fixture shutdown at ' + stage)); }, 200) : null; // CHANGE: cooperative cleanup precedes an owned-tree fallback.
 let profileTimer = null, profileBusy = false, profileNumber = 0; // NEW
 async function until(check, label) { // NEW
     stage = label; console.log('PRODUCTION_STAGE:', label); // NEW
@@ -40,13 +42,13 @@ async function until(check, label) { // NEW
     while (!await check()) { if (Date.now() > deadline) throw Error('Timed out: ' + label); await new Promise(resolve => setTimeout(resolve, 200)); } // NEW
 } // NEW
 function finish(code) { // NEW
-    if (closing) return; closing = true; clearTimeout(timeout); // NEW
+    if (closing) return; closing = true; clearTimeout(timeout); clearInterval(stopWatcher); // CHANGE
     clearInterval(profileTimer); // NEW
     const emergency = setTimeout(() => { for(const child of ownedChildren)if(child.exitCode==null)child.kill('SIGKILL');app.exit(code || 1); }, 45000); // CHANGE: allow the thirty-second coordinator handoff and bounded transport stop.
     const confirm = dialog.showMessageBoxSync; // NEW
     dialog.showMessageBoxSync = (...args) => args.at(-1)?.title === 'Confirm' ? 1 : confirm(...args); // NEW
     dialog.showMessageBox = async () => ({ response: 0 }); // CHANGE: choose Quit anyway only for this test-owned profile after the handoff attempt.
-    app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); for(const child of ownedChildren)if(child.exitCode==null)child.kill('SIGKILL');app.exit(code); }); // NEW
+    app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); const alive=[...ownedChildren].filter(child=>child.exitCode==null&&child.signalCode==null);console.log('PRODUCTION_CLEANUP:',JSON.stringify({code,ownedChildrenAlive:alive.length}));for(const child of alive)child.kill('SIGKILL');app.exit(alive.length?1:code); }); // CHANGE: never turn an unconfirmed owned transport into a green native test. // NEW
     app.quit(); // NEW
 } // NEW
 process.on('SIGINT', () => finish(130)); process.on('SIGTERM', () => finish(143)); // NEW: interrupted profiling runs must release only their own subprocesses.
@@ -63,16 +65,22 @@ app.whenReady().then(async () => { // NEW
     await until(async () => !!win, 'application window'); // NEW
     const run = script => win.webContents.executeJavaScript(script); // NEW
     await until(() => run('!!window.Draw?.loadPlugin && !!window.TrellisGardenHome').catch(() => false), 'plugin loader'); // NEW
-    await run('new Promise(resolve=>Draw.loadPlugin(ui=>{window.smokeUi=ui;const loaded=ui.fileLoaded;ui.fileLoaded=function(){const result=loaded.apply(this,arguments);Promise.resolve(result).then(()=>{window.clusterInitialFileLoaded=true});return result;};resolve();}));'); // CHANGE // NEW
+    await run('Draw.loadPlugin(ui=>{window.smokeUi=ui;const loaded=ui.fileLoaded;ui.fileLoaded=function(){const result=loaded.apply(this,arguments);Promise.resolve(result).then(()=>{window.clusterInitialFileLoaded=true});return result;};});void 0;'); // CHANGE: registration must not wait for the authentication-gated editor callback.
+    await run(`(async()=>{const catalog=await trellisGardenLibrary.cities();await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Cluster benchmark',password:'local-test-password',license:{version:'3',termsVersion:'2',oathCompletedAt:new Date().toISOString(),name:'Cluster Test',signature:'Cluster Test',email:'test@example.test'}});const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE: bootstrap a licensed session through real IPC before awaiting the normal first file.
+    await until(() => run('!!window.smokeUi'), 'authenticated editor callback'); // CHANGE // NEW
     await until(() => run('!!window.clusterInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: plugin installation precedes asynchronous startup; do not request a garden while the editor is busy.
-    await run(`localStorage.setItem('trellis.licenseWizard.v2',JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:new Date().toISOString(),name:'Cluster Test',signature:'Cluster Test',email:'test@example.test'}));smokeUi.hideDialog();`); // NEW
+    await run('smokeUi.hideDialog();'); // CHANGE: license acceptance is persisted by the identity service. // NEW
     stage='test identity';console.log('PRODUCTION_STAGE:',stage); // NEW
-    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Cluster benchmark',password:'local-test-password'}))`); // NEW
+     // NEW
     if (responsiveness) { await responsiveness.run({ win, run, profile, until }); finish(0); return; } // CHANGE
+    console.log('CLUSTER_STAGE: startup document', JSON.stringify(await run('({hasFile:!!smokeUi.getCurrentFile(),modified:!!smokeUi.getCurrentFile()?.isModified()})'))); // CHANGE
+    await run('Promise.resolve(smokeUi.fileLoaded(null,true))'); // CHANGE: retire the disposable startup document through the real lifecycle before opening the benchmark.
     stage='test garden creation';console.log('PRODUCTION_STAGE:',stage); // NEW
-    await run(`(async()=>{window.sample=await trellisGardenLibrary.create({name:'Cluster benchmark'});})()`); // NEW
+    await run(`(async()=>{window.sample=await trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Cluster benchmark'});})()`); // NEW
     stage='test garden opening';console.log('PRODUCTION_STAGE:',stage); // NEW
-    await run(`TrellisGardenHome.openPath(smokeUi,sample.path).then(opened=>{if(!opened)throw Error('Fixture garden open refused: '+JSON.stringify({opening:smokeUi.openingFile,creating:smokeUi.__trellisGardenCreating,openingGarden:smokeUi.__trellisGardenOpening}));return true;})`); // CHANGE // NEW
+    await run("window.clusterOpeningResult=null;TrellisGardenHome.openPath(smokeUi,sample.path).then(opened=>{window.clusterOpeningResult={ok:!!opened};},error=>{window.clusterOpeningResult={ok:false,error:error.message};});void 0;"); // CHANGE: keep the native request live while the harness polls its result.
+    await until(() => run('window.clusterOpeningResult'), 'test garden opening'); // CHANGE: use the existing per-boundary readiness deadline, not an unbounded renderer Promise.
+    const openingResult = await run('window.clusterOpeningResult'); if (!openingResult.ok) throw Error(openingResult.error || 'Fixture garden opening was refused.'); // CHANGE
     await until(() => run('!!smokeUi.editor.graph.__trellisModules?.clusters && !!smokeUi.getCurrentFile()'), 'opened test garden'); // NEW
     await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
     if (rendererErrors.length) throw Error('Production plugin startup failed: ' + rendererErrors.join('\n')); // NEW: a broken plugin set cannot provide an acceptance benchmark.
@@ -106,12 +114,15 @@ app.whenReady().then(async () => { // NEW
     fs.writeFileSync(path.join(output, 'production.json'), JSON.stringify(result, null, 2)); // NEW
     console.log('PRODUCTION_BENCHMARK:', JSON.stringify({ ...result, snapshot: { ...result.snapshot, rendered: result.snapshot.rendered.length } })); // NEW
     finish(0); // NEW
-}).catch(async error => { // CHANGE: retain bounded readiness diagnostics before closing this test-owned profile.
+}).catch(reportFailure); // CHANGE
+
+async function reportFailure(error) { // CHANGE: exceptions and deadlines share bounded diagnostics before native cleanup.
+    if (closing || diagnosing) return; diagnosing = true; // CHANGE
     console.error(error.stack || error); // CHANGE
     try { // CHANGE
-        const state = await Promise.race([win?.webContents.executeJavaScript('(()=>{const sharing=window.Trellis?.sharing;return {userId:sharing?.context?.().userId,documentGeneration:sharing?.context?.().documentGeneration,infoAvailability:sharing?.getInfo?.()?.editingAvailability,statusAvailability:sharing?.getStatus?.()?.editingAvailability,saveStage:window.smokeUi?.getCurrentFile?.()?.__trellisSaveStage,status:window.smokeUi?.editor?.getStatus?.()}})()'), new Promise(resolve => setTimeout(() => resolve({ unavailable: true }), 2000))]); // CHANGE
+        const state = await Promise.race([win?.webContents.executeJavaScript('(()=>{const sharing=window.Trellis?.sharing;const ui=window.smokeUi,file=ui?.getCurrentFile?.();return {modified:file?.isModified?.(),dialog:ui?.dialog?.container?.textContent?.slice(0,240),opening:ui?.__trellisGardenOpening,documentHidden:document.hidden,documentFocused:document.hasFocus(),openingStages:Array.from(document.querySelectorAll("[data-open-stage]")).map(node=>({stage:node.dataset.openStage,state:node.className})),userId:sharing?.context?.().userId,documentGeneration:sharing?.context?.().documentGeneration,infoAvailability:sharing?.getInfo?.()?.editingAvailability,statusAvailability:sharing?.getStatus?.()?.editingAvailability,saveStage:window.smokeUi?.getCurrentFile?.()?.__trellisSaveStage,status:window.smokeUi?.editor?.getStatus?.()}})()'), new Promise(resolve => setTimeout(() => resolve({ unavailable: true }), 2000))]); // CHANGE
         console.error('MODULE_CREATION_FAILURE_STATE:', JSON.stringify({ stage, state, rendererErrors })); // CHANGE
     } catch (_) { /* The original failure remains authoritative if the renderer is unavailable. */ } // CHANGE
     finish(1); // CHANGE
-}); // CHANGE
+} // CHANGE
 

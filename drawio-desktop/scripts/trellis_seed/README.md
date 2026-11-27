@@ -46,6 +46,10 @@ they are excluded from garden exports, identity pairing, and synchronization. <!
 The standalone seeder never reads them. Saved values are never returned to the <!-- NEW -->
 dialog, and saving a key does not call a provider or verify API permissions. <!-- NEW -->
 
+The desktop plant editor also supports single-crop generation and new-crop batches, <!-- NEW -->
+with editable review and atomic saves through the existing garden reference draft. <!-- NEW -->
+See [desktop crop generation](../../docs/crop-generation.md) for sources, retries and maintenance. <!-- NEW -->
+
 City Manager can find a city and generate its data directly inside desktop Trellis. <!-- NEW -->
 It uses the current profile's optional OpenAI key for benchmark labels; weather works without it. <!-- NEW -->
 The desktop path requires no Python installation. NASA monthly temperatures and the 5°C-base <!-- NEW -->

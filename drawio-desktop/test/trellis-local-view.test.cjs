@@ -125,6 +125,21 @@ test('the real cluster controller retains two expanded clusters without document
     assert.equal(ui.getFileData(), baseline); assert.equal(undo.canUndo(), false);
 });
 
+test('user/device group limits reuse cluster recency and preserve authored data and editing Undo', t => { // NEW
+    const { graph, ui, w, undo, install } = setup(t); install(); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8')); // NEW
+    const modules = Array.from({ length: 11 }, (_, i) => { // NEW
+        const value = w.mxUtils.createXmlDocument().createElement('object'); value.setAttribute('garden_module', '1'); // NEW
+        const cell = new w.mxCell(value, new w.mxGeometry(i * 300, 50, 200, 150), 'swimlane;module=1;collapsible=1;'); cell.id = 'group-' + i; cell.vertex = true; cell.collapsed = true; graph.model.add(graph.getDefaultParent(), cell); return cell; // NEW
+    }); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8')); // NEW
+    const preferences = w.TrellisPerformance.install(ui), baseline = ui.getFileData(); undo.clear(); // NEW
+    preferences.set({ expandedGroups: 10 }); graph.foldCells(false, false, modules); assert.equal(modules.filter(cell => !cell.collapsed).length, 10); assert.equal(modules[10].collapsed, true); // NEW
+    graph.setSelectionCell(modules[8]); preferences.set({ expandedGroups: 1 }); assert.equal(modules.filter(cell => !cell.collapsed).length, 1); assert.equal(modules[8].collapsed, false); // NEW
+    preferences.set({ expandedGroups: 2 }); graph.foldCells(false, false, [modules[0], modules[1]]); assert.equal(modules.filter(cell => !cell.collapsed).length, 2); // NEW
+    assert.equal(ui.getFileData(), baseline); assert.equal(undo.canUndo(), false); // NEW
+}); // NEW
+
 /** Use shipped graph rendering and optional module policies, with no redraw in assertions. */ // NEW
 function foldingFixture(t, { modules = false, adapterFirst = true, css = false } = {}) { // NEW
     const h = setup(t), { graph, w } = h; // NEW

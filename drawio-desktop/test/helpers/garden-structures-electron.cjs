@@ -13,10 +13,12 @@ console.log('Chromium structures: starting hidden editor'); // NEW: retain a sta
 /** Real pointer events exercise native custom handles, dialogs, draft preservation, SVG, and PDF output. */ // NEW
 app.whenReady().then(async () => { // NEW
     console.log('Chromium structures: application ready'); // NEW
-    const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
+    const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false } });
+ // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer error: ' + event.message); }); // CHANGE: include the actual renderer exception when a native scenario fails.
     try { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;left:20px;top:20px;width:1150px;height:840px;overflow:auto"></div></body>')); // NEW
+    win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // CHANGE: native hidden-window keyboard checks require Chromium focus.
         const run = async code => { // NEW
             let timeout; // NEW
             try { return await Promise.race([win.webContents.executeJavaScript(code), new Promise((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Renderer timed out: ' + code.slice(0, 180))), 10000); })]); } catch (error) { throw new Error(error.message + '\nRenderer script: ' + code.slice(0, 300), { cause: error }); } finally { clearTimeout(timeout); } // CHANGE
@@ -185,7 +187,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run(`(()=>{const labels=[...document.querySelectorAll('[data-trellis-structure-length]')];return [...document.querySelectorAll('[data-structure-handle]')].every(n=>{const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return labels.every(label=>{const b=label.getBoundingClientRect(),angle=Number(label.style.transform.match(/rotate\\(([-\\d.e]+)rad\\)/)[1]),dx=x-b.left-b.width/2,dy=y-b.top-b.height/2;return Math.abs(dx*Math.cos(angle)+dy*Math.sin(angle))>label.offsetWidth/2+4||Math.abs(-dx*Math.sin(angle)+dy*Math.cos(angle))>label.offsetHeight/2+4})})})()`), true); // CHANGE: test the actual rotated label rectangle, rather than its larger axis-aligned bounding box.
         await clickAt(await position('button.trellis-canvas-view-options')); // NEW
         const previewPath = path.join(os.tmpdir(), 'trellis-structure-lengths-preview.png'); fs.writeFileSync(previewPath, (await win.webContents.capturePage()).toPNG()); // NEW
-        win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { media: 'print' }); // NEW
+        if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { media: 'print' }); // NEW
         assert.equal(await run('[...document.querySelectorAll("[data-trellis-structure-length]")].every(n=>getComputedStyle(n).display==="none")'), true); // NEW
         await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { media: '' }); win.webContents.debugger.detach(); // NEW
         console.log('Structure lengths preview: ' + previewPath); await run('canvasControlsTest.dispose();void 0;'); // NEW

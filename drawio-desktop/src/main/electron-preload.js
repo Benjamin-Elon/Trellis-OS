@@ -214,12 +214,28 @@ contextBridge.exposeInMainWorld('trellisCityData', { // NEW: results contain no 
         return () => ipcRenderer.removeListener('trellisCityDataProgress', receive); // NEW
     } // NEW
 }); // NEW
+contextBridge.exposeInMainWorld('trellisCropData', { // NEW: credentials never enter the renderer.
+    suggest: payload => identityRequest('trellisCropData', 'suggest', payload), // NEW
+    generate: payload => identityRequest('trellisCropData', 'generate', payload), // NEW
+    cancel: payload => identityRequest('trellisCropData', 'cancel', payload), // NEW
+    onProgress(listener) { // NEW
+        if (typeof listener !== 'function') throw new Error('A crop progress listener is required.'); // NEW
+        const receive = (_event, value) => listener(value); ipcRenderer.on('trellisCropDataProgress', receive); // NEW
+        return () => ipcRenderer.removeListener('trellisCropDataProgress', receive); // NEW
+    } // NEW
+}); // NEW
 contextBridge.exposeInMainWorld('trellisApiKeys', { // NEW: deliberately no read/export method.
     status: () => identityRequest('trellisApiKeys', 'status'),
     save: payload => identityRequest('trellisApiKeys', 'save', payload),
     remove: payload => identityRequest('trellisApiKeys', 'remove', payload)
 });
-contextBridge.exposeInMainWorld('trellisIdentity', { // NEW
+contextBridge.exposeInMainWorld('trellisIdentity', {
+    getProfileSyncStatus: () => identityRequest('trellisIdentity', 'getProfileSyncStatus'), // NEW
+    retryProfileSync: () => identityRequest('trellisIdentity', 'retryProfileSync'), // NEW
+    onProfileSyncStatus(listener) { // NEW
+        if (typeof listener !== 'function') throw new Error('A profile status listener is required.'); // NEW
+        const receive = (_event, value) => listener(value); ipcRenderer.on('trellisProfileSyncStatus', receive); return () => ipcRenderer.removeListener('trellisProfileSyncStatus', receive); // NEW
+    }, // NEW // NEW
 	getProfile: payload => identityRequest('trellisIdentity', 'getProfile', payload), // NEW
 	saveProfile: payload => identityRequest('trellisIdentity', 'saveProfile', payload), // NEW
 	getStartupState: () => identityRequest('trellisIdentity', 'getStartupState'), // NEW
@@ -276,6 +292,8 @@ contextBridge.exposeInMainWorld('trellisGardenCommunities', { // NEW
 	onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisGardenCommunitiesStatus', receive); return () => ipcRenderer.removeListener('trellisGardenCommunitiesStatus', receive); } // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenLibrary', {
+    projectImages: payload => identityRequest('trellisGardenLibrary', 'projectImages', payload), // NEW
+    setProjectImage: payload => identityRequest('trellisGardenLibrary', 'setProjectImage', payload), // NEW
     preview: payload => identityRequest('trellisGardenLibrary', 'preview', payload), // NEW: read-only visual projection for visible library entries.
     onOpenProgress(listener) { const receive = (_event, value) => listener(value); ipcRenderer.on('trellisGardenOpenProgress', receive); return () => ipcRenderer.removeListener('trellisGardenOpenProgress', receive); }, // NEW
     detachOpenProgress: requestId => ipcRenderer.send('trellisGardenOpenProgressCancel', requestId), // NEW

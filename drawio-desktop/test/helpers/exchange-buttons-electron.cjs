@@ -29,13 +29,33 @@ app.whenReady().then(async () => { // NEW
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); fs.mkdirSync(output, { recursive: true }); // NEW
         fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
     } // NEW
+    /** Hold actual renderer checks open and inspect both pending and settled appearance in Chromium. */ // CHANGE
+    async function verifyStableExchange(name) { // CHANGE
+        await run(`entry.style.transition='none';window.beforeRefreshStatus=trellisExchange.status;window.beforeRefreshInbox=trellisExchange.inbox;window.stableStatus={qualified:true,identityId:'alice',workflows:{activity:true}};trellisExchange.status=async()=>stableStatus;trellisExchange.inbox=async()=>({unread:7,complete:false});window.dispatchEvent(new Event('focus'));entry.focus();void 0;`); await settle(); // CHANGE: measure target colors independently of hidden-window animation timing.
+        const before = await run(`({color:getComputedStyle(entry).backgroundColor,label:entry.textContent,disabled:entry.getAttribute('aria-disabled'),description:entry.getAttribute('aria-label'),title:entry.title})`); // CHANGE
+        assert.equal(before.color, 'rgb(245, 220, 137)'); assert.match(before.label, /\(7\+\)/); // CHANGE
+        await run(`window.refreshResolvers=[];trellisExchange.status=()=>new Promise(resolve=>refreshResolvers.push(resolve));for(const listener of exchangeSubscribers)listener();void 0;`); await settle(); // CHANGE
+        await run(`for(let i=0;i<4;i++){for(const listener of exchangeSubscribers)listener();for(const listener of identitySubscribers)listener({session});}void 0;`); await settle(); // CHANGE
+        const pending = await run(`({color:getComputedStyle(entry).backgroundColor,label:entry.textContent,disabled:entry.getAttribute('aria-disabled'),description:entry.getAttribute('aria-label'),title:entry.title})`); // CHANGE
+        assert.deepEqual(pending, before); assert.equal(await run('document.activeElement===entry'), true); assert.equal(await run('refreshResolvers.length'), 1); // CHANGE
+        await run('refreshResolvers[0](stableStatus);void 0;'); await settle(); assert.equal(await run('refreshResolvers.length'), 2); // CHANGE
+        assert.equal(await run('getComputedStyle(entry).backgroundColor'), before.color); assert.equal(await run('entry.textContent'), before.label); // CHANGE
+        await run('trellisExchange.status=async()=>stableStatus;refreshResolvers[1](stableStatus);void 0;'); await settle(); assert.equal(await run('entry.textContent'), before.label); await capture(name + '-stable-refresh'); // CHANGE
+        await run(`trellisExchange.status=async()=>({qualified:false,reason:'Coordinator disconnected.'});window.dispatchEvent(new Event('focus'));entry.dispatchEvent(new MouseEvent('mouseenter'));void 0;`); await settle(); // CHANGE
+        const neutral = await run('getComputedStyle(entry).backgroundColor'); assert.notEqual(neutral, before.color); assert.equal(await run('document.querySelector("[role=tooltip]").textContent'), 'Coordinator disconnected.'); // CHANGE
+        await run(`trellisExchange.status=()=>new Promise(resolve=>{window.resolveUnavailable=resolve;});for(const listener of exchangeSubscribers)listener();void 0;`); await settle(); // CHANGE
+        assert.equal(await run('getComputedStyle(entry).backgroundColor'), neutral); assert.equal(await run('document.querySelector("[role=tooltip]").textContent'), 'Coordinator disconnected.'); // CHANGE
+        await run(`resolveUnavailable({qualified:false,reason:'Coordinator disconnected.'});trellisExchange.status=beforeRefreshStatus;trellisExchange.inbox=beforeRefreshInbox;void 0;`); await settle(); // CHANGE
+        await run('window.dispatchEvent(new Event("focus"));void 0;'); await settle(); // CHANGE
+        assert.equal(await run('entry.getAttribute("aria-disabled")'), 'false', await run('JSON.stringify({qualified,source:trellisExchange.status.toString(),reason:document.querySelector("[role=tooltip]")?.textContent})')); // CHANGE: restoring the original ready bridge must also restore the launcher.
+    } // CHANGE
     try { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#edf3ed;font:14px Arial"><div id="dashboard-host"></div></body>')); // NEW
         await run(String.raw` // NEW
-            window.Draw = { loadPlugin() {} }; window.qualified = false; window.identitySubscribers = new Set(); window.actions = new Map(); // NEW
+            window.Draw = { loadPlugin() {} }; window.qualified = false; window.identitySubscribers = new Set(); window.exchangeSubscribers = new Set(); window.actions = new Map(); // CHANGE
             window.session = {identityId:'alice',username:'Alice'}; // NEW: exercise signed-out and long-name splash states.
             window.trellisIdentity = { list:async()=>({identities:[],session}),getSession:async()=>session,onStatus(fn){identitySubscribers.add(fn);return()=>identitySubscribers.delete(fn);},onLocked(){return()=>{};} }; // CHANGE
-            window.trellisExchange = { status:async()=>({qualified,currency:'',reason:'The Grand Exchange is awaiting qualified coordinator peer and community synchronization, garden authorization, and durable inventory reservation receipts.'}) }; // NEW
+            window.trellisExchange = { status:async()=>({qualified,currency:'',reason:'The Grand Exchange is awaiting qualified coordinator peer and community synchronization, garden authorization, and durable inventory reservation receipts.'}),onStatus(fn){exchangeSubscribers.add(fn);return()=>exchangeSubscribers.delete(fn);} }; // CHANGE
             window.trellisGardenLibrary = { list:async()=>({gardens:[]}),listLocal:async()=>({gardens:[],folder:'/gardens'}),cities:async()=>({cities:[]}),getReferenceCity:async()=>({city:null}) }; // NEW
             window.mxResources = {get:key=>key};window.mxEvent={addListener:(node,name,fn)=>node.addEventListener(name,fn),consume(event){event.preventDefault();event.stopPropagation();}}; // NEW
             window.ui={editor:{graph:{destroy(){},removeListener(){}},removeListener(){},addListener(){}},actions:{get:id=>actions.get(id),addAction(id,funct){const action={funct};actions.set(id,action);return action;}},menus:{get:()=>null},getCurrentFile:()=>null,showSplash(){},handleError(error){throw error;},fileLoaded(){}}; // NEW
@@ -48,13 +68,14 @@ app.whenReady().then(async () => { // NEW
         await run('Trellis.ui.dialogTheme.setNightMode(true);TrellisGardenHome.showProjects(ui);void 0;'); await settle(); // CHANGE: the library is opened over the active Midnight editor preference.
         assert.equal(await run('getComputedStyle(ui.__trellisGardenHome.projectsRoot).color'), 'rgb(61, 53, 44)'); // NEW
         assert.equal(await run('ui.dialog.container.dataset.trellisSurfaceTheme'), 'parchment'); // NEW
-        await run('document.querySelector(".trellis-projects-top button").click();void 0;'); await settle(); // NEW
+        await run('[...document.querySelectorAll(".trellis-projects-top button")].find(button => button.textContent === "Inventories ▾").click();void 0;'); await settle(); // CHANGE: choose the named inventory launcher after sidebar navigation added an earlier button.
         await verifyInventoryMenu('inventory-library-parchment', 'rgb(255, 253, 250)', 'rgb(29, 78, 216)', 'rgb(239, 246, 255)'); // NEW
         key('Escape'); await settle(); assert.equal(await run('!!document.querySelector("[role=menu]")'), false); // NEW
         assert.equal(await run('!!document.querySelector(".trellis-projects-top .trellis-exchange-button")'), false); // NEW: Exchange moved out of the library.
-        await run(`ui.hideDialog();window.splash={container:document.createElement('section'),isTrellisLicenseWizardComplete:()=>true};splash.container.className='trellis-splash-root';splash.container.innerHTML='<div class="trellis-splash-center"><button id="before-exchange">Previous</button><div class="trellis-license-contact-panel">License</div></div>';document.body.append(splash.container);ui.dialog={container:splash.container};TrellisGardenHome.attachSplash(splash,ui);window.entry=splash.container.querySelector('.trellis-splash-exchange');document.getElementById('before-exchange').focus();void 0;`); key('Tab'); await settle(); // CHANGE: native keyboard access now starts from the splash.
+        await run(`ui.hideDialog();window.splash={container:document.createElement('section'),isTrellisLicenseWizardComplete:()=>true};splash.container.className='trellis-splash-root';splash.container.innerHTML='<div class="trellis-splash-center"><button id="before-exchange">Previous</button><div class="trellis-license-contact-panel">License</div></div>';document.body.append(splash.container);ui.dialog={container:splash.container};TrellisGardenHome.attachSplash(splash,ui);window.entry=splash.container.querySelector('.trellis-splash-exchange');document.getElementById('before-exchange').focus();void 0;`); // CHANGE
+        for (let index = 0; index < 5 && !await run('document.activeElement===entry'); index++) { key('Tab'); await settle(); } // CHANGE: the account menu now precedes Exchange; verify native reachability without assuming a single Tab.
         assert.equal(await run('document.activeElement===entry'), true); assert.equal(await run('entry.getAttribute("aria-disabled")'), 'true'); // NEW
-        assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(236, 228, 215)'); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // CHANGE: disabled Exchange entries use the Parchment neutral surface.
+        assert.equal(await run('getComputedStyle(entry).backgroundColor'), await run(`(()=>{const sample=document.createElement('span');sample.style.backgroundColor='var(--trellis-surface-header,#e5e7eb)';entry.append(sample);const color=getComputedStyle(sample).backgroundColor;sample.remove();return color;})()`)); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // CHANGE: assert the current theme's neutral token rather than an obsolete fixed color.
         assert.equal(await run('getComputedStyle(document.querySelector("[role=tooltip]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: detached explanations carry the library scope.
         key('Return'); await settle(); assert.equal(await run('!!document.querySelector("[role=dialog]")'), false); await capture('home-unavailable'); // NEW
         key('Escape'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); assert.equal(await run('document.activeElement===entry'), true); // NEW
@@ -65,8 +86,9 @@ app.whenReady().then(async () => { // NEW
         const hover = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: tree.root.nodeId, selector: '.trellis-splash-account-row .trellis-exchange-button' }); // CHANGE
         await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: hover.nodeId, forcedPseudoClasses: ['hover'] }); await settle(); // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(239, 208, 114)'); win.webContents.debugger.detach(); await capture('home-gold'); // NEW
+        await verifyStableExchange('splash'); // CHANGE
         key('Space'); await settle(); assert.equal(await run('document.querySelectorAll("[role=dialog]").length'), 1); // NEW
-        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(246, 242, 234)'); // CHANGE: a splash Exchange workspace uses the Parchment canvas surface.
+        assert.equal(await run('getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor'), 'rgb(250, 247, 240)'); // CHANGE: a splash Exchange workspace uses the current Parchment canvas surface.
         await run('[...document.querySelectorAll(".exchange-header button")].find(button=>button.textContent==="Back to splash").click();void 0;'); assert.equal(await run('document.activeElement===entry'), true); // CHANGE
         win.setSize(460, 720); await run('session={identityId:"alice",username:"A very long username that must wrap without hiding the Exchange button"};for(const listener of identitySubscribers)listener({session});void 0;'); await settle(); // NEW
         await run('window.savedExchangeStatus=trellisExchange.status;trellisExchange.status=async()=>({qualified:true,identityId:"alice",workflows:{activity:true}});trellisExchange.inbox=async()=>({unread:12,complete:false});window.dispatchEvent(new Event("focus"));void 0;'); await settle(); assert.equal(await run('entry.textContent'), 'Exchange (12+)'); assert.equal(await run('entry.querySelectorAll("svg").length'), 1); // NEW: unread updates retain the icon and fit the narrow row.
@@ -89,6 +111,7 @@ app.whenReady().then(async () => { // NEW
         key('Escape'); key('Return'); await settle(); assert.equal(await run('document.querySelectorAll("[role=menu]").length'), 1); // NEW
         key('Tab'); key('Tab'); await settle(); assert.equal(await run('!!document.querySelector("[role=menu]")'), false); // NEW
         await run('Trellis.ui.dialogTheme.setNightMode(true);void 0;'); // NEW
+        await verifyStableExchange('dashboard'); // CHANGE
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(245, 220, 137)'); await capture('dashboard-gold'); // NEW
         await run('qualified=false;window.dispatchEvent(new Event("focus"));void 0;'); await settle(); // NEW
         const click = await run('(()=>{const r=entry.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()'); // NEW

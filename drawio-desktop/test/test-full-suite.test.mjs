@@ -4,7 +4,22 @@ import assert from 'node:assert/strict'; // CHANGE
 import fs from 'node:fs/promises'; // CHANGE
 import os from 'node:os'; // CHANGE
 import path from 'node:path'; // CHANGE
-import { fullSuiteCommands, runFullSuite } from '../scripts/test-full-suite.mjs'; // CHANGE
+import { fullSuiteCommands, runFullSuite, sourceManifest } from '../scripts/test-full-suite.mjs'; // CHANGE
+import { execFile } from 'node:child_process'; // CHANGE
+import { promisify } from 'node:util'; // CHANGE
+
+test('source audit includes root branding bytes and excludes generated nested builds', async t => { // CHANGE
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-source-audit-')); // CHANGE
+    t.after(async () => { if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('trellis-source-audit-')) throw Error('Unexpected audit fixture path.'); await fs.rm(root, { recursive: true, force: true }); }); // CHANGE
+    await promisify(execFile)('git', ['init', '--quiet'], { cwd: root, windowsHide: true }); // CHANGE
+    const cordova = 'android-companion/android/capacitor-cordova-android-plugins'; await fs.writeFile(path.join(root, '.gitignore'), cordova + '/\npackage-lock.json\n'); // CHANGE: required generated inputs and dependency locks must be audited even when Git ignores them.
+    for (const name of ['build/branding/mark.png', 'build/fuses.cjs', 'src/main.cjs', 'android/app/build/generated.cjs', 'node_modules/generated.cjs', cordova + '/build.gradle', cordova + '/src/main/AndroidManifest.xml', cordova + '/build/generated.cjs', 'package-lock.json', 'android-companion/package-lock.json']) { await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true }); await fs.writeFile(path.join(root, name), 'before'); } // CHANGE
+    const before = await sourceManifest(root); assert.deepEqual(Object.keys(before), [cordova + '/build.gradle', cordova + '/src/main/AndroidManifest.xml', 'android-companion/package-lock.json', 'build/branding/mark.png', 'build/fuses.cjs', 'package-lock.json', 'src/main.cjs']); // CHANGE
+    await fs.writeFile(path.join(root, 'build/branding/mark.png'), 'after'); const after = await sourceManifest(root); // CHANGE
+    assert.notEqual(after['build/branding/mark.png'], before['build/branding/mark.png']); assert.equal(after['src/main.cjs'], before['src/main.cjs']); // CHANGE
+    await fs.writeFile(path.join(root, cordova, 'build.gradle'), 'changed Gradle input'); assert.notEqual((await sourceManifest(root))[cordova + '/build.gradle'], before[cordova + '/build.gradle']); // CHANGE
+    await fs.writeFile(path.join(root, 'android-companion/package-lock.json'), 'changed dependency input'); assert.notEqual((await sourceManifest(root))['android-companion/package-lock.json'], before['android-companion/package-lock.json']); // CHANGE
+}); // CHANGE
 
 test('full suite enables every opt-in once and keeps independent suites in order', () => { // CHANGE
     const suites = fullSuiteCommands('/tmp/full'); // CHANGE

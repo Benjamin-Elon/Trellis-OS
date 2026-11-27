@@ -22,6 +22,22 @@ function nextTick() {
     return new Promise(resolve => setTimeout(resolve, 5));
 }
 
+/** Phone progress must finish linked presentation before the native Undo entry is captured. */ // CHANGE
+test('phone progress records linked planting completion in the task transaction', () => { // CHANGE
+    const h = makeHarness({ DateCtor: createFixedLocalDateConstructor('2026-07-15') }); // CHANGE
+    try { // CHANGE
+        const group = new TestCell('phone-planting', makeValue(h.document, { tiler_group: '1', linkedTo: h.card1.id }), new TestGeometry(0, 0, 100, 100), 'fillColor=#0000ff;strokeColor=none;'); // CHANGE
+        h.addCell(h.root, group); setAttr(h.card1, 'linkedTo', group.id); setAttr(h.board, 'task_view_mode', 'FULL'); // CHANGE
+        h.addCell(h.board, new TestCell('phone-done', makeValue(h.document, { lane_key: 'DONE_WEEK', status: 'Done this week' }), new TestGeometry(0, 0, 200, 200))); // CHANGE: the minimal board fixture needs its real completion lane.
+        const styleWrites = []; h.model.setStyle = (cell, style) => { styleWrites.push({ cell, previous: cell.style, style }); cell.style = style; }; // CHANGE
+        h.clearValueWrites(); // CHANGE
+        assert.equal(h.window.Trellis.taskCommands.commitCardPatch(h.card1, { workflow_state: 'DONE', completed: '2026-07-14' }, { reflow: true }), true); // CHANGE
+        assert.equal(attr(group, 'tg_completed'), '1', 'completion must be present before the task command returns'); // CHANGE
+        assert.ok(h.valueWrites.some(write => write.cell === group && !write.oldValue.hasAttribute('tg_completed') && write.newValue.getAttribute('tg_completed') === '1'), 'native value change retains the previous completion state'); // CHANGE
+        assert.ok(styleWrites.some(write => write.cell === group && write.previous.includes('#0000ff') && write.style.includes('#FF3333')), 'native style change retains the authored blue style for Undo'); // CHANGE
+    } finally { h.window.close(); } // CHANGE
+}); // CHANGE
+
 /**
  * Creates a Date constructor whose no-argument clock reads use local noon on a fixed calendar date.
  * Calls with arguments retain native Date behavior so plugin parsing and calendar arithmetic stay realistic.
@@ -66,6 +82,7 @@ class TestCell {
     }
 
     getId() { return this.id; }
+    getAttribute(name, fallback) { const value = this.value?.getAttribute?.(name); return value == null ? fallback : value; } // CHANGE: native catalog readers use the mxCell attribute contract.
     getGeometry() { return this.geometry; }
     setVertex(value) { this.vertex = !!value; }
     setConnectable() {}
@@ -3931,6 +3948,8 @@ function makeEquipmentTaskFixture() { // NEW
     const garden = new TestCell('planning-garden', makeValue(h.document, { garden_module: '1', label: 'Garden' })); // NEW
     h.addCell(h.root, garden); // NEW
     const source = new TestCell('planning-source', makeValue(h.document, { tiler_group: '1', plant_id: '10', plant_count: '20', linkedTo: [h.card1.id, h.card2.id, h.weekLaneCard.id].join(','), task_template_json: JSON.stringify({ version: 2, rules: [{ id: 'prune', taskTypeId: 'pruning', title: 'Prune', repeatMode: 'interval' }] }) })); // NEW
+    require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture({ window: h.window }, h.graph, garden); // CHANGE: equipment planning reads explicit native catalogs in this isolated graph fixture.
+    h.graph.__trellisReferences.saveCatalogBatch(garden, equipment.starterDefinitions()); // CHANGE: creation explicitly supplies the supported task types and capabilities.
     h.addCell(garden, source); // NEW
     h.graph.__trellisModules = { findExistingCompanionTask: candidate => candidate === garden ? h.root : null }; // NEW
     for (const [index, card] of [h.card1, h.card2, h.weekLaneCard].entries()) { // NEW
@@ -4059,3 +4078,11 @@ test('task work-hours forms support non-closing Commit and Discard through the s
     assert.equal(h.lastDialog, dialog); assert.equal(JSON.parse(attr(h.board, 'task_work_hours_defaults_json')).days[0].startMinute, 555); assert.deepEqual(Array.from(registry.pinnedTargets()), []); // CHANGE
     editor.dispose(true); // CHANGE
 }); // CHANGE
+
+
+test('task assignees use the effective role avatar and refresh after photo changes or removal', async t => { // NEW
+    const h = makeHarness(); t.after(() => h.window.close()); const fixture = addRoleFixture(h, { id: 'live-role', name: 'Alice', image: 'data:image/png;base64,old' }); let imageSource = 'data:image/png;base64,new'; h.graph.__trellisRoleAvatars = { resolve: role => ({ linked: role === fixture.role, profile: { displayName: 'Alice' }, imageSource }) }; // NEW
+    setAttr(h.stagedCard, 'task_assignee_role_ids_json', JSON.stringify([fixture.role.id])); h.setState(h.stagedCard, { x: 30, y: 60, width: 120, height: 60 }); h.graph.setSelectionCell(h.stagedCard); await nextTick(); // NEW
+    const currentImage = () => h.document.querySelector('.trellis-task-assignee-stack img'); assert.equal(currentImage().getAttribute('src'), imageSource); imageSource = 'data:image/png;base64,shape-update'; h.window.dispatchEvent(new h.window.CustomEvent('trellisRoleAvatarsChanged')); await nextTick(); assert.equal(currentImage().getAttribute('src'), imageSource); // NEW
+    imageSource = ''; h.window.dispatchEvent(new h.window.CustomEvent('trellisRoleAvatarsChanged')); await nextTick(); assert.equal(currentImage(), null); assert.ok(h.document.querySelector('.trellis-task-assignee-avatar')); // NEW
+}); // NEW

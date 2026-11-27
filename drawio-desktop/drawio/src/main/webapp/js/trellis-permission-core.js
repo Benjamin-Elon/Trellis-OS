@@ -240,6 +240,41 @@
     return account ? directCapabilities(snapshot, actor, key) : []; // NEW
   } // NEW
   /** Compute the roles the sender can grant on every selected, pre-existing area. */ // CHANGE
+  /** Explain current sources; derived mirrors never independently confer authority. */ // NEW
+  function accessSources(snapshot, actor, key, at) { // NEW
+    const account = user(snapshot, actor, at); if (!account || !snapshot.cells[key]) return []; // NEW
+    const result = [], teams = new Set(snapshot.memberships?.[actor] || activeTeams(snapshot, actor)); // NEW
+    if (account.admin) result.push({ kind: 'administrator', label: 'Project administrator' }); // NEW
+    const owned = owner(snapshot, key); // NEW
+    if (owned?.attributes[OWNER] === actor) result.push({ kind: 'ownership', key: owned.key, label: owned.attributes.label || owned.attributes.garden_name || owned.id }); // NEW
+    for (const cell of chain(snapshot, key)) { // NEW
+      const source = { key: cell.key, label: cell.attributes.label || cell.attributes.garden_name || cell.id }; // NEW
+      if (flag(cell, 'trellis_access_open')) result.push({ ...source, kind: 'open' }); // NEW
+      const direct = grants(cell); // NEW
+      for (const grant of direct) if (grant.subjectType === 'team' ? teams.has(grant.teamId) : grant.userId === actor) result.push({ ...source, kind: grant.subjectType === 'team' ? 'team' : cell.key === key ? 'individual' : 'inherited', ...(grant.subjectType === 'team' ? { teamId: grant.teamId } : {}), preset: preset(grant.preset), capabilities: grant.capabilities }); // NEW
+      if (parse(cell.attributes.trellis_access_user_ids_json, []).includes(actor) && !direct.some(grant => grant.userId === actor)) result.push({ ...source, kind: cell.key === key ? 'individual' : 'inherited', preset: 'visitor', capabilities: [] }); // NEW
+    } // NEW
+    return result; // NEW
+  } // NEW
+  /** Only applicable work actions affect presentation; activity and freshness remain separate. */ // NEW
+  function workAccess(snapshot, actor, key, at) { // NEW
+    const cell = snapshot.cells[key]; if (!cell || cell.root || cell.layer) return { canWork: false, actions: [], sources: [] }; // NEW
+    const actions = ['edit', 'move', 'delete']; // NEW
+    if (type(cell, 'module') || type(cell, 'bed') || type(cell, 'board')) actions.push('add', 'manageScopeGrants'); // NEW
+    if (type(cell, 'module') || type(cell, 'bed')) actions.push('createPlanting'); // NEW
+    if (wholeGarden(cell)) actions.push('manage_inventory'); // NEW
+    const permitted = actions.filter(action => authorize(snapshot, actor, action, key, at).allowed); // NEW
+    return { canWork: permitted.length > 0, actions: permitted, sources: accessSources(snapshot, actor, key, at) }; // NEW
+  } // NEW
+  /** Bind restoration to retained authority and a fresh review generation, independent of clocks. */ // NEW
+  function reactivationReview(snapshot, actor, subject, at) { // NEW
+    const reviewer = user(snapshot, actor, at), account = (snapshot.store.users || []).find(entry => entry.id === subject); // NEW
+    if (!reviewer?.admin || !account?.disabled) return null; // NEW
+    const enabled = { ...snapshot, store: { ...snapshot.store, users: snapshot.store.users.map(entry => entry.id === subject ? { ...entry, disabled: false } : entry) } }; // NEW
+    const scopes = Object.values(snapshot.cells).filter(cell => !cell.root && !cell.layer && (type(cell, 'module') || type(cell, 'bed') || type(cell, 'board') || cell.attributes[OWNER] === subject || grants(cell).some(grant => grant.userId === subject || grant.subjectType === 'team' && (snapshot.memberships?.[subject] || []).includes(grant.teamId)))).map(cell => ({ key: cell.key, label: cell.attributes.label || cell.attributes.garden_name || cell.id, ...workAccess(enabled, subject, cell.key, at) })).filter(scope => scope.sources.length).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0); // NEW
+    const authority = canonical({ member: { id: account.id, identityId: account.portableIdentityId || '', name: account.name, admin: !!account.admin }, teams: [...(snapshot.memberships?.[subject] || [])].sort(), scopes }); // NEW
+    return { version: 1, generation: (Number(account.reactivationReview?.generation) || 0) + 1, reviewerId: actor, userId: subject, authority }; // NEW
+  } // NEW
   function invitationOptions(snapshot, actor, keys, at) { // CHANGE
     const account = (snapshot.store.users || []).find(entry => entry.id === actor && !entry.disabled); // CHANGE
     const cells = keys.map(key => snapshot.cells[key]); // CHANGE
@@ -449,6 +484,20 @@
     if ((a.users || []).some(entry => entry.portableIdentityId && !(b.users || []).some(next => next.id === entry.id && next.portableIdentityId === entry.portableIdentityId))) return false; // CHANGE: retain verified bindings, including suspended members.
     for (const entry of b.users || []) { // CHANGE
       if (entry.projectProfile !== undefined) { try { if (!root.TrellisPersonalProfile || !equal(entry.projectProfile, root.TrellisPersonalProfile.snapshot(entry.projectProfile))) return false; } catch (_) { return false; } } // NEW: shared snapshots cannot smuggle private image sources or invalid contact values.
+      const prior = previous.get(entry.id), core = root.TrellisPersonalProfile; // NEW
+      if (prior?.disabled && !entry.disabled) { // NEW
+        const expected = reactivationReview(before, actor, entry.id, at), suspended = { ...after, store: { ...b, users: (b.users || []).map(value => value.id === entry.id ? { ...value, disabled: true, reactivationReview: prior.reactivationReview } : value) } }; // NEW
+        if (!expected || !equal(entry.reactivationReview, expected) || !equal(reactivationReview(suspended, actor, entry.id, at), expected)) return false; // NEW
+      } // NEW
+      if (entry.projectProfileRevision !== undefined) { // NEW
+        try { if (!equal(entry.projectProfileRevision, core.revision(entry.projectProfileRevision))) return false; } catch (_) { return false; } // NEW
+        if (!entry.projectProfile) return false; // NEW
+      } // NEW
+      if (prior && (!equal(prior.projectProfile, entry.projectProfile) || !equal(prior.projectProfileRevision, entry.projectProfileRevision))) { // NEW
+        if (entry.id !== actor || prior.disabled) return false; // NEW
+        if (entry.projectProfileRevision !== undefined && core.compareRevisions(entry.projectProfileRevision, prior.projectProfileRevision) < 0) return false; // NEW
+        if (prior.projectProfileRevision !== undefined && (entry.projectProfileRevision === undefined || core.compareRevisions(entry.projectProfileRevision, prior.projectProfileRevision) === 0 && !equal(entry.projectProfile, prior.projectProfile))) return false; // NEW
+      } // NEW
       if (!previous.has(entry.id) && (typeof entry.portableIdentityId !== 'string' || !entry.portableIdentityId.trim()) || previous.has(entry.id) && String(previous.get(entry.id).portableIdentityId || '') !== String(entry.portableIdentityId || '')) return false; // CHANGE
       if (entry.portableIdentityId && identities.has(entry.portableIdentityId)) return false; // CHANGE
       if (entry.portableIdentityId) identities.add(entry.portableIdentityId); // CHANGE
@@ -469,6 +518,8 @@
     // CHANGE: existing members cannot claim or reassign identity bindings.
     const self = (a.users || []).find(entry => entry.id === actor), updatedSelf = (b.users || []).find(entry => entry.id === actor); // NEW
     if (self && !self.disabled && self.projectProfile === undefined && updatedSelf?.projectProfile && equal(updatedSelf, { ...self, projectProfile: updatedSelf.projectProfile }) && equal({ ...b, users: (b.users || []).map(entry => entry.id === actor ? self : entry) }, a)) return true; // CHANGE: sharing cannot alter the member's name, email, disabled state or authority.
+    if (self && !self.disabled && self.projectProfile && updatedSelf?.projectProfile && equal(updatedSelf, { ...self, projectProfile: updatedSelf.projectProfile }) && equal({ ...updatedSelf.projectProfile, avatar: self.projectProfile.avatar }, self.projectProfile) && equal({ ...b, users: (b.users || []).map(entry => entry.id === actor ? self : entry) }, a)) return true; // NEW: later self updates may change only the public avatar, never reviewed text or authority.
+    if (self && !self.disabled && updatedSelf?.projectProfile && updatedSelf.projectProfileRevision !== undefined && equal(updatedSelf, { ...self, projectProfile: updatedSelf.projectProfile, projectProfileRevision: updatedSelf.projectProfileRevision }) && equal({ ...b, users: (b.users || []).map(entry => entry.id === actor ? self : entry) }, a)) return true; // NEW: full self-profile publication cannot change other membership fields.
     if (!equal(a.users || [], b.users || [])) return false; // NEW
     for (const field of ['accessRequests', 'accessMessages']) { // NEW
       const old = new Map((a[field] || []).map(entry => [entry.id, entry])); // NEW
@@ -703,6 +754,26 @@
     return decision(true); // NEW
   } // NEW
 
+  /** Profile publication may refresh only canonical personal labels on the author's existing linked cards. */ // NEW
+  function profileLabelChange(before, after, actor, effect) { // NEW
+    const old = effect.before, next = effect.after, core = root.TrellisPersonalProfile; if (!old || !next || !core) return false; // NEW
+    const role = flag(old, 'role_card') ? old : before.cells[old.parent], member = after.store.users?.find(user => user.id === actor && !user.disabled); // NEW
+    if (!role || role.attributes.trellis_role_user_id !== actor || member?.projectProfileRevision === undefined) return false; // NEW
+    const key = Object.entries(core.fields).find(([field]) => flag(old, field))?.[1]; // NEW
+    const raw = cell => cell?.attributes?.label ?? cell?.model?.value ?? ''; // NEW
+    const title = Object.values(before.cells).find(cell => cell.parent === role.key && flag(cell, 'role_title')); // NEW
+    const expected = key ? core.label(member.projectProfile[key]) : old === role ? core.roleSummary(member.projectProfile.displayName, core.plainLabel(raw(title))) : null; if (expected === null || raw(next) !== expected) return false; // NEW
+    const strip = cell => ({ ...cell, attributes: Object.fromEntries(Object.entries(cell.attributes).filter(([name]) => name !== 'label')), model: Object.fromEntries(Object.entries(cell.model || {}).filter(([name]) => name !== 'value')) }); // NEW
+    return equal(strip(old), strip(next)); // NEW
+  } // NEW
+  /** Borrow policy hold authority only for one active member's complete profile publication. */ // NEW
+  function selfProfilePublication(before, after, actor, at = 0) { // NEW
+    const self = before.store.users?.find(user => user.id === actor && !user.disabled), next = after.store.users?.find(user => user.id === actor); // NEW
+    if (!self || !next?.projectProfile || next.projectProfileRevision === undefined || !rosterChangeAllowed(before, after, actor, at)) return false; // NEW
+    if (!equal(next, { ...self, projectProfile: next.projectProfile, projectProfileRevision: next.projectProfileRevision }) || !equal({ ...after.store, users: after.store.users.map(user => user.id === actor ? self : user) }, before.store)) return false; // NEW
+    return changes(before, after).every(effect => profileLabelChange(before, after, actor, effect)); // NEW
+  } // NEW
+
   /** Orchestrate whole-proposal authorization; a failed object rejects every effect. */ // NEW
   function validateTransition(before, after, actor, at, options = {}) { // NEW
     try { // NEW
@@ -713,7 +784,10 @@
       if (!context.inviteEffects) return decision(false, 'The invitation and its selected grants must match.'); // CHANGE
       context.pendingRecipients = new Set([...(before.store.invites || []), ...(after.store.invites || [])].filter(invite => invite.status === 'pending').map(invite => invite.pendingUserId)); // CHANGE
       for (const effect of context.effects) { // NEW
-        const result = validateObjectChange(context, effect); // NEW
+        const field = effect.before, owner = field && before.cells[field.parent], key = field && Object.entries(root.TrellisPersonalProfile?.fields || {}).find(([name]) => flag(field, name))?.[1]; // NEW
+        const member = owner && after.store.users?.find(user => user.id === owner.attributes.trellis_role_user_id); // NEW
+        if (key && member?.projectProfileRevision !== undefined && effect.after && (field.attributes.label !== effect.after.attributes.label || field.model?.value !== effect.after.model?.value) && !profileLabelChange(before, after, actor, effect)) return decision(false, 'Linked personal details can change only through their owner profile.'); // NEW
+        const result = profileLabelChange(before, after, actor, effect) ? decision(true) : validateObjectChange(context, effect); // CHANGE // NEW
         if (!result.allowed) return result; // NEW
       } // NEW
       return decision(true); // NEW
@@ -753,13 +827,14 @@
     authorize, // NEW
     authorizePendingCreation, // NEW
     effectiveCapabilities, // NEW
+    accessSources, workAccess, reactivationReview, // NEW
     directCapabilities, // NEW
     COORDINATE, grantCapabilities, wholeGarden, coordinatingGrant, coordinationGrantees, canManageCoordination, companionGrants, invitationOptions, canManageInvitation, validatePendingInvitation, invitationCleanupAllowed, // CHANGE
     activeTeams, // NEW
     authority, // NEW
     changes, // NEW
     validateTransition, // NEW
-    rosterChangeAllowed, // NEW
+    rosterChangeAllowed, selfProfilePublication, // CHANGE
     invitationAcceptance, // NEW
     invitationStatus, // NEW
     type, // NEW

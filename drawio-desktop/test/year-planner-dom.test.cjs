@@ -990,8 +990,8 @@ test("Crop Plan Basics separates editable controls, derived totals, tooltips, an
 
     const harvestSource = findEditorField(harness, "Harvest dates").querySelector("select");
     const syncHarvest = Array.from(editor.querySelectorAll("label.yp-row")).find(label => label.textContent.includes("Sync demand to harvest window"));
-    assert.match(harvestSource.title, /diagram harvest records/); // CHANGE: one source selector replaces the old paired checkboxes.
-    assert.match(harvestSource.title, /feasible sowing dates/);
+    assert.match(harvestSource.title, /existing garden plantings/); // CHANGE: the current source descriptions distinguish authored plantings from seasonal estimates.
+    assert.match(harvestSource.title, /feasible sowing season/); // CHANGE
     assert.deepEqual(Array.from(harvestSource.options).map(option => option.textContent), ["Manual dates", "Existing planting dates", "Sowing window estimate"]);
     assert.match(syncHarvest.title, /matching demand and CSA dates/);
     const fieldOrder = Array.from(editor.querySelectorAll("label > span")).map(span => span.textContent.trim());

@@ -23,6 +23,7 @@ import { createExchangeSourceService } from "../../src/main/trellis-exchange-sou
 import { verifyExchangeAuthorityResponse } from "../../src/main/trellis-exchange-evidence.js"; // CHANGE
 import { writeAtomic, writeImmutable } from "../../src/main/trellis-syncthing-service.js"; // CHANGE
 import { fixtureProfile } from './fixture-profile.mjs'; // CHANGE
+import { testHomeCity } from './home-city.mjs'; // CHANGE: reuse the accepted city shared by isolated identity fixtures.
 
 const S = globalThis.TrellisSeedsCore, E = globalThis.TrellisExchangeCore; // NEW
 
@@ -65,7 +66,8 @@ async function fixture(t, { bobStock = 100, gift = false, ownerIntake = false, p
     profile.mark('signed-garden-stores'); // CHANGE
     const { alice, bob } = gardens, aliceEvidence = await alice.evidence(), bobEvidence = await bob.evidence(); // NEW
     const communityRecord = (source, kind, data, state) => signRecord({ schema: 2, kind, id: 'community-' + kind, communityId: 'community', authorDeviceId: source.deviceId, actorIdentityId: source.identityId, clock: (state?.clock || 0) + 1, parents: state?.heads || [], data }, source.keys.privateKey); // NEW
-    const genesis = communityRecord(alice, 'create', { name: 'Community', description: '', evidence: aliceEvidence, anchor: alice.anchor }), entry = { id: 'community', genesisHash: communityHash(genesis), genesis, initialEvidence: [aliceEvidence] }; // NEW
+    const { cityId, name, region, country } = testHomeCity; // CHANGE: public community geography deliberately excludes private catalog coordinates.
+    const genesis = communityRecord(alice, 'create', { name: 'Community', description: '', homeLocation: { kind: 'city', cityId, name, region, country }, evidence: aliceEvidence, anchor: alice.anchor }), entry = { id: 'community', genesisHash: communityHash(genesis), genesis, initialEvidence: [aliceEvidence] }; // CHANGE
     const directory = createCommunityCurrentState({ communityId: 'community', genesisHash: entry.genesisHash, coordinatorDeviceId: alice.deviceId, coordinatorPublicKey: alice.keys.publicKey, deviceId: alice.deviceId, keys: alice.keys, directory: path.join(root, 'community'), profile: path.join(root, 'community-private'), writeAtomic, writeImmutable }); // NEW
     await directory.initialize(genesis); await directory.accept(communityRecord(bob, 'admission', { evidence: bobEvidence, anchor: bob.anchor }, (await directory.read()).state)); await directory.accept(communityRecord(alice, 'admit', { admissionId: 'community-admission' }, (await directory.read()).state)); // NEW
     const communityProof = await directory.exportEvidence(); for (const source of Object.values(gardens)) await source.associate('bootstrap', { communityId: 'community', entry }); // NEW

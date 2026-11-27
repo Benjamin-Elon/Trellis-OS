@@ -71,7 +71,7 @@ async function verifyWarningColors(window, webapp) { // NEW
 async function openDeliveryFixture(window, webapp) { // NEW
     const usersSource = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8'); // NEW
     const deliveryStart = usersSource.indexOf('    /** Explain browser-profile and mail-handler failures'); // NEW
-    const deliveryEnd = usersSource.indexOf('    function showAuthStatus(', deliveryStart); // NEW
+    const deliveryEnd = usersSource.indexOf('    function currentFileEditable(', deliveryStart); // CHANGE: delivery now ends before classified project-access handling.
     const shellStart = usersSource.indexOf('    function makeAccessDialogShell('); // NEW
     const shellEnd = usersSource.indexOf('    function openAccessRequestDialog(', shellStart); // NEW
     const buttonStart = usersSource.indexOf('    function makeButton('); // NEW

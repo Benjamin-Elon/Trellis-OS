@@ -22,6 +22,11 @@ function setup({ saved = null, legacy = null, diameters = [20, 20], rotation = 0
         hideDialog() { dialog?.remove(); dialog = null; const close = onClose; onClose = null; close?.(); } }); // CHANGE
     window.Draw = { loadPlugin: callback => callback(ui) }; // CHANGE
     for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js', 'Vertex_Linking_Standalone.js']) window.eval(fs.readFileSync(path.join(plugins, name), 'utf8')); // CHANGE
+    window.eval(fs.readFileSync(path.join(plugins, '../../js/trellis-reference-core.js'), 'utf8')); // CHANGE: model tests supply the same explicit captured reference projection as the scheduler harness.
+    const C = window.TrellisReferenceCore, store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
+    h.moduleCell.setAttribute(C.ATTR, JSON.stringify(store)); graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => store }; // CHANGE: default writers still validate a current native garden before using this isolated model projection.
+    const scoped = window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__.forReferenceScope({ store, manifestId: store.current, garden: h.moduleCell, defaultsSave: true, bridge: window.dbBridge, filterRows: (_table, rows) => rows }); // CHANGE: exercise the existing field-specific save projection without a machine-wide database fallback.
+    Object.assign(window.USL.scheduler, scoped.schedulerApi); // CHANGE: spacing and allocation share the captured fixture view rather than the unscoped root API.
     const bed = h.bed(240, 350, rotation); // CHANGE
     const proposal = h.tiler.proposePlantingGeometry({ bedCell: bed, plantCount: 30, spacingXCm: 30, spacingYCm: 30, vegDiameterCm: diameters[0], fillCompleteRows: true }); // CHANGE
     const source = h.tiler.createPlantingFromProposal({ moduleCell: h.moduleCell, proposal, attributes: { plant_id: '1', plant_name: 'Tomato', plant_abbr: 'TOM', plant_yield: '1', sow_date: '2027-04-01', harvest_start: '2027-06-01', harvest_end: '2027-07-01' } }); // CHANGE
@@ -276,7 +281,7 @@ test('percentage fitting translates manual and generated logical positions toget
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
-test('crop overhang schema adds a nullable column once without rewriting legacy records', async () => { // CHANGE
+test('missing optional crop overhang defaults use the legacy percentage without rewriting reference rows', async () => { // CHANGE: native reference views do not migrate a machine-wide SQLite schema.
     const h = setup(); // CHANGE
     try { // CHANGE
         const query = h.window.dbBridge.query; // CHANGE
@@ -285,9 +290,10 @@ test('crop overhang schema adds a nullable column once without rewriting legacy 
             if (sql.includes('PRAGMA table_info(Plants)')) return { rows: [{ name: 'spacing_x_cm' }, { name: 'spacing_y_cm' }] }; // CHANGE
             return query(id, sql, params); // CHANGE
         }; // CHANGE
-        await h.tools.buildSpacingLayoutRows(h.graph, h.source); await h.tools.buildSpacingLayoutRows(h.graph, h.source); // CHANGE
+        const first = await h.tools.buildSpacingLayoutRows(h.graph, h.source), second = await h.tools.buildSpacingLayoutRows(h.graph, h.source); // CHANGE
         const additions = h.writes.filter(sql => /ALTER TABLE Plants ADD COLUMN allowed_overhang_pct/.test(sql)); // CHANGE
-        assert.equal(additions.length, 1); assert.match(additions[0], /allowed_overhang_pct REAL;/); assert.equal(h.writes.some(sql => /UPDATE Plants/.test(sql)), false); // CHANGE
+        assert.equal(first.rows.find(row => row.cellId === h.source.id).allowedOverhangPct, 30); assert.equal(second.rows.find(row => row.cellId === h.source.id).allowedOverhangPct, 30); // CHANGE
+        assert.equal(additions.length, 0); assert.equal(h.writes.some(sql => /UPDATE Plants/.test(sql)), false); // CHANGE: reading legacy nullable values preserves both definitions and planting state.
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 

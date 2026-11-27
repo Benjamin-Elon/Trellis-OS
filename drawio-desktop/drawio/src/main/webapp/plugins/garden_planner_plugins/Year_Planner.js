@@ -492,7 +492,8 @@ Draw.loadPlugin(function (ui) {
     // -------------------- PlanMath --------------------
     const { PlanMath, PlanSchema, DiagramPlanReader, PlanRuntimeService } = window.TrellisPlannerCore.create({ // CHANGE: the main process and editor use the same projection mechanics.
         model: Env.model, getCellAttr: DiagramStore.getCellAttr, allocation: window.TrellisAllocationCore, gardenModules: module => graph.__trellisOwnerWorkspace?.gardens() || [module], cellKey: cell => graph.__trellisOwnerWorkspace?.cellKey(cell) || String(cell?.id || ''), // CHANGE // NEW
-        onDiagnostic: (...args) => window.console?.warn?.(...args) // NEW
+        onDiagnostic: (...args) => window.console?.warn?.(...args), // CHANGE
+        commercialEnabled: year => window.TrellisProjectLicense ? window.TrellisProjectLicense.commercialEnabled(ui, year) : true // NEW: the project, rather than a private owner's plan, owns the mode.
     });
 
     // -------------------- NutritionPlanner --------------------
@@ -2235,6 +2236,7 @@ Draw.loadPlugin(function (ui) {
             let dashboard = null;
             let refreshTimer = null;
             let pendingRefreshOptions = null;
+            let lastProjectCommercialMode; // NEW
             let editorRefs = {};
             const plannerWorkspace = graph.__trellisOwnerWorkspace, plannerRoot = model.getRoot(), plannerFile = ui.getCurrentFile?.(), plannerActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
             const accessDisabledControls = new Map(); let accessWasEditable = false, accessLost = false; // CHANGE
@@ -2604,6 +2606,13 @@ Draw.loadPlugin(function (ui) {
             editorBox.dataset.trellisSurface = "inset"; // NEW
             const csaBox = document.createElement("div");
             const demandBox = document.createElement("div");
+            const commercialBox = document.createElement('section'), commercialHeader = document.createElement('div'), commercialLabel = document.createElement('strong'), commercialNote = document.createElement('p'), commercialError = document.createElement('p'); // NEW
+            let changingCommercialMode = false; // NEW
+            const commercialToggle = window.TrellisProjectLicense?.createModeToggle?.(changeProjectCommercialMode, 'Commercial features'); // NEW
+            commercialBox.dataset.yearPlanCommercial = 'true'; commercialHeader.className = 'yp-row'; commercialLabel.textContent = 'Commercial features'; commercialHeader.append(commercialLabel); // NEW
+            if (commercialToggle) commercialHeader.append(commercialToggle.element); else commercialBox.hidden = true; // NEW
+            commercialNote.style.cssText = 'margin:6px 0 0;color:var(--trellis-surface-muted,#666);font-size:12px;'; commercialError.style.cssText = 'margin:6px 0 0;color:var(--trellis-red,#b91c1c);font-size:12px;'; commercialError.setAttribute('role', 'alert'); commercialError.hidden = true; // NEW
+            commercialBox.append(commercialHeader, commercialNote, commercialError); // NEW
             const selfSufficiencyBox = document.createElement("div");
             const cropPlanBox = document.createElement("div");
             const planCheckBox = document.createElement("div");
@@ -2633,7 +2642,7 @@ Draw.loadPlugin(function (ui) {
                 tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", panel.id); // CHANGE
                 panel.className = "yp-section-panel"; panel.dataset.yearPlanPanel = section.id; panel.hidden = true; // CHANGE
                 panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", tab.id); panel.tabIndex = 0; // CHANGE
-                const boxes = section.id === "sales-planning" ? [demandBox, csaBox] : [{ "crop-plan": cropPlanBox, "self-sufficiency": selfSufficiencyBox, "plan-check": planCheckBox }[section.id]]; // CHANGE
+                const boxes = section.id === "sales-planning" ? [commercialBox, demandBox, csaBox] : [{ "crop-plan": cropPlanBox, "self-sufficiency": selfSufficiencyBox, "plan-check": planCheckBox }[section.id]]; // CHANGE
                 boxes.forEach(box => panel.appendChild(box)); // CHANGE
                 sectionTabs.set(section.id, { tab, panel }); sectionTabBar.appendChild(tab); body.appendChild(panel); // CHANGE
                 tab.addEventListener("click", () => activateSectionTab(section.id)); // CHANGE
@@ -5788,9 +5797,10 @@ Draw.loadPlugin(function (ui) {
                 accessWasEditable ||= editable; // CHANGE
                 accessNotice.hidden = editable; // CHANGE
                 const notice = editable ? '' : 'Read only. ' + (accessLost ? 'Access changed; unsaved work is retained here. Export it before discarding or reopening.' : 'You may inspect and export this plan, but cannot change this owner workspace.'); if (accessNotice.textContent !== notice) accessNotice.textContent = notice; // CHANGE
+                renderProjectCommercialControl(); // NEW: project permissions and historical locks are independent of individual sales switches.
                 if (editable && !accessDisabledControls.size) return; // CHANGE: ordinary rendering must not traverse and rewrite editable controls.
                 for (const control of card.querySelectorAll('button,input,select,textarea')) { // CHANGE
-                    if (isPlannerViewControl(control)) continue; // CHANGE
+                    if (isPlannerViewControl(control) || commercialBox.contains(control)) continue; // CHANGE: the project control maintains its own stricter disabled state.
                     if (!editable) { if (!accessDisabledControls.has(control)) accessDisabledControls.set(control, control.disabled); if (!control.disabled) control.disabled = true; } // CHANGE
                     else if (accessDisabledControls.has(control)) { control.disabled = accessDisabledControls.get(control); accessDisabledControls.delete(control); } // CHANGE
                 } // CHANGE
@@ -5851,7 +5861,8 @@ Draw.loadPlugin(function (ui) {
 
             function refreshDerived(beforeDateRanges, renderOptions) {
                 if (session.holdLost || !SessionController.isActive(session)) return; // NEW
-                const options = renderOptions || {};
+                const commercial = !window.TrellisProjectLicense || window.TrellisProjectLicense.commercialEnabled(ui, currentYear); // NEW
+                const options = { ...(renderOptions || {}), ...(lastProjectCommercialMode !== commercial ? { rebuildCsa: true, rebuildDemand: true } : {}) }; lastProjectCommercialMode = commercial; // CHANGE: rebuild controls on policy changes to restore their ordinary per-section disabled states.
                 if (((plan && plan.crops) || []).length && state.saveValidationErrors.length) state.saveValidationErrors = []; // CHANGE: clear save-only empty-plan errors as soon as the plan has a crop.
                 const beforeRecalculation = captureDateRangeSnapshot();
                 PlanSchema.clearUnavailableQuantityUnits(plan); // CHANGE: package edits immediately clear row units that no longer exist.
@@ -5910,10 +5921,46 @@ Draw.loadPlugin(function (ui) {
                 syncEditorDerived();
                 syncDemandDerived();
                 syncCsaDerived();
+                applyProjectCommercialState(); // NEW: apply after derived controls so local enable switches cannot escape the project gate.
                 closeDiagnosticsPopovers(null); // CHANGE: remove stale layer-hosted popovers after rerenders.
                 scheduleNutritionLoad();
                 return runtime;
             }
+
+            /** Confirm a shared metadata edit without committing or discarding the mounted planner draft. */ // NEW
+            async function changeProjectCommercialMode(commercial) { // NEW
+                const selectedYear = currentYear, policy = window.TrellisProjectLicense; // NEW
+                if (changingCommercialMode || !plannerCanEdit() || selectedYear < policy.currentYear() || !window.TrellisProjectLocation?.canEdit(ui)) { renderProjectCommercialControl(); return; } // NEW
+                changingCommercialMode = true; commercialError.hidden = true; renderProjectCommercialControl(); // NEW
+                try { // NEW
+                    await policy.changeMode(ui, commercial, { parentEditor: plannerHold, element: commercialBox, isCurrent: () => SessionController.isActive(session) && plannerCanEdit() && currentYear === selectedYear }); // NEW
+                } catch (error) { // NEW
+                    if (SessionController.isActive(session) && plannerContextIsCurrent()) { commercialError.textContent = error.message; commercialError.hidden = false; } // NEW
+                } finally { // NEW
+                    changingCommercialMode = false; if (SessionController.isActive(session) && plannerContextIsCurrent()) refreshDerived(null, { notifyEdit: false }); // NEW
+                } // NEW
+            } // NEW
+            /** The viewed year's effective mode controls visibility; only current/future years may change it. */ // NEW
+            function renderProjectCommercialControl() { // NEW
+                if (!commercialToggle) return; // NEW
+                const policy = window.TrellisProjectLicense, year = policy.currentYear(), historical = currentYear < year, editable = plannerCanEdit() && !!window.TrellisProjectLocation?.canEdit(ui); // NEW
+                commercialToggle.update(policy.commercialEnabled(ui, currentYear), changingCommercialMode || historical || !editable); // NEW
+                const note = historical ? 'Commercial mode for ' + currentYear + ' is preserved. Past-year mode cannot be changed.' : 'Applies to every garden from ' + year + ' onward.' + (!editable ? ' Only a project administrator in an editable project may change this mode.' : ''); // NEW
+                if (commercialNote.textContent !== note) commercialNote.textContent = note; // NEW
+            } // NEW
+            /** Hide retained commercial sections while preserving the calculation and mutation guards. */ // CHANGE
+            function applyProjectCommercialState() { // NEW
+                const commercial = !window.TrellisProjectLicense || window.TrellisProjectLicense.commercialEnabled(ui, currentYear); // NEW
+                renderProjectCommercialControl(); // NEW
+                for (const box of [demandBox, csaBox]) { // NEW
+                    box.hidden = !commercial; // CHANGE: section data and expansion state remain mounted when commercial mode is off.
+                    for (const control of box.querySelectorAll('input,select,textarea,button')) { // NEW
+                        if (control.tagName === 'BUTTON' && /^(Expand|Collapse)$/.test(control.textContent.trim())) continue; // NEW
+                        if (!commercial) { if (!control.hasAttribute('data-project-commercial-disabled')) control.setAttribute('data-project-commercial-disabled', String(control.disabled)); control.disabled = true; } // NEW
+                        else if (control.hasAttribute('data-project-commercial-disabled')) { control.disabled = control.getAttribute('data-project-commercial-disabled') === 'true'; control.removeAttribute('data-project-commercial-disabled'); } // NEW
+                    } // NEW
+                } // NEW
+            } // NEW
 
             async function getVarietyRows(plantId, manifestId = '') { // CHANGE
                 const key = String(plantId || '') + (manifestId ? ':' + manifestId : ''); // CHANGE
@@ -8357,9 +8404,11 @@ Draw.loadPlugin(function (ui) {
             session.disposers.push(() => accessObserver.disconnect()); // CHANGE
             SessionController.addWindowListener(session, 'trellisUsersSessionChanged', syncPlannerAccess); // CHANGE
             SessionController.addWindowListener(session, 'trellisUsersStoreChanged', syncPlannerAccess); // CHANGE: accepted policy can change before the canvas projection.
+            SessionController.addWindowListener(session, 'trellisProjectCommercialModeChanged', () => refreshDerived(null, { rebuildCsa: true, rebuildDemand: true, notifyEdit: false })); // NEW: initialization only becomes effective after persistence succeeds.
             if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, 'change', syncPlannerAccess); // CHANGE
             const guardPlannerMutation = event => { // CHANGE
                 const target = event.target.closest?.('button,input,select,textarea'); // CHANGE
+                if (target?.closest('[data-year-plan-strip="demand"],[data-year-plan-strip="csa"]') && window.TrellisProjectLicense && !window.TrellisProjectLicense.commercialEnabled(ui, currentYear) && !(target.tagName === 'BUTTON' && /^(Expand|Collapse)$/.test(target.textContent.trim()))) { event.preventDefault(); event.stopImmediatePropagation(); return; } // CHANGE: a remote mode change takes effect before the next control rebuild, including synthetic input.
                 if (!plannerCanEdit() && target && !isPlannerViewControl(target)) { event.preventDefault(); event.stopImmediatePropagation(); syncPlannerAccess(); } // CHANGE
             }; ['click', 'input', 'change', 'beforeinput'].forEach(type => card.addEventListener(type, guardPlannerMutation, true)); // CHANGE
             renderChartLegend();

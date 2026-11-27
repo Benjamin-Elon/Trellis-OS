@@ -231,7 +231,7 @@ test('generated presentation cannot authorize hidden model or XML payload change
 /** The first save may wrap a standalone model without deleting its logical page or bypassing its prior authority. */ // NEW
 test('standalone first-save wrapping preserves object authority and journal validation', () => { // NEW
     const before = fixture(), wrapped = '<mxfile><diagram id="first-page" name="Page-1">' + before.replace('label="Own"', 'label="Wrapped"') + '</diagram></mxfile>'; // NEW
-    assert.equal(validatePermissionChanges(before, wrapped, 'admin', 1001).allowed, true); // NEW
+    const wrapping = validatePermissionChanges(before, wrapped, 'admin', 1001); assert.equal(wrapping.allowed, true, wrapping.reason); // CHANGE: retain the rejection cause when first-save authorization regresses.
     assert.equal(transact(before, wrapped, 'admin').accepted.includes('edit'), true); // NEW
     const snapshot = permissionSnapshot(inspectDiagram(before)), after = permissionSnapshot(inspectDiagram(before.replace('</root>', '<object id="new" trellis_owner_user_id="gardener" trellis_access_grants_json="' + escaped(JSON.stringify([grant('gardener', 'coordinator')])) + '"><mxCell parent="foreign" vertex="1"/></object></root>'))); // NEW
     assert.equal(C.authorizePendingCreation(snapshot, after, 'gardener', 'edit', key('new'), 1001, { policy: snapshot }).allowed, false); // NEW
@@ -308,10 +308,12 @@ test('combined task completion and quantity correction require both existing per
 test('canvas inventory edits require the previous current owner, including mixed ownership transfers', () => { // CHANGE
     for (const attribute of ['trellis_seeds_json', 'equipment_inventory_json']) { // CHANGE
         const parsed = inspectDiagram(fixture({ grants: [{ userId: 'gardener', preset: 'coordinator' }] })); // CHANGE
-        const garden = parsed.cells.find(cell => cell.id === 'garden'); garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [] })); // CHANGE
-        const before = parsed.document.serialize(); garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [{ cropRef: 'tomato', varietyRef: 'roma', seeds: 20 }], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [{ id: 'spade', count: 2 }] })); // CHANGE
+        const garden = parsed.cells.find(cell => cell.id === 'garden'); // CHANGE
+        if (attribute === 'equipment_inventory_json') garden.node.setAttribute('trellis_references_json', JSON.stringify(globalThis.TrellisReferenceCore.putCatalog(JSON.parse(gardenReferences), attribute, { version: 1, items: [{ id: 'spade', name: 'Spade' }] }))); // CHANGE: tool definitions are already accepted; this test edits owner stock status.
+        garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [{ id: 'spade', name: 'Spade', status: 'wishlist' }] })); // CHANGE
+        const before = parsed.document.serialize(); garden.node.setAttribute(attribute, attribute === 'trellis_seeds_json' ? JSON.stringify({ version: 1, initialized: true, items: [{ cropRef: 'tomato', varietyRef: 'roma', seeds: 20 }], usage: {}, reservations: {}, receipts: {} }) : JSON.stringify({ version: 1, items: [{ id: 'spade', name: 'Spade', status: 'owned' }] })); // CHANGE
         const after = parsed.document.serialize(); // CHANGE
-        assert.equal(validatePermissionChanges(before, after, 'owner', 1001).allowed, true); // CHANGE
+        const ownership = validatePermissionChanges(before, after, 'owner', 1001); assert.equal(ownership.allowed, true, attribute + ': ' + ownership.reason); // CHANGE
         for (const actor of ['admin', 'gardener', 'visitor']) assert.equal(validatePermissionChanges(before, after, actor, 1001).allowed, false, actor + ':' + attribute); // CHANGE
         garden.node.setAttribute('trellis_owner_user_id', 'admin'); // CHANGE
         assert.equal(validatePermissionChanges(before, parsed.document.serialize(), 'admin', 1001).allowed, false, 'ownership transfer cannot authorize inventory edits in the same transaction'); // CHANGE
@@ -338,4 +340,16 @@ test('first project-profile sharing changes only the active member snapshot and 
     const escalated = change('gardener', user => { user.projectProfile = profile; user.admin = true; }); assert.equal(validatePermissionChanges(initial, escalated, 'gardener', 1000).allowed, false); // NEW
     const suspended = change('disabled', user => { user.projectProfile = profile; }); assert.equal(validatePermissionChanges(initial, suspended, 'disabled', 1000).allowed, false); // NEW
     const privateSource = change('gardener', user => { user.projectProfile = { ...profile, avatar: { version: '1', dataUrl: 'https://invalid.example/photo.png', editing: { sourceDataUrl: 'private' } } }; }); assert.equal(validatePermissionChanges(initial, privateSource, 'gardener', 1000).allowed, false); // NEW
+}); // NEW
+
+
+test('later profile publication permits only the active member avatar through native journal validation', () => { // NEW
+    const parsed = inspectDiagram(fixture()), core = globalThis.TrellisPersonalProfile; for (const user of parsed.store.users) { user.portableIdentityId = 'identity-' + user.id; user.projectProfile = core.snapshot({ displayName: user.name, email: 'contact@example.test', aboutMe: 'Project introduction' }); } // NEW
+    parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); const initial = parsed.document.serialize(), avatar = core.snapshot({ avatar: { version: '1', dataUrl: 'data:image/png;base64,AAAA', shape: 'hexagon' } }).avatar; // NEW
+    function updated(target, modify) { const next = inspectDiagram(initial); modify(next.store.users.find(user => user.id === target)); next.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(next.store)); return next.document.serialize(); } // NEW
+    const photoOnly = updated('gardener', user => { user.projectProfile.avatar = avatar; }); assert.equal(validatePermissionChanges(initial, photoOnly, 'gardener', 1000).allowed, true); assert.equal(transact(initial, photoOnly, 'gardener').xml, photoOnly); // NEW
+    for (const modify of [user => { user.admin = true; }, user => { user.email = 'changed@example.test'; }, user => { user.projectProfile.aboutMe = 'Changed text'; }, user => { user.portableIdentityId = 'forged'; }, user => { user.disabled = true; }]) { const mixed = updated('gardener', user => { user.projectProfile.avatar = avatar; modify(user); }); assert.equal(validatePermissionChanges(initial, mixed, 'gardener', 1000).allowed, false); } // NEW
+    assert.equal(validatePermissionChanges(initial, updated('other', user => { user.projectProfile.avatar = avatar; }), 'gardener', 1000).allowed, false); // NEW
+    assert.equal(validatePermissionChanges(initial, updated('disabled', user => { user.projectProfile.avatar = avatar; }), 'disabled', 1000).allowed, false); // NEW
+    const privateSource = updated('gardener', user => { user.projectProfile.avatar = { ...avatar, editing: { sourceDataUrl: avatar.dataUrl, shape: 'circle', zoom: 1, centerX: 0.5, centerY: 0.5 } }; }); assert.equal(validatePermissionChanges(initial, privateSource, 'gardener', 1000).allowed, false); // NEW
 }); // NEW

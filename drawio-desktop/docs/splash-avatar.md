@@ -1,6 +1,6 @@
 # Splash avatar editing <!-- NEW -->
 
-Identity profiles now provide the shared photo for onboarding, User Preferences, and the splash. The matching identity-scoped browser record is a migration draft only. Saving a profile or editing its splash photo writes signed identity metadata and synchronizes with connected devices. Project role cards use a separately reviewed snapshot; see [Personal profiles and role cards](personal-profiles.md). <!-- NEW -->
+Identity profiles provide the shared photo for onboarding, User Preferences, My profile, and the splash. The matching identity-scoped browser record is a migration draft only. Saving a profile or editing its splash photo writes signed identity metadata and synchronizes with connected devices. Linked role cards follow the profile thumbnail and shape; other personal fields retain their project-approved snapshot. See [Personal profiles and role cards](personal-profiles.md). <!-- CHANGE -->
 
 Click the user photo to choose a PNG, JPEG, or WebP image. An empty tile shows a silhouette with a small plus badge and the tooltip and accessible label "Add profile photo"; the badge disappears while editing or displaying a photo. On desktop, the native picker starts in the system Pictures folder on every invocation; the existing platform helper falls back to Documents when Pictures cannot be resolved. Browser-only sessions use their standard file picker. <!-- CHANGE -->
 

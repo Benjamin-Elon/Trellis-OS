@@ -9,11 +9,19 @@ const script = fileURLToPath(import.meta.url), project = path.resolve(path.dirna
 const exec = promisify(execFile); // CHANGE
 
 /** Include tracked and untracked implementation/configuration inputs, excluding generated caches and results. */ // CHANGE
-export async function sourceManifest() { // CHANGE
-    const { stdout } = await exec('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: project, maxBuffer: 32 * 1024 * 1024, windowsHide: true }); // CHANGE
-    const files = [...new Set(stdout.split('\0').filter(name => name && !/(?:^|\/)(?:node_modules|build|dist|\.gradle|\.tool-cache|\.test-artifacts|test-results)(?:\/|$)/.test(name) && /\.(?:[cm]?js|json|py|java|kt|gradle|xml|html|css|properties|toml)$/.test(name)))].sort(); // CHANGE
+export async function sourceManifest(root = project) { // CHANGE: allow an isolated input-policy fixture. // CHANGE
+    const { stdout } = await exec('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, maxBuffer: 32 * 1024 * 1024, windowsHide: true }); // CHANGE
+    const cordova = 'android-companion/android/capacitor-cordova-android-plugins'; // CHANGE: ignored Capacitor-generated sources remain required Gradle inputs.
+    const generated = await fs.readdir(path.join(root, cordova), { recursive: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; }); // CHANGE
+    const generatedInputs = generated.map(name => name.replaceAll('\\', '/')).filter(name => name === 'build.gradle' || name === 'cordova.variables.gradle' || name.startsWith('src/')).map(name => cordova + '/' + name); // CHANGE
+    const dependencyInputs = []; // CHANGE: ignored lockfiles still define the installed dependency versions used by this run.
+    for (const name of ['package-lock.json', 'android-companion/package-lock.json']) { try { await fs.access(path.join(root, name)); dependencyInputs.push(name); } catch (error) { if (error.code !== 'ENOENT') throw error; } } // CHANGE
+    const files = [...new Set([...stdout.split('\0'), ...generatedInputs, ...dependencyInputs].filter(name => name &&
+        !/(?:^|\/)(?:node_modules|dist|\.gradle|\.tool-cache|\.test-artifacts|test-results)(?:\/|$)/.test(name) && // CHANGE
+        (name.startsWith('build/') || !/(?:^|\/)build(?:\/|$)/.test(name)) && // CHANGE: root build contains tracked branding sources; nested build directories are generated.
+        /\.(?:[cm]?js|json|py|java|kt|gradle|xml|html|css|properties|toml|png|jpe?g|gif|webp|svg|ico|icns|woff2?|ttf|otf|csv|sql|drawio|txt|plist|sh|bat)$/.test(name)))].sort(); // CHANGE: audit fixture and branding bytes as well as code.
     const entries = {}; // CHANGE
-    for (const name of files) { try { entries[name] = crypto.createHash('sha256').update(await fs.readFile(path.join(project, name))).digest('hex'); } catch (error) { if (error.code !== 'ENOENT') throw error; entries[name] = 'missing'; } } // CHANGE
+    for (const name of files) { try { entries[name] = crypto.createHash('sha256').update(await fs.readFile(path.join(root, name))).digest('hex'); } catch (error) { if (error.code !== 'ENOENT') throw error; entries[name] = 'missing'; } } // CHANGE
     return entries; // CHANGE
 } // CHANGE
 

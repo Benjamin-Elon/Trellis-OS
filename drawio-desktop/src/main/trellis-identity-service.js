@@ -122,7 +122,7 @@ export function createIdentityService(options) {
         if (input?.identityId !== active?.identityId || input?.generation !== loginGeneration) throw new Error('The active identity changed. Reopen your profile.'); // NEW
     } // NEW
     async function getProfile(input) { // NEW
-        return run(async () => { const current = await requireSessionState(true); checkProfileSession(input); const record = await readProfile(current); return { profile: record ? globalThis.TrellisPersonalProfile.normalize(record.payload.profile) : null }; }); // NEW
+        return run(async () => { const current = await requireSessionState(true); checkProfileSession(input); const record = await readProfile(current); return { profile: record ? globalThis.TrellisPersonalProfile.normalize(record.payload.profile) : null, revision: record ? { time: record.payload.time, recordId: record.payload.id } : null }; }); // CHANGE
     } // NEW
     async function saveProfile(input) { // NEW
         return run(async () => { // NEW
@@ -130,7 +130,7 @@ export function createIdentityService(options) {
             const profile = globalThis.TrellisPersonalProfile.normalize(input.profile), previous = await readProfile(current); // NEW
             const record = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, author: active.deviceId, kind: 'personal-profile', identityHeads: current.heads, time: Math.max(now(), (previous?.payload.time || 0) + 1), profile }, active.privateKey); // NEW
             await atomic(path.join(metadataRoot(active.identityId), 'profiles', record.payload.id + '.json'), record); // NEW
-            notify(); return { ok: true, profile }; // NEW
+            notify({ profileChanged: true }); return { ok: true, profile, revision: { time: record.payload.time, recordId: record.payload.id } }; // CHANGE
         }); // NEW
     } // NEW
     /** Authentication may precede licensing for an existing identity; project access may not. */ // NEW
@@ -458,5 +458,14 @@ export function createIdentityService(options) {
             return apiKeyStore.read(active.identityId, 'openai'); // NEW
         }); // NEW
     } // NEW
-    return { getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
+    /** Main-only crop credentials; provider names and login generation are checked before decryption. */ // NEW
+    async function cropDataKey(expected, provider) { // NEW
+        if (!['openai', 'fdc'].includes(provider)) throw new Error('Unsupported crop provider.'); // NEW
+        return run(async () => { // NEW
+            await requireSessionState(); // NEW
+            if (expected?.identityId !== active.identityId || expected.generation !== loginGeneration) throw new Error('The active profile changed.'); // NEW
+            return apiKeyStore.read(active.identityId, provider); // NEW
+        }); // NEW
+    } // NEW
+    return { getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
 }

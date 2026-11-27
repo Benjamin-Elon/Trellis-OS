@@ -2,7 +2,7 @@ import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import { spawnSync } from 'node:child_process'; // NEW
 import { createRequire } from 'node:module'; // NEW
-import { projectSavedCsa, savedCsaPlan } from '../src/main/trellis-csa-projection.js'; // NEW
+import { projectSavedCsa, savedCsaPlan, assertCsaPublication } from '../src/main/trellis-csa-projection.js'; // CHANGE
 const require = createRequire(import.meta.url); // NEW
 const { createYearPlannerHarness, TestCell } = require('./helpers/year-planner-harness.cjs'); // NEW
 const garden = { diagramId: 'diagram', gardenId: 'garden' }, at = Date.parse('2026-01-01T00:00:00Z'); // NEW
@@ -75,6 +75,17 @@ test('trusted saved CSA uses the same model as the real Year Planner and honors 
     assert.deepEqual(projection.supplyByDate, { '2026-03-02': { tomato: 10 }, '2026-03-09': { tomato: 10 } }); // NEW
     assert.equal(actual.plan.crops[0].actualPlants, 28); assert.equal(f.plan.crops[0].__actualHarvestWeeklyKg[0], 9000); // NEW
     assert.equal(projection.sourcePosition.sequence, 7); assert.match(projection.sourceRevision, /^[a-f0-9]{64}$/); // NEW
+}); // NEW
+
+test('noncommercial project policy blocks new CSA publication without changing existing fulfilment', () => { // NEW
+    const f = fixture(), expected = projectSavedCsa(f.snapshot, f.program, at), policy = globalThis.TrellisProjectLicense; // NEW
+    const record = policy.initialize({ version: 1, category: 'personal', organization: '' }, 2026); // NEW
+    f.snapshot.xml = f.snapshot.xml.replace('<mxCell id="1" parent="0"/>', cell('1', '0', { trellis_history_id: 'garden-project', trellis_project_license_json: record })); // NEW
+    assert.throws(() => assertCsaPublication(f.snapshot.xml, 2026), /Commercial CSA publication is disabled/); // NEW
+    assert.throws(() => assertCsaPublication(f.snapshot.xml, 2027), /disabled/); assert.doesNotThrow(() => assertCsaPublication(f.snapshot.xml, 2025)); // NEW
+    assert.deepEqual(projectSavedCsa(f.snapshot, f.program, at).supplyByDate, expected.supplyByDate); // NEW
+    f.snapshot.xml = f.snapshot.xml.replace(escape(JSON.stringify(record)), escape(JSON.stringify(policy.setMode(record, true, 2026)))); // NEW
+    assert.doesNotThrow(() => assertCsaPublication(f.snapshot.xml, 2026)); // NEW
 }); // NEW
 
 test('accepted source changes recalculate supply, preserve original source revisions, and never read another garden', () => { // NEW

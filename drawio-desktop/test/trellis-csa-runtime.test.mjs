@@ -20,7 +20,15 @@ test('native CSA owner and independent subscriber publish enroll message allocat
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-csa-native-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), services = [], addresses = new Map(), peers = {};
     let complete = false, time = Date.parse('2026-05-01T12:00:00Z'); const runtimes = []; // CHANGE
     t.after(async () => { for (const runtime of runtimes) runtime.cancel(); await Promise.all(runtimes.map(runtime => runtime.drain())); await cleanupRuntimeServices(services, root, { retainProfile: !complete }); }); // CHANGE
-    async function submit(service, input) { const result = await service.command(input); assert.equal(result.state, 'accepted', input.kind + ': ' + JSON.stringify(result)); return result; } // NEW
+    /** Recheck retained collection commands with the same id; handoff does not imply immediate acceptance. */ // CHANGE
+    async function submit(service, input) { // CHANGE
+        const deadline = Date.now() + 60000; let result = await service.command(input); // CHANGE
+        while (result.state === 'awaiting-validation' && input.kind === 'csa.collect' && Date.now() < deadline) { // CHANGE
+            assert.equal(result.operationId, input.operationId, 'A retained collection must preserve its operation identity.'); // CHANGE
+            await new Promise(resolve => setTimeout(resolve, 400)); result = await service.command(input); // CHANGE
+        } // CHANGE
+        assert.equal(result.state, 'accepted', input.kind + ': ' + JSON.stringify(result)); return result; // CHANGE
+    } // CHANGE
     for (const identityId of ['alice', 'bob', 'successor']) {
         const profile = path.join(root, identityId), daemon = createSyncthingService({ profilePath: profile, userDataPath: profile, documentsPath: path.join(root, identityId, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] });
         services.push(daemon); await runtimeOperation('start CSA ' + identityId, () => daemon.start());

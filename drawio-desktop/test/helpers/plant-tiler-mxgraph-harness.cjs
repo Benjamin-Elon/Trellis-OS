@@ -34,7 +34,7 @@ function loadPlantTilerMxGraph() { // CHANGE
     function bed(width, height, rotation = 0, x = 200, y = 200) { // CHANGE
         return graph.insertVertex(moduleCell, null, value({ garden_bed: '1', label: 'Bed' }), x, y, width, height, `rotation=${rotation};dashed=1;fillColor=#afb576;`); // CHANGE
     } // CHANGE
-    return { dom, window, graph, undoManager, ui, moduleCell, bed, tiler: window.USL.tiler, close: () => { graph.__trellisPlantingGroup.overlay.clear(); window.close(); } }; // CHANGE
+    return { dom, window, graph, undoManager, ui, moduleCell, bed, tiler: window.USL.tiler, close: () => { window.USL.allocate?.close(); graph.__trellisPlantingGroup.overlay.clear(); window.close(); } }; // CHANGE: release the allocation owner before disposing its graph and timers.
 } // CHANGE
 
 module.exports = { loadPlantTilerMxGraph }; // CHANGE

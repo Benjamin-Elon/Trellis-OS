@@ -1,3 +1,4 @@
+const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 /** Native performance fixture: production entry, visible window, normal graphics, disposable remembered account. */ // NEW
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW
@@ -56,7 +57,7 @@ void (async () => { // NEW
     await until("(()=>{const image=document.querySelector('.trellis-splash-bg-image'),actions=document.querySelector('.trellis-splash-actions');return !!image?.complete&&image.naturalWidth>0&&!!actions&&actions.getBoundingClientRect().height>0&&[...actions.querySelectorAll('button')].every(button=>!button.disabled);})()"); // NEW
     if (seed) { // NEW
         await evaluate("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Startup Fixture',password:'disposable-startup-test-password',keepLoggedIn:true})).then(()=>true)"); // NEW
-        const garden = await evaluate("trellisGardenLibrary.create({name:'Startup regression garden'})"); // NEW
+        const garden = await evaluate("trellisGardenLibrary.create({fullImage:" + JSON.stringify(fullImage) + ",name:'Startup regression garden'})"); // NEW
         fs.writeFileSync(path.join(profile, 'garden.json'), JSON.stringify(garden)); await finish(0, { seeded: true }); return; // NEW
     } // NEW
     await until("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent==='Startup Fixture'"); // CHANGE

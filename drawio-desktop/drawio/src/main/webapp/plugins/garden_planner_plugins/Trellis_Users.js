@@ -81,7 +81,11 @@ Draw.loadPlugin(function (ui) {
 
     let currentUserId = "";
     let membershipSession = null, membershipRequest = 0; // CHANGE: native identity and document generation own membership.
+    let projectAccessState = 'idle', projectAccessError = '', accessAttempt = null; // NEW: pending verification is neither denial nor a transport failure.
+    let accessDocument = null, accessGeneration = 0, graphOpenedDocument = null; // NEW: file identity and model replacement fence asynchronous membership replies.
+    let loginRestoration = Promise.resolve({ ok: false }); // CHANGE: readiness classifies access; it does not imply authentication.
     let pendingIdentityJoin = null; // NEW: retain proven invitation authentication while its atomic account save awaits the native policy update.
+    let identityJoinProof = null; // CHANGE: background membership reads may coalesce without replacing the guide's identity proof.
     let panel = null;
     let statusNode = null;
     let inviteRevocationStatus = null; // NEW: track the revoke message through save, undo, and discard.
@@ -102,6 +106,7 @@ Draw.loadPlugin(function (ui) {
     let teamPermissionCollapsed = new Set(); // NEW
     let syncingTeamDerivedGrants = false; // NEW
     let authOverlay = null;
+    let authOverlayCleanup = null; // NEW: modal keyboard ownership ends with its access surface.
     let toolbarButton = null;
     let graphAuthBlocked = false;
     let graphXmlLoading = 0;
@@ -200,10 +205,12 @@ Draw.loadPlugin(function (ui) {
             id,
             name,
             email: normalizeEmail(source.email || ""),
-            ...(source.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(source.projectProfile) }), // NEW: preserve reviewed project details through normalization.
+            ...(source.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(source.projectProfile) }),
+            ...(source.projectProfileRevision === undefined ? {} : { projectProfileRevision: window.TrellisPersonalProfile.revision(source.projectProfileRevision) }), // NEW // NEW: preserve reviewed project details through normalization.
             portableIdentityId: String(source.portableIdentityId || ""), // NEW: explicit proven account linkage survives normalization.
             admin: !!source.admin,
             disabled: !!source.disabled,
+            ...(source.reactivationReview === undefined ? {} : { reactivationReview: JSON.parse(JSON.stringify(source.reactivationReview)) }), // NEW: retain the accepted review through later roster normalization.
             createdAt: Number(source.createdAt) || nowMs()
         };
     }
@@ -409,7 +416,7 @@ Draw.loadPlugin(function (ui) {
 
     function publicUser(user) {
         if (!user) return null;
-        return { id: user.id, name: user.name, email: user.email || "", admin: !!user.admin, disabled: !!user.disabled, portableIdentityId: user.portableIdentityId || "", ...(user.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(user.projectProfile) }) }; // CHANGE: expose only the reviewed project profile.
+        return { id: user.id, name: user.name, email: user.email || "", admin: !!user.admin, disabled: !!user.disabled, portableIdentityId: user.portableIdentityId || "", ...(user.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(user.projectProfile) }), ...(user.projectProfileRevision === undefined ? {} : { projectProfileRevision: window.TrellisPersonalProfile.revision(user.projectProfileRevision) }) }; // CHANGE: expose only the reviewed project profile.
     }
 
     function listUsers() {
@@ -764,17 +771,49 @@ Draw.loadPlugin(function (ui) {
         return { ok: true };
     }
 
-    function setUserDisabled(userId, disabled) {
+    /** Review tokens bind the account's retained authority to this document and authenticated session. */ // NEW
+    function getReactivationReview(userId) { // NEW
+        const snapshot = acceptedPermissionSnapshot(() => permissionSnapshotFor([], false)); // NEW
+        const proof = window.TrellisPermissionCore.reactivationReview(snapshot, currentUser()?.id || '', userId, nowMs()); // NEW
+        return proof ? { proof, diagramKey: getDiagramLoginKey(false), identityId: membershipSession?.identityId, generation: membershipSession?.generation } : null; // NEW
+    } // NEW
+
+    function setUserDisabled(userId, disabled, review) { // CHANGE
         if (!isAdmin()) return { ok: false, reason: "Only admins can disable users." };
         const store = readStore();
         const user = store.users.find(function (entry) { return entry.id === userId; });
         if (!user) return { ok: false, reason: "Unknown user." };
         if (user.admin && disabled && activeAdmins(store).length <= 1) return { ok: false, reason: "At least one active admin is required." };
+        if (user.disabled && !disabled) { // NEW
+            if (!review || JSON.stringify(review) !== JSON.stringify(getReactivationReview(userId))) return { ok: false, reason: 'Review the current retained access before reactivating this member.' }; // NEW
+            user.reactivationReview = review.proof; // NEW
+        } // NEW
         user.disabled = !!disabled;
         if (user.id === currentUserId && user.disabled) { currentUserId = ""; pendingIdentityJoin = null; } // CHANGE: suspension clears membership without a separate project login.
         writeStore(store);
         return { ok: true };
     }
+
+    /** Display the same immutable facts that native publication will revalidate. */ // NEW
+    function showReactivationReview(userId) { // NEW
+        const review = getReactivationReview(userId); if (!review) return { ok: false, reason: 'Only a project administrator can review a suspended member.' }; // NEW
+        const authority = JSON.parse(review.proof.authority), shell = makeAccessDialogShell('Review restored access', 580); if (!shell) return { ok: false }; // NEW
+        shell.box.setAttribute('role', 'dialog'); shell.box.setAttribute('aria-label', 'Review restored access'); shell.overlay.dataset.trellisReactivationReview = userId; // NEW
+        const intro = document.createElement('p'); intro.textContent = 'Reactivating ' + authority.member.name + ' restores the retained access below. Their account, ownership and history are preserved.'; shell.box.appendChild(intro); // NEW
+        const privileges = document.createElement('p'); privileges.textContent = authority.member.admin ? 'Project administrator: yes. Administrator privileges will resume.' : 'Project administrator: no.'; shell.box.appendChild(privileges); // NEW
+        const list = document.createElement('div'); list.style.cssText = 'max-height:45vh;overflow:auto;line-height:1.5;'; // NEW
+        for (const scope of authority.scopes) { const line = document.createElement('p'); line.textContent = scope.label + ': ' + scope.sources.map(accessSourceText).join('; ') + '. ' + (scope.canWork ? 'Permitted work: ' + scope.actions.map(workActionLabel).join(', ') + '.' : 'View only.'); list.appendChild(line); } // NEW
+        if (!authority.scopes.length) list.textContent = 'No retained scope grants or ownership were found.'; // NEW
+        shell.box.appendChild(list); // NEW
+        const note = document.createElement('p'); note.textContent = 'Approved collaborators can view the complete shared canvas. Device approval remains a separate step.'; shell.box.appendChild(note); // NEW
+        const error = document.createElement('p'); error.setAttribute('role', 'status'); shell.box.appendChild(error); // NEW
+        shell.box.appendChild(makeButton('Cancel', () => closeAccessDialog(shell.overlay), 'close')); // NEW
+        shell.box.appendChild(makeButton('Reactivate with this access', () => { // NEW
+            const result = setUserDisabled(userId, false, review); if (!result.ok) { error.textContent = result.reason + ' Close this review and review again.'; return; } // NEW
+            closeAccessDialog(shell.overlay); saveAccessEdit({ state: 'waiting', file: ui.getCurrentFile?.(), context: accessEditContext() }); // NEW
+        }, 'open')); // NEW
+        document.body.appendChild(shell.overlay); return { ok: true }; // NEW
+    } // NEW
 
     function userIdsFromAttr(cell) {
         const parsed = parseJson(getAttr(cell, ATTR_ACCESS_USERS), []);
@@ -1107,6 +1146,35 @@ Draw.loadPlugin(function (ui) {
         user.projectProfile = window.TrellisPersonalProfile.snapshot(profile); writeStore(store); return user.projectProfile; // NEW
     } // NEW
 
+    /** Only the authenticated owner may publish the complete canonical personal snapshot. */ // NEW
+    function updateProjectProfile(input, inputRevision, expected) { // NEW
+        const actor = currentUser(), core = window.TrellisPersonalProfile; // NEW
+        if (!actor || actor.disabled || !membershipSession || expected?.identityId !== membershipSession.identityId || expected?.generation !== membershipSession.generation || actor.portableIdentityId !== expected.identityId) return { ok: false, reason: 'The identity or membership changed. Retry profile synchronization.' }; // NEW
+        if (getAttr(metadataCell(), 'trellis_managed_project_json')) return { ok: true, changed: false }; // NEW: the native worker negotiates peer support and owns accepted managed publication.
+        const store = readStore(), user = store.users.find(entry => entry.id === actor.id); if (!user) return { ok: false, reason: 'The project membership is unavailable.' }; // NEW
+        const profile = core.snapshot(input), revision = core.revision(inputRevision); // NEW
+        if (core.compareRevisions(revision, user.projectProfileRevision) < 0) return { ok: false, reason: 'A newer profile is already published. Retry synchronization.' }; // NEW
+        if (JSON.stringify(user.projectProfile) === JSON.stringify(profile) && user.projectProfileRevision !== undefined && core.compareRevisions(revision, user.projectProfileRevision) === 0) return { ok: true, changed: false }; // NEW
+        if (user.projectProfileRevision !== undefined && core.compareRevisions(revision, user.projectProfileRevision) === 0 && JSON.stringify(user.projectProfile) !== JSON.stringify(profile)) return { ok: false, reason: 'This profile revision changed. Reload the verified profile.' }; // NEW
+        user.projectProfile = profile; user.projectProfileRevision = revision; // NEW
+        model.beginUpdate(); try { writeStore(store); } finally { model.endUpdate(); } // NEW
+        const saved = userById(actor.id); return JSON.stringify(saved?.projectProfile) === JSON.stringify(profile) ? { ok: true, changed: true } : { ok: false, reason: 'Profile publication is pending. Retry when the current edit finishes.' }; // NEW
+    } // NEW
+
+    /** Publish a verified identity thumbnail to this active membership; the caller never selects another user. */ // NEW
+    function updateProjectAvatar(avatar, expected) { // NEW
+        const actor = currentUser(); // NEW
+        if (!actor || actor.disabled || !membershipSession || expected?.identityId !== membershipSession.identityId || expected?.generation !== membershipSession.generation || actor.portableIdentityId !== expected.identityId) return { ok: false, reason: 'The identity or project membership changed. Retry photo synchronization.' }; // NEW
+        const store = readStore(), user = store.users.find(entry => entry.id === actor.id), core = window.TrellisPersonalProfile; // NEW
+        if (!user) return { ok: false, reason: 'The project membership is unavailable.' }; // NEW
+        const next = core.snapshot({ avatar }).avatar, previous = user.projectProfile?.avatar || null; // NEW
+        if (core.avatarKey(previous) === core.avatarKey(next)) return { ok: true, changed: false }; // NEW
+        user.projectProfile = { ...(user.projectProfile || core.snapshot({})), avatar: next }; // NEW
+        model.beginUpdate(); try { writeStore(store); } finally { model.endUpdate(); } // NEW
+        const saved = userById(actor.id); // NEW
+        return core.avatarKey(saved?.projectProfile?.avatar || null) === core.avatarKey(next) ? { ok: true, changed: true } : { ok: false, reason: 'The project photo could not be updated. Retry after the current edit finishes.' }; // NEW
+    } // NEW
+
     function makeRoleStatusCell(id, text) {
         const style = "rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#92400E;fontSize=10;align=center;verticalAlign=middle;spacing=2;role_status=1;";
         if (typeof mxCell !== "undefined" && typeof mxGeometry !== "undefined") {
@@ -1226,7 +1294,7 @@ Draw.loadPlugin(function (ui) {
         setAttr(roleCard, ATTR_ROLE_TEAM_MODULE, cellId(teamCell));
         clearRoleCardInactiveMarker(roleCard);
         if (!user.projectProfile) setRoleFieldDefault(roleCard, "role_name", user.name || ""); // CHANGE
-        else if (seedProfile) { const label = document.createElement('div'); label.textContent = user.projectProfile.displayName || user.name || ''; setRoleFieldDefault(roleCard, 'role_name', label.innerHTML); } // NEW: personal names are plain text in HTML-enabled card fields.
+        else if (seedProfile) { const label = document.createElement('div'); label.textContent = user.projectProfile.displayName || ''; setRoleFieldDefault(roleCard, 'role_name', label.innerHTML); } // NEW: personal names are plain text in HTML-enabled card fields.
         setRoleFieldDefault(roleCard, "role_title", title); // CHANGE
         if (!user.projectProfile) setRoleFieldDefault(roleCard, "role_contact", user.email || ""); // CHANGE: invitation email is not an implicit public contact choice.
         if (seedProfile && user.projectProfile) graph.__trellisModules?.applyRoleProfile?.(roleCard, user.projectProfile, true); // NEW
@@ -2378,7 +2446,9 @@ Draw.loadPlugin(function (ui) {
         if (store.users.some(function (user) { return user.name.toLowerCase() === name.toLowerCase(); })) return { ok: false, reason: "A user with that name already exists." };
         const pending = store.pendingUsers.find(function (entry) { return entry.id === invite.pendingUserId; });
         if (!pending) return { ok: false, reason: "Invite user record is missing." };
-        const user = { id: pending.id, name, email, portableIdentityId, ...(source.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(source.projectProfile) }), admin: false, disabled: false, createdAt: nowMs() }; // CHANGE
+        const user = { id: pending.id, name, email, portableIdentityId, ...(source.projectProfile === undefined ? {} : { projectProfile: window.TrellisPersonalProfile.snapshot(source.projectProfile) }),
+            ...(source.projectProfileRevision === undefined ? {} : { projectProfileRevision: window.TrellisPersonalProfile.revision(source.projectProfileRevision) }), // NEW
+            admin: false, disabled: false, createdAt: nowMs() }; // CHANGE: keep record fields outside the preceding end-of-line comment.
         store.users.push(user);
         store.pendingUsers = store.pendingUsers.filter(function (entry) { return entry.id !== pending.id; });
         invite.status = "accepted";
@@ -2391,9 +2461,12 @@ Draw.loadPlugin(function (ui) {
 
     /** Complete only the invitation's account under the current proven portable login. */ // NEW
     async function finishIdentityJoin(options) { // CHANGE
-        const source = options || {}, diagramKey = getDiagramLoginKey(false), request = ++membershipRequest; // CHANGE
-        const session = await window.trellisIdentity?.getSession(); // CHANGE
-        if (request !== membershipRequest || !session || session.identityId !== source.identityId || session.generation !== source.generation || diagramKey !== getDiagramLoginKey(false)) return { ok: false, reason: 'The identity or project changed. Reopen the join guide.' }; // CHANGE
+        settleAccessAttempt(accessAttempt, { ok: false, reason: 'The join guide is verifying this identity.' }); // NEW: invitation proof supersedes a pending startup read.
+        const source = options || {}, diagramKey = getDiagramLoginKey(false), proof = { identityId: source.identityId, generation: source.generation, file: ui.getCurrentFile?.(), root: model.getRoot() }; membershipRequest++; identityJoinProof = proof; // CHANGE
+        let session; // CHANGE
+        try { session = await window.trellisIdentity?.getSession(); } catch (error) { if (identityJoinProof === proof) identityJoinProof = null; throw error; } // CHANGE
+        const currentProof = identityJoinProof === proof; if (currentProof) identityJoinProof = null; // CHANGE: a superseded proof cannot clear its replacement.
+        if (!currentProof || !session || session.identityId !== source.identityId || session.generation !== source.generation || proof.file !== ui.getCurrentFile?.() || proof.root !== model.getRoot() || diagramKey !== getDiagramLoginKey(false)) return { ok: false, reason: 'The identity or project changed. Reopen the join guide.' }; // CHANGE
         applyIdentitySession(session); // CHANGE
         const store = readStore(), existing = store.users.find(user => user.id === source.userId); // CHANGE
         if (existing) { // CHANGE
@@ -2405,7 +2478,7 @@ Draw.loadPlugin(function (ui) {
         if (!store.invites.some(invite => invite.pendingUserId === source.userId && normalizeEmail(invite.email) === normalizeEmail(source.email) && invite.status === 'pending')) return { ok: false, reason: 'No active invitation matches this project account. Ask the sender for a new invitation.' }; // CHANGE
         closeAuthOverlay(false); // CHANGE
         const projectProfile = source.projectProfile === undefined ? undefined : window.TrellisPersonalProfile.snapshot(source.projectProfile), displayName = String(source.displayName || projectProfile?.displayName || session.username || '').trim(); // NEW
-        if (projectProfile?.displayName && projectProfile.displayName !== displayName) projectProfile.displayName = displayName; // NEW: the existing final display-name correction also updates the shared card default.
+        // CHANGE: the project account name never rewrites the shared personal display name.
         const result = acceptInviteState({ email: source.email, code: source.code, name: displayName, ...(projectProfile === undefined ? {} : { projectProfile }) }, session.identityId); // CHANGE
         if (result.ok) pendingIdentityJoin = { user: result.user, identityId: session.identityId, generation: session.generation, diagramKey, inviteId: store.invites.find(invite => invite.pendingUserId === source.userId)?.id }; // CHANGE
         if (result.ok && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisManagementChanged', { detail: { confirmedInvitation: true, identityId: session.identityId } })); // CHANGE
@@ -3565,6 +3638,13 @@ Draw.loadPlugin(function (ui) {
         return !file || typeof file.isEditable !== "function" || file.isEditable();
     }
 
+    /** Native load/index callbacks may request editing again while identity verification is pending. */ // CHANGE
+    function installGraphAuthGuard() { // CHANGE
+        if (typeof graph.setEnabled !== 'function') return; // CHANGE
+        const setEnabled = graph.setEnabled; // CHANGE
+        graph.setEnabled = function (enabled) { return setEnabled.call(this, enabled && !graphAuthBlocked); }; // CHANGE: only the access gate can release its block.
+    } // CHANGE
+
     function setGraphAuthBlocked(blocked) {
         graphAuthBlocked = !!blocked;
         const enabled = !graphAuthBlocked && currentFileEditable();
@@ -3574,6 +3654,7 @@ Draw.loadPlugin(function (ui) {
 
     function closeAuthOverlay(restoreGraph) {
         const hadOverlay = !!authOverlay;
+        authOverlayCleanup?.(); authOverlayCleanup = null; // NEW
         if (authOverlay && authOverlay.parentNode) authOverlay.parentNode.removeChild(authOverlay);
         authOverlay = null;
         if (restoreGraph !== false && (hadOverlay || graphAuthBlocked)) setGraphAuthBlocked(false);
@@ -3585,20 +3666,56 @@ Draw.loadPlugin(function (ui) {
         window.TrellisGardenHome?.showProjects(ui); // CHANGE
     } // CHANGE
 
+    /** Present the classified access state without mistaking an unfinished check for denial. */ // NEW
     function showAccessUnavailable(options) { // CHANGE
         if (!isEnabled() || isLoggedIn() || typeof document === 'undefined') return { ok: false }; // CHANGE
-        if (authOverlay?.parentNode) return { ok: true }; // CHANGE
+        const checking = projectAccessState === 'checking', failed = projectAccessState === 'error'; // NEW
+        if (checking && ui.__trellisOpenOperation && !ui.__trellisOpenOperation.handedOff) { closeAuthOverlay(false); return { ok: true }; } // NEW: the garden loader owns pending presentation.
+        const state = checking ? 'checking' : failed ? 'error' : 'unavailable'; // NEW
+        if (authOverlay?.parentNode && authOverlay.dataset.accessState === state && !options?.message) return { ok: true }; // CHANGE
+        closeAuthOverlay(false); // NEW: replace a previous classification without enabling the editor.
         const host = document.body; if (!host) return { ok: false }; // CHANGE
-        authOverlay = document.createElement('div'); authOverlay.className = 'trellis-users-access-unavailable trellis-surfaces'; // CHANGE
+        authOverlay = document.createElement('div'); authOverlay.className = 'trellis-users-access-overlay trellis-users-access-' + state + ' trellis-surfaces'; authOverlay.dataset.accessState = state; // CHANGE
         authOverlay.style.cssText = 'position:fixed;inset:0;z-index:' + AUTH_OVERLAY_Z + ';background:var(--trellis-surface-base,#fff);display:flex;align-items:center;justify-content:center;padding:24px;'; // CHANGE
         const card = document.createElement('div'), title = document.createElement('h2'), message = document.createElement('p'); // CHANGE
-        title.textContent = 'Project access unavailable'; message.textContent = options?.message || 'This Trellis identity does not have active membership in this project.'; // CHANGE
+        card.tabIndex = -1; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); title.id = 'trellis-project-access-heading'; card.setAttribute('aria-labelledby', title.id); // NEW
+        title.textContent = checking ? 'Checking project access…' : failed ? 'Couldn’t verify project access' : 'Project access unavailable'; // CHANGE
+        message.textContent = options?.message || (checking ? 'Please wait while Trellis checks your project membership.' : failed ? projectAccessError : 'This Trellis identity does not have active membership in this project.'); message.setAttribute('role', 'status'); // CHANGE
         card.append(title, message); // CHANGE
-        card.appendChild(makeButton('Return Home', closeCurrentDiagramFromAuth, 'close')); // CHANGE
-        card.appendChild(makeButton('Join a garden project', function () { closeAuthOverlay(false); window.TrellisGardenHome?.showProjects(ui, { focus: 'join' }); }, 'open')); // CHANGE: the join guide replaces the notice while editing stays blocked.
+        if (failed) card.appendChild(makeButton('Retry', () => { void restorePortableLogin(); }, 'open')); // NEW: retries share the active attempt and retain this loaded file.
+        if (!checking && !failed) { // NEW
+            card.appendChild(makeButton('Return Home', closeCurrentDiagramFromAuth, 'close')); // CHANGE
+            card.appendChild(makeButton('Join a garden project', function () { closeAuthOverlay(false); window.TrellisGardenHome?.showProjects(ui, { focus: 'join' }); }, 'open')); // CHANGE: the join guide replaces the notice while editing stays blocked.
+        } // NEW
+        if (!checking) card.appendChild(makeButton('Return to login', () => { void returnToLoginFromAccess(card, message); }, 'close')); // NEW
         authOverlay.appendChild(card); host.appendChild(authOverlay); setGraphAuthBlocked(true); // CHANGE
+        const surface = authOverlay, focus = () => (card.querySelector('button:not(:disabled)') || card).focus({ preventScroll: true }); // NEW
+        const keydown = event => { // NEW: editor shortcuts and tab navigation cannot escape the visible access screen.
+            if (authOverlay !== surface) return; // NEW
+            if (event.key === 'Tab') { // NEW
+                const controls = Array.from(card.querySelectorAll('button:not(:disabled)')), index = controls.indexOf(document.activeElement); // NEW
+                const next = index < 0 ? event.shiftKey ? controls.length - 1 : 0 : (index + (event.shiftKey ? controls.length - 1 : 1)) % controls.length; // NEW
+                event.preventDefault(); (controls[next] || card).focus(); // NEW
+            } else if (!surface.contains(event.target) || event.key === 'Escape') event.preventDefault(); // NEW
+            event.stopImmediatePropagation(); // NEW
+        }; // NEW
+        const focusin = event => { if (authOverlay === surface && !surface.contains(event.target)) focus(); }; // NEW
+        document.addEventListener('keydown', keydown, true); document.addEventListener('focusin', focusin, true); // NEW
+        authOverlayCleanup = () => { document.removeEventListener('keydown', keydown, true); document.removeEventListener('focusin', focusin, true); }; focus(); // NEW
         return { ok: true }; // CHANGE
     } // CHANGE
+
+    /** Voluntary logout retains the native multi-window Save / Discard / Cancel handshake. */ // NEW
+    async function returnToLoginFromAccess(card, message) { // NEW
+        const surface = authOverlay; if (!surface || card.dataset.loggingOut === 'true') return; // NEW
+        card.dataset.loggingOut = 'true'; card.querySelectorAll('button').forEach(button => { button.disabled = true; }); // NEW
+        try { // NEW
+            if (!window.trellisIdentity?.lock) throw new Error('The login service is unavailable. Try again.'); // NEW
+            const result = await window.trellisIdentity.lock(); // NEW
+            if (authOverlay === surface && result?.ok === true) closeAuthOverlay(false); // NEW: native status events own document closure and the login screen.
+        } catch (error) { if (authOverlay === surface) message.textContent = error?.message || 'Could not return to login. Try again.'; } // NEW
+        finally { if (authOverlay === surface) { delete card.dataset.loggingOut; card.querySelectorAll('button').forEach(button => { button.disabled = false; }); card.querySelector('button')?.focus(); } } // NEW
+    } // NEW
 
     function toolbarHost() {
         return ui && (ui.toolbarContainer || ui.menubarContainer || ui.container) || (graph.container && (graph.container.parentNode || graph.container));
@@ -3647,39 +3764,100 @@ Draw.loadPlugin(function (ui) {
         return true; // CHANGE
     } // CHANGE
 
-    /** Restore only a linkage matching the currently unlocked main-process identity. */ // NEW
-    async function restorePortableLogin() { // CHANGE
-        const request = ++membershipRequest, diagramKey = getDiagramLoginKey(false); // CHANGE
-        if (!window.trellisIdentity || !isEnabled()) return { ok: false }; // CHANGE
-        const session = await window.trellisIdentity.getSession(); // CHANGE
-        if (request !== membershipRequest || diagramKey !== getDiagramLoginKey(false)) return { ok: false }; // CHANGE
-        return applyIdentitySession(session); // CHANGE
+    /** A repeated diagram ID in a different file or model is a different document lifecycle. */ // NEW
+    function matchesAccessDocument(value) { // NEW
+        return !!value && value.file === ui.getCurrentFile?.() && value.root === model.getRoot() && value.diagramKey === getDiagramLoginKey(false); // NEW
+    } // NEW
+
+    /** Settle captured waiters before a replacement attempt can take ownership. */ // NEW
+    function settleAccessAttempt(attempt, result) { // NEW
+        if (!attempt || accessAttempt !== attempt) return; // NEW
+        if (graphOpenedDocument === attempt.document) graphOpenedDocument = null; // NEW: a completed direct XML load cannot consume a future independent fileLoaded event.
+        accessAttempt = null; clearTimeout(attempt.timer); attempt.resolve(result); // NEW
+    } // NEW
+
+    /** Retire the old document's proof without publishing a false denial. */ // NEW
+    function resetAccessDocument() { // NEW
+        identityJoinProof = null; // CHANGE: a proof cannot cross a native document lifecycle, even with the same diagram ID.
+        membershipRequest++; settleAccessAttempt(accessAttempt, { ok: false, reason: 'The identity or project changed.' }); // NEW
+        membershipSession = null; pendingIdentityJoin = null; currentUserId = ''; // NEW
+        accessDocument = { file: ui.getCurrentFile?.(), root: model.getRoot(), diagramKey: getDiagramLoginKey(false), generation: ++accessGeneration }; // NEW
+        projectAccessState = 'idle'; projectAccessError = ''; // NEW
+    } // NEW
+
+    /** Only the current attempt may publish failure; timeouts also invalidate late IPC replies. */ // NEW
+    function failAccessAttempt(attempt, reason) { // NEW
+        if (accessAttempt !== attempt) return; // NEW
+        if (attempt.request !== membershipRequest || accessDocument !== attempt.document || !matchesAccessDocument(attempt.document)) { settleAccessAttempt(attempt, { ok: false, reason: 'The identity or project changed.' }); return; } // NEW
+        membershipRequest++; membershipSession = null; pendingIdentityJoin = null; currentUserId = ''; // NEW
+        projectAccessState = 'error'; projectAccessError = reason; // NEW
+        refreshPanel(); updateToolbarButton(); applyAuthGateIfNeeded(); // NEW
+        settleAccessAttempt(attempt, { ok: false, reason }); // NEW
+        // A transport failure blocks editing but is not an account switch: synchronization must retain unsaved work for Retry or voluntary logout. // NEW
+    } // NEW
+
+    /** Share only in-flight reads; subsequent explicit calls still verify current accepted membership. */ // CHANGE
+    function restorePortableLogin() { // CHANGE
+        if (!matchesAccessDocument(accessDocument)) resetAccessDocument(); // NEW
+        if (accessAttempt && accessAttempt.document === accessDocument && accessAttempt.request === membershipRequest) return accessAttempt.promise; // NEW
+        settleAccessAttempt(accessAttempt, { ok: false, reason: 'The identity or project changed.' }); // NEW
+        if (!isEnabled() || !ui.getCurrentFile?.()) { projectAccessState = 'idle'; applyAuthGateIfNeeded(); loginRestoration = Promise.resolve({ ok: false }); return loginRestoration; } // CHANGE
+        const attempt = { request: ++membershipRequest, document: accessDocument, timer: null, resolve: null, promise: null }; // NEW
+        attempt.promise = new Promise(resolve => { attempt.resolve = resolve; }); accessAttempt = attempt; loginRestoration = attempt.promise; // NEW
+        projectAccessState = 'checking'; projectAccessError = ''; applyAuthGateIfNeeded(); // NEW: preserve an already verified actor during an explicit synchronization recheck.
+        attempt.timer = setTimeout(() => failAccessAttempt(attempt, 'The project access check did not respond within 15 seconds. Retry or return to login.'), 15000); // NEW
+        const receive = session => { // NEW
+            if (accessAttempt !== attempt) return; // NEW
+            if (attempt.request !== membershipRequest || accessDocument !== attempt.document || !matchesAccessDocument(attempt.document)) { settleAccessAttempt(attempt, { ok: false, reason: 'The identity or project changed.' }); return; } // NEW
+            applyIdentitySession(session); // CHANGE
+        }; // NEW
+        try { // NEW: synchronous bridge failures use the same recovery as rejected IPC requests.
+            if (!window.trellisIdentity?.getSession) throw new Error('The identity service is unavailable.'); // NEW
+            Promise.resolve(window.trellisIdentity.getSession()).then(receive, () => failAccessAttempt(attempt, 'Trellis could not read your authenticated identity. Retry or return to login.')).catch(() => failAccessAttempt(attempt, 'Trellis could not verify project membership. Retry or return to login.')); // NEW
+        } catch (_) { failAccessAttempt(attempt, 'The identity service is unavailable. Retry or return to login.'); } // NEW
+        return attempt.promise; // NEW
     } // CHANGE
 
     /** Resolve membership only from a native identity event or authenticated session read. */ // CHANGE
     function applyIdentitySession(session) { // CHANGE
+        if (identityJoinProof && (!session || identityJoinProof.identityId !== session.identityId || identityJoinProof.generation !== session.generation)) identityJoinProof = null; // CHANGE: matching native updates preserve proof; identity changes cancel it permanently.
         membershipRequest++; // CHANGE
+        const attempt = accessAttempt; // NEW: a native identity event supersedes the outstanding IPC read.
         const previous = membershipSession; // CHANGE
         if (!session || previous && (previous.identityId !== session.identityId || previous.generation !== session.generation)) pendingIdentityJoin = null; // CHANGE
         membershipSession = session ? { identityId: session.identityId, generation: session.generation, diagramKey: getDiagramLoginKey(false) } : null; // CHANGE
         const matches = session ? readStore().users.filter(user => user.portableIdentityId === session.identityId) : []; // CHANGE
         currentUserId = matches.length === 1 && !matches[0].disabled ? matches[0].id : pendingIdentityJoin && session && pendingIdentityJoin.identityId === session.identityId && pendingIdentityJoin.generation === session.generation ? pendingIdentityJoin.user.id : ''; // CHANGE
-        finalizePublicAuthMutation('', !!authOverlay); applyAuthGateIfNeeded(); // CHANGE
-        return currentUser() ? { ok: true, user: publicUser(currentUser()) } : { ok: false, reason: 'This Trellis identity does not have active project membership.' }; // CHANGE
+        projectAccessState = currentUser() ? 'granted' : session ? 'denied' : 'error'; projectAccessError = session ? '' : 'No authenticated Trellis session is available. Retry or return to login.'; // NEW
+        const result = currentUser() ? { ok: true, user: publicUser(currentUser()) } : { ok: false, reason: projectAccessError || 'This Trellis identity does not have active project membership.' }; // CHANGE
+        finalizePublicAuthMutation('', !!authOverlay && isLoggedIn()); applyAuthGateIfNeeded(); // CHANGE
+        settleAccessAttempt(attempt, result); return result; // NEW: publish the access surface before readiness resolves.
     } // CHANGE
 
     /** Clear document membership; the application identity owns login and logout. */ // CHANGE
     function clearSession() { // CHANGE
+        identityJoinProof = null; // CHANGE: later matching native events cannot revive an explicitly canceled guide operation.
         membershipRequest++; membershipSession = null; pendingIdentityJoin = null; currentUserId = ''; // CHANGE
+        settleAccessAttempt(accessAttempt, { ok: false, reason: 'The identity or project changed.' }); projectAccessState = 'denied'; projectAccessError = ''; // NEW
+        loginRestoration = Promise.resolve({ ok: false, reason: 'The identity or project changed.' }); // NEW: later readiness callers cannot observe the previous successful classification.
         refreshPanel(); updateToolbarButton(); applyAuthGateIfNeeded(); // CHANGE
         if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisUsersSessionChanged')); // CHANGE
     } // CHANGE
 
-    let loginRestoration = Promise.resolve(); // NEW: document opening waits for identity membership resolution.
-    function handleDiagramOpened() { // CHANGE
+    function handleDiagramOpened(source = 'file') { // CHANGE
         if (inviteRevocationStatus) showStatus(''); // CHANGE
-        clearSession(); // CHANGE
-        loginRestoration = restorePortableLogin().then(() => { updateToolbarButton(); applyAuthGateIfNeeded(); }, () => { updateToolbarButton(); applyAuthGateIfNeeded(); }); // CHANGE
+        if (matchesAccessDocument(accessDocument) && (source === 'startup' || source !== 'file' && accessAttempt || source === 'file' && graphOpenedDocument === accessDocument)) { // NEW: only the matching graph callback can consume fileLoaded; a new file event otherwise starts a new lifecycle.
+            if (source === 'file') { // NEW
+                graphOpenedDocument = null; const opened = accessDocument; // NEW
+                Promise.resolve().then(() => { if (accessDocument === opened && matchesAccessDocument(opened) && !currentUser() && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisUsersSessionChanged')); }); // NEW: native file listeners retire the old shared view before publishing its pending actor.
+            } // NEW
+            applyAuthGateIfNeeded(); // NEW: native fileLoaded enables the graph after decoding; a shared pending check must block it again.
+            return loginRestoration; // NEW
+        } // NEW
+        resetAccessDocument(); graphOpenedDocument = source === 'graph' ? accessDocument : null; // CHANGE
+        const restoration = restorePortableLogin(); refreshPanel(); updateToolbarButton(); // CHANGE
+        if (!ui.openingFile && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisUsersSessionChanged')); // NEW
+        return restoration; // NEW
     } // CHANGE
 
     function installFileLoadedGate() {
@@ -3695,13 +3873,13 @@ Draw.loadPlugin(function (ui) {
         ui.__trellisUsersGraphXmlGuardInstalled = true;
         const originalSetGraphXml = ui.editor.setGraphXml;
         ui.editor.setGraphXml = function () {
-            const wasLoggedIn = isLoggedIn();
+            const wasLoggedIn = isLoggedIn(); // CHANGE
             graphXmlLoading += 1;
             try {
                 return originalSetGraphXml.apply(this, arguments);
             } finally {
                 graphXmlLoading = Math.max(0, graphXmlLoading - 1);
-                if (!wasLoggedIn) setTimeout(function () { handleDiagramOpened(); }, 0);
+                if (!wasLoggedIn || !isLoggedIn()) handleDiagramOpened('graph'); // CHANGE: claim restoration after decoding, before fileLoaded can create a duplicate request.
             }
         };
     }
@@ -3840,10 +4018,10 @@ Draw.loadPlugin(function (ui) {
             const result = setUserAdmin(user.id, !user.admin);
             if (!result.ok) showStatus(result.reason);
         }, "neutral", (user.admin ? 'Remove administrator privileges from ' : 'Grant administrator privileges to ') + user.name + '.'); // CHANGE: explicit action tooltip.
-        const disableToggle = makeButton(user.disabled ? "Reactivate" : "Disable", function () {
-            const result = setUserDisabled(user.id, !user.disabled);
+        const disableToggle = makeButton(user.disabled ? "Review & reactivate" : "Suspend", function () { // CHANGE
+            const result = user.disabled ? showReactivationReview(user.id) : setUserDisabled(user.id, true); // CHANGE
             if (!result.ok) showStatus(result.reason);
-        }, user.disabled ? "neutral" : "danger", (user.disabled ? 'Reactivate ' : 'Disable login for ') + user.name + '.'); // CHANGE: explicit action tooltip.
+        }, user.disabled ? "neutral" : "danger", (user.disabled ? 'Review the access restored to ' : 'Suspend project access for ') + user.name + '.'); // CHANGE
         row.appendChild(adminToggle);
         row.appendChild(disableToggle);
         parent.appendChild(row);
@@ -5075,7 +5253,7 @@ Draw.loadPlugin(function (ui) {
 
     function restoreProjectMembership() {
         setTimeout(function () {
-            handleDiagramOpened(); // CHANGE: resolve project membership from the authenticated Trellis identity.
+            handleDiagramOpened('startup'); // CHANGE: delayed plugin startup must not restart a document already handled by fileLoaded.
         }, 0);
     }
 
@@ -5103,7 +5281,7 @@ Draw.loadPlugin(function (ui) {
     });
     installAction();
     installToolbarButton();
-    installFileLoadedGate();
+    installGraphAuthGuard(); installFileLoadedGate(); // CHANGE: preserve access blocking through later native load callbacks.
     installGraphXmlLoadGuard();
     installRejectedEditPointerTracking();
     installTeamPermissionModeShortcuts(); // NEW
@@ -5118,6 +5296,7 @@ Draw.loadPlugin(function (ui) {
         getCurrentUser: function () { return publicUser(currentUser()); },
         revalidateCurrentSession: function () { // NEW: preserve a valid session across trusted remote reloads.
             if (currentUserId && !currentUser()) { currentUserId = ""; pendingIdentityJoin = null; } // CHANGE // CHANGE: an invitation proven in this window remains authenticated until its saved account reaches shared policy.
+            if (isLoggedIn()) projectAccessState = 'granted'; else if (projectAccessState !== 'checking' && projectAccessState !== 'error') projectAccessState = 'denied'; // NEW: accepted policy changes preserve pending/error classification.
             updateToolbarButton();
             applyAuthGateIfNeeded();
             queuePanelRefresh(); // NEW: adopted policy can change invites without a model notification.
@@ -5140,6 +5319,8 @@ Draw.loadPlugin(function (ui) {
         withActorMetadata,
         listUsers,
         approveProjectProfile, // NEW: sharing a first snapshot is a narrow self-only roster transition.
+        updateProjectAvatar, updateProjectProfile, // CHANGE
+        avatarRosterKey: () => getAttr(metadataCell(), ATTR_STORE), // NEW: rendering caches refresh only when membership data changes.
         getDiagramKey, // NEW: public non-test access to the diagram-scoped local preference key.
         whenLoginRestored: () => loginRestoration, // NEW
         restorePortableLogin, clearSession, finishIdentityJoin, // CHANGE // CHANGE: guided joins reuse Users validation and authentication proof.
@@ -5147,6 +5328,7 @@ Draw.loadPlugin(function (ui) {
         openAccessRequestDialog, // CHANGE: blocked editor notices reuse the existing scoped request dialog.
         setUserAdmin,
         setUserDisabled,
+        getReactivationReview, showReactivationReview, // NEW
         createPendingInvite,
         openInviteDelivery, // NEW: shared invitation delivery for the garden toolbar and People & Access.
         revokeInvite,
@@ -5261,6 +5443,7 @@ Draw.loadPlugin(function (ui) {
         }
     };
     graph.__trellisUsers = window.Trellis.users;
+    window.TrellisRoleAvatars?.install(ui, window.Trellis.users); // NEW: project-scoped projection follows verified identity and membership changes.
     window.TrellisSessionHistory?.install(ui, { // NEW: guard manager entry points without changing native compensation edits.
         user: currentUser, enabled: isEnabled, // NEW
         notice: message => ui.editor.setStatus?.(message), // NEW

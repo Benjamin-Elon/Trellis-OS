@@ -52,7 +52,7 @@ test('test report aggregates files and tests by descending duration', () => {
 });
 
 test('default discovery assigns every file once and serializes native and runtime owners', () => { // CHANGE
-	const files = ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs']; // CHANGE
+	const files = ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/splash-dialog.test.cjs', './test/trellis-file-opening.test.cjs', './test/trellis-identity-gate.test.cjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-syncthing.test.mjs']; // CHANGE: include real crash-worker, directory and service handoff timing files.
 	const options = parseCliArgs(['--test-name-pattern', 'two words']); // CHANGE
 	const lanes = planTestLanes(options.testArgs, files, options.defaultDiscovery); // CHANGE
 	assert.deepEqual(lanes.map(lane => lane.name), ['ordinary', 'native', 'runtime']); // CHANGE
@@ -61,7 +61,7 @@ test('default discovery assigns every file once and serializes native and runtim
 	for (const lane of lanes.slice(1)) assert.ok(lane.testArgs.includes('--test-concurrency=1')); // CHANGE
 	for (const lane of lanes) assert.deepEqual(lane.testArgs.slice(0, 2), ['--test-name-pattern', 'two words']); // CHANGE
 	assert.deepEqual(lanes[0].testArgs.filter(arg => files.includes(arg)), ['./test/plain.test.mjs']); // CHANGE
-	assert.deepEqual(lanes[2].testArgs.filter(arg => files.includes(arg)), files.filter(file => /-runtime\.test\.mjs$|save-stress/.test(file)).sort()); // CHANGE
+	assert.deepEqual(lanes[2].testArgs.filter(arg => files.includes(arg)), ['./test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-syncthing.test.mjs']); // CHANGE: all process owners and timing-sensitive integration files run after ordinary and native work.
 	const selected = ['--test-name-pattern=a b', './test/a-electron.test.cjs']; // CHANGE
 	assert.deepEqual(planTestLanes(selected, files)[0].testArgs, ['--test-concurrency=1', ...selected]); // CHANGE
 }); // CHANGE
@@ -78,9 +78,24 @@ test('runner awaits lanes and continues after an earlier failed lane', async () 
 		discover: async () => ['./test/plain.test.mjs', './test/a-electron.test.cjs'], makeTempDir: async () => '/tmp/lanes', // CHANGE
 		runTests: async ({ testArgs }) => { assert.equal(active, false); active = true; await new Promise(resolve => setTimeout(resolve, 5)); seen.push(testArgs); active = false; return { code: seen.length === 1 ? 1 : 0 }; }, // CHANGE
 		readFile: async () => JSON.stringify(event('test:summary', { success: true, counts: { tests: 1, passed: 1 } })), // CHANGE
-		write: async value => { report = value; }, prune: async () => {}, rm: async () => {} // CHANGE
+		write: async value => { report = value; }, saveEvents: async () => {}, prune: async () => {}, rm: async () => {} // CHANGE
 	}); // CHANGE
 	assert.equal(code, 1); assert.equal(seen.length, 2); assert.equal(report.counts.tests, 2); assert.equal(report.status, 'failed'); // CHANGE
+}); // CHANGE
+
+test('malformed lane evidence is retained and later lanes still run without erasing earlier results', async () => { // CHANGE
+	const saved = [], seen = []; let report; // CHANGE
+	const good = JSON.stringify(event('test:summary', { success: true, counts: { tests: 1, passed: 1 } })); // CHANGE
+	const code = await runCli([], { // CHANGE
+		discover: async () => ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/trellis-peer-runtime.test.mjs'], makeTempDir: async () => '/tmp/lane-evidence', // CHANGE
+		runTests: async ({ eventsPath }) => { seen.push(path.basename(eventsPath)); return { code: 0 }; }, // CHANGE
+		readFile: async filename => filename.endsWith('native.ndjson') ? '{truncated' : good, // CHANGE
+		saveEvents: async (_directory, lane, raw) => { saved.push({ lane, raw }); }, // CHANGE
+		write: async value => { report = value; }, prune: async () => {}, rm: async () => {} // CHANGE
+	}); // CHANGE
+	assert.equal(code, 1); assert.equal(report.status, 'failed'); assert.equal(report.counts.passed, 2); // CHANGE
+	assert.deepEqual(seen, ['ordinary.ndjson', 'native.ndjson', 'runtime.ndjson']); // CHANGE
+	assert.equal(saved[1].raw, '{truncated'); assert.match(report.phases[1].reportError, /JSON|property/i); // CHANGE
 }); // CHANGE
 
 test('test report markdown shows slowest file and test tables', () => {

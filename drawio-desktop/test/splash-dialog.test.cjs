@@ -1067,20 +1067,57 @@ function avatarEditorHarness(options = {}) { // NEW
     Object.defineProperty(control, 'clientWidth', { value: 58 }); // NEW
     Object.defineProperty(control, 'clientHeight', { value: 58 }); // NEW
     const click = selector => document.querySelector(selector).click(); // NEW
-    const zoom = value => { // NEW
-        const slider = document.querySelector('.trellis-avatar-zoom input'); // NEW
-        slider.value = value; // NEW
-        slider.dispatchEvent(new w.Event('input', { bubbles: true })); // NEW
-    }; // NEW
-    return { ...f, w, document, control, click, zoom, canvases, images }; // NEW
+    /** Resize through a corner gesture so crop tests exercise the retained UI. */ // CHANGE
+    const resizeTo = value => { // CHANGE
+        const handle = document.querySelector('[data-avatar-corner=se]'); // CHANGE
+        const distance = (value / control.trellisAvatarEdit.zoom - 1) * 58; // CHANGE
+        for (const [type, x] of [['pointerdown', 0], ['pointermove', distance], ['pointerup', distance]]) { // CHANGE
+            handle.dispatchEvent(new w.MouseEvent(type, { button: 0, clientX: x, clientY: 0, bubbles: true })); // CHANGE
+        } // CHANGE
+    }; // CHANGE
+    return { ...f, w, document, control, click, resizeTo, canvases, images }; // CHANGE
 } // NEW
+
+for (const bundled of [false, true]) test('photo editors retain composition controls without change, zoom or reset in ' + (bundled ? 'bundle' : 'source'), () => { // CHANGE
+    const f = avatarEditorHarness({ bundled }); // CHANGE
+    try { // CHANGE
+        const variants = [ // CHANGE
+            { label: 'profile photo' }, // CHANGE
+            { label: 'project image', aspectRatio: 16 / 9, shapes: [], defaultShape: 'square' }, // CHANGE
+            { label: 'project thumbnail', shapes: ['circle', 'rounded', 'square', 'hexagon'] }, // CHANGE
+            { label: 'project image', aspectRatio: 16 / 9, shapes: [], defaultShape: 'square', creation: true } // CHANGE
+        ]; // CHANGE
+        for (const options of variants) { // CHANGE
+            const host = f.document.createElement('section'); // CHANGE
+            const wrap = f.w.TrellisSplashEnhancements.createAvatarControl(f.document, { read: () => options.creation ? null : makeAvatarRecord() }, options); // CHANGE
+            host.appendChild(wrap); f.document.body.appendChild(host); // CHANGE
+            if (options.creation) { // CHANGE
+                f.context.electron = { request(payload, done) { // CHANGE
+                    if (payload.action === 'getPicturesFolder') done('Pictures'); // CHANGE
+                    if (payload.action === 'showOpenDialog') done(['Pictures/photo.png']); // CHANGE
+                    if (payload.action === 'readFile') done('source'); // CHANGE
+                } }; // CHANGE
+                wrap.querySelector('.trellis-avatar-control').click(); // CHANGE
+            } else wrap.querySelector('.trellis-avatar-edit').click(); // CHANGE
+            const panel = host.querySelector('.trellis-avatar-editor'); // CHANGE
+            assert.ok(panel, options.label); // CHANGE
+            assert.equal(panel.querySelector('.trellis-avatar-zoom,input[type=range],output,[data-avatar-action=change],[data-avatar-action=reset]'), null); // CHANGE
+            assert.deepEqual(Array.from(panel.querySelectorAll('[data-avatar-action]'), button => button.textContent), ['Cancel', 'Save']); // CHANGE
+            assert.equal(panel.querySelectorAll('[data-avatar-shape]').length, options.shapes?.length ?? 4); // CHANGE
+            assert.ok(Array.from(wrap.querySelectorAll('[data-avatar-corner]')).every(handle => handle.getAttribute('aria-label') === 'Drag corner to resize photo')); // CHANGE
+            panel.querySelector('[data-avatar-action=cancel]').click(); // CHANGE
+            assert.equal(host.querySelector('.trellis-avatar-editor'), null); // CHANGE
+            host.remove(); // CHANGE
+        } // CHANGE
+    } finally { f.w.close(); } // CHANGE
+}); // CHANGE
 
 for (const bundled of [false, true]) test('avatar edits preserve source, shape and crop through Save and reopen in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
     const f = avatarEditorHarness({ bundled }); // NEW
     try { // NEW
         f.click('.trellis-avatar-edit'); // NEW
         assert.equal(f.control.querySelector('img').style.left, '-50%'); // NEW
-        f.zoom(2); // NEW
+        f.resizeTo(2); // CHANGE
         f.click('[data-avatar-shape=hexagon]'); // NEW
         f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); // NEW
         const draft = f.control.trellisAvatarEdit, centerX = draft.centerX; // NEW
@@ -1112,7 +1149,7 @@ for (const bundled of [false, true]) test('avatar edits preserve source, shape a
             assert.equal(f.control.dataset.shape, shape); // NEW
             assert.equal(f.document.querySelector('[data-avatar-shape=' + shape + ']').getAttribute('aria-pressed'), 'true'); // NEW
         } // NEW
-        f.click('[data-avatar-action=reset]'); // NEW
+        f.resizeTo(1); // CHANGE: zooming back out uses the same corner interaction.
         assert.equal(f.control.trellisAvatarEdit.zoom, 1); // NEW
         assert.equal(f.control.dataset.shape, 'hexagon'); // NEW
         f.click('[data-avatar-action=cancel]'); // NEW
@@ -1131,7 +1168,7 @@ test('avatar overflow follows every crop and source replacement without entering
         assert.equal(guide.querySelectorAll('button,input,a,[tabindex]').length, 0); // NEW
         for (const shape of ['circle', 'rounded', 'square', 'hexagon']) { // NEW
             f.click('[data-avatar-shape=' + shape + ']'); // NEW
-            f.zoom(2.5); // NEW
+            f.resizeTo(2.5); // CHANGE
             f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); // NEW
             assert.equal(image.src, f.control.querySelector('img').src); // NEW
             assert.equal(image.style.cssText, f.control.querySelector('img').style.cssText); // NEW
@@ -1142,12 +1179,15 @@ test('avatar overflow follows every crop and source replacement without entering
             if (payload.action === 'showOpenDialog') done(['C:\\Pictures\\replacement.png']); // NEW
             if (payload.action === 'readFile') done('replacement'); // NEW
         } }; // NEW
-        f.click('[data-avatar-action=change]'); // NEW
+        f.click('[data-avatar-action=cancel]'); // CHANGE: replacement starts after leaving the existing draft.
+        assert.equal(guide.isConnected, false); // CHANGE
+        f.control.click(); // CHANGE
+        const replacementGuide = f.document.querySelector('.trellis-avatar-guide'), replacementImage = replacementGuide.querySelector('img'); // CHANGE
         assert.equal(f.document.querySelectorAll('.trellis-avatar-guide').length, 1); // NEW
-        assert.equal(image.getAttribute('src'), 'data:image/png;base64,replacement'); // NEW
-        assert.equal(image.style.cssText, f.control.querySelector('img').style.cssText); // NEW
+        assert.equal(replacementImage.getAttribute('src'), 'data:image/png;base64,replacement'); // CHANGE
+        assert.equal(replacementImage.style.cssText, f.control.querySelector('img').style.cssText); // CHANGE
         f.click('[data-avatar-action=save]'); // NEW
-        assert.equal(guide.isConnected, false); // NEW
+        assert.equal(replacementGuide.isConnected, false); // CHANGE
         assert.equal(f.document.querySelector('.trellis-avatar-guide'), null); // NEW
         const saved = JSON.parse(f.w.localStorage.getItem(avatarStorageKey)); // NEW
         assert.equal(saved.dataUrl, 'data:image/png;base64,exported'); // NEW
@@ -1165,6 +1205,7 @@ test('avatar overflow remains hidden before decoding and is removed on every edi
             f.click('.trellis-avatar-edit'); // NEW
             const guide = f.document.querySelector('.trellis-avatar-guide'); // NEW
             assert.equal(guide.hidden, true); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-ready'), false, 'loading does not advertise repositioning'); // NEW
             f.images[0].onload(); // NEW
             assert.equal(guide.hidden, false); // NEW
             if (exit === 'cancel') f.click('[data-avatar-action=cancel]'); // NEW
@@ -1210,10 +1251,40 @@ test('avatar corner resizing and dragging fill portrait and landscape frames at 
             const oldZoom = f.control.trellisAvatarEdit.zoom; // NEW
             pointer(handle, 'pointermove', 200, 200); // NEW
             assert.equal(f.control.trellisAvatarEdit.zoom, oldZoom, 'pointer listeners are released on pointerup'); // NEW
-            f.zoom(4); // NEW
+            f.resizeTo(10); // CHANGE: corner resizing still clamps at the maximum zoom.
             assert.equal(f.control.trellisAvatarEdit.zoom, 4); // NEW
-            f.click('[data-avatar-action=reset]'); // NEW
+            f.resizeTo(0.1); // CHANGE: corner resizing still clamps at the minimum zoom.
             assert.equal(f.control.trellisAvatarEdit.zoom, 1); // NEW
+        } finally { f.w.close(); } // NEW
+    } // NEW
+}); // NEW
+
+test('avatar repositioning cues follow accepted gestures and every drag cleanup', async () => { // NEW
+    for (const exit of ['pointerup', 'pointercancel', 'lostpointercapture', 'resize', 'save', 'cancel', 'escape', 'navigate', 'identity']) { // CHANGE
+        const f = avatarEditorHarness(); // NEW
+        try { // NEW
+            f.click('.trellis-avatar-edit'); // NEW
+            assert.equal(f.document.querySelector('.trellis-avatar-editor p').textContent, 'Drag photo to reposition · Drag corners to resize'); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-ready'), true); // NEW
+            const pointer = (target, type, extra = {}) => target.dispatchEvent(Object.assign(new f.w.MouseEvent(type, { button: 0, bubbles: true }), { pointerId: 1, isPrimary: true, ...extra })); // NEW
+            pointer(f.control, 'pointerdown', { isPrimary: false }); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-dragging'), false, 'secondary touches do not advertise an accepted drag'); // NEW
+            const corner = f.document.querySelector('[data-avatar-corner=se]'); // NEW
+            pointer(corner, 'pointerdown'); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-dragging'), false, 'resizing retains its directional cursor'); // NEW
+            pointer(corner, 'pointerup'); // NEW
+            pointer(f.control.querySelector('img'), 'pointerdown'); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-dragging'), true); // NEW
+            pointer(f.control, 'pointerup', { pointerId: 2 }); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-dragging'), true, 'another pointer cannot clear the current gesture'); // NEW
+            if (exit.startsWith('pointer') || exit === 'lostpointercapture') pointer(f.control, exit); // NEW
+            if (exit === 'resize') f.resizeTo(2); // CHANGE
+            if (exit === 'save' || exit === 'cancel') f.click('[data-avatar-action=' + exit + ']'); // NEW
+            if (exit === 'escape') f.control.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // NEW
+            if (exit === 'navigate') { f.dialog.container.remove(); await Promise.resolve(); } // NEW
+            if (exit === 'identity') { f.control.closest('.trellis-saved-license-card').dataset.avatarScope = 'other'; f.dialog.container.click(); } // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-dragging'), false, exit + ' clears repositioning feedback'); // NEW
+            assert.equal(f.control.classList.contains('trellis-avatar-ready'), f.control.trellisAvatarEdit != null, exit + ' advertises only an editable draft'); // NEW
         } finally { f.w.close(); } // NEW
     } // NEW
 }); // NEW
@@ -1302,10 +1373,22 @@ test('avatar decode and storage errors leave a recoverable draft and the previou
         const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
         f.click('.trellis-avatar-edit'); // NEW
         f.images[0].onerror(); // NEW
+        assert.equal(f.control.classList.contains('trellis-avatar-ready'), false, 'failed decoding does not advertise repositioning'); // NEW
         assert.equal(f.document.querySelector('[data-avatar-action=save]').disabled, true); // NEW
-        assert.equal(f.document.querySelector('[data-avatar-action=change]').disabled, false); // NEW
+        assert.equal(f.document.querySelector('[data-avatar-action=cancel]').disabled, false); // CHANGE: a failed decode can always be cancelled before choosing another file.
         assert.match(f.document.querySelector('.trellis-avatar-error').textContent, /Could not read/); // NEW
-        f.images[0].onload(); // NEW
+        f.click('[data-avatar-action=cancel]'); // CHANGE
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // CHANGE
+        f.context.electron = { request(payload, done) { // CHANGE
+            if (payload.action === 'getPicturesFolder') done('Pictures'); // CHANGE
+            if (payload.action === 'showOpenDialog') done(['Pictures/retry.png']); // CHANGE
+            if (payload.action === 'readFile') done('retry'); // CHANGE
+        } }; // CHANGE
+        f.control.click(); // CHANGE
+        f.images[0].onload(); // CHANGE: the retired decode must not populate the replacement draft.
+        assert.equal(f.control.trellisAvatarEdit.image, null); // CHANGE
+        f.images[1].onload(); // CHANGE
+        assert.equal(f.control.classList.contains('trellis-avatar-ready'), true); // NEW
         const storagePrototype = Object.getPrototypeOf(f.w.localStorage); // NEW
         const set = storagePrototype.setItem; // NEW
         storagePrototype.setItem = () => { throw new Error('Quota exceeded'); }; // NEW
@@ -1705,7 +1788,7 @@ test("Trellis splash assets and bootstrap wire the same enhancement into package
 	assert.match(enhancementSource, /trellis-splash-active/);
 	assert.match(enhancementSource, /trellis\.splash\.avatar\.v1/);
 	assert.match(enhancementSource, /image\/png,image\/jpeg,image\/webp/);
-	assert.match(enhancementSource, /drawImage\(draft.image, crop.x, crop.y, crop.size, crop.size/); // CHANGE: preview and export share the same source-space crop.
+	assert.match(enhancementSource, /drawImage\(draft.image, crop.x, crop.y, crop.size, crop.height/); // CHANGE: preview and export share the same source-space crop.
 	assert.match(splashCss, /trellis-splash-dialog\.trellis-splash-compact/);
 	assert.match(splashCss, /\.trellis-avatar-control/);
 	assert.match(splashCss, /\.trellis-avatar-remove/);

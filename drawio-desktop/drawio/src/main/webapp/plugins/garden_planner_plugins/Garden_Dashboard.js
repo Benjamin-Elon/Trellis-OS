@@ -3,7 +3,7 @@
  *
  * Features:
  * - Viewport toolbar uses the sole garden by default, or resolves a garden from selection // CHANGE
- * - Garden picker searches words across garden names and cities while retaining city groups // NEW
+ * - Garden picker searches garden names in alphabetical order // CHANGE
  * - File > Export Garden Data downloads a crop summary for the selected garden year // CHANGE
  * - Prev/Next year buttons + current year label are stored on the garden module
  */
@@ -31,7 +31,6 @@ Draw.loadPlugin(function (ui) {
 
     const BTN_SIZE = 22;
     const BTN_GAP = 6;
-    const GARDEN_PICKER_NO_CITY = "No city";
     const DEFAULT_MODULE_WIDTH = 160;
     const DEFAULT_MODULE_HEIGHT = 100;
 
@@ -841,12 +840,6 @@ Draw.loadPlugin(function (ui) {
         return plainTextLabel(raw, "Garden Module") || cellId(moduleCell) || "Garden Module";
     }
 
-    function gardenCity(moduleCell) {
-        const clusters = graph.__trellisModules && graph.__trellisModules.clusters; // NEW
-        if (clusters) return clusters.gardenCity(moduleCell); // NEW: city grouping and sorting reuse indexed display labels.
-        return plainTextLabel((window.TrellisProjectLocation?.read(ui)?.city.city_name || getCellAttr(moduleCell, "city_name", "")) || getCellAttr(moduleCell, "city_id", ""), "");
-    }
-
     function allModelCells() {
         const root = model.getRoot && model.getRoot();
         const fromMap = model.cells ? Object.values(model.cells) : [];
@@ -934,18 +927,10 @@ Draw.loadPlugin(function (ui) {
         return cards;
     }
 
-    function sortGardensForPicker(gardens) {
-        return uniqueGardenList(gardens).sort(function (left, right) {
-            const leftCity = gardenCity(left) || GARDEN_PICKER_NO_CITY;
-            const rightCity = gardenCity(right) || GARDEN_PICKER_NO_CITY;
-            const leftNoCity = leftCity === GARDEN_PICKER_NO_CITY;
-            const rightNoCity = rightCity === GARDEN_PICKER_NO_CITY;
-            if (leftNoCity !== rightNoCity) return leftNoCity ? 1 : -1;
-            const cityCmp = leftCity.localeCompare(rightCity);
-            if (cityCmp) return cityCmp;
-            return gardenLabel(left).localeCompare(gardenLabel(right));
-        });
-    }
+    /** Garden navigation uses names only; stable sorting retains document order for ties. */ // CHANGE
+    function sortGardensForPicker(gardens) { // CHANGE
+        return uniqueGardenList(gardens).sort((left, right) => gardenLabel(left).localeCompare(gardenLabel(right))); // CHANGE
+    } // CHANGE
 
     graph.__trellisGardenDashboard = Object.assign(graph.__trellisGardenDashboard || {}, { // CHANGE: expose garden data export to the File menu.
         resolveContext: resolveDashboardToolbarContext,
@@ -1265,9 +1250,9 @@ Draw.loadPlugin(function (ui) {
         if (startupGardenFocusDone) return;
         startupGardenFocusDone = true;
         const clusters = graph.__trellisModules && graph.__trellisModules.clusters; // NEW
-        if (clusters) { // NEW: restored city preferences constrain the normal startup garden fallback.
+        if (clusters) { // CHANGE: cluster navigation shares the normal startup garden fallback.
             const selected = resolveDashboardToolbarContext().moduleCell; // NEW
-            const focus = clusters.focusForCity(selected || rememberedGardenModuleForStartup()); // NEW
+            const focus = clusters.resolveFocus(selected || rememberedGardenModuleForStartup()); // CHANGE
             if (focus) { if (isGardenModule(focus)) selectAndZoomToGarden(focus); else selectAndFitWorkspaceCell(focus); } // NEW
             return; // NEW
         } // NEW
@@ -1292,27 +1277,11 @@ Draw.loadPlugin(function (ui) {
         setTimeout(runStartupGardenFocusOnce, 0);
     }
 
-    function groupedGardensForPicker(gardens, searchText) {
-        const words = String(searchText || "").trim().toLocaleLowerCase().split(/\s+/).filter(Boolean); // CHANGE: every search word may match either field, in any order.
-        const visible = sortGardensForPicker(gardens).filter(function (garden) {
-            const name = gardenLabel(garden).toLocaleLowerCase(); // NEW
-            const city = gardenCity(garden).toLocaleLowerCase(); // NEW: reuse city-name/city-ID fallback without matching the display-only "No city" label.
-            return words.every(function (word) { return name.includes(word) || city.includes(word); }); // CHANGE
-        });
-        const byCity = new Map();
-        for (const garden of visible) {
-            const city = gardenCity(garden) || GARDEN_PICKER_NO_CITY;
-            if (!byCity.has(city)) byCity.set(city, []);
-            byCity.get(city).push(garden);
-        }
-        return Array.from(byCity.keys()).sort(function (left, right) {
-            if (left === GARDEN_PICKER_NO_CITY && right !== GARDEN_PICKER_NO_CITY) return 1;
-            if (right === GARDEN_PICKER_NO_CITY && left !== GARDEN_PICKER_NO_CITY) return -1;
-            return left.localeCompare(right);
-        }).map(function (city) {
-            return { city, gardens: byCity.get(city).sort(function (left, right) { return gardenLabel(left).localeCompare(gardenLabel(right)); }) };
-        });
-    }
+    /** Match every search word against garden names, including unrendered gardens. */ // CHANGE
+    function matchingGardensForPicker(gardens, searchText) { // CHANGE
+        const words = String(searchText || "").trim().toLocaleLowerCase().split(/\s+/).filter(Boolean); // CHANGE
+        return sortGardensForPicker(gardens).filter(garden => words.every(word => gardenLabel(garden).toLocaleLowerCase().includes(word))); // CHANGE
+    } // CHANGE
 
     function closeGardenPicker(entry) {
         gardenPickerOpen = false; // CHANGE: cleanup also cancels deferred focus and capture listeners.
@@ -1341,27 +1310,11 @@ Draw.loadPlugin(function (ui) {
         popover.style.cssText = "position:absolute;left:0;top:calc(100% + 4px);width:280px;max-height:320px;overflow:auto;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;box-shadow:0 8px 20px rgba(0,0,0,.18);padding:8px;box-sizing:border-box;z-index:" + GRAPH_OVERLAY_Z.CONTROL_TOP + ";"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
 
         const clusters = graph.__trellisModules && graph.__trellisModules.clusters; // NEW
-        if (clusters) { // NEW
-            const citySelect = document.createElement("select"); // NEW
-            citySelect.className = "trellis-garden-dashboard-city-select"; // NEW
-            citySelect.setAttribute("aria-label", "Filter gardens by city"); // NEW
-            citySelect.style.cssText = "box-sizing:border-box;width:100%;height:28px;margin-bottom:6px;"; // NEW
-            clusters.getCities().forEach(city => { const option = document.createElement("option"); option.value = city.key; option.textContent = city.label; citySelect.appendChild(option); }); // NEW
-            citySelect.value = clusters.getCity(); // NEW
-            citySelect.addEventListener("change", function () { // NEW
-                gardenPickerSearchText = ""; gardenPickerPage = 0; // NEW
-                const destination = clusters.setCity(citySelect.value); // NEW
-                if (destination) { if (isGardenModule(destination)) selectAndZoomToGarden(destination); else selectAndFitWorkspaceCell(destination); } // NEW
-                renderGardenPickerPopover(entry, lastToolbarContext || context || {}); // NEW
-            }); // NEW
-            popover.appendChild(citySelect); // NEW
-        } // NEW
-
         const search = document.createElement("input");
         search.type = "search";
         search.className = "trellis-garden-dashboard-garden-search";
-        search.placeholder = "Search gardens or cities"; // CHANGE
-        search.setAttribute("aria-label", "Search gardens or cities"); // CHANGE
+        search.placeholder = "Search gardens"; // CHANGE
+        search.setAttribute("aria-label", "Search gardens"); // CHANGE
         search.value = gardenPickerSearchText;
         search.style.cssText = "box-sizing:border-box;width:100%;height:26px;margin-bottom:6px;padding:4px 6px;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;font:12px Arial,sans-serif;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         search.addEventListener("input", function () {
@@ -1371,12 +1324,11 @@ Draw.loadPlugin(function (ui) {
         });
         popover.appendChild(search);
 
-        const candidates = clusters ? clusters.listGardens().filter(garden => clusters.getCity() === "all" || clusters.cityForGarden(garden) === clusters.getCity()) : (context && context.candidates) || []; // CHANGE: search includes unrendered gardens in the selected city.
-        const groups = groupedGardensForPicker(candidates, gardenPickerSearchText);
-        const matches = groups.flatMap(group => group.gardens); // NEW
+        const candidates = clusters ? clusters.listGardens() : (context && context.candidates) || []; // CHANGE: list all active-page gardens regardless of city or rendered neighborhood.
+        const matches = matchingGardensForPicker(candidates, gardenPickerSearchText); // CHANGE
         gardenPickerPage = Math.min(gardenPickerPage, Math.max(0, Math.ceil(matches.length / 100) - 1)); // NEW
         const visibleIds = new Set(matches.slice(gardenPickerPage * 100, (gardenPickerPage + 1) * 100).map(cellId)); // NEW
-        if (!groups.length) {
+        if (!matches.length) { // CHANGE
             const empty = document.createElement("div");
             empty.className = "trellis-garden-dashboard-picker-empty";
             empty.textContent = "No gardens match the current search.";
@@ -1384,34 +1336,25 @@ Draw.loadPlugin(function (ui) {
             popover.appendChild(empty);
         }
 
-        groups.forEach(function (group) {
-            const visible = group.gardens.filter(garden => visibleIds.has(cellId(garden))); // NEW
-            if (!visible.length) return; // NEW
-            const heading = document.createElement("div");
-            heading.className = "trellis-garden-dashboard-picker-city";
-            heading.textContent = group.city;
-            heading.style.cssText = "padding:7px 4px 3px;color:var(--trellis-surface-muted,#4b5563);font:700 11px Arial,sans-serif;text-transform:uppercase;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-            popover.appendChild(heading);
-            visible.forEach(function (garden) { // CHANGE: keep picker DOM bounded even for thousands of matches.
-                const row = document.createElement("button");
-                row.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry.
-                row.type = "button";
-                row.className = "trellis-garden-dashboard-picker-row";
-                row.textContent = gardenLabel(garden);
-                row.title = "Select garden: " + gardenLabel(garden); // CHANGE
-                row.setAttribute("data-garden-cell-id", cellId(garden));
-                row.style.cssText = "display:block;width:100%;text-align:left;border:0;background:var(--trellis-surface-base,#fff);border-radius:4px;padding:6px 7px;cursor:pointer;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                row.addEventListener("mouseenter", function () { row.style.background = "var(--trellis-blue-soft,#eff6ff)"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                row.addEventListener("mouseleave", function () { row.style.background = "var(--trellis-surface-base,#fff)"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                row.addEventListener("click", function (ev) {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    closeGardenPicker(entry);
-                    selectAndZoomToGarden(garden);
-                    scheduleViewportToolbarRefresh();
-                });
-                popover.appendChild(row);
+        matches.filter(garden => visibleIds.has(cellId(garden))).forEach(function (garden) { // CHANGE: keep picker DOM bounded even for thousands of matches.
+            const row = document.createElement("button");
+            row.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry.
+            row.type = "button";
+            row.className = "trellis-garden-dashboard-picker-row";
+            row.textContent = gardenLabel(garden);
+            row.title = "Select garden: " + gardenLabel(garden); // CHANGE
+            row.setAttribute("data-garden-cell-id", cellId(garden));
+            row.style.cssText = "display:block;width:100%;text-align:left;border:0;background:var(--trellis-surface-base,#fff);border-radius:4px;padding:6px 7px;cursor:pointer;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            row.addEventListener("mouseenter", function () { row.style.background = "var(--trellis-blue-soft,#eff6ff)"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            row.addEventListener("mouseleave", function () { row.style.background = "var(--trellis-surface-base,#fff)"; }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            row.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeGardenPicker(entry);
+                selectAndZoomToGarden(garden);
+                scheduleViewportToolbarRefresh();
             });
+            popover.appendChild(row);
         });
 
         if (matches.length > 100) { // NEW
@@ -2272,7 +2215,7 @@ Draw.loadPlugin(function (ui) {
         gardenPickerWrap.style.position = "relative";
         gardenPickerWrap.style.display = "none";
 
-        const gardenPickerBtn = createToolbarButton("", "Select a garden or city", "open"); // CHANGE: the current garden name is also the picker trigger.
+        const gardenPickerBtn = createToolbarButton("", "Select a garden", "open"); // CHANGE: the current garden name is also the picker trigger.
         gardenPickerBtn.setAttribute('aria-expanded', 'false'); // NEW
         gardenPickerBtn.setAttribute('aria-label', 'Select garden'); gardenPickerBtn.classList.add("trellis-garden-dashboard-picker-button"); // CHANGE: retain shared semantic button classes.
         gardenPickerBtn.style.display = "inline-flex"; gardenPickerBtn.style.alignItems = "center"; gardenPickerBtn.style.gap = "6px"; gardenPickerBtn.style.maxWidth = "230px"; gardenPickerBtn.style.fontWeight = "700"; // NEW
@@ -2459,7 +2402,7 @@ Draw.loadPlugin(function (ui) {
         const hasClusters = graph.__trellisModules?.clusters?.hasModules() || false; // NEW
         entry.gardenPickerWrap.style.display = candidates.length || hasClusters ? "block" : "none"; // CHANGE
         entry.createGardenBtn.style.display = candidates.length ? "none" : "inline-block";
-        setButtonDisabled(entry.gardenPickerBtn, !candidates.length && !hasClusters, candidates.length || hasClusters ? "Select a garden or city" : "No garden modules found."); // CHANGE
+        setButtonDisabled(entry.gardenPickerBtn, !candidates.length && !hasClusters, candidates.length || hasClusters ? "Select a garden" : "No garden modules found."); // CHANGE
         setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces."); // CHANGE
         setGardenActionControlsDisabled(entry, true); // CHANGE
         setYearActionControlsDisabled(entry, true); // CHANGE: focus fallback is resolved after empty-state navigation is visible.
@@ -2474,7 +2417,7 @@ Draw.loadPlugin(function (ui) {
         const entry = ensureViewportToolbar();
         if (!entry || !moduleCell) return;
         const name = gardenLabel(moduleCell); entry.gardenPickerName.textContent = name; entry.gardenPickerBtn.setAttribute('aria-label', 'Select garden: ' + name); // CHANGE: rendering also refreshes renamed gardens and the full accessible name.
-        entry.gardenPickerWrap.style.display = "block"; // CHANGE: switching gardens and cities remains available during selection.
+        entry.gardenPickerWrap.style.display = "block"; // CHANGE: switching gardens remains available during selection.
         setButtonDisabled(entry.gardenPickerBtn, false, 'Select garden: ' + name); // CHANGE: the tooltip preserves the full name when the visible label is truncated.
         if (gardenPickerOpen) renderGardenPickerPopover(entry, lastToolbarContext || {}); // NEW
         entry.createGardenBtn.style.display = "none";

@@ -17,6 +17,7 @@ import { createProjectPublication } from '../src/main/trellis-project-publicatio
 import { createCurrentStateStore, validateCurrentCheckpoint } from '../src/main/trellis-current-state.js'; // NEW
 import { markManagedProject, MANAGED_PROJECT_ATTR } from '../src/main/trellis-owner-workspace-import.js'; // CHANGE
 import { replay } from '../src/main/trellis-collaboration-protocol.js'; // NEW
+import { waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE: mocked delivery observes protocol completion with the shared bounded waiter.
 import { inspectDiagram, hasCanvasAccess, SYNC_PROTOCOL, encodeBlock, decodeBlock, digest, canonical, signRecord, inviteFingerprint } from '../src/main/trellis-share-protocol.js'; // CHANGE
 
 const device = letter => Array(8).fill(letter.repeat(7)).join('-');
@@ -50,7 +51,7 @@ async function fixture(t, letter = 'A', options = {}) {
     const service = createSyncthingService({ capabilities: { peerProposals: true, handoff: true, takeover: true }, ...options, historyService: () => histories, userDataPath, documentsPath: path.join(root, 'documents'), binaryRoot, platform: 'win32', arch: 'x64', setStartup: async enabled => calls.push({ startup: enabled }), spawn(executable, args, opts) {
         spawnCount++;
         calls.push({ executable, args, opts });
-        process = new EventEmitter();
+        process = new EventEmitter(); process.once('exit', code => { process.exitCode = code; }); // CHANGE: mirror ChildProcess exit state even when shutdown drains before attaching its temporary observer.
         processes.push(process); process.kill = () => { process.kills = (process.kills || 0) + 1; if (killExits) process.emit('exit', 0); return true; }; // CHANGE
         return process;
     }, fetch: async (url, opts) => {
@@ -930,13 +931,17 @@ test('v3 ordinary member departure waits for an applied acknowledgement and reta
     assert.equal((await f.a.service.shareInfo({ diagramPath: f.result.diagramPath })).coordinatorDeviceId, device('A')); // NEW
 }); // NEW
 
-test('departure blocks offline successors and pending requests retain their files through a disconnection', async t => { // NEW
+test('departure blocks offline successors and pending requests retain their files through a disconnection', { timeout: 90000 }, async t => { // CHANGE: an unresolved mocked handoff must terminate its own case.
     const f = await departurePair(t), input = { shareId: f.result.shareId, userId: 'admin', identityId: 'owner-identity', successorUserId: 'invite-user' }; // NEW
     f.a.connections[device('B')].connected = false; // NEW
     assert.equal((await f.a.service.projectActions(input)).successors.length, 0); await assert.rejects(f.a.service.leaveProject(input), /connected/); // NEW
     f.a.connections[device('B')].connected = true; await f.a.service.leaveProject(input); f.a.connections[device('B')].connected = false; // NEW
     await f.pump(); assert.equal((await f.a.service.leaveProject(input)).complete, false); assert.ok(await fs.readFile(f.result.diagramPath, 'utf8')); // NEW
-    f.a.connections[device('B')].connected = true; for (let step = 0; step < 5; step++) await f.pump(); assert.equal((await f.a.service.leaveProject(input)).complete, true); // NEW
+    f.a.connections[device('B')].connected = true; let departure; // CHANGE
+    await waitForRuntime('reconnected successor acknowledges departure', async () => { // CHANGE: delivery-round counts do not prove a fresh coordinator acknowledgement.
+        await f.pump(); departure = await f.a.service.leaveProject(input); return departure.complete === true; // CHANGE: retries retain the same native departure request.
+    }, 30000); // CHANGE
+    assert.equal(departure.complete, true, JSON.stringify({ departure, status: f.a.service.listStatus() })); // CHANGE: retain the acknowledged-completion assertion.
 }); // NEW
 
 test('a forged handover manifest cannot replace the previously trusted coordinator', async t => { // NEW

@@ -926,10 +926,6 @@ Draw.loadPlugin(function (ui) {
             // Set the desired flag
             if (type === "garden") {
                 setXmlFlag(cell, "garden_module", true);
-                if (!wasGarden) { // NEW: new gardens start with bounded circle detail.
-                    setStringValueAttr(cell, 'plant_circle_max_per_planting', '200'); // NEW
-                    setStringValueAttr(cell, 'plant_circle_max_total', '1000'); // NEW
-                } // NEW
                 becameGarden = true;                                                        
             } else if (type === "team") {
                 setXmlFlag(cell, "team_module", true);
@@ -1186,7 +1182,8 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function roleFieldDisplayValue(roleCard, flag, fallback) {
-        const text = getCellDisplayText(getRoleField(roleCard, flag));
+        const field = getRoleField(roleCard, flag), resolved = graph.__trellisRoleAvatars?.resolve(roleCard), key = window.TrellisPersonalProfile?.fields[flag]; // CHANGE
+        const text = key && resolved?.linked && resolved.profile ? resolved.profile[key] : getCellDisplayText(field); // CHANGE
         return text || fallback;
     }
 
@@ -1277,10 +1274,7 @@ Draw.loadPlugin(function (ui) {
     function buildCollapsedRoleLabel(roleCard) {
         const name = roleFieldDisplayValue(roleCard, "role_name", "Unnamed person");
         const title = roleFieldDisplayValue(roleCard, "role_title", "Unspecified role");
-        return '<div style="box-sizing:border-box;width:100%;height:100%;padding:6px 8px 5px 0;text-align:left;font-family:Arial,sans-serif;overflow:hidden;line-height:1.15;">'
-            + '<div style="font-size:12px;font-weight:700;color:var(--trellis-surface-ink,#1F2937);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + htmlEscape(name) + '</div>'
-            + '<div style="font-size:10px;color:var(--trellis-surface-muted,#4B5563);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">' + htmlEscape(title) + '</div>'
-            + '</div>'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        return window.TrellisPersonalProfile ? window.TrellisPersonalProfile.roleSummary(name, title) : '<div>' + htmlEscape(name) + '<br>' + htmlEscape(title) + '</div>'; // CHANGE
     }
 
     function syncRoleCardSummary(roleCard) {
@@ -1591,6 +1585,8 @@ Draw.loadPlugin(function (ui) {
         const opts = options || {};
         const roleCard = roleCardForImageCell(cell);
         if (!roleCard) return null;
+        const linkedUser = roleCard.value?.getAttribute?.('trellis_role_user_id'); // NEW
+        if (linkedUser) return !(isRoleCard(cell) && opts.allowRoleCardAdd === false) && linkedUser === window.Trellis?.users?.getCurrentUser?.()?.id ? { roleCard, mode: 'profile', sourceCell: cell } : null; // CHANGE: body clicks still select the card; only photo controls edit the owner's identity.
         const hasAvatar = roleHasAvatar(roleCard);
         if (hasAvatar && !isRoleAvatar(cell) && !(opts.allowImageRowChange && isRoleImageRow(cell))) return null;
         if (!hasAvatar && !(isRoleImageRow(cell) || (opts.allowRoleCardAdd !== false && isRoleCard(cell)))) return null; // CHANGE
@@ -1811,9 +1807,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     /** Caller owns the transaction. Setting only missing values is safe for explicit fill and initial seeding. */ // NEW
     function profileRoleImage(avatar) { // NEW
-        const shape = avatar.shape || 'rounded', clip = shape === 'circle' ? '<circle cx="48" cy="48" r="48"/>' : shape === 'hexagon' ? '<polygon points="24,0 72,0 96,48 72,96 24,96 0,48"/>' : '<rect width="96" height="96" rx="' + (shape === 'rounded' ? 14 : 0) + '"/>'; // NEW
-        const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="96" height="96" viewBox="0 0 96 96"><defs><clipPath id="photo">' + clip + '</clipPath></defs><image width="96" height="96" clip-path="url(#photo)" xlink:href="' + avatar.dataUrl + '"/></svg>'; // NEW
-        const cell = createRoleImageCell('data:image/svg+xml,' + encodeURIComponent(svg), 40, 40), value = mxUtils.createXmlDocument().createElement('object'); // NEW
+        const cell = createRoleImageCell(window.TrellisPersonalProfile.avatarImageSource(avatar), 40, 40), value = mxUtils.createXmlDocument().createElement('object'); // CHANGE
         value.setAttribute('trellis_profile_avatar_json', JSON.stringify(avatar)); value.setAttribute('label', ''); cell.value = value; return cell; // NEW: retain only the shared thumbnail for subsequent card editing.
     } // NEW
     function applyRoleProfile(role, input, missingOnly = true, skipPhoto = false) { // CHANGE
@@ -1823,7 +1817,7 @@ Draw.loadPlugin(function (ui) {
             if (roleProfileText(field) === profile[key]) continue; // NEW: preserve existing rich formatting when a field was not changed.
             setCellLabel(field, htmlEscape(profile[key]).replace(/\n/g, '<br>')); // NEW
         } // NEW
-        if (!skipPhoto && profile.avatar && (!missingOnly || !getRoleAvatar(role))) placeRoleAvatar(role, profileRoleImage(profile.avatar)); // CHANGE
+        if (!role.value?.getAttribute?.('trellis_role_user_id') && !skipPhoto && profile.avatar && (!missingOnly || !getRoleAvatar(role))) placeRoleAvatar(role, profileRoleImage(profile.avatar)); // CHANGE: linked photos are a view projection, never copied into image cells.
         layoutRoleProfile(role); syncRoleCardSummary(role); // NEW
     } // NEW
     function editableRole(role) { const users = window.Trellis?.users; return !!role && (!graph.isEnabled || graph.isEnabled()) && (!graph.isCellLocked || !graph.isCellLocked(role)) && (!users?.canEditCell || users.canEditCell(role)); } // NEW
@@ -1832,6 +1826,7 @@ Draw.loadPlugin(function (ui) {
         if (!editableRole(role) || !window.TrellisProfileUI) return; // NEW
         const file = ui.getCurrentFile?.(), id = cellId(role), users = window.Trellis?.users, linkedId = role.value?.getAttribute?.('trellis_role_user_id') || '', linked = users?.listUsers?.().find(user => user.id === linkedId); // NEW
         const stillEditable = () => ui.getCurrentFile?.() === file && model.getCell(id) === role && editableRole(role); // NEW
+        if (missingOnly && linkedId) return linkedId === users?.getCurrentUser?.()?.id ? window.TrellisProfileUI.openProfile(ui) : undefined; // CHANGE
         if (missingOnly) { // NEW
             const options = { title: 'Fill missing role-card fields' }; if (linked?.projectProfile) options.profile = linked.projectProfile; else if (linkedId !== users?.getCurrentUser?.()?.id) { ui.alert?.('This member has not shared profile defaults with this project.'); return; } // CHANGE
             const profile = await window.TrellisProfileUI.review(ui, options); if (!profile || !stillEditable()) return; // NEW
@@ -1842,7 +1837,13 @@ Draw.loadPlugin(function (ui) {
         const image = getStyleImageSource(getRoleAvatar(role)), savedPhoto = getRoleAvatar(role)?.value?.getAttribute?.('trellis_profile_avatar_json'); // NEW
         if (savedPhoto) initial.avatar = window.TrellisPersonalProfile.snapshot({ avatar: JSON.parse(savedPhoto) }).avatar; // NEW
         else if (image && /^data:image\/(?:png|jpeg|webp)[;,]/i.test(image)) initial.avatar = { version: '1', dataUrl: image.replace(/^(data:image\/[^;,]+),/, '$1;base64,') }; // NEW
-        const heading = document.createElement('h2'); heading.textContent = 'Edit role details'; host.append(heading); const fields = window.TrellisProfileUI.editor(host, initial), additional = []; // NEW
+        if (linkedId) Object.assign(initial, graph.__trellisRoleAvatars?.resolve(role).profile || linked?.projectProfile || window.TrellisPersonalProfile.snapshot({})); // CHANGE
+        if (linkedId) initial.avatar = graph.__trellisRoleAvatars ? graph.__trellisRoleAvatars.resolve(role).avatar : linked?.projectProfile?.avatar || null; // CHANGE: a confirmed removal must not fall back to an older project thumbnail.
+        const heading = document.createElement('h2'); heading.textContent = 'Edit role details'; host.append(heading); const fields = window.TrellisProfileUI.editor(host, initial, { photoMode: linkedId ? 'linked' : 'edit', readOnly: !!linkedId }), additional = []; // CHANGE
+        if (linkedId) { // NEW
+            const help = document.createElement('p'); help.textContent = 'Personal details follow the member profile and are shared across projects.'; host.append(help); // NEW
+            if (linkedId === users?.getCurrentUser?.()?.id) { const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = 'Edit My profile'; window.Trellis?.ui?.applyButtonStyle?.(edit, 'open'); edit.onclick = () => { fields.dispose(); ui.hideDialog(); window.TrellisProfileUI.openProfile(ui); }; host.append(edit); } // NEW
+        } // NEW
         for (const [flag, label] of [['role_title', 'Role / title'], ['role_notes', 'Description / notes'], ['role_contact', 'Legacy contact info']]) { // NEW
             const field = getRoleField(role, flag) || (flag === 'role_notes' ? (model.getChildren(role) || []).find(child => isRoleTextValueCell(child) && !/(?:^|;)role_(?:name|title|contact|about_me|email|phone|website|status)=1(?:;|$)/.test(getStyle(child))) : null); if (flag === 'role_contact' && !roleProfileText(field)) continue; // NEW
             const wrap = document.createElement('label'), input = document.createElement('textarea'); wrap.className = 'trellis-home-field'; input.style.cssText = 'box-sizing:border-box;display:block;width:100%;'; input.value = roleProfileText(field); wrap.append(document.createTextNode(label), input); host.append(wrap); additional.push({ flag, input, previous: input.value, field }); // CHANGE
@@ -1850,7 +1851,7 @@ Draw.loadPlugin(function (ui) {
         const status = document.createElement('p'); status.setAttribute('role', 'status'); host.append(status); // NEW
         const save = document.createElement('button'); save.textContent = 'Save details'; save.type = 'button'; window.Trellis?.ui?.applyButtonStyle?.(save, 'add'); // NEW
         save.addEventListener('click', () => { // NEW
-            try { const profile = fields.value(); if (!stillEditable()) throw new Error('The project or your edit access changed. Reopen the card.'); model.beginUpdate(); try { applyRoleProfile(role, profile, false, !fields.photoChanged()); if (fields.photoChanged() && !profile.avatar) { const row = getRoleImageRow(role); if (row) { removeExistingRoleAvatar(row); setCellLabel(row, 'click to add image'); } } for (const { flag, input, previous, field } of additional) if (input.value !== previous) setCellLabel(field || getRoleField(role, flag), htmlEscape(input.value).replace(/\n/g, '<br>')); layoutRoleProfile(role); syncRoleCardSummary(role); } finally { model.endUpdate(); } ui.hideDialog(); } catch (error) { status.textContent = error.message; } // NEW
+            try { const profile = fields.value(); if (!stillEditable()) throw new Error('The project or your edit access changed. Reopen the card.'); model.beginUpdate(); try { if (!linkedId) applyRoleProfile(role, profile, false, !fields.photoChanged()); if (fields.photoChanged() && !profile.avatar) { const row = getRoleImageRow(role); if (row) { removeExistingRoleAvatar(row); setCellLabel(row, 'click to add image'); } } for (const { flag, input, previous, field } of additional) if (input.value !== previous) setCellLabel(field || getRoleField(role, flag), htmlEscape(input.value).replace(/\n/g, '<br>')); layoutRoleProfile(role); syncRoleCardSummary(role); } finally { model.endUpdate(); } ui.hideDialog(); } catch (error) { status.textContent = error.message; } // NEW
         }); // NEW
         const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel'; window.Trellis?.ui?.applyButtonStyle?.(cancel, 'close'); cancel.addEventListener('click', () => ui.hideDialog()); host.append(cancel, save); ui.showDialog(host, 520, 620, true, true, () => fields.dispose()); // NEW
     } // NEW
@@ -1945,6 +1946,8 @@ Draw.loadPlugin(function (ui) {
 
 
     function selectRoleImage(ui, graph, roleCard) {
+        const linkedUser = roleCard.value?.getAttribute?.('trellis_role_user_id'); // NEW
+        if (linkedUser) return linkedUser === window.Trellis?.users?.getCurrentUser?.()?.id ? window.TrellisProfileUI?.openProfile(ui, { focusPhoto: true }) : false; // NEW
         if (window && window.electron && window.electron.request) {
             return selectRoleImageFromNativePicker(ui, roleCard); // CHANGE
         } // NEW
@@ -4096,21 +4099,23 @@ Draw.loadPlugin(function (ui) {
             return selectRoleImage(ui, graph, roleCard);
         },
         applyRoleProfile, // NEW: caller owns its existing creation/fill transaction.
+        getRoleFallbackImageSource: role => summaryInitialsImageSource(roleFieldDisplayValue(role, 'role_name', 'Unnamed person'), roleFieldDisplayValue(role, 'role_title', 'Unspecified role')), // NEW
         editRoleDetails // NEW
     };
 
     /** // NEW
      * Owns page-local cluster indexes and rendering policy. Folding remains native model data; // NEW
-     * city/neighborhood membership never writes visibility flags or removes document cells. // NEW
+     * Neighborhood membership never writes visibility flags or removes document cells. // CHANGE
      */ // NEW
     function createModuleClusterController() { // NEW
         if (!model.execute || !graph.view || !graph.view.validateCell) return null; // NEW
-        const ALL = "all", NONE = "none", LIMIT = 1000; // NEW
+        const LIMIT = 1000; // CHANGE: every cluster participates regardless of city metadata.
+        const performanceController = window.TrellisPerformance?.install(ui); // NEW
+        const expandedLimit = () => performanceController?.get().expandedGroups || 2; // NEW
         const records = new Map(), usage = new Map(), listeners = [], restorers = []; // NEW
-        const geographicLabels = new Map(), pendingCities = new Set(); let cityGeneration = 0; // NEW
         const stats = { fullScans: 0, topologyBuilds: 0, neighborhoodBuilds: 0, indexedCells: 0 }; // NEW
         let clusters = [], byModule = new WeakMap(), rendered = new Set(), gardens = []; // NEW
-        let clock = 0, order = 0, root = null, lastModule = null, city = ALL, cityMemory = {}; // NEW
+        let clock = 0, order = 0, root = null, lastModule = null; // CHANGE
         let topologyDirty = true, neighborhoodDirty = true, normalizing = false, disposed = false, nativeExpansion = false; // NEW
         let prepared = null, preparedCount = 0, handlingModel = false, preference = ""; // NEW
 
@@ -4135,42 +4140,22 @@ Draw.loadPlugin(function (ui) {
             } // NEW
             return { x, y }; // NEW
         } // NEW
-        /** Stable IDs distinguish same-named cities; legacy names include available geography. */ // NEW
-        function cityInfo(cell) { // NEW
-            const projectCity = window.TrellisProjectLocation?.read(ui)?.city; // NEW
-            const rawName = String(projectCity?.city_name || attr(cell, "city_name")).trim(); // NEW
-            const name = rawName ? plainCellLabel({ value: rawName }, "").trim() : ""; // NEW
-            const id = String(projectCity?.city_id ?? attr(cell, "city_id")).trim(); // NEW
-            const region = attr(cell, "region_name") || attr(cell, "region_code"); // NEW
-            const country = attr(cell, "country_name") || attr(cell, "country_code"); // NEW
-            if (!name && !id) return { key: NONE, label: "No city" }; // NEW
-            const geography = [region, country].filter(Boolean).join(", "); // NEW
-            return { key: id ? "id:" + id : "name:" + [name, region, country].join("|").toLocaleLowerCase(), // NEW
-                label: (name || id) + (geography ? " — " + geography : "") }; // NEW
-        } // NEW
         function record(cell) { // NEW
             const previous = records.get(cellId(cell)); // NEW
             if (!live(cell) || !isModule(cell)) { // NEW
                 if (previous) { records.delete(cellId(cell)); usage.delete(cellId(cell)); topologyDirty = true; } // NEW
                 return; // NEW
             } // NEW
-            const info = cityInfo(cell), garden = isGardenModule(cell); // NEW
+            const garden = isGardenModule(cell); // CHANGE
             const links = Array.from(new Set([attr(cell, LINK_ATTR), attr(cell, ATTR_GARDEN_TEAM_MODULE), // NEW
                 attr(cell, ATTR_GARDEN_TASK_MODULE), attr(cell, ATTR_TEAM_GARDEN_MODULE), // NEW
                 attr(cell, "roadmap_module_id"), attr(cell, "roadmap_garden_module_id"), // NEW
                 attr(cell, "roadmap_task_module_id")].join(",").split(",").map(id => id.trim()).filter(Boolean))); // NEW
             const label = plainCellLabel(cell, ""), topologySignature = JSON.stringify([links, garden]); // NEW
-            const signature = JSON.stringify([topologySignature, info.key, info.label, label]); // NEW
+            const signature = JSON.stringify([topologySignature, label]); // CHANGE
             if (previous && previous.cell === cell && previous.signature === signature) return; // NEW
-            if (previous && (previous.info.key !== info.key || previous.info.label !== info.label)) { geographicLabels.delete(info.key); pendingCities.delete(info.key); } // NEW
-            records.set(cellId(cell), { cell, order: previous ? previous.order : order++, links, garden, info, label, signature, topologySignature }); // NEW
+            records.set(cellId(cell), { cell, order: previous ? previous.order : order++, links, garden, label, signature, topologySignature }); // CHANGE
             if (!previous || previous.cell !== cell || previous.topologySignature !== topologySignature) topologyDirty = true; // NEW
-            else if (previous.info.key !== info.key) { // NEW: metadata edits update just their component rather than rebuilding connectivity.
-                const group = byModule.get(cell); // NEW
-                if (group) group.cities = new Set(group.gardens.length ? group.gardens.map(garden => records.get(cellId(garden)).info.key) : [NONE]); // NEW
-                if (city !== ALL && city !== NONE && !clusters.some(group => group.cities.has(city))) city = ALL; // NEW
-                neighborhoodDirty = true; // NEW
-            } // NEW
         } // NEW
         function visit(cell, callback) { // NEW
             const stack = cell ? [cell] : []; // NEW
@@ -4187,32 +4172,17 @@ Draw.loadPlugin(function (ui) {
             if (!diagram) return ""; // NEW
             const page = ui.currentPage, pageId = page && (page.getId ? page.getId() : page.id) || "default-page"; // NEW
             const user = users.getCurrentUser && users.getCurrentUser(); // NEW
-            return "trellis-cluster-city:" + diagram + ":" + pageId + ":" + (user && user.id ? "user:" + user.id : "shared"); // NEW
-        } // NEW
-        function readPreference() { // NEW
-            preference = preferenceKey(); city = ALL; cityMemory = {}; // NEW
-            try { // NEW
-                const saved = preference && JSON.parse(window.localStorage.getItem(preference) || "null"); // NEW
-                if (saved) { city = typeof saved.city === "string" ? saved.city : ALL; cityMemory = saved.gardens || {}; } // NEW
-            } catch (_) { /* Unavailable storage must not prevent editing. */ } // NEW
-        } // NEW
-        function savePreference() { // NEW
-            preference = preferenceKey(); // NEW
-            try { if (preference) window.localStorage.setItem(preference, JSON.stringify({ city, gardens: cityMemory })); } // NEW
-            catch (_) { /* Preferences remain useful in memory when storage is unavailable. */ } // NEW
+            return "trellis.gardenDashboard.lastGarden.v1:" + diagram + ":" + pageId + ":" + (user && user.id ? "user:" + user.id : "shared"); // CHANGE: share the existing page/user last-garden preference; old city filters are ignored.
         } // NEW
         function reset() { // NEW
-            geographicLabels.clear(); pendingCities.clear(); cityGeneration++; // NEW: discard database labels and pending callbacks from the previous page.
             root = model.getRoot(); records.clear(); usage.clear(); order = 0; lastModule = null; // NEW
             byModule = new WeakMap(); rendered = new Set(); topologyDirty = true; neighborhoodDirty = true; // NEW
             stats.fullScans++; // NEW
             visit(root, cell => { stats.indexedCells++; if (isModule(cell)) record(cell); }); // NEW
-            readPreference(); // NEW
+            preference = preferenceKey(); // NEW
             buildTopology(); // NEW
             const selected = graph.getSelectionCells().find(live); // NEW
-            let remembered = null; // NEW
-            try { if (preference) remembered = model.getCell(window.localStorage.getItem(preference.replace("trellis-cluster-city:", "trellis.gardenDashboard.lastGarden.v1:"))); } catch (_) { /* Keep startup usable without localStorage. */ } // NEW
-            const focus = focusForCity(selected || remembered); // NEW
+            const focus = resolveFocus(selected); // CHANGE
             if (focus) touch(focus); // NEW: establish startup priority before root-change validation can fold saved expanded modules.
         } // NEW
         /** Rebuild connected components only after module/link metadata or hierarchy changes. */ // NEW
@@ -4252,40 +4222,35 @@ Draw.loadPlugin(function (ui) {
                 const owner = owners.get(cellId(entry.cell)); // NEW
                 if (!owner) return; // NEW
                 const id = find(owner); // NEW
-                if (!groups.has(id)) groups.set(id, { id, order: entry.order, modules: [], roots: [], gardens: [], cities: new Set(), last: null, used: 0 }); // NEW
+                if (!groups.has(id)) groups.set(id, { id, order: entry.order, modules: [], roots: [], gardens: [], last: null, used: 0 }); // CHANGE
                 const group = groups.get(id); // NEW
                 group.modules.push(entry.cell); // NEW
                 if (cellId(entry.cell) === owner) group.roots.push(entry.cell); // NEW
-                if (entry.garden) { group.gardens.push(entry.cell); group.cities.add(entry.info.key); } // NEW
+                if (entry.garden) group.gardens.push(entry.cell); // CHANGE
                 const used = usage.get(cellId(entry.cell)) || 0; // NEW
                 if (!group.last || used > group.used) { group.last = entry.cell; group.used = used; } // NEW
             }); // NEW
             clusters = Array.from(groups.values()); // NEW
             byModule = new WeakMap(); // NEW
-            gardens = []; // NEW
+            gardens = entries.filter(entry => entry.garden).map(entry => entry.cell); // CHANGE: preserve document order across connected clusters for equal garden names.
             clusters.forEach(group => { // NEW
-                if (!group.gardens.length) group.cities.add(NONE); // NEW
                 group.modules.forEach(cell => byModule.set(cell, group)); // NEW
-                gardens.push.apply(gardens, group.gardens); // NEW
             }); // NEW
-            if (city !== ALL && city !== NONE && !clusters.some(group => group.cities.has(city))) city = ALL; // NEW
         } // NEW
         function getCluster(cell) { return byModule.get(cell) || byModule.get(nearestModule(cell)) || null; } // NEW: renderer visits of indexed modules avoid repeating ancestor and style lookup.
-        function eligible(group) { return city === ALL || group.cities.has(city); } // NEW
         function expanded() { return clusters.filter(group => group.modules.some(cell => !graph.isCellCollapsed(cell))); } // NEW: nested modules share the outer cluster's expansion slot.
         function touch(cell) { // NEW
             const member = nearestModule(cell), group = getCluster(member); // NEW
             if (!group) return; // NEW
             const changedAnchor = group.last !== member || lastModule !== member; // NEW
             usage.set(cellId(member), ++clock); group.used = clock; group.last = member; lastModule = member; // NEW
-            if (isGardenModule(member) && (city === ALL || cityInfo(member).key === city)) { cityMemory[city] = cellId(member); savePreference(); } // NEW: mixed-city clusters may expose gardens outside the picker's selected city.
+            if (isGardenModule(member)) { // CHANGE: retain last-garden startup without per-city memory.
+                try { const key = preferenceKey(); if (key) window.localStorage.setItem(key, cellId(member)); } catch (_) { /* Navigation remains usable without storage. */ } // CHANGE
+            } // CHANGE
             if (changedAnchor) neighborhoodDirty = true; // NEW
         } // NEW
         function sync(changes) { // NEW
             if (root !== model.getRoot()) { reset(); return; } // NEW
-            const locationAttr = window.TrellisProjectLocation?.ATTR; // NEW
-            const locationChanged = locationAttr && (changes || []).some(change => changeIs(change, 'mxValueChange') ? String(change.previous?.getAttribute?.(locationAttr) || '') !== attr(change.cell, locationAttr) : changeIs(change, 'mxCellAttributeChange') && change.attribute === locationAttr); // NEW
-            if (locationChanged) { geographicLabels.clear(); pendingCities.clear(); cityGeneration++; for (const entry of records.values()) record(entry.cell); neighborhoodDirty = true; } // NEW: one project edit invalidates every indexed module's inherited city.
 
             (changes || []).forEach(change => { // NEW
                 if (changeIs(change, "mxRootChange")) return; // NEW
@@ -4324,12 +4289,12 @@ Draw.loadPlugin(function (ui) {
             if (normalizing) return; // NEW
             const active = expanded(); // NEW
             const priority = preferred || []; // NEW
-            const allowed = active.filter(eligible).sort((a, b) => { // NEW
+            const allowed = active.slice().sort((a, b) => { // CHANGE
                 const ap = priority.indexOf(a), bp = priority.indexOf(b); // NEW
                 if (ap >= 0 || bp >= 0) return (ap < 0 ? Infinity : ap) - (bp < 0 ? Infinity : bp); // NEW
                 return b.used - a.used || a.order - b.order; // NEW
             }); // NEW
-            const keep = new Set(allowed.slice(0, 2)); // NEW
+            const keep = new Set(allowed.slice(0, expandedLimit())); // CHANGE
             collapseGroups(active.filter(group => !keep.has(group)), transient); // NEW
         } // NEW
         function isRendered(cell) { // NEW
@@ -4365,17 +4330,17 @@ Draw.loadPlugin(function (ui) {
             if (disposed) return; // NEW
             if (neighborhoodDirty) { // NEW
                 stats.neighborhoodBuilds++; neighborhoodDirty = false; // NEW
-                const candidates = clusters.filter(eligible), active = expanded().filter(eligible); // NEW
+                const candidates = clusters, active = expanded().sort((a, b) => b.used - a.used || a.order - b.order); // CHANGE: retain neighborhood budgets across all clusters.
                 let anchors = active.map(group => group.last || group.roots[0]); // NEW
-                if (!anchors.length) anchors = [lastModule && eligible(getCluster(lastModule) || { cities: new Set() }) ? lastModule : candidates[0] && candidates[0].roots[0]].filter(Boolean); // NEW
-                const next = new Set(), take = anchors.length === 2 ? LIMIT / 2 : LIMIT; // NEW
+                if (!anchors.length) anchors = [lastModule && getCluster(lastModule) ? lastModule : candidates[0] && candidates[0].roots[0]].filter(Boolean); // CHANGE
+                const next = new Set(), share = Math.floor(LIMIT / (anchors.length || 1)), remainder = LIMIT % (anchors.length || 1); // CHANGE: preserve the total neighborhood allowance across 1–10 anchors.
                 const positions = new Map(); // NEW
                 candidates.forEach(group => positions.set(group, group.modules.map(origin))); // NEW
-                anchors.forEach(anchor => { // NEW
+                anchors.forEach((anchor, index) => { // CHANGE
                     const point = origin(anchor), own = getCluster(anchor); // NEW
                     const ranked = candidates.map(group => ({ group, distance: group === own ? -1 : positions.get(group).reduce((nearest, pos) => Math.min(nearest, (pos.x - point.x) ** 2 + (pos.y - point.y) ** 2), Infinity) })); // NEW: avoid argument-count limits for very large connected clusters.
                     ranked.sort((a, b) => a.distance - b.distance || a.group.order - b.group.order); // NEW
-                    ranked.slice(0, take).forEach(item => next.add(item.group.id)); // NEW
+                    ranked.slice(0, share + (index < remainder ? 1 : 0)).forEach(item => next.add(item.group.id)); // CHANGE
                 }); // NEW
                 rendered = next; // NEW
                 graph.view.states.getValues().forEach(state => { if (!live(state.cell) || !isRendered(state.cell)) graph.view.removeState(state.cell); }); // NEW
@@ -4383,61 +4348,22 @@ Draw.loadPlugin(function (ui) {
             } // NEW
             if (validate && !handlingModel && !model.updateLevel) { graph.view.validate(); graph.sizeDidChange(); } // NEW
         } // NEW
-        function focusForCity(preferred) { // NEW
-            function suitable(cell) { return cell && live(cell) && getCluster(cell) && eligible(getCluster(cell)) && (!isGardenModule(cell) || city === ALL || cityInfo(cell).key === city); } // NEW
-            if (suitable(preferred)) return preferred; // NEW
-            const remembered = model.getCell(cityMemory[city]); // NEW
-            if (suitable(remembered)) return remembered; // NEW
-            const available = gardens.filter(cell => city === ALL || cityInfo(cell).key === city); // NEW
-            available.sort((a, b) => plainCellLabel(a, "").localeCompare(plainCellLabel(b, "")) || records.get(cellId(a)).order - records.get(cellId(b)).order); // NEW
-            return available[0] || (clusters.find(eligible) || { roots: [] }).roots[0] || null; // NEW
-        } // NEW
-        function setCity(key, focus) { // NEW
-            syncPending(); // NEW
-            if (key !== ALL && key !== NONE && !clusters.some(group => group.cities.has(key))) key = ALL; // NEW: No city remains selectable when its result is empty.
-            if (city !== key) { // NEW
-                city = key; neighborhoodDirty = true; savePreference(); // NEW
-                collapseGroups(expanded().filter(group => !eligible(group)), false); // NEW
-            } // NEW
-            const destination = focusForCity(); // NEW
-            if (focus !== false && destination) touch(destination); // NEW
-            if (focus !== false && !destination) graph.clearSelection(); // NEW: empty city results must not retain hidden selection handles or an unrelated garden dashboard.
-            publish(true); // NEW
-            return destination; // NEW
-        } // NEW
-        function revealCell(cell) { // NEW
-            syncPending(); // NEW
-            const group = getCluster(cell); // NEW
-            if (!group) return; // NEW
-            if (!eligible(group)) { // NEW
-                const garden = isGardenModule(nearestModule(cell)) ? nearestModule(cell) : group.gardens[0]; // NEW
-                setCity(garden ? cityInfo(garden).key : NONE, false); // NEW
-            } // NEW
-            touch(cell); // NEW
-            publish(true); // NEW
-        } // NEW
-        function cities() { // NEW
-            const result = new Map([[ALL, "All cities"], [NONE, "No city"]]); // NEW
-            records.forEach(entry => { // NEW
-                if (!entry.garden) return; // NEW
-                const key = entry.info.key, resolver = window.USL && window.USL.scheduler && window.USL.scheduler.resolveCityForModule; // NEW
-                result.set(key, geographicLabels.get(key) || entry.info.label); // NEW
-                if (key === NONE || !resolver || pendingCities.has(key)) return; // NEW
-                pendingCities.add(key); const generation = cityGeneration; // NEW: resolve each stored city once, rather than issuing one lookup per garden.
-                Promise.resolve().then(() => resolver(entry.cell)).then(resolved => { // NEW: the existing scheduler owns city database and reference-context resolution.
-                    const current = records.get(cellId(entry.cell)); // NEW
-                    if (disposed || generation !== cityGeneration || !resolved || !resolved.ok || !current || current.info.key !== key || current.info.label !== entry.info.label) return; // NEW
-                    const location = resolved.city, region = location.region_name || location.region_code, country = location.country_name || location.country_code; // NEW
-                    const geography = [region, country].filter(Boolean).join(", "); // NEW
-                    const label = (location.city_name || entry.info.label) + (geography ? " — " + geography : ""); // NEW
-                    if (label !== (geographicLabels.get(key) || entry.info.label)) { geographicLabels.set(key, label); graph.fireEvent(new mxEventObject("trellisClustersChanged")); } // NEW
-                }).catch(() => { /* Stored IDs and cell labels keep the picker usable when the city database is unavailable. */ }); // NEW
-            }); // NEW
-            const counts = new Map(); // NEW
-            result.forEach(label => counts.set(label, (counts.get(label) || 0) + 1)); // NEW
-            return [{ key: ALL, label: "All cities" }].concat(Array.from(result, ([key, label]) => ({ key, label: counts.get(label) > 1 && key.startsWith("id:") ? label + " (#" + key.slice(3) + ")" : label })) // NEW
-                .filter(item => item.key !== ALL && item.key !== NONE).sort((a, b) => a.label.localeCompare(b.label)), [{ key: NONE, label: "No city" }]); // NEW
-        } // NEW
+        /** Resolve navigation independently of city, preserving page/user startup memory. */ // CHANGE
+        function resolveFocus(preferred) { // CHANGE
+            function suitable(cell) { return cell && live(cell) && getCluster(cell); } // CHANGE
+            if (suitable(preferred)) return preferred; // CHANGE
+            let remembered = null; // CHANGE
+            try { const key = preferenceKey(); if (key) remembered = model.getCell(window.localStorage.getItem(key)); } catch (_) { /* Fall back when storage is unavailable. */ } // CHANGE
+            if (suitable(remembered) && isGardenModule(remembered)) return remembered; // CHANGE
+            const available = gardens.slice().sort((a, b) => plainCellLabel(a, "").localeCompare(plainCellLabel(b, "")) || records.get(cellId(a)).order - records.get(cellId(b)).order); // CHANGE
+            return available[0] || clusters[0]?.roots[0] || null; // CHANGE
+        } // CHANGE
+        function revealCell(cell) { // CHANGE
+            syncPending(); // CHANGE
+            if (!getCluster(cell)) return; // CHANGE
+            touch(cell); // CHANGE
+            publish(true); // CHANGE
+        } // CHANGE
         function listen(source, event, callback) { // NEW
             if (!source || !source.addListener) return; // NEW
             source.addListener(event, callback); listeners.push(() => source.removeListener(callback)); // NEW
@@ -4485,13 +4411,13 @@ Draw.loadPlugin(function (ui) {
             if (!collapse) { // NEW
                 const requested = []; // NEW
                 targets.forEach(cell => { const group = getCluster(cell); if (group && !requested.includes(group)) requested.push(group); }); // NEW
-                const accepted = requested.slice(0, 2); // NEW
+                const accepted = requested.slice(0, expandedLimit()); // CHANGE
                 targets = targets.filter(cell => !getCluster(cell) || accepted.includes(getCluster(cell))); // NEW
                 const previousExpansion = nativeExpansion; nativeExpansion = true; // NEW: preserve requested batch order despite the native folder iterating cells in reverse.
                 model.beginUpdate(); // NEW
                 try { // NEW
                     accepted.forEach(group => revealCell(targets.find(cell => getCluster(cell) === group))); // NEW
-                    const keep = accepted.concat(expanded().filter(group => !accepted.includes(group)).sort((a, b) => b.used - a.used || a.order - b.order)).slice(0, 2); // NEW
+                    const keep = accepted.concat(expanded().filter(group => !accepted.includes(group)).sort((a, b) => b.used - a.used || a.order - b.order)).slice(0, expandedLimit()); // CHANGE
                     collapseGroups(expanded().filter(group => !keep.includes(group)), false); // NEW
                     return original.call(this, collapse, recurse, targets, checkFoldable, event); // NEW
                 } finally { nativeExpansion = previousExpansion; neighborhoodDirty = true; model.endUpdate(); } // NEW
@@ -4550,41 +4476,37 @@ Draw.loadPlugin(function (ui) {
             publish(false); // NEW
         }); // NEW
         listen(ui.editor, "fileLoaded", function () { // NEW
-            if (root !== model.getRoot()) reset(); else { readPreference(); neighborhoodDirty = true; } // NEW: root-change validation already indexed this page; fileLoaded only finalizes preferences and focus.
-            const selected = graph.getSelectionCells()[0]; // NEW
-            const users = window.Trellis && window.Trellis.users; // NEW
-            const diagram = users && users.getDiagramKey && users.getDiagramKey({ create: false }); // NEW
-            const page = ui.currentPage, pageId = page && (page.getId ? page.getId() : page.id) || "default-page"; // NEW
-            const user = users && users.getCurrentUser && users.getCurrentUser(); // NEW
-            let remembered = null; // NEW
-            try { if (diagram) remembered = model.getCell(window.localStorage.getItem("trellis.gardenDashboard.lastGarden.v1:" + diagram + ":" + pageId + ":" + (user && user.id ? "user:" + user.id : "shared"))); } catch (_) { /* Startup can fall back to selection. */ } // NEW
-            const focus = focusForCity(selected || remembered); // NEW
+            if (root !== model.getRoot()) reset(); else { preference = preferenceKey(); neighborhoodDirty = true; } // NEW: root-change validation already indexed this page; fileLoaded only finalizes startup focus.
+            const focus = resolveFocus(graph.getSelectionCells()[0]); // CHANGE
             if (focus) touch(focus); // NEW
             normalize(focus ? [getCluster(focus)] : [], true); publish(true); // NEW
         }); // NEW
         function restoreUserPreference() { // NEW
             if (preferenceKey() === preference) return; // NEW
-            geographicLabels.clear(); pendingCities.clear(); cityGeneration++; // NEW: city database/reference resolution belongs to the current user context.
-            readPreference(); // NEW
-            if (city !== ALL && city !== NONE && !clusters.some(group => group.cities.has(city))) city = ALL; // NEW
-            neighborhoodDirty = true; normalize([], true); publish(true); // NEW
+            preference = preferenceKey(); // NEW
+            const focus = resolveFocus(graph.getSelectionCells()[0]); // CHANGE
+            if (focus) touch(focus); // CHANGE
+            neighborhoodDirty = true; normalize(focus ? [getCluster(focus)] : [], true); publish(true); // CHANGE
         } // NEW
         window.addEventListener("trellisUsersSessionChanged", restoreUserPreference); // NEW
         listeners.push(() => window.removeEventListener("trellisUsersSessionChanged", restoreUserPreference)); // NEW
+        const unsubscribePerformance = performanceController?.subscribe(() => { // NEW
+            syncPending(); neighborhoodDirty = true; normalize([], true); publish(true); // NEW
+        }); // NEW
+        if (unsubscribePerformance) listeners.push(unsubscribePerformance); // NEW
         function dispose() { // NEW
             if (disposed) return; // NEW
             disposed = true; listeners.splice(0).forEach(remove => remove()); // NEW
             restorers.reverse().forEach(restore => restore()); // NEW
-            records.clear(); usage.clear(); geographicLabels.clear(); pendingCities.clear(); clusters = []; gardens = []; rendered.clear(); // NEW
+            records.clear(); usage.clear(); clusters = []; gardens = []; rendered.clear(); // CHANGE
         } // NEW
         listen(graph, mxEvent.DESTROY, dispose); // NEW
-        return { getCluster, getCities: cities, getCity: () => city, setCity, revealCell, focusForCity, cityForGarden: cell => cityInfo(cell).key, // NEW
+        return { getCluster, revealCell, resolveFocus, // CHANGE
             gardenLabel: cell => { const entry = records.get(cellId(cell)); return entry ? entry.label : plainCellLabel(cell, "Garden Module"); }, // NEW
-            gardenCity: cell => { const entry = records.get(cellId(cell)); return entry && entry.info.key !== NONE ? geographicLabels.get(entry.info.key) || entry.info.label : ""; }, // NEW
             hasModules: () => records.size > 0, // NEW
             listModules: () => Array.from(records.values(), entry => entry.cell), // NEW: shared module index for rendering-only projection consumers.
             listGardens: () => gardens.slice(), isRendered, renderedCells, exportModel, dispose, // NEW
-            snapshot: () => ({ city, clusters: clusters.length, expanded: expanded().map(group => group.id), rendered: Array.from(rendered), stats: Object.assign({}, stats) }) }; // NEW
+            snapshot: () => ({ clusters: clusters.length, expanded: expanded().map(group => group.id), rendered: Array.from(rendered), stats: Object.assign({}, stats) }) }; // CHANGE
     } // NEW
 
     graph.__trellisModules.clusters = createModuleClusterController(); // NEW
@@ -4666,11 +4588,11 @@ Draw.loadPlugin(function (ui) {
         const detailRole = isRoleCard(cell) ? cell : roleCardForImageCell(cell) || (cell && isRoleCard(model.getParent(cell)) ? model.getParent(cell) : null); // NEW
         if (editableRole(detailRole) && window.TrellisProfileUI) { // NEW
             menu.addItem('Edit details', null, () => { void editRoleDetails(detailRole, false).catch(error => ui.handleError?.(error)); }); // NEW
-            if (detailRole.value?.getAttribute?.('trellis_role_user_id')) menu.addItem('Fill missing fields', null, () => { void editRoleDetails(detailRole, true).catch(error => ui.handleError?.(error)); }); // NEW
+
         } // NEW
         if (roleImageAction) {
             if (menu.addSeparator) menu.addSeparator();
-            menu.addItem(roleImageAction.mode === "change" ? "Change Role Image" : "Add Role Image", null, function () {
+            menu.addItem(roleImageAction.mode === 'profile' ? 'Edit profile photo' : roleImageAction.mode === "change" ? "Change Role Image" : "Add Role Image", null, function () { // CHANGE
                 selectRoleImage(ui, graph, roleImageAction.roleCard);
             });
         }

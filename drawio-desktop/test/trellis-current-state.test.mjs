@@ -9,6 +9,8 @@ import { createCollaborationStore } from '../src/main/trellis-collaboration-stor
 import { createCurrentStateStore, applyCurrentEvent, expireCurrentState, CHECKPOINT_BYTES } from '../src/main/trellis-current-state.js'; // CHANGE
 import { objects, diffObjects, REQUEST_GRACE_MS, HANDOFF_MS } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { signRecord, digest, canonical, inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
+import { referenceCore } from '../src/main/trellis-reference-database.js'; // CHANGE: policy mutations use a current native garden fixture.
+import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // CHANGE: authored saves reference published content-addressed definitions.
 
 const key = '["","a"]'; // NEW
 function diagram(label = 'Initial', extra = '') { // NEW
@@ -24,7 +26,7 @@ async function fixture(t, options = {}) { // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
     const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'admin', publicKey: keys.publicKey }] }; // CHANGE
     const writeAtomic = async (filename, contents) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', contents); await fs.rename(filename + '.tmp', filename); }; // NEW
-    const writeImmutable = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx' }); }; // NEW
+    const writeImmutable = async (filename, value, options = {}) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, options.canonicalText ? value : JSON.stringify(value), { flag: 'wx' }); }; // CHANGE: reference snapshot addresses cover exact canonical bytes rather than a JSON-encoded string.
     const timings = [], parameters = { canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable, onTiming: item => timings.push(item), ...options }; // NEW
     const create = () => createCollaborationStore(parameters), store = create(); // NEW
     await store.initialize(diagram()); // NEW
@@ -427,8 +429,11 @@ test('shutdown during an immutable checkpoint write cannot publish a late head',
 
 /** Policy intent is carried by the signed mutation; authority comes from accepted policy. */ // CHANGE
 test('authorized coordinator policy changes pass while policy intent cannot authorize ownership, grants or roster changes', async t => { // CHANGE
-    const f = await fixture(t), before = await f.store.snapshot(), created = diagram('Initial', '<object id="policy-garden" garden_module="1" trellis_owner_user_id="admin"><mxCell parent="1" vertex="1"/></object>'); // CHANGE
-    assert.equal((await f.store.action(1, 'admin', { kind: 'save', baseXml: before.xml, xml: created })).ok, true); // CHANGE
+    const f = await fixture(t), before = await f.store.snapshot(); // CHANGE
+    const pointer = await createReferenceSnapshots({ canvas: f.canvas, writeImmutable: f.parameters.writeImmutable }).publish(referenceCore.newStore({})); // CHANGE
+    const nativeReferences = canonical(pointer).replaceAll('&', '&amp;').replaceAll('"', '&quot;'); // CHANGE
+    const created = diagram('Initial', '<object id="policy-garden" garden_module="1" trellis_owner_user_id="admin" trellis_references_json="' + nativeReferences + '"><mxCell parent="1" vertex="1"/></object>'); // CHANGE: validate authorization after satisfying the native-format prerequisite.
+    const creation = await f.store.action(1, 'admin', { kind: 'save', baseXml: before.xml, xml: created }); assert.equal(creation.ok, true, creation.reason); // CHANGE: preserve the guard's reason when fixture setup fails before the policy assertion.
     const state = inspectDiagram(created), module = state.cells.find(cell => cell.id === 'policy-garden'); // CHANGE
     module.node.setAttribute('garden_module', '1'); module.node.setAttribute('trellis_owner_user_id', 'admin'); module.node.setAttribute('trellis_access_user_ids_json', JSON.stringify(['visitor'])); // CHANGE
     const accepted = state.document.serialize(), saved = await f.store.action(1, 'admin', { kind: 'save', baseXml: created, xml: accepted, usersPolicyAction: true }); // CHANGE

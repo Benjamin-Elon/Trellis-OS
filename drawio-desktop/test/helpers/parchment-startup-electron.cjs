@@ -19,7 +19,7 @@ app.whenReady().then(async () => { // NEW
         for (const implementation of ['source', 'bundle', 'source-license', 'bundle-license']) { // CHANGE
             await win.loadURL(pathToFileURL(path.join(output, 'splash-' + implementation + '.html')).href); // CHANGE: use an encoded file URL for workspace paths containing spaces.
             const before = await run('(' + inspectSplash.toString() + ')()'); // NEW
-            assert.equal(before.background, 'rgb(246, 242, 234)'); assert.equal(before.text, 'rgb(61, 53, 44)'); assert.equal(before.scheme, 'light'); // NEW
+            assert.equal(before.background, 'rgb(250, 247, 240)'); assert.equal(before.text, 'rgb(61, 53, 44)'); assert.equal(before.scheme, 'light'); // CHANGE: startup uses the current continuous ivory canvas token.
             assert.equal(before.inlineBase, ''); assert.ok(before.fields.every(field => field.background === 'rgb(255, 253, 250)' && field.text === 'rgb(61, 53, 44)')); // NEW
             assert.ok(contrastRatio(before.text, before.background) >= 4.5, 'startup text contrast'); // NEW
             for (const field of before.fields) { // CHANGE

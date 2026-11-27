@@ -196,9 +196,10 @@ test("custom Trellis dialogs render at the editor dialog layer", () => { // CHAN
     assert.match(users, /const AUTH_OVERLAY_Z = 2147483000;/);
     assert.match(users, /trellis-users-rejected-edit-popover[\s\S]*z-index:" \+ USERS_UI_LAYER_Z/);
     assert.match(users, /trellis-users-access-dialog[\s\S]*z-index:" \+ USERS_UI_LAYER_Z/);
-    assert.match(users, /trellis-users-auth-overlay[\s\S]*z-index:" \+ AUTH_OVERLAY_Z/);
+    assert.match(users, /trellis-users-access-overlay[\s\S]*z-index:' \+ AUTH_OVERLAY_Z/); // CHANGE: classified project-access surfaces retain the authentication layer above ordinary dialogs.
     assert.doesNotMatch(users, /ui\.showDialog\(buildChangeRejectedDialog/);
-    assert.match(users, /accountMenu\.style\.cssText = "position:fixed[\s\S]*z-index:" \+ USERS_UI_LAYER_Z/);
+    assert.match(users, /TrellisMemberHub\.open\(ui, \{ anchor: toolbarButton \}\)/); // CHANGE: the shared member hub now owns the account surface.
+    assert.match(readProjectFile('drawio/src/main/webapp/styles/trellis-member-hub.css'), /\.trellis-member-hub\{position:fixed;[^}]*z-index:2000000200/); // CHANGE: keep its explicit layer above graph controls and editor dialogs.
     assert.match(users, /const host = document\.body;[\s\S]*panel\.style\.cssText = "position:fixed[\s\S]*z-index:" \+ USERS_UI_LAYER_Z/);
     const yearPlanner = readPlugin("Year_Planner.js");
     assert.match(yearPlanner, /const TRELLIS_DIALOG_Z = 2000000000;/);
@@ -208,10 +209,12 @@ test("custom Trellis dialogs render at the editor dialog layer", () => { // CHAN
     assert.match(scheduler, /function elevateTrellisDialog/);
     assert.match(scheduler, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
     assert.match(scheduler, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
-    const showDialogCount = (scheduler.match(/ui\.showDialog\(/g) || []).length;
-    const elevateCount = (scheduler.match(/elevateTrellisDialog\(ui\)/g) || []).length;
+    const readyScheduler = scheduler.slice(scheduler.indexOf('function createScheduler(')); // CHANGE: the native loading shell hands off to this same owner rather than creating a separate dialog layer.
+    const showDialogCount = (readyScheduler.match(/ui\.showDialog\(/g) || []).length; // CHANGE
+    const elevateCount = (readyScheduler.match(/elevateTrellisDialog\(ui\)/g) || []).length; // CHANGE
     assert.ok(showDialogCount > 0, "scheduler should own dialog call sites");
-    assert.equal(elevateCount, showDialogCount, "scheduler should elevate each owned ui.showDialog call");
+    assert.equal(elevateCount, showDialogCount + 1, "scheduler should elevate direct dialogs and its deferred loading handoff"); // CHANGE
+    assert.match(readyScheduler, /showScheduler\(tabsContainer,[\s\S]*?elevateTrellisDialog\(ui\)/); // CHANGE: the deferred form keeps the ordinary owned-dialog layer.
     const taskManager = readPlugin("Garden_Task_Manager.js");
     assert.match(taskManager, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(taskManager, /function elevateTaskManagerDialog\(\)/);
@@ -247,7 +250,7 @@ test("custom Trellis dialogs render at the editor dialog layer", () => { // CHAN
     assert.match(updatesLinks, /ui\.showDialog\(buildDialog\(ui\), 960, 620, true, true\);[\s\S]*elevateTrellisDialog\(ui\);/);
     const dashboard = readPlugin("Garden_Dashboard.js");
     assert.match(dashboard, /const TRELLIS_DIALOG_Z = 2000000000;/);
-    assert.match(dashboard, /z-index:" \+ TRELLIS_DIALOG_Z \+ "/);
+    assert.match(dashboard, /z-index:' \+ TRELLIS_DIALOG_Z \+ '/); // CHANGE: the dashboard's current overlay uses a single-quoted style string.
     assert.doesNotMatch(dashboard, /z-index:100040/);
     const equipment = readPlugin("Garden_Equipment.js");
     assert.match(equipment, /const TRELLIS_DIALOG_Z = 2000000000;/);

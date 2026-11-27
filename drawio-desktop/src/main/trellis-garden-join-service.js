@@ -104,8 +104,9 @@ export function createGardenJoinService({ identities, library, protect, unprotec
             return { ...result, state: record.completed ? 'complete' : 'ready', path: canvas.path }; // CHANGE
         } catch (error) { check(session); return { ...result, state: 'downloading', reason: error.message }; } // NEW
     } // NEW
-    async function start(input) { // NEW
-        const session = capture(input); await identities.requireSession(); check(session); // NEW
+    async function start(input) { // CHANGE
+        const session = capture(input); if (identities.getProfile) { const saved = await identities.getProfile(session); check(session); input = { ...input, projectProfile: globalThis.TrellisPersonalProfile.snapshot(saved.profile || {}) }; } // NEW
+        await identities.requireSession(); check(session); // NEW
         const invite = parseGardenInvitation(input.text, Date.now(), true), id = idFor(invite), service = await transport(session); // CHANGE
         let record; try { record = await load(session, id); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'INVALID_JSON' && !(error instanceof SyntaxError)) throw error; } // CHANGE: repasting repairs a corrupt local journal without replacing transport registration.
         if (record?.completed) return status(session, record, service); // NEW

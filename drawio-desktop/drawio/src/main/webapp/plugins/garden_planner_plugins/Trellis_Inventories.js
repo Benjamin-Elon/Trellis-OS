@@ -36,6 +36,7 @@
         disposers.push(() => { root.removeEventListener('trellisQuickstartHelpChanged', watchGuide); if (watchingGuide) document.removeEventListener('keydown', companionKeys, true); }); // CHANGE
         footer.append(button('Close', close, "close")); dialog.append(heading, body, status, footer); overlay.append(dialog); document.body.append(overlay); footer.firstChild.focus(); // NEW // CHANGE: shared button contract.
         if (options.exchangeWorkspace) { // NEW: Exchange occupies the viewport while the underlying editor remains mounted.
+            delete heading.dataset.trellisSurface; // NEW: the main title inherits its chrome instead of drawing an isolated group-header patch.
             ensureExchangeWorkspaceStyles(); overlay.classList.add('trellis-exchange-overlay'); dialog.classList.add('trellis-exchange-workspace'); // NEW
             const header = element('header'), brand = element('div'), back = button(options.returnLabel || 'Back to garden', close, "close"); header.className = 'exchange-header'; brand.append(element('strong', 'Trellis'), heading); header.append(brand, back); dialog.prepend(header); // CHANGE: return copy follows the originating surface.
             body.classList.add('exchange-body'); footer.classList.add('exchange-footer'); back.focus(); // NEW
@@ -53,7 +54,7 @@
             .trellis-exchange-workspace input,.trellis-exchange-workspace select,.trellis-exchange-workspace textarea{font:inherit;box-sizing:border-box;border:1px solid var(--trellis-control-border,#8c7a65);border-radius:5px;padding:7px 10px;background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-surface-ink,#3d352c)}
             .trellis-exchange-workspace button{cursor:pointer}.trellis-exchange-workspace button:disabled{opacity:.55;cursor:not-allowed}.trellis-exchange-workspace button:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px}.trellis-exchange-workspace textarea{width:100%;min-height:80px}.trellis-exchange-workspace form{margin-top:12px}.trellis-exchange-workspace summary{cursor:pointer;padding:12px 0}
             .trellis-exchange-workspace h2,.trellis-exchange-workspace h3,.trellis-exchange-workspace h4{margin:0 0 12px}
-            .exchange-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 24px;background:var(--trellis-surface-header,#ece4d7);border-bottom:1px solid var(--trellis-surface-border,#d7cbba)}
+            .exchange-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 24px;background:var(--trellis-surface-chrome,var(--trellis-surface-canvas,#faf7f0));border-bottom:1px solid var(--trellis-surface-border,#e2d9cc)} /* CHANGE: main dialog chrome shares the light canvas, preserving Midnight. */
             .exchange-header>div{display:flex;align-items:center;gap:24px}.exchange-header strong{font-size:22px}.exchange-header h2{font-size:20px;margin:0}
             .exchange-body{flex:1;min-height:0;overflow:auto;padding:0 24px 20px}.exchange-footer{display:none!important}.trellis-exchange-workspace>p[role=status]{margin:0;padding:4px 24px}.trellis-exchange-workspace p{margin:6px 0;line-height:1.5}.exchange-currency{font-size:12px;color:var(--trellis-surface-muted,#6b6054)}
             .exchange-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 0;border-bottom:1px solid var(--trellis-surface-border,#d7cbba);margin-bottom:12px} /* CHANGE: dialog navigation uses shared tabs; filters retain toolbar geometry. */
@@ -268,6 +269,7 @@
         tooltip.id = 'trellis-exchange-explanation-' + ++exchangeTooltipId; tooltip.className = 'trellis-exchange-explanation'; tooltip.setAttribute('role', 'tooltip'); // NEW
         tooltip.classList.add('trellis-surfaces'); // NEW
         let available = false, reason = 'Checking Exchange availability…', disposed = false, generation = 0, pending = null, activating = false, exchangeStatus = null; // NEW
+        let sessionScope, refreshQueued = false, renderedBadge; // CHANGE: generation cancels session/lifecycle work; routine hints only queue another read.
         let hovering = false, tooltipHovering = false, pinned = false, explanationRequested = false, leaveTimer = null; // NEW
         let loginRequired = false, loginPopover = null, loggingIn = false; // NEW: only opted-in surfaces offer interactive login.
         anchor.classList.add('trellis-exchange-button'); anchor.disabled = false; // NEW: aria-disabled preserves focus and explanation activation.
@@ -287,8 +289,8 @@
             if (!visible()) { dismiss(); return; } // NEW
             const bounds = anchor.getBoundingClientRect(), width = floating.getBoundingClientRect().width, height = floating.getBoundingClientRect().height; // CHANGE
             const top = bounds.bottom + 6 + height <= root.innerHeight - 8 ? bounds.bottom + 6 : bounds.top - height - 6; // NEW
-            floating.style.left = Math.max(8, Math.min(bounds.left, root.innerWidth - width - 8)) + 'px'; // CHANGE
-            floating.style.top = Math.max(8, Math.min(top, root.innerHeight - height - 8)) + 'px'; // CHANGE
+            const left = Math.max(8, Math.min(bounds.left, root.innerWidth - width - 8)) + 'px', nextTop = Math.max(8, Math.min(top, root.innerHeight - height - 8)) + 'px'; // CHANGE
+            if (floating.style.left !== left) floating.style.left = left; if (floating.style.top !== nextTop) floating.style.top = nextTop; // CHANGE: an unchanged explanation does not need style mutations on each refresh.
         } // NEW
         function show() { // NEW
             if (available || loginPopover || !visible()) return; // CHANGE
@@ -313,56 +315,103 @@
             popover.addEventListener('keydown', event => { if (event.key === 'Tab') { event.preventDefault(); anchor.focus(); dismiss(); } }); // NEW: return keyboard navigation to the owning splash row.
         } // NEW
         function render() { // NEW
-            if (exchangeStatus?.workflows?.activity) setBadge(anchor, exchangeStatus.badge, 'The Grand Exchange'); // NEW
-            anchor.setAttribute('aria-disabled', String(!available)); anchor.title = available ? (originalTitle || 'Open community seed trading and CSA') : ''; // NEW
-            if (available || !visible()) dismiss(); else if (tooltip.isConnected) { tooltip.textContent = reason; position(); } // NEW
+            const badge = exchangeStatus?.workflows?.activity ? exchangeStatus.badge : null, badgeKey = JSON.stringify([badge?.unread || 0, badge?.complete === false]); // CHANGE
+            if (badgeKey !== renderedBadge) { setBadge(anchor, badge, 'The Grand Exchange'); renderedBadge = badgeKey; } // CHANGE: unchanged refreshes must not rebuild the label or reset its badge.
+            const disabled = String(!available), title = available ? (originalTitle || 'Open community seed trading and CSA') : ''; // CHANGE
+            if (anchor.getAttribute('aria-disabled') !== disabled) anchor.setAttribute('aria-disabled', disabled); // CHANGE
+            if (anchor.title !== title) anchor.title = title; // CHANGE
+            if (loginPopover && !loginRequired) dismiss(); // CHANGE: a completed failure retires a stale login action.
+            if (available || !visible()) { if (tooltip.isConnected || loginPopover) dismiss(); } // CHANGE
+            else if (tooltip.isConnected) { if (tooltip.textContent !== reason) tooltip.textContent = reason; position(); } // CHANGE
         } // NEW
-        /** Coalesce interaction reads and reject late results from an obsolete identity or disposed surface. */ // NEW
+        /** Compare login generations as well as identities so re-login cannot reuse an earlier session's work. */ // CHANGE
+        function sameSession(session) { // CHANGE
+            return sessionScope !== undefined && sessionScope?.identityId === session?.identityId && sessionScope?.generation === session?.generation; // CHANGE
+        } // CHANGE
+        /** Hard invalidation is reserved for session changes; keep routine refreshes visually silent. */ // CHANGE
+        function invalidateSession(session) { // CHANGE
+            if (disposed) return; // CHANGE
+            sessionScope = session ? { identityId: session.identityId, generation: session.generation } : null; // CHANGE
+            generation++; pending = null; refreshQueued = false; activating = false; available = false; loginRequired = !session; exchangeStatus = null; // CHANGE
+            reason = session ? 'Checking Exchange availability…' : 'Log in to your Trellis identity to use The Grand Exchange.'; // CHANGE
+            if (loginPopover) dismiss(); render(); void refresh(); // CHANGE
+        } // CHANGE
+        /** Read a complete snapshot before publishing anything, including when the required inbox read fails. */ // CHANGE
+        async function readAvailability(token) { // CHANGE
+            try { // CHANGE
+                if (!root.trellisExchange?.status || !root.trellisIdentity?.getSession) return { available: false, reason: 'The Grand Exchange is unavailable in this build.' }; // CHANGE
+                const session = await root.trellisIdentity.getSession(); // CHANGE
+                if (disposed || token !== generation) return null; // CHANGE
+                if (sessionScope === undefined) sessionScope = session ? { identityId: session.identityId, generation: session.generation } : null; // CHANGE
+                else if (!sameSession(session)) { invalidateSession(session); return null; } // CHANGE: payload-free hints still verify the session before using cached availability.
+                if (!session) return { available: false, loginRequired: true, reason: 'Log in to your Trellis identity to use The Grand Exchange.' }; // CHANGE
+                const status = await root.trellisExchange.status(); // CHANGE
+                if (disposed || token !== generation) return null; // CHANGE
+                if (status.identityId && status.identityId !== session.identityId) throw new Error('Your identity changed. Please try again.'); // CHANGE
+                const badge = status.workflows?.activity ? await root.trellisExchange.inbox({ limit: 1, expectedIdentityId: status.identityId }) : null; // CHANGE
+                return { available: status.qualified === true && (status.online !== false || !!status.workflows?.activity), status: { ...status, badge }, reason: /^The Grand Exchange is awaiting qualified coordinator/.test(status.reason || '') // CHANGE
+                    ? 'The Grand Exchange is not available in this build yet. An app update is needed before you can use it.' // CHANGE
+                    : status.reason || 'The Grand Exchange service is not ready yet. Please try again later.' }; // CHANGE
+            } catch (error) { return { available: false, reason: 'Unable to check Exchange availability. ' + (error.message || String(error)) }; } // CHANGE
+        } // CHANGE
+        /** One drain coalesces interactions and waits for hints received mid-read before permitting activation. */ // CHANGE
         function refresh() { // NEW
             if (disposed) return Promise.resolve(false); // NEW
             if (pending) return pending; // NEW
-            const token = ++generation; // NEW
-            const work = (async () => { // NEW
-                let nextAvailable = false, nextReason, nextStatus = null, needsLogin = false; // CHANGE
-                try { // NEW
-                    if (!root.trellisExchange?.status || !root.trellisIdentity?.getSession) nextReason = 'The Grand Exchange is unavailable in this build.'; // NEW
-                    else if (!await root.trellisIdentity.getSession()) { needsLogin = true; nextReason = 'Log in to your Trellis identity to use The Grand Exchange.'; } // CHANGE
-                    else if (token === generation && !disposed) { // NEW
-                        const status = nextStatus = await root.trellisExchange.status(); nextAvailable = status.qualified === true && (status.online !== false || status.workflows?.activity); // CHANGE
-                        if (status.workflows?.activity) nextStatus.badge = await root.trellisExchange.inbox({ limit: 1, expectedIdentityId: status.identityId }); // NEW // CHANGE: production online readiness also controls activation. // NEW
-                        nextReason = /^The Grand Exchange is awaiting qualified coordinator/.test(status.reason || '') // NEW
-                            ? 'The Grand Exchange is not available in this build yet. An app update is needed before you can use it.' // NEW
-                            : status.reason || 'The Grand Exchange service is not ready yet. Please try again later.'; // NEW
-                    } // NEW
-                } catch (error) { nextReason = 'Unable to check Exchange availability. ' + (error.message || String(error)); } // NEW
-                if (disposed || token !== generation) return false; // NEW
-                available = nextAvailable; loginRequired = needsLogin; reason = nextReason; exchangeStatus = nextStatus; render(); return available; // CHANGE
-            })(); // NEW
-            pending = work; void work.finally(() => { if (pending === work) pending = null; }); return work; // NEW
+            const token = generation; // CHANGE: starting a routine read does not cancel an activation waiting for it.
+            const work = Promise.resolve().then(async () => { // CHANGE: assign pending before starting reads, even when a bridge is missing.
+                try { // CHANGE
+                    do { // CHANGE
+                        if (disposed || token !== generation) return false; // CHANGE: an obsolete scheduled drain must not consume a newer drain's queued hint.
+                        refreshQueued = false; const next = await readAvailability(token); // CHANGE
+                        if (disposed || token !== generation || !next) return false; // CHANGE
+                        if (refreshQueued) continue; // CHANGE: skip superseded snapshots and drain one coalesced follow-up.
+                        available = next.available; loginRequired = !!next.loginRequired; reason = next.reason; exchangeStatus = next.status || null; render(); return available; // CHANGE
+                    } while (refreshQueued); // CHANGE
+                    return false; // CHANGE
+                } finally { if (pending === work) pending = null; } // CHANGE: retire the drain synchronously so a just-arriving hint cannot join finished work.
+            }); // CHANGE
+            pending = work; return work; // CHANGE
         } // NEW
-        function invalidate() { // NEW
-            generation++; pending = null; available = false; loginRequired = false; if (loginPopover) dismiss(); reason = 'Checking Exchange availability…'; exchangeStatus = null; setBadge(anchor, null, 'The Grand Exchange'); render(); void refresh(); // CHANGE: retire interactive prompts while retaining existing explanation updates.
-        } // NEW
+        function queueRefresh() { // CHANGE
+            if (disposed) return; if (pending) refreshQueued = true; void refresh(); // CHANGE: status bursts never restart an in-flight check or clear confirmed UI.
+        } // CHANGE
+        function identityStatusChanged(status) { // CHANGE
+            if (status && Object.prototype.hasOwnProperty.call(status, 'session')) { // CHANGE
+                if (!sameSession(status.session)) invalidateSession(status.session); else queueRefresh(); // CHANGE
+                return; // CHANGE
+            } // CHANGE
+            const token = generation; queueRefresh(); // CHANGE: activation waits for the hinted follow-up while this independent session read can cancel a blocked inbox read.
+            if (!root.trellisIdentity?.getSession) return; // CHANGE
+            void root.trellisIdentity.getSession().then(session => { // CHANGE
+                if (!disposed && token === generation && !sameSession(session)) invalidateSession(session); // CHANGE
+            }).catch(error => { // CHANGE
+                if (disposed || token !== generation) return; // CHANGE
+                generation++; pending = null; refreshQueued = false; activating = false; available = loginRequired = false; exchangeStatus = null; // CHANGE
+                reason = 'Unable to check Exchange availability. ' + (error.message || String(error)); render(); // CHANGE
+            }); // CHANGE
+        } // CHANGE
         function leave() { // NEW
             root.clearTimeout(leaveTimer); leaveTimer = root.setTimeout(() => { if (!loginPopover && !hovering && !tooltipHovering && !pinned && document.activeElement !== anchor) dismiss(); }, 120); // CHANGE
         } // NEW
         function explain() { // NEW
             explanationRequested = true; show(); // NEW
-            void refresh().then(() => { if (explanationRequested && (hovering || document.activeElement === anchor)) show(); }); // NEW: newly unavailable results explain themselves without another hover, while dismissal stays respected.
+            void refresh().then(() => { if (!disposed && explanationRequested && (hovering || document.activeElement === anchor)) show(); }); // CHANGE: disposed surfaces must not inspect focus or revive an explanation after a pending read settles.
         } // NEW
         async function activate(event) { // NEW
             event.preventDefault(); event.stopPropagation(); // NEW
             if (disposed || activating || loggingIn) return; // CHANGE
-            activating = true; if (!available) { pinned = true; show(); } // NEW
-            const check = refresh(), token = generation; // NEW
+            const activation = {}; activating = activation; if (!available) { pinned = true; show(); } // CHANGE
+            let check = refresh(); const token = generation; // CHANGE
             try { // NEW
-                const ready = await check; // NEW
+                let ready = await check; // CHANGE
+                while (!disposed && token === generation && pending && pending !== check) { check = pending; ready = await check; } // CHANGE: a hint arriving as the previous drain settles must also complete before opening.
                 if (disposed || token !== generation || !visible()) return; // NEW
                 if (!ready) { if (loginRequired && getOptions()?.onLoginRequired) showLogin(); else { pinned = true; show(); } return; } // CHANGE
                 dismiss(); anchor.focus(); await openExchange(getOptions(), exchangeStatus); // CHANGE: preserve the launcher as the workspace's return focus.
             } catch (error) { // NEW
                 if (!disposed && token === generation) { available = false; reason = 'Unable to open The Grand Exchange. ' + (error.message || String(error)); render(); pinned = true; show(); } // NEW
-            } finally { activating = false; } // NEW
+            } finally { if (activating === activation) activating = false; } // CHANGE: an obsolete activation cannot release a newer session's guard.
         } // NEW
         listen(anchor, 'mouseenter', () => { hovering = true; explain(); }); // NEW
         listen(anchor, 'mouseleave', () => { hovering = false; leave(); }); // NEW
@@ -374,10 +423,11 @@
         listen(document, 'pointerdown', event => { if (!anchor.contains(event.target) && !tooltip.contains(event.target) && !loginPopover?.contains(event.target)) dismiss(); }, true); // CHANGE
         listen(document, 'keydown', event => { if (event.key === 'Escape' && (tooltip.isConnected || loginPopover)) { const restore = !!loginPopover; event.preventDefault(); event.stopPropagation(); if (restore) anchor.focus(); dismiss(); } }, true); // CHANGE
         listen(root, 'focus', () => { void refresh(); }); listen(root, 'resize', position); listen(document, 'scroll', position, true); // NEW
-        for (const event of ['onStatus', 'onLocked']) { const dispose = root.trellisIdentity?.[event]?.(invalidate); if (typeof dispose === 'function') disposers.push(dispose); } // NEW
-        const exchangeDispose = root.trellisExchange?.onStatus?.(invalidate); if (typeof exchangeDispose === 'function') disposers.push(exchangeDispose); // NEW
+        const identityDispose = root.trellisIdentity?.onStatus?.(identityStatusChanged), lockDispose = root.trellisIdentity?.onLocked?.(() => invalidateSession(null)); // CHANGE
+        for (const dispose of [identityDispose, lockDispose]) if (typeof dispose === 'function') disposers.push(dispose); // CHANGE
+        const exchangeDispose = root.trellisExchange?.onStatus?.(queueRefresh); if (typeof exchangeDispose === 'function') disposers.push(exchangeDispose); // CHANGE
         render(); void refresh(); // NEW
-        return { refresh, dismiss() { generation++; pending = null; dismiss(); }, dispose() { if (disposed) return; disposed = true; generation++; dismiss(); disposers.forEach(dispose => dispose()); } }; // NEW: hiding a surface also cancels its pending activation even if it immediately reopens.
+        return { refresh, dismiss() { generation++; pending = null; refreshQueued = false; activating = false; dismiss(); }, dispose() { if (disposed) return; disposed = true; generation++; pending = null; refreshQueued = false; dismiss(); disposers.forEach(dispose => dispose()); } }; // CHANGE: hiding or disposal also retires the queued refresh drain.
     } // NEW
 const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
     /** Session memory holds drafts and exact originals; durable tracking contains only the private operation ID. */ // NEW

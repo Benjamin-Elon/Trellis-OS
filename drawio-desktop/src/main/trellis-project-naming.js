@@ -4,6 +4,7 @@ import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW: share declaration validation with Garden Settings.
 import '../../drawio/src/main/webapp/js/trellis-reference-core.js'; // NEW // NEW
 import { inspectDiagram, activeAdmin, canonical } from './trellis-share-protocol.js'; // NEW
+import { validateProjectImagesChange } from './trellis-project-images.js'; // NEW
 export const naming = globalThis.TrellisProjectNaming; // NEW
 const metadata = cell => cell.node.hasAttribute('trellis_users_diagram_id') || cell.node.hasAttribute('trellis_history_id'); // NEW
 export function projectName(state) { // NEW
@@ -23,10 +24,11 @@ export function withProjectName(xml, name) { // NEW
 /** Check before owner/grant and invitation exceptions: only a saved active admin qualifies. */ // NEW
 export function validateProjectNameChange(beforeXml, afterXml, actor, authorityXml = beforeXml) { // CHANGE
     const before = inspectDiagram(beforeXml), after = inspectDiagram(afterXml); // NEW
+    validateProjectImagesChange(before, after, actor, inspectDiagram(authorityXml)); // NEW: applies to ordinary saves and remote accepted changes too.
     const standalonePage = after.document.pages.length === 1 ? after.document.pages[0].container?.getAttribute('id') || '' : ''; // NEW: ordinary first-save wrapping preserves the same metadata identity.
     const licenses = state => state.document.pages.flatMap(page => state.cells.filter(cell => cell.node.ownerDocument === page.doc && cell.node.hasAttribute(globalThis.TrellisProjectLicense.ATTR)).map(cell => [page.container?.getAttribute('id') || standalonePage, cell.id, cell.node.getAttribute(globalThis.TrellisProjectLicense.ATTR)])); // CHANGE: identical cell IDs on different pages cannot conceal a move.
     if (canonical(licenses(before)) !== canonical(licenses(after)) && !activeAdmin(inspectDiagram(authorityXml), actor)) throw new Error('Only an active project administrator can change project use.'); // NEW
-    globalThis.TrellisProjectLicense.fromCells(after.cells, cell => cell.node); // NEW: validate placement, cardinality, and category after every accepted edit.
+    globalThis.TrellisProjectLicense.validateChange(globalThis.TrellisProjectLicense.fromCells(before.cells, cell => cell.node), globalThis.TrellisProjectLicense.fromCells(after.cells, cell => cell.node)); // CHANGE: accepted metadata edits must also preserve historical commercial modes.
     const catalogAttr = globalThis.TrellisProjectLocation.CATALOG, catalogValues = state => state.document.pages.flatMap(page => state.cells.filter(cell => cell.node.ownerDocument === page.doc && cell.node.hasAttribute(catalogAttr)).map(cell => [page.container?.getAttribute('id') || standalonePage, cell.id, cell.node.getAttribute(catalogAttr)])); // NEW
     if (canonical(catalogValues(before)) !== canonical(catalogValues(after)) && !activeAdmin(inspectDiagram(authorityXml), actor)) throw new Error('Only an active project administrator can edit project city data.'); // NEW
     const catalogs = after.cells.filter(cell => cell.node.hasAttribute(catalogAttr)); // NEW

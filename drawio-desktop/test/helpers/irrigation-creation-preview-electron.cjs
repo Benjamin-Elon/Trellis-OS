@@ -2,6 +2,7 @@ const assert = require("node:assert/strict"); // NEW
 const fs = require("node:fs"); // NEW
 const path = require("node:path"); // NEW
 const { app, BrowserWindow } = require("electron"); // NEW
+const { referencePreload, installNativeReferenceService, initializeNativeGarden } = require('./native-reference-electron.cjs'); // CHANGE
 const webapp = path.resolve(__dirname, "../../drawio/src/main/webapp"); // NEW
 app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "trellis-irrigation-preview-"))); // NEW
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch("in-process-gpu"); // NEW
@@ -12,9 +13,10 @@ function assertBounds(actual, expected, label) { // NEW
 } // NEW
 
 app.whenReady().then(async () => { // NEW
-    const win = new BrowserWindow({ show: false, width: 1600, height: 1100, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }); // NEW
+    await installNativeReferenceService(); // CHANGE
+    const win = new BrowserWindow({ show: false, width: 1600, height: 1100, webPreferences: { preload: referencePreload, sandbox: false, backgroundThrottling: false, offscreen: true } }); // CHANGE
     try { // NEW
-        await win.loadURL("data:text/html," + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:auto;background:#fff"></div></body>')); // NEW
+        const host = path.join(app.getPath('userData'), 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:auto;background:#fff"></div></body>'); await win.loadFile(host); // CHANGE: use the application's secure file-origin crypto behavior.
         const run = script => win.webContents.executeJavaScript(script).catch(error => { throw new Error(error.message + "\nRenderer script:\n" + script, { cause: error }); }); // NEW
         await run("window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={grid:'0'};window.DOM_PURIFY_CONFIG={};window.Editor=function(){};window.EditorUi=function(){};void 0;"); // NEW
         for (const file of ["mxgraph/mxClient.js", "js/sanitizer/purify.min.js", "js/grapheditor/Graph.js"]) await run(fs.readFileSync(path.join(webapp, file), "utf8") + "\n;void 0;"); // NEW
@@ -41,11 +43,16 @@ app.whenReady().then(async () => { // NEW
         await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js"), "utf8") + "\n;void 0;"); // NEW
         await run(` // NEW
             window.api=graph.__trellisIrrigationPlanner; // NEW
-            window.garden=graph.insertVertex(null,'garden',xml({garden_module:'1',label:'Garden'}),80,60,1300,1000,'fillColor=#b9dda5;strokeColor=#333333;'); // NEW
+            window.garden=graph.insertVertex(null,'garden',xml({garden_module:'1',label:'Garden',trellis_reference_pending:'1'}),80,60,1300,1000,'fillColor=#b9dda5;strokeColor=#333333;'); // CHANGE
+            void 0; // CHANGE
+        `); // CHANGE
+        await initializeNativeGarden(win); // CHANGE: the catalog writer requires the garden's real reference owner.
+        await run(` // CHANGE
             api.writeCatalog(garden,{items:[{id:'valve',name:'Orchard valve with two independently controlled outlets',category:'valve',stockState:'in_stock',cost:30,specs:{pressureLossPsi:1,maxFlowGpm:8}, // NEW
                 connectors:{inputs:1,outputs:2,input:{type:'barb',nominalSize:'3/4'},output:{type:'barb',nominalSize:'3/4'}}}]}); // NEW
             void 0; // NEW
         `); // NEW
+        await run(`(async()=>{const references=graph.__trellisReferences,base=references.read(garden),candidate=references.getDraft(garden).candidate;const request=references.submit(garden,garden,base,candidate);references.commit(await references.preview(garden,request.id,request.changes.filter(item=>!item.dependency).map(item=>item.entityId)));return true;})()`); // CHANGE: consume the fixture valve only after production owner review accepts its proposed definition.
         for (const scale of [0.5, 1, 1.95, 3]) { // NEW
             for (const mode of ["source", "part"]) { // NEW
                 const before = await run(` // NEW

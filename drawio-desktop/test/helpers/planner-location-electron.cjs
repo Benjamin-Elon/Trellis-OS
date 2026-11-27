@@ -58,7 +58,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('api.PlanRepository.rekeyTemplateToPlan(session.plan,2027).crops[0].calculationLocation.city.city_id'), 2); // NEW
         assert.deepEqual(await run('errors'), []); // NEW
         await run('document.querySelector(".yp-scroll-body").scrollTop=500;window.scrollTo(0,0);new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
-        const screenshot = path.resolve(__dirname, '../../.cache/planner-date-sources-native.png'); fs.writeFileSync(screenshot, (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+        const screenshot = path.resolve(__dirname, '../../.test-artifacts/native/planner-location-' + process.pid + '/date-sources.png'); fs.mkdirSync(path.dirname(screenshot), { recursive: true }); fs.writeFileSync(screenshot, (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // CHANGE: screenshots remain per-run artifacts rather than mutable source inputs.
         console.log('PLANNER_LOCATION_NATIVE passed'); clearTimeout(timer); win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error); clearTimeout(timer); win?.destroy(); app.exit(1); } // NEW
 }); // NEW

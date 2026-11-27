@@ -92,12 +92,12 @@ const regionCodes = Object.fromEntries('British Columbia:BC|Alberta:AB|Manitoba:
 function geography(row) { return location({ city_name: row.name, country_name: row.country, country_code: row.country_code, region_name: row.admin1 || 'Unspecified', region_code: ['CA', 'US'].includes(row.country_code) ? regionCodes[row.admin1] || '' : '', latitude: row.latitude, longitude: row.longitude, timezone: row.timezone }); }
 
 /** Fixed, bounded JSON requests. Errors intentionally omit response bodies, headers and secrets. */
-async function jsonRequest(fetcher, target, params, signal, init = {}) {
+export async function jsonRequest(fetcher, target, params, signal, init = {}, timeoutMs = 60000) { // CHANGE: crop reasoning can take longer than weather requests.
     const url = new URL(target); if (params) url.search = new URLSearchParams(params).toString();
     for (let attempt = 0; attempt < 3; attempt++) {
         signal.throwIfAborted();
         let response;
-        try { response = await fetcher(url.href, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), redirect: 'error' }); }
+        try { response = await fetcher(url.href, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]), redirect: 'error' }); } // CHANGE
         catch { signal.throwIfAborted(); throw new Error('Provider request failed or timed out. Retry generation.'); }
         if ([429, 502, 503, 504].includes(response.status) && attempt < 2) { await response.body?.cancel?.(); await delay(Math.min(5, Math.max(1, Number(response.headers?.get('retry-after')) || attempt + 1)) * 1000, undefined, { signal }); continue; }
         if (!response.ok) { await response.body?.cancel?.(); throw new Error(`Provider request failed (HTTP ${response.status}).`); } // CHANGE: release failed responses without reading potentially sensitive provider bodies.

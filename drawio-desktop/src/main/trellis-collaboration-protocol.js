@@ -158,6 +158,7 @@ export function invitationAcceptance(beforeXml, afterXml, actor, at) { // CHANGE
 /** Invitation cleanup borrows hold authority only for the exact affected objects. */ // CHANGE
 export function invitationPolicyAction(beforeXml, afterXml, actor, at, targets) { // CHANGE
     const before = permissionSnapshot(inspectDiagram(beforeXml)), after = permissionSnapshot(inspectDiagram(afterXml)); // CHANGE
+    if (permissions.selfProfilePublication(before, after, actor, at)) { const affected = new Set(diffObjects(beforeXml, afterXml).targets); return !!targets?.length && targets.every(key => affected.has(key)); } // NEW: profile publication borrows no unrelated object authority.
     if (permissions.invitationAcceptance(before, after, actor, at)) return true; // CHANGE
     if (!permissions.invitationCleanupAllowed(before, after, actor, at)) return false; // CHANGE
     const affected = new Set(diffObjects(beforeXml, afterXml).targets); // CHANGE

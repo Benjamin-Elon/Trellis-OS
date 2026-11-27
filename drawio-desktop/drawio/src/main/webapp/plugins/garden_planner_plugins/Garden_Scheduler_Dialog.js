@@ -101,6 +101,9 @@
 
 (function () { // NEW: each reference view gets its own existing models, caches and dialog closures.
 const schedulerOpenings = new WeakMap(); // CHANGE: one opening operation per editor, including reference restoration.
+const cropSectionControllers = new WeakMap(), cropSectionSessions = new Map(); // CHANGE: personal display state survives captured reference views without entering the graph.
+const taskPanelControllers = new WeakMap(), taskPanelSessions = new Map(); // CHANGE: divider preferences belong to a user on this device, never to a drawing.
+let cropSectionSequence = 0; // CHANGE: popup section IDs remain unique across scheduler instances.
 
 /** Paint before calculation starts; cached crop scans also yield back to the renderer. */ // CHANGE
 function yieldSchedulerPaint() { // CHANGE
@@ -2556,6 +2559,65 @@ function createScheduler(ui, referenceScope = null) { // NEW
         uncategorized: 'Uncategorized crops'
     });
 
+    /** Local, identity-scoped expansion preferences; unresolved and signed-out choices stay in memory. */ // CHANGE
+    function installCropSectionPreferences() { // CHANGE
+        if (cropSectionControllers.has(ui)) return cropSectionControllers.get(ui); // CHANGE
+        const prefix = 'trellis.scheduler.cropSections.v1:', listeners = new Set(), transient = new Map(); // CHANGE
+        let portableIdentity = ui.__trellisGardenHome?.session?.identityId || null, generation = 0, disposed = false; // CHANGE
+        let ready = !!portableIdentity || !window.trellisIdentity?.getSession; // CHANGE
+        function userIdentity() { // CHANGE
+            if (!ready) return null; // CHANGE
+            const users = graph.__trellisUsers || window.Trellis?.users, user = users?.getCurrentUser?.(); // CHANGE
+            if (portableIdentity || user?.portableIdentityId) return 'identity:' + (portableIdentity || user.portableIdentityId); // CHANGE
+            if (!user?.id) return null; // CHANGE
+            const documentId = users?.getDiagramKey?.({ create: false }) || graph.getDefaultParent?.()?.getAttribute?.('trellis_users_diagram_id') || ui.getCurrentFile?.()?.fileObject?.path; // CHANGE
+            return documentId ? JSON.stringify(['legacy', documentId, user.id]) : null; // CHANGE
+        } // CHANGE
+        function readState() { // CHANGE
+            const identity = userIdentity(), cache = identity ? cropSectionSessions : transient, key = identity || (ready ? 'signed-out' : 'pending'); // CHANGE
+            if (!cache.has(key)) { // CHANGE
+                const state = {}; // CHANGE
+                try { // CHANGE
+                    const saved = identity ? JSON.parse(window.localStorage.getItem(prefix + identity) || '{}') : null; // CHANGE
+                    for (const lifecycle of CROP_LIFECYCLE_ORDER) if (typeof saved?.[lifecycle] === 'boolean') state[lifecycle] = saved[lifecycle]; // CHANGE
+                } catch (_) { /* CHANGE: corrupt or unavailable storage defaults to collapsed. */ } // CHANGE
+                cache.set(key, state); // CHANGE
+            } // CHANGE
+            return cache.get(key); // CHANGE
+        } // CHANGE
+        function publish() { if (!disposed) for (const listener of listeners) listener(); } // CHANGE
+        const api = { // CHANGE
+            get() { return { ...readState() }; }, // CHANGE
+            set(lifecycle, expanded) { // CHANGE
+                if (!CROP_LIFECYCLE_ORDER.includes(lifecycle) || typeof expanded !== 'boolean') return; // CHANGE
+                const state = readState(), identity = userIdentity(); state[lifecycle] = expanded; // CHANGE
+                try { if (identity) window.localStorage.setItem(prefix + identity, JSON.stringify(state)); } // CHANGE
+                catch (_) { /* CHANGE: retain the working session choice when persistence fails. */ } // CHANGE
+                publish(); // CHANGE
+            }, // CHANGE
+            subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } // CHANGE
+        }; // CHANGE
+        function onStorage(event) { // CHANGE
+            if (event.key != null && !event.key.startsWith(prefix)) return; // CHANGE
+            if (event.key == null) cropSectionSessions.clear(); else cropSectionSessions.delete(event.key.slice(prefix.length)); // CHANGE
+            publish(); // CHANGE
+        } // CHANGE
+        window.addEventListener('storage', onStorage); window.addEventListener('trellisUsersSessionChanged', publish); // CHANGE
+        ui.editor.addListener?.('fileLoaded', publish); // CHANGE
+        const unsubscribe = window.trellisIdentity?.onStatus?.(value => { generation++; portableIdentity = value.session?.identityId || null; ready = true; publish(); }); // CHANGE
+        if (window.trellisIdentity?.getSession) { // CHANGE
+            const version = generation; // CHANGE
+            window.trellisIdentity.getSession().then(session => { // CHANGE
+                if (!disposed && generation === version) { portableIdentity = session?.identityId || null; ready = true; publish(); } // CHANGE
+            }).catch(() => { /* CHANGE: an unresolved identity stays transient until a session status arrives. */ }); // CHANGE
+        } // CHANGE
+        graph.addListener?.(window.mxEvent?.DESTROY || 'destroy', () => { // CHANGE
+            disposed = true; unsubscribe?.(); listeners.clear(); window.removeEventListener('storage', onStorage); // CHANGE
+            window.removeEventListener('trellisUsersSessionChanged', publish); ui.editor.removeListener?.(publish); cropSectionControllers.delete(ui); // CHANGE
+        }); // CHANGE
+        cropSectionControllers.set(ui, api); return api; // CHANGE
+    } // CHANGE
+
     function getCropLifecycle(plant) {
         const flags = [
             ['annual', Number(plant?.annual) === 1],
@@ -3032,7 +3094,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const visibleHasSelected = selected && CROP_LIFECYCLE_ORDER.some(key => byLifecycle[key].some(option => String(option.value) === selected));
         if (includeSelectedWhenFiltered && selectedOption && !visibleHasSelected) groups.push({ label: 'Current selection', options: [selectedOption] });
         CROP_LIFECYCLE_ORDER.forEach(key => {
-            if (byLifecycle[key].length) groups.push({ label: CROP_LIFECYCLE_LABELS[key], options: byLifecycle[key] });
+            if (byLifecycle[key].length) groups.push({ key, label: CROP_LIFECYCLE_LABELS[key], options: byLifecycle[key] }); // CHANGE: persistence uses lifecycle identity rather than display text.
         });
         return groups;
     }
@@ -3060,7 +3122,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         button.style.borderRadius = '6px';
         button.style.background = 'var(--trellis-surface-base,#fff)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         const panel = document.createElement('div');
-        panel.className = 'usl-crop-combobox-panel';
+        panel.className = 'usl-crop-combobox-panel' + (options.sectionExpansion ? ' trellis-surfaces' : ''); // CHANGE: the detached scheduler popup owns its theme scope outside the dialog.
         panel.style.position = 'fixed';
         panel.style.zIndex = '2000000100';
         panel.style.maxHeight = '260px';
@@ -3085,6 +3147,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let selectedLabel = '';
         let panelOpen = false;
         let teardownObserver = null;
+        let unsubscribeExpansion = null; // CHANGE: only open popups observe preference changes.
+        const sectionIdPrefix = options.sectionExpansion ? 'usl-crop-section-' + (++cropSectionSequence) : ''; // CHANGE
         function getViewportRect() {
             const dialog = root.closest?.('.usl-scheduler-dialog');
             const rect = dialog?.getBoundingClientRect?.();
@@ -3123,6 +3187,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             panel.style.maxHeight = `${Math.round(maxHeight)}px`;
         }
         function detachPanelListeners() {
+            unsubscribeExpansion?.(); unsubscribeExpansion = null; // CHANGE
             doc.removeEventListener('mousedown', handleOutsideMouseDown, true);
             doc.removeEventListener('scroll', positionPanel, true);
             ownerWindow.removeEventListener('resize', positionPanel);
@@ -3152,6 +3217,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         function open() {
             if (panelOpen) return;
             panelOpen = true;
+            unsubscribeExpansion = options.sectionExpansion?.subscribe(() => { renderList(input.value); positionPanel(); }); // CHANGE
             renderList(input.value);
             (doc.body || doc.documentElement).appendChild(panel);
             panel.style.display = 'block';
@@ -3192,6 +3258,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             row.dataset.trellisButtonException = 'picker'; // CHANGE: preserve the documented picker control geometry.
             row.type = 'button';
             row.setAttribute('role', 'option');
+            if (options.sectionExpansion) row.dataset.cropValue = String(option.value); // CHANGE: retain keyboard focus through asynchronous suitability refreshes.
             row.style.display = 'block';
             row.style.width = '100%';
             row.style.textAlign = 'left';
@@ -3213,8 +3280,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
             row.addEventListener('click', () => choose(option));
             return row;
         }
-        function renderList(filterText = '') {
+        /** Search reveals matches without changing saved expansion; stable keys preserve focus on refresh. */ // CHANGE
+        function renderList(filterText = '') { // CHANGE
             const q = String(filterText || '').trim().toLocaleLowerCase();
+            const focused = list.contains(doc.activeElement) ? doc.activeElement : null; // CHANGE
+            const focusSection = focused?.dataset.cropSection, focusCrop = focused?.dataset.cropValue; // CHANGE
+            const parentSection = focused?.closest('[data-crop-section-body]')?.dataset.cropSectionBody; // CHANGE
+            const expansion = options.sectionExpansion?.get(); // CHANGE
             list.innerHTML = '';
             (groupsCache || []).forEach(group => {
                 const matching = (group.options || []).filter(option => {
@@ -3224,6 +3296,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     return !q || String(haystack || '').toLocaleLowerCase().includes(q);
                 });
                 if (!matching.length) return;
+                if (expansion && CROP_LIFECYCLE_ORDER.includes(group.key) && !group.flat) { // CHANGE
+                    renderCollapsibleSection(group, matching, q, expansion); return; // CHANGE
+                } // CHANGE
                 if (!group.flat) { // CHANGE
                     const heading = document.createElement('div'); // CHANGE
                     heading.textContent = group.label; // CHANGE
@@ -3242,10 +3317,33 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 empty.style.color = 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 list.appendChild(empty);
             }
+            if (focused) { // CHANGE
+                const target = Array.from(list.querySelectorAll('button')).find(node => focusSection != null ? node.dataset.cropSection === focusSection : focusCrop != null && node.dataset.cropValue === focusCrop); // CHANGE
+                const fallback = Array.from(list.querySelectorAll('[data-crop-section]')).find(node => node.dataset.cropSection === parentSection); // CHANGE
+                (target || fallback || input).focus({ preventScroll: true }); // CHANGE
+            } // CHANGE
         }
+        /** Each native heading button controls a separate crop group; search headings cannot collapse. */ // CHANGE
+        function renderCollapsibleSection(group, matching, query, expansion) { // CHANGE
+            const expanded = !!query || expansion[group.key] === true; // CHANGE
+            const heading = document.createElement('button'), body = document.createElement('div'); // CHANGE
+            heading.type = 'button'; heading.className = 'usl-crop-section-toggle'; heading.dataset.cropSection = group.key; // CHANGE
+            heading.dataset.trellisButtonException = 'picker'; heading.disabled = !!query; // CHANGE
+            heading.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;border-radius:0;padding:8px;font-size:12px;font-weight:700;color:var(--trellis-surface-ink,#374151);background:var(--trellis-surface-header,#f3f4f6);outline-offset:-2px;'; // CHANGE
+            heading.id = sectionIdPrefix + '-' + group.key + '-heading'; body.id = sectionIdPrefix + '-' + group.key; // CHANGE
+            heading.setAttribute('aria-expanded', String(expanded)); heading.setAttribute('aria-controls', body.id); // CHANGE
+            const chevron = document.createElement('span'); chevron.textContent = expanded ? '▾' : '▸'; chevron.setAttribute('aria-hidden', 'true'); // CHANGE
+            const label = document.createElement('span'); label.textContent = group.label + ' (' + matching.length + ')'; // CHANGE
+            heading.append(chevron, label); // CHANGE
+            body.dataset.cropSectionBody = group.key; body.hidden = !expanded; // CHANGE
+            body.setAttribute('role', 'group'); body.setAttribute('aria-labelledby', heading.id); // CHANGE
+            if (expanded) matching.forEach(option => body.appendChild(renderOption(option))); // CHANGE
+            heading.addEventListener('click', () => { if (!query) options.sectionExpansion.set(group.key, !expanded); }); // CHANGE
+            list.append(heading, body); // CHANGE
+        } // CHANGE
         button.addEventListener('click', () => { panelOpen ? close() : open(); });
         input.addEventListener('input', () => { renderList(input.value); positionPanel(); });
-        input.addEventListener('keydown', evt => { if (evt.key === 'Escape') { close(); button.focus(); } });
+        panel.addEventListener('keydown', evt => { if (evt.key === 'Escape') { evt.preventDefault(); evt.stopPropagation(); close(); button.focus(); } }); // CHANGE: Escape works from headings and crop rows without dismissing the scheduler.
         return {
             root,
             refresh(groups, selectedValue = '') {
@@ -5092,6 +5190,14 @@ function createScheduler(ui, referenceScope = null) { // NEW
             taskStage: options.taskStage || null
         };
     }
+    /** Project the full sowing-to-harvest duration onto the visible axis without stretching clipped dates. */ // CHANGE
+    function buildFirstHarvestTimelineInterval(sowISO, harvestISO, bounds, totalDays) { // CHANGE
+        const sow = parseISODateUTCValue(sowISO), harvest = parseISODateUTCValue(harvestISO); // CHANGE
+        if (!sow || !harvest || harvest < sow || harvest < bounds.start || sow > bounds.end) return null; // CHANGE
+        const leftPercent = timelinePercentForDate(sow, bounds.start, totalDays); // CHANGE
+        const rightPercent = timelinePercentForDate(harvest, bounds.start, totalDays); // CHANGE
+        return { leftPercent, widthPercent: rightPercent - leftPercent, days: timelineDaysBetween(sow, harvest), clippedStart: sow < bounds.start, clippedEnd: harvest > bounds.end }; // CHANGE
+    } // CHANGE
     function buildLifecycleTimelineViewModel({
         plant = null,
         perennial = false,
@@ -5204,6 +5310,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             axis: buildLifecycleTimelineAxisMarkers(bounds, totalDays),
             milestones,
             visibleMilestones,
+            firstHarvestInterval: buildFirstHarvestTimelineInterval(rawMilestones.find(item => item.stage === 'SOW')?.iso, rawMilestones.find(item => item.stage === 'HARVEST_START')?.iso, bounds, totalDays), // CHANGE
             latestHarvestBoundary,
             todayISO: todayPercent == null ? null : fmtISO(todayDate),
             todayPercent, // CHANGE
@@ -5277,6 +5384,120 @@ function createScheduler(ui, referenceScope = null) { // NEW
         };
     }
 
+    /** Reveal an existing task and the beginning of its editor within the scheduler body, then focus without further scrolling. */ // CHANGE
+    function revealSchedulerTaskEditor(scrollBody, editor, taskRow = null) { // CHANGE
+        const firstField = Array.from(editor.querySelectorAll('input,select,textarea,button')).find(field => !field.disabled && field.type !== 'hidden' && !field.closest('[hidden]')); // CHANGE
+        const bodyRect = scrollBody.getBoundingClientRect(), editorRect = editor.getBoundingClientRect(); // CHANGE
+        const fieldRect = (firstField || editor.firstElementChild || editor).getBoundingClientRect(); // CHANGE
+        const top = bodyRect.top + scrollBody.clientTop + 8, bottom = bodyRect.top + scrollBody.clientTop + scrollBody.clientHeight - 8; // CHANGE
+        let start = taskRow?.isConnected ? Math.min(taskRow.getBoundingClientRect().top, editorRect.top) : editorRect.top; // CHANGE
+        const end = Math.max(editorRect.top, fieldRect.bottom); // CHANGE
+        if (end - start > bottom - top) start = editorRect.top; // CHANGE: oversized task cards must not keep the editor offscreen.
+        if (scrollBody.clientHeight > 16) { // CHANGE: headless/detached layouts have no usable viewport to scroll.
+            const delta = start < top || end - start > bottom - top ? start - top : end > bottom ? end - bottom : 0; // CHANGE: move only far enough to reveal the task and editor start.
+            if (delta) scrollBody.scrollTop = Math.max(0, Math.min(scrollBody.scrollTop + delta, scrollBody.scrollHeight - scrollBody.clientHeight)); // CHANGE: scroll only this dialog body, with immediate browser-native clamping.
+        } // CHANGE
+        firstField?.focus({ preventScroll: true }); // CHANGE: focus must not undo the deliberate viewport placement.
+    } // CHANGE
+
+    /** Remember the task divider using the same portable/legacy identity boundaries as crop sections. */ // CHANGE
+    function installTaskPanelPreferences() { // CHANGE
+        if (taskPanelControllers.has(ui)) return taskPanelControllers.get(ui); // CHANGE
+        const prefix = 'trellis.scheduler.taskPanelRatio.v1:', listeners = new Set(), transient = new Map(); // CHANGE
+        let portableIdentity = ui.__trellisGardenHome?.session?.identityId || null, generation = 0, disposed = false; // CHANGE
+        let ready = !!portableIdentity || !window.trellisIdentity?.getSession; // CHANGE
+        function identityKey() { // CHANGE
+            if (!ready) return null; // CHANGE
+            const users = graph.__trellisUsers || window.Trellis?.users, user = users?.getCurrentUser?.(); // CHANGE
+            if (portableIdentity || user?.portableIdentityId) return 'identity:' + (portableIdentity || user.portableIdentityId); // CHANGE
+            if (!user?.id) return null; // CHANGE
+            const documentId = users?.getDiagramKey?.({ create: false }) || graph.getDefaultParent?.()?.getAttribute?.('trellis_users_diagram_id') || ui.getCurrentFile?.()?.fileObject?.path; // CHANGE
+            return documentId ? JSON.stringify(['legacy', documentId, user.id]) : null; // CHANGE
+        } // CHANGE
+        function read() { // CHANGE
+            const identity = identityKey(), cache = identity ? taskPanelSessions : transient, key = identity || (ready ? 'signed-out' : 'pending'); // CHANGE
+            if (!cache.has(key)) { // CHANGE
+                let ratio = 1 / 3; // CHANGE
+                try { const saved = identity && JSON.parse(window.localStorage.getItem(prefix + identity)); if (typeof saved === 'number' && Number.isFinite(saved) && saved > 0 && saved < 1) ratio = saved; } catch (_) { /* CHANGE: corrupt or unavailable device storage uses the default. */ } // CHANGE
+                cache.set(key, ratio); // CHANGE
+            } // CHANGE
+            return cache.get(key); // CHANGE
+        } // CHANGE
+        function publish() { if (!disposed) for (const listener of listeners) listener(); } // CHANGE
+        const api = { // CHANGE
+            get: read, owner: () => identityKey() || (ready ? 'signed-out' : 'pending'), // CHANGE
+            set(ratio) { // CHANGE
+                if (!Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) return; // CHANGE
+                const identity = identityKey(); (identity ? taskPanelSessions : transient).set(identity || (ready ? 'signed-out' : 'pending'), ratio); // CHANGE
+                try { if (identity) window.localStorage.setItem(prefix + identity, JSON.stringify(ratio)); } catch (_) { /* CHANGE: retain this session's choice when persistence fails. */ } // CHANGE
+                publish(); // CHANGE
+            }, // CHANGE
+            subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } // CHANGE
+        }; // CHANGE
+        function onStorage(event) { // CHANGE
+            if (event.key != null && !event.key.startsWith(prefix)) return; // CHANGE
+            if (event.key == null) taskPanelSessions.clear(); else taskPanelSessions.delete(event.key.slice(prefix.length)); // CHANGE
+            publish(); // CHANGE
+        } // CHANGE
+        window.addEventListener('storage', onStorage); window.addEventListener('trellisUsersSessionChanged', publish); ui.editor.addListener?.('fileLoaded', publish); // CHANGE
+        const unsubscribe = window.trellisIdentity?.onStatus?.(value => { generation++; portableIdentity = value.session?.identityId || null; ready = true; publish(); }); // CHANGE
+        if (window.trellisIdentity?.getSession) { // CHANGE
+            const version = generation; // CHANGE
+            window.trellisIdentity.getSession().then(session => { if (!disposed && generation === version) { portableIdentity = session?.identityId || null; ready = true; publish(); } }).catch(() => { /* CHANGE: unresolved identities remain transient. */ }); // CHANGE
+        } // CHANGE
+        graph.addListener?.(window.mxEvent?.DESTROY || 'destroy', () => { // CHANGE
+            disposed = true; unsubscribe?.(); listeners.clear(); window.removeEventListener('storage', onStorage); window.removeEventListener('trellisUsersSessionChanged', publish); ui.editor.removeListener?.(publish); taskPanelControllers.delete(ui); // CHANGE
+        }); // CHANGE
+        taskPanelControllers.set(ui, api); return api; // CHANGE
+    } // CHANGE
+
+    /** Own divider input, responsive measurements and cleanup without rebuilding any editor fields. */ // CHANGE
+    function mountSchedulerTaskPanels(body, workspace, panels, divider, preferences) { // CHANGE
+        const view = body.ownerDocument.defaultView; let drag = null, disposed = false; // CHANGE
+        function bounds() { const width = Math.max(1, panels.clientWidth - divider.offsetWidth - 12); return { width, min: 260 / width, max: 1 - 480 / width }; } // CHANGE: exclude both grid gaps when enforcing panel minimums.
+        function paint(ratio) { // CHANGE
+            const limit = bounds(), clamped = Math.max(limit.min, Math.min(limit.max, ratio)); // CHANGE
+            panels.style.setProperty('--task-list-width', (clamped * limit.width) + 'px'); // CHANGE
+            divider.setAttribute('aria-valuemin', String(Math.round(limit.min * 100))); divider.setAttribute('aria-valuemax', String(Math.round(limit.max * 100))); divider.setAttribute('aria-valuenow', String(Math.round(clamped * 100))); // CHANGE
+            return clamped; // CHANGE
+        } // CHANGE
+        function sync() { // CHANGE
+            if (disposed) return; // CHANGE
+            const split = workspace.isConnected && body.contains(workspace) && workspace.clientWidth >= 900 && body.clientHeight >= 420; // CHANGE
+            body.dataset.taskSplit = String(split); workspace.dataset.taskSplit = String(split); // CHANGE
+            workspace.style.setProperty('--task-timeline-max-height', Math.floor(body.clientHeight / 3) + 'px'); // CHANGE
+            if (drag && (!split || drag.owner !== preferences.owner())) cancelDrag(); // CHANGE: resizing or identity changes must not persist another user's drag.
+            if (split) paint(drag?.ratio ?? preferences.get()); // CHANGE
+        } // CHANGE
+        function finishDrag(event) { // CHANGE
+            if (!drag || event.pointerId !== drag.pointerId) return; // CHANGE
+            const completed = drag; drag = null; if (divider.hasPointerCapture?.(event.pointerId)) divider.releasePointerCapture(event.pointerId); // CHANGE
+            if (event.type === 'pointerup' && completed.owner === preferences.owner()) preferences.set(completed.ratio); else sync(); // CHANGE
+        } // CHANGE
+        function cancelDrag() { if (drag) finishDrag({ pointerId: drag.pointerId, type: 'pointercancel' }); } // CHANGE
+        function pointerDown(event) { // CHANGE
+            if (event.button !== 0 || body.dataset.taskSplit !== 'true') return; // CHANGE
+            event.preventDefault(); divider.focus({ preventScroll: true }); const startRatio = paint(preferences.get()); drag = { pointerId: event.pointerId, owner: preferences.owner(), ratio: startRatio, startRatio, startX: event.clientX }; divider.setPointerCapture?.(event.pointerId); // CHANGE
+        } // CHANGE
+        function pointerMove(event) { // CHANGE
+            if (!drag || event.pointerId !== drag.pointerId) return; // CHANGE
+            drag.ratio = paint(drag.startRatio + (event.clientX - drag.startX) / bounds().width); // CHANGE: keep the divider under the pointer without an initial jump.
+        } // CHANGE
+        function keyDown(event) { // CHANGE
+            if (body.dataset.taskSplit !== 'true' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; // CHANGE
+            event.preventDefault(); const limit = bounds(), current = Number(divider.getAttribute('aria-valuenow')) / 100; // CHANGE
+            preferences.set(paint(event.key === 'Home' ? limit.min : event.key === 'End' ? limit.max : current + (event.key === 'ArrowLeft' ? -0.02 : 0.02))); // CHANGE
+        } // CHANGE
+        divider.addEventListener('pointerdown', pointerDown); divider.addEventListener('pointermove', pointerMove); divider.addEventListener('pointerup', finishDrag); divider.addEventListener('pointercancel', finishDrag); divider.addEventListener('lostpointercapture', cancelDrag); divider.addEventListener('keydown', keyDown); // CHANGE
+        view.addEventListener('resize', sync); const unsubscribe = preferences.subscribe(sync); // CHANGE
+        const observer = view.ResizeObserver ? new view.ResizeObserver(sync) : null; observer?.observe(body); observer?.observe(workspace); // CHANGE
+        sync(); // CHANGE
+        return { sync, dispose() { // CHANGE
+            cancelDrag(); disposed = true; observer?.disconnect(); unsubscribe(); view.removeEventListener('resize', sync); // CHANGE
+            divider.removeEventListener('pointerdown', pointerDown); divider.removeEventListener('pointermove', pointerMove); divider.removeEventListener('pointerup', finishDrag); divider.removeEventListener('pointercancel', finishDrag); divider.removeEventListener('lostpointercapture', cancelDrag); divider.removeEventListener('keydown', keyDown); // CHANGE
+        } }; // CHANGE
+    } // CHANGE
+
     /** Clamp shared popovers; above-left timeline placement uses a marker anchor and dialog-local padding-box coordinates. */ // CHANGE
     function positionSchedulerPopover(state, container) { // CHANGE
         const local = state.placement === 'above-left'; // CHANGE: timeline editors use their positioned scheduler root, not the transformed host's fixed containing block.
@@ -5299,12 +5520,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     let scheduleWarningPopoverId = 0; // CHANGE: unique description IDs across concurrently open scheduler dialogs.
     /** Own one read-only explanation, including hover transit, keyboard focus, and click/tap pinning. */ // CHANGE
-    function createScheduleSummaryWarningPopover(root) { // CHANGE
+    function createScheduleSummaryWarningPopover(root, options = {}) { // CHANGE
         const doc = root.ownerDocument, viewport = doc.defaultView; // CHANGE
         const id = 'usl-scheduler-warning-details-' + (++scheduleWarningPopoverId); // CHANGE
         let active = null, hovered = null, focused = null, pinned = null, popupHovered = false, hideTimer = null; // CHANGE
         function warningTrigger(target) { // CHANGE
-            const trigger = target?.closest?.('.usl-scheduler-warning-trigger'); // CHANGE
+            const trigger = target?.closest?.(options.selector || '.usl-scheduler-warning-trigger'); // CHANGE
             return trigger && root.contains(trigger) ? trigger : null; // CHANGE
         } // CHANGE
         function cancelHide() { // CHANGE
@@ -5312,7 +5533,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         } // CHANGE
         function hide() { // CHANGE
             if (!active) return; // CHANGE
-            active.trigger.removeAttribute('aria-describedby'); // CHANGE
+            active.observer?.disconnect(); active.trigger.removeAttribute('aria-describedby'); // CHANGE
             active.popup.remove(); active = null; popupHovered = false; // CHANGE
             doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('focusin', outside); // CHANGE
             doc.removeEventListener('keydown', onKeyDown, true); // CHANGE
@@ -5335,13 +5556,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
         } // CHANGE
         function show(trigger) { // CHANGE
             if (active?.trigger === trigger) return; // CHANGE
-            hide(); // CHANGE
+            hide(); options.onOpen?.(); // CHANGE
             const popup = doc.createElement('div'); // CHANGE
             popup.id = id; popup.className = 'usl-scheduler-timing-popover usl-scheduler-warning-popover trellis-surfaces'; // CHANGE
             popup.dataset.trellisSurface = 'inset'; popup.setAttribute('role', 'tooltip'); // CHANGE
+            if (options.window) popup.dataset.schedulerWindowPopover = trigger.dataset.schedulerWindowKind; // CHANGE
             popup.textContent = trigger.dataset.warningDetails; // CHANGE
             (root.closest('.usl-scheduler-dialog') || root).appendChild(popup); // CHANGE
-            active = { trigger, popup }; trigger.setAttribute('aria-describedby', id); // CHANGE
+            active = { trigger, popup, ...(options.window ? { anchor: trigger, placement: 'above-left' } : {}) }; trigger.setAttribute('aria-describedby', id); // CHANGE
+            if (options.window && viewport.ResizeObserver) { active.observer = new viewport.ResizeObserver(reposition); active.observer.observe(popup); active.observer.observe(root.closest('.usl-scheduler-dialog') || root); } // CHANGE
             popup.addEventListener('mouseenter', () => { popupHovered = true; cancelHide(); }); // CHANGE
             popup.addEventListener('mouseleave', () => { popupHovered = false; leavePointer(); }); // CHANGE
             doc.addEventListener('pointerdown', outside, true); doc.addEventListener('focusin', outside); // CHANGE: outside controls may stop bubbling, as in existing scheduler popovers.
@@ -5352,7 +5575,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         function refresh() { // CHANGE
             cancelHide(); // CHANGE
             if (popupHovered && !hovered) return; // CHANGE: moving into the explanation preserves its owner even if another warning has focus.
-            const next = hovered || pinned || focused; // CHANGE
+            const next = hovered || (options.window ? focused || pinned : pinned || focused); // CHANGE: keyboard exploration previews the focused window while retaining its pinned fallback.
             if (next) show(next); // CHANGE
             else hide(); // CHANGE
         } // CHANGE
@@ -5369,7 +5592,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }); // CHANGE
         root.addEventListener('focusin', event => { // CHANGE
             const trigger = warningTrigger(event.target); // CHANGE
-            if (trigger) { focused = trigger; refresh(); } // CHANGE
+            if (trigger) { if (options.window) hovered = null; focused = trigger; refresh(); } // CHANGE: keyboard window focus takes precedence over a stationary pointer.
         }); // CHANGE
         root.addEventListener('focusout', event => { // CHANGE
             if (warningTrigger(event.target) === focused) { focused = null; refresh(); } // CHANGE
@@ -5379,6 +5602,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!trigger) return; // CHANGE
             if (pinned === trigger) close(); // CHANGE
             else { pinned = trigger; hovered = trigger; refresh(); } // CHANGE
+        }); // CHANGE
+        if (options.window) root.addEventListener('keydown', event => { // CHANGE
+            const trigger = warningTrigger(event.target); // CHANGE
+            if (trigger && ['Enter', ' '].includes(event.key)) { event.preventDefault(); trigger.click(); } // CHANGE
         }); // CHANGE
         return { close }; // CHANGE: root-local handlers disappear with the summary; close removes all external listeners.
     } // CHANGE
@@ -6302,6 +6529,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         let currentVarietyRow = null;
         let varietiesCache = [];
         let plantEditorSections = [];
+        let cropDataEditor = null; // NEW: generated work stays in this dialog until its explicit Save.
 
         const DIALOG_MODE = {
             PLANT_ADD: 'plant_add',
@@ -6369,6 +6597,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const div = document.createElement('div');
         div.className = 'usl-plant-editor';
+        const errorBar = document.createElement('div'); errorBar.setAttribute('role', 'alert'); // NEW: plant-editor errors need an owned visible target.
+        errorBar.style.cssText = 'display:none;color:var(--trellis-red,#b91c1c);margin:8px 0;white-space:pre-line'; div.appendChild(errorBar); // NEW
         div.classList.add('trellis-surfaces'); div.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         div.style.padding = '12px';
         div.style.width = '900px';
@@ -8069,6 +8299,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         async function loadPlantIntoForm(pidOrNull, preferredVarietyId = null, preferredStartVarietyMode = null) {
+            cropDataEditor?.load(); // NEW: reject late results when the active crop changes.
             console.group('[PlantEditorDialog] loadPlantIntoForm');
             console.log('pidOrNull:', pidOrNull);
             console.log('currentPlantMode (before):', currentPlantMode);
@@ -8222,6 +8453,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const saveBtn = mxUtils.button('Save', async () => {
             try {
+                if (cropDataEditor?.handlesSave()) { // NEW: generated bundles share one scoped transaction and draft capture.
+                    const saved = await cropDataEditor.save(); // NEW
+                    div.__commit(saved.length === 1 ? saved[0] : { ...saved[0], plants: saved }); return; // CHANGE: existing callers can select the first added crop after a batch.
+                } // NEW
                 // -------------------- Variety mode (add/edit) --------------------
                 if (currentVarietyMode === 'add' || currentVarietyMode === 'edit') {
                     const pid = Number(currentPlantId);
@@ -8425,6 +8660,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         async function handlePlantEditorVarietyChange() { // FIX: provide an awaitable variety-editor workflow
+            cropDataEditor?.load(); // NEW: base-crop generation cannot be saved through a variety edit.
             try {
                 const v = String(varietySel.value || '').trim();
                 const hasPlant = Number.isFinite(Number(currentPlantId));
@@ -8468,9 +8704,64 @@ function createScheduler(ui, referenceScope = null) { // NEW
         btns.appendChild(saveBtn);
         div.appendChild(btns);
 
+        if (window.TrellisCropData && referenceScope?.definitionEditor) { // NEW: ordinary manual editors retain their existing save path.
+            const methods = await queryAll('SELECT * FROM PlantingMethods ORDER BY method_id;'); // NEW
+            const acceptedManifest = graph.__trellisReferences?.read(referenceScope.garden)?.current; // NEW
+            const boundKeys = [...PLANT_FIELD_BINDINGS.map(binding => binding.key), 'annual', 'biennial', 'perennial', 'lifespan_years', 'overwinter_ok', 'gdd_to_maturity', 'days_maturity', 'default_planting_method', 'default_planting_method_category']; // NEW
+            const generationFields = () => [...PLANT_FIELD_BINDINGS.map(binding => binding.input), typeSel, lifespanInput, overwinterChk, gddInput, daysMatInput, defaultMethodSel, ...methodChecksById.values()]; // NEW
+            /** Read edits through existing controls while retaining generated fields absent from the main form. */ // NEW
+            function captureGeneratedForm(bundle) { // NEW
+                const row = { ...(bundle?.crop.row || currentPlantRow || {}) }; // NEW
+                for (const binding of PLANT_FIELD_BINDINGS) row[binding.key] = binding.kind === 'text' ? binding.input.value.trim() : binding.input.value === '' ? null : Number(binding.input.value); // NEW
+                Object.assign(row, { annual: typeSel.value === 'annual' ? 1 : 0, biennial: typeSel.value === 'biennial' ? 1 : 0, perennial: typeSel.value === 'perennial' ? 1 : 0, lifespan_years: typeSel.value === 'perennial' ? Number(lifespanInput.value) : typeSel.value === 'biennial' ? 2 : 1, overwinter_ok: overwinterChk.checked ? 1 : 0, gdd_to_maturity: Number(gddInput.value), days_maturity: Number(daysMatInput.value), default_planting_method: defaultMethodSel.value, default_planting_method_category: methods.find(method => method.method_id === defaultMethodSel.value)?.method_category_id || '' }); // NEW
+                const categories = getAllowedmethodCategoryIdsFromUI(), stages = readGrowthStageEditorRows().map((stage, sort_order) => ({ ...stage, sort_order })); // CHANGE
+                if (bundle) { // NEW
+                    const categoriesChanged = JSON.stringify([...categories].sort()) !== JSON.stringify([...bundle.crop.allowed_method_categories].sort()); // NEW
+                    bundle.crop.row = row; bundle.crop.allowed_method_categories = categories; // NEW
+                    if (categoriesChanged) bundle.crop.allowed_method_ids = methods.filter(method => categories.includes(method.method_category_id)).map(method => method.method_id); // NEW
+                    if (!bundle.crop.allowed_method_ids.includes(row.default_planting_method)) bundle.crop.allowed_method_ids.push(row.default_planting_method); // NEW
+                    bundle.crop.growth_stages = stages; // NEW
+                } // NEW
+                return { row, categories, stages }; // NEW
+            } // NEW
+            cropDataEditor = window.TrellisCropData.installEditor({ // NEW
+                container: div, form: leftCol, context: referenceScope, saveButton: saveBtn, showError: showErrorInline, // NEW
+                clearError() { errorBar.textContent = ''; errorBar.style.display = 'none'; }, // NEW
+                button: (label, handler, kind) => { const control = mxUtils.button(label, () => Promise.resolve().then(handler).catch(error => showErrorInline(error.message))); applySharedButtonStyle(control, kind); return control; }, // NEW
+                adapter: { // NEW
+                    methods, boundKeys, capture: captureGeneratedForm, fields: generationFields, // NEW
+                    plantId: () => currentPlantMode === 'edit' ? currentPlantId : null, baseline: () => currentPlantRow ? JSON.stringify(currentPlantRow) : null, name: () => nameInput.value, isVariety: () => !!currentVarietyMode, // NEW
+                    listPlants: () => queryAll('SELECT plant_id, plant_name FROM Plants;'), // NEW
+                    async original() { // NEW: original related data remains visible beside generated proposals.
+                        const plantId = currentPlantMode === 'edit' ? currentPlantId : null; if (!plantId) return null; // NEW
+                        const related = async table => referenceScope.store.schema[table] ? queryAll(`SELECT * FROM ${table} WHERE plant_id = ?;`, [plantId]) : []; // NEW
+                        return { row: { ...currentPlantRow }, profiles: await related('PlantVarieties'), stages: await related('PlantGrowthStages'), mappings: await related('PlantNutritionMappings'), values: await related('PlantNutritionValues'), templates: (await related('PlantTaskTemplates')).map(value => ({ method_id: value.method_id, template: JSON.parse(value.template_json) })) }; // NEW
+                    }, // NEW
+                    guard() { if (acceptedManifest && graph.__trellisReferences?.read(referenceScope.garden)?.current !== acceptedManifest) throw new Error('Garden reference data changed. Reopen the crop editor before saving generated data.'); }, // NEW
+                    lockSelectors(locked) { // CHANGE: preserve the editor's disabled Add variety state for an unsaved plant.
+                        for (const el of new Set([plantSel, varietySel, addPlantBtn, addVarBtn, ...selectorWrap.querySelectorAll('button')])) { // NEW
+                            if (locked && !el.hasAttribute('data-crop-selector-lock')) { el.dataset.cropSelectorLock = String(el.disabled); el.disabled = true; } // NEW
+                            else if (!locked && el.hasAttribute('data-crop-selector-lock')) { el.disabled = el.dataset.cropSelectorLock === 'true'; delete el.dataset.cropSelectorLock; } // NEW
+                        } // NEW
+                    }, // NEW
+                    showForm(visible) { plantEditorSections.forEach(section => { section.section.hidden = !visible; }); }, // NEW
+                    lockFields(locked) { // NEW: preserve existing disabled lifecycle controls while preventing late form overwrites.
+                        for (const field of generationFields()) { if (locked && !field.hasAttribute('data-crop-lock')) { field.dataset.cropLock = String(field.disabled); field.disabled = true; } else if (!locked && field.hasAttribute('data-crop-lock')) { field.disabled = field.dataset.cropLock === 'true'; delete field.dataset.cropLock; } } // NEW
+                        if (!locked) syncLifecycleFields(); // NEW: generated lifecycle changes determine lifespan availability.
+                    }, // NEW
+                    async apply(bundle, fallback) { // NEW
+                        const state = bundle ? { row: bundle.crop.row, categories: bundle.crop.allowed_method_categories, stages: bundle.crop.growth_stages } : fallback; if (!state) return; // NEW
+                        applyDialogMode(currentPlantId ? DIALOG_MODE.PLANT_EDIT : DIALOG_MODE.PLANT_ADD); applyPlantRowToUI(state.row); // NEW
+                        for (const [id, control] of methodChecksById) control.checked = state.categories.includes(id); // NEW
+                        await rebuildDefaultMethodOptions(); defaultMethodSel.value = state.row.default_planting_method || ''; renderGrowthStageRows(state.stages); // NEW
+                        refreshPlantEditorSectionSummaries(); refreshPlantEditorLayoutPreview(); // NEW
+                    } // NEW
+                } // NEW
+            }); // NEW
+        } // NEW
         const commitPromise = showCommitDialog(ui, { container: div, width: 940, height: 620, modal: true, closable: true }); // CHANGE
         if (initialStartVarietyMode === 'add') focusAndHighlightVarietyNameField(); // CHANGE
-        return await commitPromise; // CHANGE
+        try { return await commitPromise; } finally { cropDataEditor?.dispose(); } // CHANGE: closing cancels generation and releases subscriptions.
     }
 
 
@@ -8654,8 +8945,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const contextSection = makeSection('Growing method'); // CHANGE
         contextSection.wrap.classList.add('usl-scheduler-section--allow-popover');
         const plantSection = makeSection('Crop');
-        const windowSection = makeSection('Feasibility');
-        const timelineSection = makeSection('Timeline');
+        const timelineSection = makeSection('Timeline'); // CHANGE: season selection shares the timeline instead of a separate Feasibility card.
         timelineSection.wrap.classList.add('usl-scheduler-section--allow-popover'); // CHANGE: milestone tooltips float past the card heading.
         const inputsSection = makeSection('Planting');
         const timingControls = document.createElement('div'); // CHANGE: retain canonical timing controls for calculations and recovery without a separate Harvest card.
@@ -8672,8 +8962,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         leftColumn.appendChild(plantSection.wrap);
         leftColumn.appendChild(contextSection.wrap);
         leftColumn.appendChild(inputsSection.wrap);
-        rightColumn.appendChild(windowSection.wrap);
-        rightColumn.appendChild(timelineSection.wrap);
+        rightColumn.appendChild(timelineSection.wrap); // CHANGE: the timeline is the only right-column card.
         contentGrid.appendChild(leftColumn);
         contentGrid.appendChild(rightColumn);
         div.appendChild(contentGrid);
@@ -8774,7 +9063,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         plantSel.style.width = '100%';
         plantSel.style.padding = '6px';
         plantSel.style.flex = '1';
-        const cropCombo = createSchedulerCropCombobox(plantSel);
+        const cropCombo = createSchedulerCropCombobox(plantSel, { sectionExpansion: installCropSectionPreferences() }); // CHANGE: only scheduler crop lifecycle sections collapse.
 
         function renderSchedulerCropPicker(pickerOptions = currentCropPickerOptions, selectedValue = currentCropPickerSelectedValue) {
             currentCropPickerOptions = pickerOptions || [];
@@ -10538,15 +10827,19 @@ function createScheduler(ui, referenceScope = null) { // NEW
             } // CHANGE
         } // CHANGE
 
-        windowSection.body.appendChild(sowingSeasonRowObj.row);
-        windowSection.body.appendChild(endRow.row);
+        timelineSection.body.appendChild(sowingSeasonRowObj.row); // CHANGE: keep the existing selector above, and outside, the rebuilt chart contents.
+        plantSection.body.appendChild(endRow.row); // CHANGE: perennial lifespan end follows variety information and retains its existing visibility rules.
 
+        const timelinePlantingContext = document.createElement('div'); // CHANGE: persistent guidance survives timeline redraws.
+        timelinePlantingContext.className = 'usl-scheduler-timeline-context'; // CHANGE
+        const plantingGuidance = [startNoteSpan, scheduleGapHint, scheduleCompatibilityHint, ...(derivedContext?.mode === 'companion' ? [companionTimingHelp] : [])]; // CHANGE
+        const allocationTimingControls = document.createElement('div'); // CHANGE
         inputsSection.body.appendChild(firstSowRowObj.row);
         if (allocationDraftContext) { // CHANGE: every overlap gets its own date/offset comparison rather than an arbitrary source crop.
-            inputsSection.body.appendChild(allocationTimingRows); // CHANGE
+            allocationTimingControls.appendChild(allocationTimingRows); // CHANGE
             const note = makeTimelineSmallText(allocationEditDefaults ? 'Dates are calculated to fit allocation demand; only edited timing defaults are saved.' : 'Dates are calculated to fit demand. Unlock lifecycle settings to recalculate this proposal.'); // CHANGE
-            inputsSection.body.appendChild(note); // CHANGE
-            inputsSection.body.appendChild(row('Lock lifecycle:', allocationLifecycleLock).row); // CHANGE
+            allocationTimingControls.appendChild(note); // CHANGE
+            allocationTimingControls.appendChild(row('Lock lifecycle:', allocationLifecycleLock).row); // CHANGE
             allocationLifecycleLock.addEventListener('change', applyAllocationLifecycleLock); // CHANGE
         } // CHANGE
         timingControls.appendChild(transplantDaysRowObj.row); // CHANGE: the override checkbox remains internal state; the timeline owns visible editing.
@@ -10801,7 +11094,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             } else {
                 firstSowRowObj.label.textContent = transplantDateInput ? 'Transplant date:' : 'Sow date:';
                 sowingSeasonRowObj.label.textContent = transplantDateInput ? 'Transplant season:' : 'Sowing season:';
-                endRow.row.style.display = 'none';
+                endRow.row.style.setProperty('display', 'none', 'important'); // CHANGE: shared row display styling must not expose annual lifespan end in Crop.
                 harvestStartRowObj.row.style.display = '';
                 harvestEndRowObj.row.style.display = '';
                 daysToFirstHarvestRowObj.row.style.display = '';
@@ -10811,6 +11104,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
             timelineSection.wrap.style.display = perennial ? 'none' : '';
             if (windowActions) windowActions.style.display = perennial ? 'none' : '';
 
+            if (perennial) { // CHANGE: perennials retain their existing date field because their timeline is hidden.
+                leftColumn.appendChild(inputsSection.wrap); inputsSection.body.appendChild(firstSowRowObj.row); // CHANGE
+                plantingGuidance.forEach(node => firstSowRowObj.row.appendChild(node)); // CHANGE
+                if (allocationDraftContext) inputsSection.body.appendChild(allocationTimingControls); // CHANGE
+            } else { // CHANGE
+                timingControls.appendChild(firstSowRowObj.row); inputsSection.wrap.remove(); // CHANGE
+                plantingGuidance.forEach(node => timelinePlantingContext.appendChild(node)); // CHANGE
+                if (allocationDraftContext) timelinePlantingContext.appendChild(allocationTimingControls); // CHANGE
+            } // CHANGE
             seasonEndInput.disabled = !perennial;
             updateTransplantDaysControls();
             applyAllocationLifecycleLock(); // CHANGE: mode refreshes must not re-enable locked allocation controls.
@@ -11444,20 +11746,32 @@ function createScheduler(ui, referenceScope = null) { // NEW
         timelineSection.body.appendChild(timelineWrap); // CHANGED: lifecycle renderer owns timeline contents.
         let lifecycleTimelineTrack = null; // CHANGE: retain the current interaction owner for synchronous cleanup.
         let highlightedTimelineRow = null; // CHANGE
-        const timelineTimingSummaries = {}; // CHANGE: summaries remain usable when their corresponding marker is clipped or unavailable.
+        const timelineTimingSummaries = {}; // CHANGE: retain the nursery-lead shortcut independently of marker visibility.
         let timingPopover = null; // CHANGE: transient editing never participates in the canonical form or recovery snapshot.
         let timelineTimingMilestones = []; // CHANGE: summary shortcuts use the same matching task rule as their marker.
+
+        const timelineWindowPopover = createScheduleSummaryWarningPopover(timelineWrap, { // CHANGE
+            selector: '.usl-scheduler-window-trigger', window: true, // CHANGE
+            onOpen() { closeTimingPopover(); lifecycleTimelineTrack?.__uslLifecycleMarkerInteraction?.clear(); highlightLifecycleTimelineRow(null); } // CHANGE
+        }); // CHANGE
+
+        /** Resolve the editable primary date without changing the scheduling engine's sow-date coordinates. */ // CHANGE
+        function primaryDateStage() { // CHANGE
+            return resolveMethodBehavior({ methodCategoryId: formState.methodCategoryId, methodId: formState.methodId }).planningMode === 'direct_sow' ? 'SOW' : 'TRANSPLANT'; // CHANGE
+        } // CHANGE
 
         /** Describe the milestone, relevant duration, and actual action; static summaries omit actions. */ // CHANGE
         function timelineTimingDetails(stage, interactive = true) { // CHANGE
             const milestone = timelineTimingMilestones.find(item => item.stage === stage); // CHANGE
-            const iso = milestone?.iso || { TRANSPLANT: startInput.value, HARVEST_START: formState.firstHarvestISO, HARVEST_END: formState.lastHarvestISO }[stage]; // CHANGE
+            const iso = milestone?.iso || { SOW: formState.startISO, TRANSPLANT: startInput.value, HARVEST_START: formState.firstHarvestISO, HARVEST_END: formState.lastHarvestISO }[stage]; // CHANGE
             const date = lifecycleTimelineDateLabel(iso, true) || 'Unavailable'; // CHANGE
             let duration, action; // CHANGE
-            if (stage === 'TRANSPLANT') { // CHANGE
+            if (stage === 'SOW') { // CHANGE
+                action = primaryDateStage() === 'SOW' ? 'Click to edit sow date' : 'Click to view calculated sow date'; // CHANGE
+            } else if (stage === 'TRANSPLANT') { // CHANGE
                 const days = currentTransplantDaysConfig().effectiveDays; // CHANGE
-                duration = days ? 'Transplant lead: ' + days + ' days' : 'Transplant lead: Unavailable'; // CHANGE
-                action = transplantDaysOverrideChk.disabled ? 'Click to view transplant settings' : 'Click to edit transplant lead'; // CHANGE
+                duration = currentMethodUsesTransplantDateInput() ? (days ? 'Transplant lead: ' + days + ' days' : 'Transplant lead: Unavailable') : ''; // CHANGE
+                action = 'Click to view or edit transplant timing'; // CHANGE
             } else if (stage === 'HARVEST_START') { // CHANGE
                 const days = daysToFirstHarvestInput.textContent.trim(); // CHANGE
                 duration = days ? days + ' days from sowing' : 'Days from sowing: Unavailable'; // CHANGE
@@ -11485,80 +11799,85 @@ function createScheduler(ui, referenceScope = null) { // NEW
             summaries.className = 'usl-scheduler-timing-summaries'; // CHANGE
             Object.keys(timelineTimingSummaries).forEach(key => delete timelineTimingSummaries[key]); // CHANGE
             const values = [ // CHANGE
-                ...(currentMethodUsesTransplantDateInput() ? [['TRANSPLANT', 'Transplant lead: ' + (currentTransplantDaysConfig().effectiveDays || 'Unavailable') + ' days', true]] : []), // CHANGE
-                ['HARVEST_START', 'Days to first harvest: ' + (daysToFirstHarvestInput.textContent || 'Unavailable'), false], // CHANGE
-                ['HARVEST_END', 'Harvest window: ' + resolveHarvestWindowDays(formState.harvestWindowDays, effectivePlant) + ' days', true] // CHANGE
+                ...(currentMethodUsesTransplantDateInput() ? [['TRANSPLANT', 'Transplant lead: ' + (currentTransplantDaysConfig().effectiveDays || 'Unavailable') + ' days', true]] : []) // CHANGE: dates and harvest settings are accessed through their markers; the first-harvest duration lives on the rail.
             ]; // CHANGE
             values.forEach(([stage, text, editable]) => { // CHANGE
                 const summary = document.createElement(editable ? 'button' : 'span'); // CHANGE
                 summary.className = 'usl-scheduler-timing-summary'; // CHANGE
                 summary.dataset.schedulerTimingSummary = stage; // CHANGE
-                summary.textContent = text + (editable ? ' \u270e' : ''); // CHANGE
-                setTooltip(summary, timelineTimingDetails(stage, editable)); // CHANGE: read-only first-harvest summaries have no click action.
+                summary.textContent = text + (editable && !(stage === 'PRIMARY_DATE' && startInput.readOnly) ? ' \u270e' : ''); // CHANGE
+                setTooltip(summary, timelineTimingDetails(stage === 'PRIMARY_DATE' ? primaryDateStage() : stage, editable)); // CHANGE: read-only first-harvest summaries have no click action.
                 if (editable) { // CHANGE
                     summary.dataset.trellisButtonException = 'picker'; // CHANGE: compact inline picker triggers deliberately retain text-link geometry.
                     summary.type = 'button'; summary.setAttribute('aria-haspopup', 'dialog'); summary.setAttribute('aria-expanded', 'false'); // CHANGE
-                    summary.addEventListener('click', () => openTimingPopover(stage, summary)); // CHANGE
+                    summary.addEventListener('click', () => openTimingPopover(stage === 'PRIMARY_DATE' ? primaryDateStage() : stage, summary, null, stage === 'TRANSPLANT' ? 'lead' : 'date')); // CHANGE
                 } // CHANGE
                 timelineTimingSummaries[stage] = summary; summaries.appendChild(summary); // CHANGE
             }); // CHANGE
-            timelineWrap.appendChild(summaries); // CHANGE
+            if (values.length) timelineWrap.appendChild(summaries); // CHANGE: direct sowing leaves no empty summary row.
             transplantAdjustmentNotice.hidden = !transplantAdjustmentNotice.textContent; // CHANGE
             if (currentMethodUsesTransplantDateInput()) timelineWrap.appendChild(transplantAdjustmentNotice); // CHANGE: existing automatic-adjustment explanations stay visible.
         } // CHANGE
 
-        /** Validate against the same schedule assessment used by normal lead adjustments, without mutating it. */ // CHANGE
+        /** Assess temporary date/lead values together; never clamp or substitute an editor entry. */ // CHANGE
         async function validateTimingPopover(state) { // CHANGE
-            const version = ++state.validationVersion; // CHANGE
-            state.apply.disabled = true; // CHANGE
-            const value = state.input.value.trim(), days = Number(value); // CHANGE
+            const version = ++state.validationVersion; state.apply.disabled = true; // CHANGE
+            const value = state.input?.value.trim(), days = Number(value), primaryISO = state.dateInput?.value || startInput.value; // CHANGE
             let message = ''; // CHANGE
-            if (!value || !Number.isSafeInteger(days) || days < (state.stage === 'TRANSPLANT' ? 1 : 0)) message = state.stage === 'TRANSPLANT' ? 'Enter a positive whole number of days.' : 'Enter zero or a positive whole number of days.'; // CHANGE
+            if (state.input && (!value || !Number.isSafeInteger(days) || days < (state.hasLead ? 1 : 0))) message = state.hasLead ? 'Enter a positive whole number of days.' : 'Enter zero or a positive whole number of days.'; // CHANGE
             else if (state.locked) message = 'Unlock lifecycle settings to edit this value.'; // CHANGE
-            else if (state.stage === 'TRANSPLANT') { // CHANGE
+            else if (state.dateInput) { // CHANGE
+                const date = parseISODateUTCValue(state.dateInput.value), bounds = selectedYearDateBounds(); // CHANGE
+                if (!date || fmtISO(date) !== state.dateInput.value) message = 'Enter a valid date.'; // CHANGE
+                else if (primaryISO < bounds.minISO || primaryISO > bounds.maxISO) message = 'Choose a date from ' + bounds.minISO + ' to ' + bounds.maxISO + '.'; // CHANGE
+            } // CHANGE
+            if (!message && (state.hasLead || state.dateInput)) { // CHANGE
                 try { // CHANGE
-                    const candidate = { ...formState, transplantDaysOverrideEnabled: true, transplantDaysOverrideValue: days, startISO: sowDateFromPrimaryDate(startInput.value, formState.methodId, days) }; // CHANGE
+                    const candidate = { ...formState, ...(state.hasLead ? { transplantDaysOverrideEnabled: !state.inherit, transplantDaysOverrideValue: days } : {}), startISO: sowDateFromPrimaryDate(primaryISO, formState.methodId, state.hasLead ? days : currentTransplantDaysConfig().effectiveDays) }; // CHANGE
                     const { inputs } = await buildScheduleContextFromForm(candidate, selPlant, { currentVarieties }); // CHANGE
                     if (timingPopover !== state || version !== state.validationVersion) return false; // CHANGE
-                    const limit = annualCore.resolveTransplantLeadDays(inputs, startInput.value, days); // CHANGE
-                    if (!limit.valid || !limit.validDays.includes(days)) { // CHANGE
-                        const assessment = annualCore.assessScheduleDate(new annualCore.Planner(inputs), parseISODateUTCValue(candidate.startISO)); // CHANGE
-                        message = humanFeasibilityReason(assessment.reason || limit.reason); // CHANGE
-                        if (limit.validDays?.length) message += ' Valid lead days: ' + transplantLeadRangeLabel(limit.validDays) + '.'; // CHANGE
-                    } // CHANGE
+                    const assessment = annualCore.assessScheduleDate(new annualCore.Planner(inputs), parseISODateUTCValue(candidate.startISO)); // CHANGE
+                    if (state.hasLead) { // CHANGE
+                        const limit = annualCore.resolveTransplantLeadDays(inputs, primaryISO, days); // CHANGE
+                        if (!limit.valid || !limit.validDays.includes(days)) { // CHANGE
+                            message = humanFeasibilityReason(assessment.reason || limit.reason); // CHANGE
+                            if (limit.validDays?.length) message += ' Valid lead days: ' + transplantLeadRangeLabel(limit.validDays) + '.'; // CHANGE
+                        } // CHANGE
+                    } else if (assessment.status === 'blocked') message = humanFeasibilityReason(assessment.reason); // CHANGE
                 } catch (error) { message = error.message || String(error); } // CHANGE
             } // CHANGE
             if (timingPopover !== state || version !== state.validationVersion) return false; // CHANGE
             state.error.textContent = message; state.error.hidden = !message; // CHANGE
-            state.input.setAttribute('aria-invalid', message ? 'true' : 'false'); // CHANGE
-            state.apply.disabled = !!message; positionSchedulerPopover(state, tabsContainer); // CHANGE
-            return !message; // CHANGE
+            [state.input, state.dateInput].filter(Boolean).forEach(input => input.setAttribute('aria-invalid', message ? 'true' : 'false')); // CHANGE
+            state.apply.disabled = !!message; positionSchedulerPopover(state, tabsContainer); return !message; // CHANGE
         } // CHANGE
 
-        /** Apply one validated field through the existing recomputation and task refresh path. */ // CHANGE
+        /** Commit the proposed pair once, then use the existing recalculation and task refresh paths. */ // CHANGE
         async function applyTimingPopover(state) { // CHANGE
             if (!await validateTimingPopover(state) || timingPopover !== state || state.context !== continuationInputKey()) return; // CHANGE
-            const days = Number(state.input.value), field = state.stage === 'TRANSPLANT' ? 'days_transplant' : 'harvest_window_days'; // CHANGE
-            if (state.saveDefault.checked && !state.saveDefault.disabled) { // CHANGE
-                const previous = formState.timingDefaultEdits[field]; // CHANGE
-                const baseline = previous ? previous.baseline : baseEffectivePlant?.[field] ?? null; // CHANGE
-                formState.timingDefaultEdits[field] = { value: days, baseline }; // CHANGE
-            } else delete formState.timingDefaultEdits[field]; // CHANGE
-            if (state.stage === 'TRANSPLANT') { // CHANGE
-                transplantDaysOverrideChk.checked = !state.inherit; transplantDaysInput.value = String(days); // CHANGE
-            } else harvestWindowInput.value = String(days); // CHANGE
-            const stage = state.stage; // CHANGE
-            closeTimingPopover(); // CHANGE
-            collaborationEditor?.touch(); // CHANGE: Apply is a real draft edit even if only the default checkbox changed.
+            const days = Number(state.input?.value), field = state.hasLead ? 'days_transplant' : 'harvest_window_days'; // CHANGE
+            if (state.saveDefault) { // CHANGE
+                if (state.saveDefault.checked && !state.saveDefault.disabled) { // CHANGE
+                    const previous = formState.timingDefaultEdits[field], baseline = previous ? previous.baseline : baseEffectivePlant?.[field] ?? null; // CHANGE
+                    formState.timingDefaultEdits[field] = { value: days, baseline }; // CHANGE
+                } else delete formState.timingDefaultEdits[field]; // CHANGE
+            } // CHANGE
+            if (state.hasLead) { transplantDaysOverrideChk.checked = !state.inherit; transplantDaysInput.value = String(days); } // CHANGE
+            else if (state.input) harvestWindowInput.value = String(days); // CHANGE
+            if (state.dateInput && !state.dateInput.readOnly) startInput.value = state.dateInput.value; // CHANGE
+            closeTimingPopover(); collaborationEditor?.touch(); // CHANGE
             await runUiAsync('Timeline timing change error', async () => { // CHANGE
-                if (stage === 'TRANSPLANT') await handleTransplantDaysChanged(); // CHANGE
+                if (state.hasLead) await handleTransplantDaysChanged(); // CHANGE
+                else if (state.dateInput) await handlePrimaryDateChanged(); // CHANGE
                 else await handleHarvestWindowChanged(); // CHANGE
             }); // CHANGE
-            timelineTimingSummaries[stage]?.focus(); // CHANGE: recomputation replaces the original marker or summary.
+            const focusStage = state.dateInput && state.focusField !== 'lead' ? primaryDateStage() : state.stage; // CHANGE
+            const focusTarget = state.focusField === 'lead' ? timelineTimingSummaries.TRANSPLANT : lifecycleTimelineTrack?.querySelector(`[data-usl-lifecycle-stage="${focusStage}"]`); // CHANGE
+            focusTarget?.focus(); // CHANGE: redraw replaces marker nodes, so return focus to the new marker or retained lead shortcut.
         } // CHANGE
 
         /** Open controls-only timing editors or compact read-only first-harvest details. */ // CHANGE
-        function openTimingPopover(stage, trigger, milestone = null) { // CHANGE
+        function openTimingPopover(stage, trigger, milestone = null, focusField = 'date') { // CHANGE
             clearLifecycleTimelineInteraction(); // CHANGE
             milestone ||= timelineTimingMilestones.find(item => item.stage === stage); // CHANGE
             const popup = document.createElement('div'); // CHANGE
@@ -11566,14 +11885,24 @@ function createScheduler(ui, referenceScope = null) { // NEW
             popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', lifecycleTimelineLabel(stage)); popup.tabIndex = -1; // CHANGE
             const anchor = timelineWrap.querySelector('[data-usl-lifecycle-stage="' + stage + '"]') || trigger; // CHANGE: summary clicks and marker clicks share the actual displayed marker, including collision offsets.
             const state = { popup, trigger, anchor, placement: 'above-left', stage, context: continuationInputKey(), validationVersion: 0, dispose() {} }; // CHANGE
+            state.focusField = focusField; state.hasLead = stage === 'TRANSPLANT' && currentMethodUsesTransplantDateInput(); // CHANGE
+            const dateEditor = stage === primaryDateStage(); // CHANGE
             timingPopover = state; // CHANGE
             const header = document.createElement('div'); header.className = 'usl-scheduler-timing-popover-header'; // CHANGE
-            const title = document.createElement('strong'); title.textContent = stage === 'TRANSPLANT' ? 'Transplant lead' : stage === 'HARVEST_END' ? 'Harvest window' : 'First harvest'; // CHANGE
+            const title = document.createElement('strong'); title.textContent = stage === 'SOW' ? 'Sow date' : stage === 'TRANSPLANT' ? (state.hasLead ? 'Transplant timing' : 'Transplant date') : stage === 'HARVEST_END' ? 'Harvest window' : 'First harvest'; // CHANGE
             popup.setAttribute('aria-label', title.textContent); // CHANGE
             const close = document.createElement('button'); close.type = 'button'; close.textContent = '\u00d7'; close.setAttribute('aria-label', 'Close timing editor'); // CHANGE
             close.dataset.trellisButtonException = 'disclosure'; // CHANGE: compact popover dismissal uses the existing disclosure exception.
             close.addEventListener('click', () => closeTimingPopover(true)); header.append(title, close); popup.appendChild(header); // CHANGE
-            if (stage !== 'HARVEST_START') { // CHANGE
+            if (dateEditor) { // CHANGE
+                const dateLabel = document.createElement('label'); dateLabel.className = 'usl-scheduler-timing-date'; // CHANGE
+                const caption = document.createElement('span'); caption.textContent = stage === 'SOW' ? 'Sow date' : 'Transplant date'; // CHANGE
+                state.dateInput = document.createElement('input'); state.dateInput.type = 'date'; state.dateInput.value = startInput.value; // CHANGE state.dateInput.min = selectedYearDateBounds().minISO; state.dateInput.max = selectedYearDateBounds().maxISO; // CHANGE
+                state.dateInput.readOnly = startInput.readOnly || startInput.disabled; // CHANGE: allocation dates remain demand-derived, even when lifecycle settings are unlocked.
+                dateLabel.append(caption, state.dateInput); popup.appendChild(dateLabel); // CHANGE
+                state.dateInput.addEventListener('input', () => { void validateTimingPopover(state); }); // CHANGE
+            } // CHANGE
+            if (state.hasLead || stage === 'HARVEST_END') { // CHANGE
                 state.locked = stage === 'TRANSPLANT' ? transplantDaysOverrideChk.disabled : harvestWindowInput.disabled; // CHANGE
                 state.inherit = stage === 'TRANSPLANT' && !formState.transplantDaysOverrideEnabled; // CHANGE
                 const inputLabel = document.createElement('label'); inputLabel.className = 'usl-scheduler-timing-number'; // CHANGE
@@ -11593,8 +11922,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const defaultField = stage === 'TRANSPLANT' ? 'days_transplant' : 'harvest_window_days'; // CHANGE
                 state.saveDefault.disabled = state.locked || !access.create || !access.replace && baseEffectivePlant?.[defaultField] != null; // CHANGE
                 if (allocationEditDefaults) { state.saveDefault.checked = true; state.saveDefault.disabled = true; saveLabel.hidden = true; } // CHANGE: dedicated defaults editing retains its existing explicit Save semantics.
-                saveLabel.append(state.saveDefault, document.createTextNode('Also save as default for ' + (selectedVarietyName() || effectivePlant?.plant_name || selPlant.plant_name))); popup.appendChild(saveLabel); // CHANGE
+                saveLabel.append(state.saveDefault, document.createTextNode((state.hasLead ? 'Also save lead days as default for ' : 'Also save as default for ') + (selectedVarietyName() || effectivePlant?.plant_name || selPlant.plant_name))); popup.appendChild(saveLabel); // CHANGE
                 state.input.addEventListener('input', () => { state.inherit = false; void validateTimingPopover(state); }); // CHANGE
+            } // CHANGE
+            if (state.dateInput && !state.input) { // CHANGE
+                state.locked = state.dateInput.readOnly; // CHANGE
+                state.error = document.createElement('div'); state.error.hidden = true; state.error.className = 'usl-scheduler-timing-error'; state.error.setAttribute('role', 'status'); popup.appendChild(state.error); // CHANGE
+            } // CHANGE
+            if (stage === 'SOW' && !dateEditor) { // CHANGE
+                const details = document.createElement('div'); details.className = 'usl-scheduler-timing-details'; // CHANGE
+                details.textContent = (lifecycleTimelineDateLabel(milestone?.iso || formState.startISO, true) || 'Unavailable') + '\nCalculated from transplant date and lead days.'; popup.appendChild(details); // CHANGE
             } // CHANGE
             if (stage === 'HARVEST_START') { // CHANGE
                 const details = document.createElement('div'); details.className = 'usl-scheduler-timing-details'; // CHANGE
@@ -11602,15 +11939,15 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const days = daysToFirstHarvestInput.textContent.trim(); // CHANGE
                 details.textContent = date + '\n' + (days ? days + ' days from sowing' : 'Days from sowing: Unavailable'); popup.appendChild(details); // CHANGE
             } // CHANGE
-            if (stage !== 'TRANSPLANT' && milestone?.hasTaskRule) { // CHANGE
+            if (['HARVEST_START', 'HARVEST_END'].includes(stage) && milestone?.hasTaskRule) { // CHANGE
                 const task = document.createElement('button'); task.type = 'button'; task.className = 'usl-scheduler-timing-link'; task.textContent = 'Edit task rule'; // CHANGE
                 styleTrellisButton(task, 'open', { compact: true }); // CHANGE
                 task.addEventListener('click', () => { closeTimingPopover(); void runUiAsync('Timeline task error', () => openLifecycleTaskRule(milestone)); }); popup.appendChild(task); // CHANGE
             } // CHANGE
             const actions = document.createElement('div'); actions.className = 'usl-scheduler-timing-actions'; // CHANGE
-            const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = state.input ? 'Cancel' : 'Close'; styleTrellisButton(cancel, 'neutral'); // CHANGE
+            const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = state.input || state.dateInput && !state.dateInput.readOnly ? 'Cancel' : 'Close'; styleTrellisButton(cancel, 'neutral'); // CHANGE
             cancel.addEventListener('click', () => closeTimingPopover(true)); actions.appendChild(cancel); // CHANGE
-            if (state.input) { // CHANGE
+            if (state.input || state.dateInput && !state.dateInput.readOnly) { // CHANGE
                 state.apply = document.createElement('button'); state.apply.type = 'button'; state.apply.textContent = 'Apply'; applySharedButtonStyle(state.apply, 'add'); // CHANGE
                 state.apply.addEventListener('click', () => { void applyTimingPopover(state); }); actions.appendChild(state.apply); // CHANGE
             } // CHANGE
@@ -11636,19 +11973,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 } // CHANGE
             }); // CHANGE
             positionSchedulerPopover(state, tabsContainer); // CHANGE
-            if (state.input) { state.input.focus(); void validateTimingPopover(state); } else popup.focus(); // CHANGE
+            const focusInput = focusField === 'lead' ? state.input : state.dateInput || state.input; // CHANGE
+            if (focusInput) focusInput.focus(); else popup.focus(); // CHANGE
+            if (state.apply) void validateTimingPopover(state); // CHANGE
         } // CHANGE
 
-        /** Resolve the existing visible form row without moving focus or scrolling. */ // CHANGE
+        /** Share marker ownership between the harvest interval and retained nursery-lead highlight without moving focus. */ // CHANGE
         function highlightLifecycleTimelineRow(stage) { // CHANGE
             highlightedTimelineRow?.classList.remove('usl-scheduler-timeline-field-highlight'); // CHANGE
-            const usesTransplantDate = currentMethodUsesTransplantDateInput(); // CHANGE
-            const target = { // CHANGE
-                SOW: usesTransplantDate ? timelineTimingSummaries.TRANSPLANT : firstSowRowObj.row, // CHANGE
-                TRANSPLANT: usesTransplantDate ? timelineTimingSummaries.TRANSPLANT : null, // CHANGE
-                HARVEST_START: timelineTimingSummaries.HARVEST_START, // CHANGE
-                HARVEST_END: timelineTimingSummaries.HARVEST_END // CHANGE
-            }[stage]; // CHANGE
+            const interval = lifecycleTimelineTrack?.querySelector('[data-usl-first-harvest-interval]'); // CHANGE
+            if (interval) interval.dataset.active = String(stage === 'HARVEST_START'); // CHANGE: keep the duration visible while sharing hover/focus emphasis with the tooltip.
+            const target = stage === 'SOW' ? timelineTimingSummaries.TRANSPLANT : null; // CHANGE: only the retained nursery-lead shortcut has a corresponding text highlight.
             highlightedTimelineRow = target?.isConnected && !target.closest('[hidden]') && window.getComputedStyle(target).display !== 'none' ? target : null; // CHANGE
             highlightedTimelineRow?.classList.add('usl-scheduler-timeline-field-highlight'); // CHANGE
         } // CHANGE
@@ -11657,8 +11992,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
         function clearLifecycleTimelineInteraction() { // CHANGE
             summaryView.warningPopover.close(); // CHANGE: summary explanations share tab, freeze, and dialog-close cleanup.
             closeBedPopover(); // CHANGE: tab changes, freeze and dialog closure share popover cleanup.
-            closeTimingPopover(); // CHANGE
+            closeTimingPopover(); timelineWindowPopover.close(); // CHANGE
             lifecycleTimelineTrack?.__uslLifecycleMarkerInteraction?.clear(); // CHANGE
+            const interval = lifecycleTimelineTrack?.querySelector('[data-usl-first-harvest-interval]'); // CHANGE
+            if (interval) interval.dataset.active = 'false'; // CHANGE: cleanup resets emphasis without hiding a valid duration.
             highlightedTimelineRow?.classList.remove('usl-scheduler-timeline-field-highlight'); // CHANGE
             highlightedTimelineRow = null; // CHANGE
         } // CHANGE
@@ -11717,7 +12054,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 bandEl.style.borderRadius = '999px';
                 bandEl.style.opacity = '0.78';
                 bandEl.style.overflow = 'hidden'; // CHANGE: clip risk fills to the original rounded capsule.
-                setTooltip(bandEl, `${band.label}: ${band.startISO} to ${band.endISO}`);
+                // CHANGE: each colored segment owns its accessible explanation; no duplicate native tooltip.
                 bandEl.setAttribute('data-usl-sowing-band', band.id); // CHANGE
                 let riskHost = bandEl; // CHANGE: percentages remain local to the current-year portion.
                 if (band.continuation) { // CHANGE: a shared clipped capsule keeps the two colours flush at January 1.
@@ -11727,13 +12064,12 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     const grey = document.createElement('div'); // CHANGE
                     grey.setAttribute('data-usl-sowing-continuation', '1'); // CHANGE
                     grey.style.cssText = `position:absolute;top:0;bottom:0;right:0;left:${band.continuation.offsetPercent}%;box-sizing:border-box;background:${sowingTimelinePalette.continuation};border:1px dashed ${sowingTimelinePalette.continuationOutline};border-left:0;border-radius:0 999px 999px 0;`; // CHANGE: preserve the fixed grey chart continuation in both themes.
-                    grey.tabIndex = 0; grey.setAttribute('aria-label', band.continuation.tooltip); // CHANGE
-                    setTooltip(grey, band.continuation.tooltip); // CHANGE
+                    configureWindowTrigger(grey, 'preview', band.continuation.startISO, band.continuation.endISO, 'Preview only. Change Season start year to ' + (Number(formState.seasonStartYear) + 1) + ' to schedule these dates.'); // CHANGE
                     bandEl.appendChild(green); bandEl.appendChild(grey); // CHANGE
                     riskHost = green; // CHANGE: risk segments cannot paint over the continuation or its borders.
                 } // CHANGE
                 const spanDays = Math.max(1, timelineDaysBetween(parseISODateUTCValue(band.startISO), parseISODateUTCValue(band.endISO)) + 1); // CHANGE
-                for (const segment of band.segments || []) { // CHANGE
+                for (const segment of band.segments?.length ? band.segments : [{ startISO: band.startISO, endISO: band.endISO, status: 'compatible' }]) { // CHANGE
                     const start = segment.startISO < band.startISO ? band.startISO : segment.startISO; // CHANGE
                     const end = segment.endISO > band.endISO ? band.endISO : segment.endISO; // CHANGE
                     if (start > end) continue; // CHANGE
@@ -11741,12 +12077,28 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     const left = timelineDaysBetween(parseISODateUTCValue(band.startISO), parseISODateUTCValue(start)) / spanDays * 100; // CHANGE
                     const width = (timelineDaysBetween(parseISODateUTCValue(start), parseISODateUTCValue(end)) + 1) / spanDays * 100; // CHANGE
                     piece.style.cssText = `position:absolute;top:0;bottom:0;left:${left}%;width:${width}%;background:${segment.status === 'warning' ? sowingTimelinePalette.warning : sowingTimelinePalette.green};`; // CHANGE: the capsule owns clipping, border and opacity; only the interior fill varies by risk.
-                    const text = `${segment.status === 'warning' ? 'Warnings' : 'No active risk warnings'}: ${start} to ${end}. ${(segment.warnings || []).map(w => w.message).join(' ')}`; // CHANGE
-                    piece.setAttribute('data-scheduler-risk', segment.status); piece.setAttribute('role', 'img'); piece.setAttribute('aria-label', text); piece.tabIndex = 0; // CHANGE
-                    setTooltip(piece, text); riskHost.appendChild(piece); // CHANGE
+                    piece.setAttribute('data-scheduler-risk', segment.status); // CHANGE
+                    configureWindowTrigger(piece, segment.status, start, end, (segment.warnings || []).map(w => w.message).join('\n')); // CHANGE
+                    riskHost.appendChild(piece); // CHANGE
                 } // CHANGE
                 trackWrap.appendChild(bandEl); // CHANGE
             });
+
+            if (model.firstHarvestInterval) { // CHANGE
+                const interval = model.firstHarvestInterval, highlight = document.createElement('div'); // CHANGE
+                highlight.className = 'usl-scheduler-first-harvest-interval'; // CHANGE
+                highlight.setAttribute('data-usl-first-harvest-interval', '1'); highlight.setAttribute('aria-hidden', 'true'); highlight.dataset.active = 'false'; // CHANGE: the interval is persistent; HS already supplies its accessible duration.
+                highlight.dataset.clippedStart = String(interval.clippedStart); highlight.dataset.clippedEnd = String(interval.clippedEnd); // CHANGE
+                const fill = document.createElement('span'); fill.className = 'usl-scheduler-first-harvest-fill'; // CHANGE
+                fill.style.left = `${interval.leftPercent}%`; fill.style.width = `${interval.widthPercent}%`; // CHANGE: use date coordinates, not collision-shifted marker positions.
+                if (!interval.widthPercent) fill.style.width = '2px'; // CHANGE: a same-day interval is a tick, not a fabricated duration.
+                if (!interval.widthPercent && interval.leftPercent === 100) fill.style.transform = 'translateX(-100%)'; // CHANGE: keep a year-end tick inside the chart.
+                const label = document.createElement('span'); label.className = 'usl-scheduler-first-harvest-label'; // CHANGE
+                label.textContent = `${interval.days} days from sowing`; // CHANGE
+                const middle = interval.leftPercent + interval.widthPercent / 2; // CHANGE
+                label.style.setProperty('--usl-first-harvest-middle', `${middle}%`); // CHANGE: keep the responsive clamp in CSS rather than serializing a computed expression.
+                highlight.append(fill, label); trackWrap.appendChild(highlight); // CHANGE
+            } // CHANGE
 
             function appendVerticalTimelineBoundary({ percent, label, tooltip, dataAttr, lineColor = 'var(--trellis-control-border,#64748b)', labelColor = 'var(--trellis-surface-muted,#64748b)' }) { // CHANGE: axis annotations stay readable in both themes.
                 if (!Number.isFinite(Number(percent))) return;
@@ -11802,6 +12154,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 marker.textContent = milestone.abbr;
                 marker.setAttribute('data-usl-lifecycle-marker', '1');
                 marker.setAttribute('data-usl-lifecycle-stage', milestone.stage); // CHANGE: stable anchors do not depend on marker text or task-dot content.
+                if (milestone.stage === primaryDateStage()) marker.dataset.trellisQuickstart = 'schedule-dates'; // CHANGE: date guides target the marker after removal of the date edit link.
                 marker.setAttribute('data-timeline-percent', String(milestone.percent));
                 marker.setAttribute('data-timeline-offset-px', '0');
                 marker.style.position = 'absolute';
@@ -11822,7 +12175,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 marker.style.transform = 'translateX(-50%)';
                 marker.style.cursor = 'pointer';
                 marker.style.zIndex = '2';
-                const timingStage = ['HARVEST_START', 'HARVEST_END'].includes(milestone.stage) || milestone.stage === 'TRANSPLANT' && currentMethodUsesTransplantDateInput(); // CHANGE: purchased/outdoor transplants have no nursery lead to edit.
+                const timingStage = ['SOW', 'TRANSPLANT', 'HARVEST_START', 'HARVEST_END'].includes(milestone.stage); // CHANGE: every displayed sow/transplant date has a timeline action.
                 const tooltip = timingStage ? timelineTimingDetails(milestone.stage) : milestone.tooltip; // CHANGE
                 marker.setAttribute('aria-label', tooltip); // CHANGE: pointer and keyboard users receive the same date, duration, and action.
                 if (timingStage) { marker.setAttribute('aria-haspopup', 'dialog'); marker.setAttribute('aria-expanded', 'false'); } // CHANGE
@@ -11914,6 +12267,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
             return wrap;
         }
 
+        /** Attach keyboard and pointer semantics to one exact colored range, in sowing-date coordinates. */ // CHANGE
+        function configureWindowTrigger(trigger, kind, start, end, explanation = '') { // CHANGE
+            // CHANGE: timeline bands already use sowing dates; the season selector's transplant projection is separate.
+            const title = kind === 'preview' ? 'Next-year sowing preview' : kind === 'warning' ? 'Sowing window — scheduling warnings' : 'Valid sowing window'; // CHANGE
+            const text = title + '\nStart: ' + lifecycleTimelineDateLabel(start, true) + '\nEnd: ' + lifecycleTimelineDateLabel(end, true) + (explanation ? '\n' + explanation : ''); // CHANGE
+            trigger.classList.add('usl-scheduler-window-trigger'); trigger.dataset.schedulerWindowKind = kind; // CHANGE
+            trigger.dataset.warningDetails = text; trigger.dataset.sowingStart = start; trigger.dataset.sowingEnd = end; // CHANGE
+            trigger.tabIndex = 0; trigger.setAttribute('role', 'button'); trigger.setAttribute('aria-label', text); // CHANGE
+        } // CHANGE
+
         function renderLifecycleTimelineModel(model, classification) {
             clearLifecycleTimelineInteraction(); // CHANGE: removed markers cannot leave a highlighted form row behind.
             timelineWrap.innerHTML = '';
@@ -11936,14 +12299,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
             bounds.appendChild(startLabel);
             bounds.appendChild(endLabel);
             timelineWrap.appendChild(bounds);
-            const legend = makeTimelineSmallText('Green: no active risk warnings · Yellow: scheduling warnings · Gaps: unavailable'); // CHANGE
-            legend.setAttribute('data-scheduler-risk-legend', '1'); timelineWrap.appendChild(legend); // CHANGE
+
             if (formState.sowingSeasons.length && !formState.sowingSeasons.some(window => (window.segments || []).some(segment => segment.status === 'compatible'))) timelineWrap.appendChild(makeTimelineSmallText('No dates without scheduling warnings are available. Review the yellow segments before saving.')); // CHANGE
             const track = renderLifecycleTimelineTrack(model, classification);
             timelineWrap.appendChild(track);
             applyLifecycleTimelineMarkerOffsets(track);
             timelineWrap.appendChild(renderLifecycleTimelineAxis(model));
-            renderTimelineTimingSummaries(); // CHANGE
+            renderTimelineTimingSummaries(); timelineWrap.appendChild(timelinePlantingContext); // CHANGE
             if (model.contextualDates?.length) { // CHANGE: all scheduler modes reuse contextual lanes, including adjacent non-overlaps.
                 const heading = makeTimelineSmallText('Nearby planting timing'); // CHANGE
                 timelineWrap.appendChild(heading); // CHANGE
@@ -11974,11 +12336,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
 
         async function handleLifecycleMilestoneClick(milestone, marker) { // CHANGE
-            if (milestone?.stage === 'SOW') {
-                startInput.focus();
-                return;
-            }
-            if (['HARVEST_START', 'HARVEST_END'].includes(milestone?.stage) || milestone?.stage === 'TRANSPLANT' && currentMethodUsesTransplantDateInput()) { openTimingPopover(milestone.stage, marker, milestone); return; } // CHANGE
+            if (['SOW', 'TRANSPLANT', 'HARVEST_START', 'HARVEST_END'].includes(milestone?.stage)) { openTimingPopover(milestone.stage, marker, milestone); return; } // CHANGE
             await openLifecycleTaskRule(milestone); // CHANGE
         } // CHANGE
 
@@ -11989,7 +12347,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             const match = findFirstLifecycleTimelineTaskRule(taskRules, milestone.taskStage, generatedPreviewTasks);
             if (!match) return;
             const taskRowEl = tasksListDiv.querySelector(`[data-scheduler-task-rule-index="${match.originalIndex}"]`); // CHANGE: retained rows need not match the newly refreshed preview's chronological order.
-            await openTaskEditor(match.rule, match.originalIndex, taskRowEl);
+            await openTaskEditor(match.rule, match.originalIndex, taskRowEl, { reveal: true }); // CHANGE: reveal the matched task after asynchronous editor rendering.
         }
 
         /** Compare live controls, including climate overrides, before accepting any asynchronous preview. */ // CHANGE
@@ -12175,29 +12533,29 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }); // FIX: route native variety changes through the shared async boundary
 
 
-        startInput.addEventListener('input', () => {
-            if (allocationDraftContext) { syncStartInputFromState(); return; } // CHANGE: lifecycle unlock never unlocks the demand-derived date.
-            void runUiAsync('Date change error', async () => {
-                userEditedStartThisSession = true;
-                generatedStartThisSession = false;
-                clampPrimaryDateToSelectedYear();
-                syncStateFromControls();
-                updateCompanionTimingHelp();
-                refreshLayoutPreview();
-                if (mode.perennial) {
-                    seasonEndInput.value = computePerennialEndISO(
-                        startInput.value,
-                        requirePerennialLifespanYears(effectivePlant)
-                    );
-                    formState.seasonEndISO = seasonEndInput.value;
-                    formState.latestHarvestEndISO = '';
-                    updateStartNote();
-                } else {
-                    await recomputeAll('startChanged');
-                }
-                scheduleCropPickerSuitabilityRefresh();
-            });
-        });
+        /** Apply an accepted primary date through the canonical date-change path. */ // CHANGE
+        async function handlePrimaryDateChanged() { // CHANGE
+            if (allocationDraftContext) { syncStartInputFromState(); return; } // CHANGE
+            userEditedStartThisSession = true; // CHANGE
+            generatedStartThisSession = false; // CHANGE
+            clampPrimaryDateToSelectedYear(); // CHANGE
+            syncStateFromControls(); // CHANGE
+            updateCompanionTimingHelp(); // CHANGE
+            refreshLayoutPreview(); // CHANGE
+            if (mode.perennial) { // CHANGE
+                seasonEndInput.value = computePerennialEndISO( // CHANGE
+                    startInput.value, // CHANGE
+                    requirePerennialLifespanYears(effectivePlant) // CHANGE
+                ); // CHANGE
+                formState.seasonEndISO = seasonEndInput.value; // CHANGE
+                formState.latestHarvestEndISO = ''; // CHANGE
+                updateStartNote(); // CHANGE
+            } else { // CHANGE
+                await recomputeAll('startChanged'); // CHANGE
+            } // CHANGE
+            scheduleCropPickerSuitabilityRefresh(); // CHANGE
+        } // CHANGE
+        startInput.addEventListener('input', () => { void runUiAsync('Date change error', handlePrimaryDateChanged); }); // CHANGE
 
         sowingSeasonSel.addEventListener('change', () => {
             if (allocationDraftContext) return; // CHANGE: the demand solver owns season selection.
@@ -12632,8 +12990,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 syncStateFromControls();
                 requireSelectedScheduleDate();
                 if (activeTaskRuleEditor?.dirty()) throw new Error('Update or cancel the task edit before saving.'); // CHANGE
-                const submittedRevision = JSON.stringify([schedulerDraftControls().map(field => [field.value, field.checked]), formState.timingDefaultEdits, formState.bedProfile, formState.bedProfileSource, taskRules]); // CHANGE
-                const submissionCurrent = () => !allocationDialogClosed && tabsContainer.isConnected && submittedRevision === JSON.stringify([schedulerDraftControls().map(field => [field.value, field.checked]), formState.timingDefaultEdits, formState.bedProfile, formState.bedProfileSource, taskRules]); // CHANGE: newer fields or bed inputs cannot become the baseline of an older save.
+                const submittedRevision = JSON.stringify([schedulerDraftControls().filter(field => !recipeComboPopup.contains(field)).map(field => [field.value, field.checked]), formState.timingDefaultEdits, formState.bedProfile, formState.bedProfileSource, taskRules, selectedRecipeSource, selectedTaskRecipeRef.kind]); // CHANGE
+                const submissionCurrent = () => !allocationDialogClosed && tabsContainer.isConnected && submittedRevision === JSON.stringify([schedulerDraftControls().filter(field => !recipeComboPopup.contains(field)).map(field => [field.value, field.checked]), formState.timingDefaultEdits, formState.bedProfile, formState.bedProfileSource, taskRules, selectedRecipeSource, selectedTaskRecipeRef.kind]); // CHANGE: newer fields or bed inputs cannot become the baseline of an older save.
 
                 const { inputs } = await buildScheduleContextFromForm(
                     allocationDraftContext ? { ...formState } : formState, // CHANGE
@@ -13002,7 +13360,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         // 2. Build the Tasks tab body
         const tasksTab = document.createElement("div"); tasksTab.className = "usl-tasks-layout"; // CHANGE
         const taskWorkspace = document.createElement("div"); taskWorkspace.className = "usl-tasks-workspace"; // CHANGE
-        tasksTab.appendChild(taskWorkspace); // CHANGE: one full-width workspace scrolls with the scheduler body.
+        tasksTab.appendChild(taskWorkspace); // CHANGE: full-width recipe/timeline controls precede the task/editor split.
         // Current method/method category header
         const tasksHeaderRow = document.createElement("div");
         tasksHeaderRow.style.display = "flex";
@@ -13069,6 +13427,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         } // CHANGE
 
         const taskPreviewSection = document.createElement('div');
+        taskPreviewSection.className = 'usl-task-preview'; // CHANGE: cap the timeline independently of the editor workspace.
         taskPreviewSection.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
         taskPreviewSection.style.borderColor = 'var(--trellis-surface-border,#d1d5db)'; // CHANGE
         taskPreviewSection.style.borderRadius = '8px'; // CHANGE
@@ -13101,15 +13460,26 @@ function createScheduler(ui, referenceScope = null) { // NEW
         taskPreviewSection.appendChild(taskPreviewTimeline);
         taskWorkspace.appendChild(taskPreviewSection); // CHANGE
 
-        // "Add Task" button
-        const addTaskBtn = mxUtils.button("Add Task", () => openTaskEditor(null, null, addTaskBtn));
+        const taskPanels = document.createElement('div'); taskPanels.className = 'usl-task-panels'; taskWorkspace.appendChild(taskPanels); // CHANGE
+        const taskListPanel = document.createElement('section'); taskListPanel.className = 'usl-task-list-panel'; taskListPanel.setAttribute('aria-label', 'Task rules'); // CHANGE
+        const taskListHeader = document.createElement('div'); taskListHeader.className = 'usl-task-list-header'; // CHANGE
+        const taskRulesHeading = document.createElement('div'); taskRulesHeading.textContent = 'Task rules'; taskRulesHeading.style.cssText = 'font-weight:600;font-size:14px'; taskListHeader.appendChild(taskRulesHeading); // CHANGE
+        taskListPanel.appendChild(taskListHeader); taskPanels.appendChild(taskListPanel); // CHANGE
+        const taskDivider = document.createElement('div'); taskDivider.className = 'usl-task-divider'; taskDivider.tabIndex = 0; taskDivider.setAttribute('role', 'separator'); taskDivider.setAttribute('aria-label', 'Resize task list'); taskDivider.setAttribute('aria-orientation', 'vertical'); taskPanels.appendChild(taskDivider); // CHANGE
+        const taskEditorPanel = document.createElement('section'); taskEditorPanel.className = 'usl-task-editor-panel'; taskEditorPanel.setAttribute('aria-label', 'Task editor'); taskPanels.appendChild(taskEditorPanel); // CHANGE
+        const taskNavigationPrompt = document.createElement('div'); taskNavigationPrompt.className = 'usl-task-navigation-prompt'; taskNavigationPrompt.hidden = true; taskNavigationPrompt.setAttribute('role', 'alertdialog'); taskNavigationPrompt.setAttribute('aria-label', 'Unsaved task changes'); taskEditorPanel.appendChild(taskNavigationPrompt); // CHANGE
+        const taskEditorDiv = document.createElement('div'); taskEditorDiv.className = 'usl-task-editor'; taskEditorPanel.appendChild(taskEditorDiv); // CHANGE
+        let taskEditorVersion = 0, selectedTaskRuleId = null, taskEditorMode = null, taskEditorBusy = false, taskNavigationResolve = null; // CHANGE
+
+        // Add and row selection use the same unfinished-edit guard. // CHANGE
+        const addTaskBtn = mxUtils.button("Add Task", () => { void openTaskEditor(null, null, addTaskBtn, { reveal: true }); }); // CHANGE
         addTaskBtn.title = "Add a task rule to this planting's task template."; // CHANGE: explicit action tooltip.
         applySharedButtonStyle(addTaskBtn, 'add');
-        addTaskBtn.style.marginTop = "12px";
-        taskWorkspace.appendChild(addTaskBtn); // CHANGE
+        taskListHeader.appendChild(addTaskBtn); // CHANGE
 
         // List container
         const tasksListDiv = document.createElement("div");
+        tasksListDiv.className = 'usl-task-list'; taskListPanel.appendChild(tasksListDiv); // CHANGE
         const previewRuleSelections = new Map();
         let taskPreviewScheduleRange = null;
         let taskPreviewCutoffOmittedRuleKeys = new Set();
@@ -13164,8 +13534,18 @@ function createScheduler(ui, referenceScope = null) { // NEW
             } // CHANGE
         } // CHANGE
 
-        // Render list
-        function renderTasksList() {
+        /** Clear only the current task draft; applied rules still belong to the planting draft. */ // CHANGE
+        function resetTaskEditor() { // CHANGE
+            taskEditorVersion++; activeTaskRuleEditor = null; selectedTaskRuleId = null; taskEditorMode = null; taskEditorBusy = false; // CHANGE
+            taskNavigationResolve?.('keep'); taskEditorDiv.replaceChildren(); // CHANGE
+            const prompt = document.createElement('p'); prompt.className = 'usl-task-editor-empty'; prompt.textContent = 'Select a task to edit, or add a task.'; taskEditorDiv.appendChild(prompt); // CHANGE
+        } // CHANGE
+
+        /** Refresh selectable summaries without touching the retained form or its unfinished input. */ // CHANGE
+        function renderTasksList() { // CHANGE
+            if (taskEditorMode === 'edit' && !taskRules.some(rule => rule.id === selectedTaskRuleId)) resetTaskEditor(); // CHANGE
+            if (activeTaskRuleEditor && taskEditorMode === 'edit') activeTaskRuleEditor.recoveryIndex = taskRules.findIndex(rule => rule.id === selectedTaskRuleId); // CHANGE
+            const focusedRuleId = tasksListDiv.contains(document.activeElement) ? document.activeElement.closest('[data-scheduler-task-rule-id]')?.dataset.schedulerTaskRuleId : null; // CHANGE
             void refreshRestoreBuiltinsVisibility(); // CHANGE: includes empty lists and every local task-rule update.
             tasksListDiv.innerHTML = "";
             if (!taskRules.length) {
@@ -13178,68 +13558,54 @@ function createScheduler(ui, referenceScope = null) { // NEW
             buildTaskRuleDisplayOrder(taskRules, generatedPreviewTasks).forEach(({ rule, originalIndex }) => {
                 const wrap = document.createElement("div");
                 wrap.dataset.schedulerTaskRuleIndex = String(originalIndex); // CHANGE: lifecycle links locate the retained task row by rule identity.
-                wrap.style.border = "1px solid var(--trellis-surface-border,#ddd)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                wrap.style.margin = "6px 0";
-                wrap.style.padding = "6px";
-                wrap.style.display = "flex";
-                wrap.style.justifyContent = "space-between";
-
-                const summary = document.createElement("div");
-                const title = document.createElement('div'); title.textContent = rule.title; title.style.fontWeight = '600'; // CHANGE
-                const details = document.createElement('div'); details.className = 'usl-recipe-context'; details.style.margin = '3px 0 0'; details.textContent = describeTaskRule(rule, { includeTitle: false }); summary.append(title, details); summary.style.cssText = 'min-width:0;overflow-wrap:anywhere'; // CHANGE
+                wrap.dataset.schedulerTaskRuleId = rule.id; // CHANGE
+                const summary = mxUtils.button('', () => { void openTaskEditor(rule, originalIndex, wrap, { reveal: true }); }); summary.className = 'usl-task-rule'; summary.type = 'button'; summary.setAttribute('aria-pressed', String(taskEditorMode === 'edit' && selectedTaskRuleId === rule.id)); // CHANGE
+                const title = document.createElement('span'); title.textContent = rule.title; title.style.cssText = 'display:block;font-weight:600'; // CHANGE
+                const details = document.createElement('span'); details.className = 'usl-recipe-context'; details.style.cssText = 'display:block;margin:3px 0 0'; details.textContent = describeTaskRule(rule, { includeTitle: false }); summary.append(title, details); // CHANGE
 
                 if (isCanonicalTaskRule(rule)) {
                     details.textContent += " • Built-in"; // CHANGE
                 }
 
-                const btnWrap = document.createElement("div");
-                btnWrap.style.display = "flex";
-                btnWrap.style.gap = "6px"; btnWrap.style.flexShrink = "0"; // CHANGE
-
-                const editBtn = mxUtils.button("Edit", () => openTaskEditor(rule, originalIndex, wrap));
-                editBtn.title = "Edit this task rule in the current template."; // CHANGE: explicit action tooltip.
-                const delBtn = mxUtils.button("Delete", () => {
-
-                    const isBuiltIn = isCanonicalTaskRule(rule);
-                    if (isBuiltIn) {
-                        const ok = confirm("This is a built-in task for the current method. Delete it from this template?");
-                        if (!ok) {
-                            restoreFocus(delBtn);
-                            return;
-                        }
-                    }
-
-                    taskRules.splice(originalIndex, 1);
-                    taskDirty = true;
-                    void refreshTasksTabUI();
-                    restoreFocus(addTaskBtn);
-                });
-                delBtn.title = "Remove this task rule from the current template."; // CHANGE: explicit action tooltip.
-                applySharedButtonStyle(editBtn, 'open');
-                applySharedButtonStyle(delBtn, 'danger'); delBtn.dataset.schedulerTaskDelete = '1'; // CHANGE: the task list uses quieter outlined danger controls.
-
-                btnWrap.appendChild(editBtn);
-                btnWrap.appendChild(delBtn);
-
                 wrap.appendChild(summary);
-                wrap.appendChild(btnWrap);
                 tasksListDiv.appendChild(wrap);
+                if (focusedRuleId === rule.id) restoreFocus(summary); // CHANGE
             });
-        }
+        } // CHANGE
+        resetTaskEditor(); // CHANGE
 
-        const taskRulesHeading = document.createElement('div'); taskRulesHeading.textContent = 'Task rules'; taskRulesHeading.style.cssText = 'font-weight:600;font-size:14px;margin-top:12px'; taskWorkspace.insertBefore(taskRulesHeading, addTaskBtn); // CHANGE
-        taskWorkspace.appendChild(tasksListDiv); // CHANGE
+        /** Ask once before replacing the single task draft; repeated navigation cannot race the decision. */ // CHANGE
+        function chooseTaskNavigation() { // CHANGE
+            return new Promise(resolve => { // CHANGE
+                taskNavigationPrompt.replaceChildren(document.createTextNode('Save changes to this task before switching? ')); taskNavigationPrompt.hidden = false; // CHANGE
+                taskNavigationResolve = decision => { taskNavigationResolve = null; taskNavigationPrompt.hidden = true; taskNavigationPrompt.replaceChildren(); resolve(decision); }; // CHANGE
+                for (const [label, decision, style] of [['Save and switch', 'save', 'add'], ['Discard and switch', 'discard', 'danger'], ['Keep editing', 'keep', 'neutral']]) { // CHANGE
+                    const button = mxUtils.button(label, () => taskNavigationResolve?.(decision)); applySharedButtonStyle(button, style); taskNavigationPrompt.appendChild(button); // CHANGE
+                } // CHANGE
+                taskNavigationPrompt.lastElementChild.focus({ preventScroll: true }); // CHANGE
+            }); // CHANGE
+        } // CHANGE
+        taskNavigationPrompt.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); taskNavigationResolve?.('keep'); } }); // CHANGE
 
-        // 3. Task editor (inline)
-        const taskEditorDiv = document.createElement("div");
-        let taskEditorVersion = 0; // CHANGE: older asynchronous openings cannot replace a newer editor.
-        taskWorkspace.appendChild(taskEditorDiv); // CHANGE
+        /** Delete belongs to an existing rule's editor; combine built-in and dirty-draft confirmation. */ // CHANGE
+        async function deleteSelectedTask() { // CHANGE
+            if (allocationDialogClosed || taskEditorBusy || taskNavigationResolve || taskEditorMode !== 'edit') return; // CHANGE
+            const index = taskRules.findIndex(rule => rule.id === selectedTaskRuleId), rule = taskRules[index]; if (!rule) return; // CHANGE
+            const dirty = activeTaskRuleEditor?.dirty(), builtIn = isCanonicalTaskRule(rule); // CHANGE
+            if ((dirty || builtIn) && !confirm((builtIn ? 'This is a built-in task for the current method. ' : '') + (dirty ? 'Delete this task and discard its unfinished changes?' : 'Delete it from this template?'))) return; // CHANGE
+            taskRules.splice(index, 1); taskDirty = true; resetTaskEditor(); renderTasksList(); await refreshTasksTabUI(); restoreFocus(addTaskBtn); // CHANGE
+        } // CHANGE
 
-        function placeTaskEditorAfter(anchorEl) {
-            if (anchorEl?.parentNode) {
-                anchorEl.parentNode.insertBefore(taskEditorDiv, anchorEl.nextSibling);
-            }
-        }
+        /** Reveal only the active pane's scroll regions, and cancel delayed focus after navigation or replacement. */ // CHANGE
+        async function revealSelectedTaskEditor(editorVersion, tabVersion) { // CHANGE
+            if (!activeTaskRuleEditor) return; // CHANGE
+            await yieldSchedulerPaint(); // CHANGE
+            if (allocationDialogClosed || editorVersion !== taskEditorVersion || tabVersion !== schedulerTabVersion || tabsBody.firstChild !== tasksTab || !taskEditorDiv.isConnected) return; // CHANGE
+            if (tabsBody.dataset.taskSplit === 'true') { // CHANGE
+                taskEditorDiv.children[1].scrollTop = 0; const row = [...tasksListDiv.children].find(row => row.dataset.schedulerTaskRuleId === selectedTaskRuleId); // CHANGE
+                if (row) revealSchedulerTaskEditor(tasksListDiv, row); taskEditorDiv.querySelector('input,select,textarea')?.focus({ preventScroll: true }); // CHANGE
+            } else revealSchedulerTaskEditor(tabsBody, taskEditorDiv); // CHANGE
+        } // CHANGE
 
         function selectedPreviewRuleKeys() {
             return new Set(
@@ -13302,7 +13668,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     for (const [label, value] of (options.imported ? [['Use imported recipe', true], ['Keep current tasks', false]] : [['Discard changes', true], ['Cancel', false]])) { const button = mxUtils.button(label, () => { recipeNavigationPending = false; recipeNavigationPrompt.hidden = true; recipeNavigationPrompt.replaceChildren(); resolve(value); }); applySharedButtonStyle(button, value ? 'danger' : 'close'); recipeNavigationPrompt.appendChild(button); } // CHANGE
                 }); // CHANGE
                 if (!discard || allocationDialogClosed) return; // CHANGE
-                taskRules = clonePlain(taskNavigationBaseline.rules); taskTemplate = clonePlain(taskNavigationBaseline); taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); resetRecipeMetadataDraft(); // CHANGE
+                taskRules = clonePlain(taskNavigationBaseline.rules); taskTemplate = clonePlain(taskNavigationBaseline); resetTaskEditor(); resetRecipeMetadataDraft(); // CHANGE
             } // CHANGE
             return action(); // CHANGE
         } // CHANGE
@@ -13423,7 +13789,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             recipeSaveGrowthStageKeys = uniqueGrowthStageKeys([formState.growthStageKey]); // NEW
             resetRecipeMetadataDraft(); // CHANGE
             taskDirty = true; // NEW
-            taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); // CHANGE: invalidate pending editors when replacing the applied recipe.
+            resetTaskEditor(); // CHANGE: invalidate pending editors and selection when replacing the applied recipe.
             renderTasksList(); await refreshTasksTabUI(); // CHANGE: replace stale row handlers before asynchronous previews.
         }
 
@@ -13441,7 +13807,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             resetRecipeMetadataDraft(); // CHANGE
             if (typeof taskRecipeNameInput !== "undefined" && taskRecipeNameInput) taskRecipeNameInput.value = recipe.name; // NEW
             taskDirty = true; // NEW
-            taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); // CHANGE: invalidate pending editors when replacing the applied recipe.
+            resetTaskEditor(); // CHANGE: invalidate pending editors and selection when replacing the applied recipe.
             renderTasksList(); await refreshTasksTabUI(); // CHANGE: replace stale row handlers before asynchronous previews.
         }
 
@@ -13697,7 +14063,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (resolved.recipe) selectedTaskRecipeRef = { kind: 'recipe', moduleId: cellStableId(climateModelModuleCell), recipeId: resolved.recipe.id, moduleCell: climateModelModuleCell }; // CHANGE
             if (!recipeSaveEnabled) reconcileTaskRecipeSaveContext(); // CHANGE
 
-            taskEditorDiv.innerHTML = '';
+            resetTaskEditor(); // CHANGE: an intentionally replaced template cannot retain an obsolete editor.
             renderTasksList();
             await renderTaskRecipePicker(); // NEW
             await renderTaskRecipeSaveControls(); // CHANGE
@@ -13724,13 +14090,24 @@ function createScheduler(ui, referenceScope = null) { // NEW
         });
 
         /** Preserve scheduler-specific ordering checks while sharing the recipe rule form. */ // CHANGE
-        async function openTaskEditor(rule, index, anchorEl = null) { // CHANGE
+        async function openTaskEditor(rule, index, anchorEl = null, { reveal = false } = {}) { // CHANGE
+            if (allocationDialogClosed || taskEditorBusy || taskNavigationResolve) return false; // CHANGE
+            if (taskEditorMode && (rule ? taskEditorMode === 'edit' && selectedTaskRuleId === rule.id : taskEditorMode === 'add')) { if (reveal) await revealSelectedTaskEditor(taskEditorVersion, schedulerTabVersion); return true; } // CHANGE
+            if (activeTaskRuleEditor?.dirty()) { // CHANGE
+                const previousVersion = taskEditorVersion, decision = await chooseTaskNavigation(); // CHANGE
+                if (allocationDialogClosed || previousVersion !== taskEditorVersion) return false; // CHANGE
+                if (decision === 'keep') { taskEditorDiv.querySelector('input,select,textarea')?.focus({ preventScroll: true }); return false; } // CHANGE
+                if (decision === 'save' && !await activeTaskRuleEditor.save()) return false; // CHANGE
+                if (allocationDialogClosed || previousVersion !== taskEditorVersion) return false; // CHANGE
+            } // CHANGE
+            if (rule) { index = taskRules.findIndex(candidate => candidate.id === rule.id); if (index < 0) return false; rule = taskRules[index]; } // CHANGE
             const editorVersion = ++taskEditorVersion; // CHANGE
-            placeTaskEditorAfter(anchorEl); // CHANGE
+            const tabVersion = schedulerTabVersion; // CHANGE: leaving and returning to Tasks must not revive a delayed reveal.
+            let editedRuleId = rule?.id ?? null; selectedTaskRuleId = editedRuleId; taskEditorMode = rule ? 'edit' : 'add'; activeTaskRuleEditor = null; renderTasksList(); // CHANGE
             const isCurrent = () => !allocationDialogClosed && editorVersion === taskEditorVersion; // CHANGE
             try { // CHANGE
-                activeTaskRuleEditor = await renderTaskRuleEditor(taskEditorDiv, rule, { // CHANGE
-                    garden: climateModelModuleCell, isCurrent, // CHANGE
+                const renderedEditor = await renderTaskRuleEditor(taskEditorDiv, rule, { // CHANGE: hold the result locally until this opening is confirmed current.
+                    garden: climateModelModuleCell, isCurrent, saveLabel: 'Apply task', onDelete: deleteSelectedTask, // CHANGE
                     allowedStages: async () => { // CHANGE: enforce every selected recipe method, including the required planting method.
                         const methods = uniqueMethodIds([formState.methodId]); // CHANGE: planting edits are constrained by their current method only.
                         const stages = await Promise.all(methods.map(getAllowedAnchorStagesForMethod)); // CHANGE
@@ -13745,16 +14122,24 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     }, // CHANGE
                     onSave: async normalized => { // CHANGE
                         if (!isCurrent()) throw new Error('The task editor changed.'); // CHANGE
-                        if (rule) taskRules[index] = normalized; else taskRules.push(normalized); // CHANGE
-                        taskDirty = true; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); await refreshTasksTabUI(); // CHANGE
+                        const currentIndex = editedRuleId == null ? -1 : taskRules.findIndex(candidate => candidate.id === editedRuleId); // CHANGE
+                        if (editedRuleId != null && currentIndex < 0) throw new Error('This task was removed. Select another task.'); // CHANGE
+                        if (currentIndex < 0) taskRules.push(normalized); else taskRules[currentIndex] = normalized; // CHANGE
+                        editedRuleId = normalized.id; selectedTaskRuleId = normalized.id; taskEditorMode = 'edit'; taskDirty = true; activeTaskRuleEditor?.markClean(normalized); // CHANGE
+                        clearErrorInline(); renderTasksList(); await refreshTasksTabUI(); // CHANGE
                     }, // CHANGE
-                    onCancel: () => { taskEditorVersion++; activeTaskRuleEditor = null; taskEditorDiv.replaceChildren(); }, // CHANGE
-                    onError: showErrorInline // CHANGE
+                    onCancel: () => { if (!taskEditorBusy && !taskNavigationResolve) { resetTaskEditor(); renderTasksList(); restoreFocus(addTaskBtn); } }, // CHANGE
+                    onBusy: busy => { taskEditorBusy = busy; }, onError: showErrorInline // CHANGE
                 }); // CHANGE
+                if (!isCurrent()) return; // CHANGE: an older render cannot reveal a newer editor.
+                activeTaskRuleEditor = renderedEditor; // CHANGE
                 if (activeTaskRuleEditor) activeTaskRuleEditor.recoveryIndex = rule ? index : null; // CHANGE: distinguish unfinished additions from edits to an existing rule.
+                if (reveal && activeTaskRuleEditor) await revealSelectedTaskEditor(editorVersion, tabVersion); // CHANGE
+                return true; // CHANGE
             } catch (error) { // CHANGE
                 if (!isCurrent()) return; // CHANGE
                 taskEditorDiv.replaceChildren(); const message = document.createElement('div'); message.setAttribute('role', 'alert'); message.textContent = 'Unable to open task editor: ' + error.message; taskEditorDiv.appendChild(message); // CHANGE
+                return false; // CHANGE
             } // CHANGE
         } // CHANGE
 
@@ -13801,6 +14186,30 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-scheduler-body{container-type:inline-size;min-height:0} /* CHANGE */
             .usl-tasks-layout{display:block;min-height:0} /* CHANGE */
             .usl-tasks-workspace{min-width:0;overflow:visible} /* CHANGE */
+            .usl-task-panels{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;min-height:0} /* CHANGE */
+            .usl-task-list-panel,.usl-task-editor-panel{min-width:0;border:1px solid var(--usl-neutral-300);border-radius:8px;background:var(--trellis-surface-base,#fff);padding:10px;box-sizing:border-box} /* CHANGE */
+            .usl-task-list-header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--usl-neutral-300)} /* CHANGE */
+            .usl-task-list-header>div:first-child{flex:1}.usl-task-list-header>button{margin:0!important}.usl-task-list-header>button:last-child:not(:nth-child(2)){flex-basis:100%} /* CHANGE */
+            .usl-task-list{min-width:0;padding-top:4px}.usl-task-list>div{margin:6px 0} /* CHANGE */
+            .usl-scheduler-dialog button.usl-task-rule{display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--usl-neutral-300);border-left:4px solid transparent;overflow-wrap:anywhere;background:var(--trellis-surface-base,#fff)} /* CHANGE */
+            .usl-scheduler-dialog button.usl-task-rule[aria-pressed="true"]{background:var(--usl-primary-bg);border-color:var(--usl-primary);border-left-color:var(--usl-primary)} /* CHANGE */
+            .usl-task-rule:focus-visible,.usl-task-divider:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:-2px} /* CHANGE */
+            .usl-task-divider{display:none;cursor:col-resize;touch-action:none;position:relative;min-width:8px;border-radius:4px} /* CHANGE */
+            .usl-task-divider:after{content:'';position:absolute;top:calc(50% - 14px);left:3px;width:2px;height:28px;background:var(--usl-neutral-500);border-radius:2px} /* CHANGE */
+            .usl-task-editor-empty{color:var(--usl-neutral-700);margin:12px 4px;line-height:1.5} /* CHANGE */
+            .usl-task-editor>:first-child:not(.usl-task-editor-empty){margin:0 0 8px!important;padding:0 0 8px!important;border-top:0!important;border-bottom:1px solid var(--usl-neutral-300)} /* CHANGE */
+            .usl-task-editor>:nth-child(2){min-width:0}.usl-task-editor>:last-child:not(:first-child){flex-wrap:wrap;gap:8px;border-top:1px solid var(--usl-neutral-300);padding-top:8px} /* CHANGE */
+            .usl-task-editor .usl-scheduler-row-label{flex:0 0 110px}.usl-task-editor .usl-scheduler-row>:not(label){flex:1 1 180px} /* CHANGE */
+            .usl-task-navigation-prompt{padding:10px;margin-bottom:8px;border:1px solid var(--usl-primary);border-radius:6px;line-height:1.5}.usl-task-navigation-prompt button{margin:6px 6px 0 0} /* CHANGE */
+            .usl-scheduler-body[data-task-split="true"]{overflow:hidden!important}.usl-tasks-layout:has(>[data-task-split="true"]){height:100%;min-height:0} /* CHANGE */
+            .usl-tasks-workspace[data-task-split="true"]{display:flex;flex-direction:column;height:100%;min-height:0}.usl-tasks-workspace[data-task-split="true"]>:not(.usl-task-panels){flex:0 0 auto} /* CHANGE */
+            .usl-tasks-workspace[data-task-split="true"]>.usl-task-preview{flex:0 1 auto;max-height:var(--task-timeline-max-height);min-height:50px;overflow:auto;box-sizing:border-box} /* CHANGE */
+            .usl-tasks-workspace[data-task-split="true"]>.usl-task-panels{flex:1 1 0;grid-template-columns:var(--task-list-width,33%) 8px minmax(0,1fr);gap:6px} /* CHANGE */
+            [data-task-split="true"] .usl-task-divider{display:block}[data-task-split="true"] .usl-task-list-panel,[data-task-split="true"] .usl-task-editor-panel{display:flex;flex-direction:column;min-height:0} /* CHANGE */
+            [data-task-split="true"] .usl-task-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}[data-task-split="true"] .usl-task-list-header{flex-shrink:0} /* CHANGE */
+            [data-task-split="true"] .usl-task-navigation-prompt{flex-shrink:0;max-height:45%;overflow:auto}[data-task-split="true"] .usl-task-editor{display:flex;flex-direction:column;flex:1;min-height:0} /* CHANGE */
+            [data-task-split="true"] .usl-task-editor>:first-child,[data-task-split="true"] .usl-task-editor>:last-child{flex:0 0 auto}[data-task-split="true"] .usl-task-editor>:nth-child(2){flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain} /* CHANGE */
+            [data-task-split="true"] .usl-recipe-save{max-height:100px;overflow:auto;margin-bottom:0} /* CHANGE */
             .usl-recipe-section{position:relative;margin-bottom:12px} /* CHANGE */
             .usl-recipe-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap} /* CHANGE */
             .usl-recipe-combo{position:relative;width:400px;max-width:100%;min-width:0} /* CHANGE */
@@ -13851,19 +14260,33 @@ function createScheduler(ui, referenceScope = null) { // NEW
             .usl-scheduler-row--crop-variety select{min-width:0!important}
             .usl-crop-combobox-button{min-height:32px;min-width:0!important;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
             .usl-crop-combobox-panel{box-sizing:border-box}
+            .usl-crop-section-toggle:focus-visible{outline:2px solid var(--trellis-focus,#2563eb)!important;outline-offset:-2px} /* CHANGE: inset focus stays visible inside the scrolling popup. */
             .usl-scheduler-section{border:1px solid var(--usl-neutral-300);border-radius:8px;background:var(--trellis-surface-base,#fff);overflow:hidden;margin-top:12px!important}
             .usl-scheduler-section--allow-popover{overflow:visible}
             .usl-scheduler-timeline-field-highlight{background:var(--trellis-blue-soft,#eff6ff);outline:2px solid var(--trellis-blue-border,#2563eb);outline-offset:2px;border-radius:4px} /* CHANGE: outline and background do not change row dimensions. */
+            .usl-scheduler-first-harvest-interval{position:absolute;inset:0;z-index:1;pointer-events:none;--usl-first-harvest-opacity:.5} /* CHANGE: persistent rail overlay stays below interactive milestone buttons. */
+            .usl-scheduler-first-harvest-interval[data-active="true"]{--usl-first-harvest-opacity:1} /* CHANGE: HS hover or focus strengthens only the highlight. */
+            .usl-scheduler-first-harvest-fill{position:absolute;top:24px;height:8px;max-width:100%;background:var(--trellis-blue-border,#2563eb);opacity:var(--usl-first-harvest-opacity)} /* CHANGE */
+            .usl-scheduler-first-harvest-label{position:absolute;top:42px;left:clamp(0px,calc(var(--usl-first-harvest-middle) - 100px),max(0px,calc(100% - 200px)));width:200px;max-width:100%;text-align:center;color:var(--trellis-blue,#1d4ed8);font-size:11px;line-height:13px;overflow-wrap:anywhere} /* CHANGE: center within a bounded label box so narrow intervals remain readable. */
+            .usl-scheduler-first-harvest-interval[data-clipped-start="true"]:before,.usl-scheduler-first-harvest-interval[data-clipped-end="true"]:after{position:absolute;top:19px;color:var(--trellis-blue,#1d4ed8);font-size:12px;line-height:18px;opacity:var(--usl-first-harvest-opacity)} /* CHANGE: continuation indicators share the fill opacity; the label remains fully opaque. */
+            .usl-scheduler-first-harvest-interval[data-clipped-start="true"]:before{content:'◀';left:0} /* CHANGE */
+            .usl-scheduler-first-harvest-interval[data-clipped-end="true"]:after{content:'▶';right:0} /* CHANGE */
             .usl-scheduler-timing-summaries{display:flex;flex-wrap:wrap;gap:8px 16px;padding:8px 0;border-top:1px solid var(--trellis-surface-border,#d1d5db);font-size:12px} /* CHANGE */
             .usl-scheduler-timing-summary{max-width:100%;overflow-wrap:anywhere;text-align:left} /* CHANGE */
             button.usl-scheduler-timing-summary,.usl-scheduler-timing-link{border:0;background:transparent;color:var(--trellis-blue,#1d4ed8);padding:2px 0;font:inherit;text-decoration:underline;cursor:pointer} /* CHANGE */
             .usl-scheduler-timing-popover{position:fixed;z-index:20;width:340px;box-sizing:border-box;overflow:auto;padding:12px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:7px;box-shadow:0 6px 20px #0003;font-size:12px;line-height:1.4} /* CHANGE */
             .usl-scheduler-dialog{position:relative} /* CHANGE: timeline popovers use a dialog-local coordinate origin inside transformed draw.io hosts. */
-            .usl-scheduler-timing-popover[data-scheduler-timing-popover]{position:absolute} /* CHANGE: other shared popover callers retain their existing placement. */
+            .usl-scheduler-timing-popover[data-scheduler-timing-popover],.usl-scheduler-timing-popover[data-scheduler-window-popover]{position:absolute} /* CHANGE: other shared popover callers retain their existing placement. */
             .usl-scheduler-timing-popover-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px} /* CHANGE */
             .usl-scheduler-timing-popover-header button{border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer} /* CHANGE */
             .usl-scheduler-timing-number{display:flex;align-items:center;justify-content:space-between;gap:10px} /* CHANGE */
             .usl-scheduler-timing-number input{width:90px!important;min-width:0;box-sizing:border-box} /* CHANGE */
+            .usl-scheduler-timing-date{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px} /* CHANGE */
+            .usl-scheduler-timing-date input{width:145px!important;min-width:0;box-sizing:border-box} /* CHANGE */
+            .usl-scheduler-timeline-context{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere} /* CHANGE */
+            .usl-scheduler-timeline-context>span{margin-left:0!important} /* CHANGE */
+            .usl-scheduler-window-trigger{cursor:pointer} /* CHANGE */
+            .usl-scheduler-window-trigger:focus-visible{outline:2px solid var(--trellis-blue,#2563eb);outline-offset:-2px} /* CHANGE */
             .usl-scheduler-timing-default{display:flex;align-items:flex-start;gap:6px;margin:10px 0;overflow-wrap:anywhere} /* CHANGE */
             .usl-scheduler-timing-default input{width:auto!important;flex:0 0 auto} /* CHANGE */
             .usl-scheduler-timing-details{white-space:pre-line;margin:8px 0;color:var(--trellis-surface-muted,#4b5563)} /* CHANGE */
@@ -13933,6 +14356,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const dialogHeader = document.createElement("div");
         dialogHeader.className = "usl-scheduler-header";
         window.TrellisQuickstartCatalog?.bindSurface(tabsContainer, 'scheduler', { gardenId: findGardenModuleAncestor(ui.editor.graph.getModel(), cell)?.id, objectId: cell?.id }, dialogHeader); // CHANGE
+        tabsContainer.dataset.quickstartSurface = 'scheduler'; tabsContainer.dataset.quickstartSchedulerMode = derivedContext?.mode || (bedCreationContext ? 'bed' : allocationDraftContext ? 'allocation' : 'existing'); // NEW
         const dialogTitle = document.createElement("div");
         dialogTitle.className = "usl-scheduler-title";
         dialogTitle.textContent = allocationEditDefaults ? 'Plant defaults' : 'Planting Scheduler'; // CHANGE
@@ -13950,6 +14374,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         tabsBody.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
         tabsBody.style.flex = "1";
         tabsBody.style.overflow = "auto";
+        const taskPanelLayout = mountSchedulerTaskPanels(tabsBody, taskWorkspace, taskPanels, taskDivider, installTaskPanelPreferences()); // CHANGE
 
         function setActiveTabButton(activeButton) {
             Array.from(tabsHeader.children).forEach(button => {
@@ -13967,6 +14392,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             clearLifecycleTimelineInteraction(); // CHANGE: detached Schedule controls retain no transient highlight.
             const tabVersion = ++schedulerTabVersion; // CHANGE
             tabsBody.replaceChildren(element); // CHANGE: retain task editors and all controls, including incomplete input.
+            taskPanelLayout.sync(); // CHANGE: switch only scrolling mode, keeping both panel DOM trees intact.
             tabsContainer.dataset.quickstartTab = element === tasksTab ? 'tasks' : 'planting'; // NEW: semantic guide targets retain native behavior.
             setActiveTabButton(button); // CHANGE: show the chosen tab before any asynchronous preview work.
             if (element === tasksTab && !collaborationEditor?.frozen?.()) { // CHANGE: preview refresh must not reload templates or rebuild editable controls.
@@ -14000,7 +14426,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const dialogFooter = document.createElement("div");
         dialogFooter.className = "usl-scheduler-footer";
         dialogFooter.appendChild(btns);
-        window.TrellisQuickstartCatalog?.bindControls({ 'schedule-crop': [plantSelectRow.row, varietyRow.row], 'schedule-method': combinedMethodSel, 'schedule-dates': startInput, 'schedule-tasks': [tasksTabBtn, tasksTab], 'schedule-recipe': [recipeComboControl, addRecipesBtn], 'schedule-save': [previewBtn, okBtn] }); // CHANGE: guide targets follow the current recipe selector and import action.
+        window.TrellisQuickstartCatalog?.bindControls({ 'schedule-crop': [plantSelectRow.row, varietyRow.row], 'schedule-method': combinedMethodSel, 'schedule-dates': [startInput, seasonEndInput], 'schedule-season': [sowingSeasonSel, seasonYearInput], 'schedule-tasks': [tasksTabBtn, tasksTab], 'schedule-recipe': [recipeComboControl, addRecipesBtn], 'schedule-preview': previewBtn, 'schedule-save': okBtn }); // CHANGE: dates include perennial lifespan controls; preview and committed save have distinct targets.
+        cancelBtn.setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
+        tabsContainer.__trellisQuickstartView = { revealTargets(names) { if (names.some(name => ['schedule-tasks', 'schedule-recipe'].includes(name))) void switchSchedulerTab(tasksTabBtn, tasksTab); else if (names.some(name => ['schedule-crop', 'schedule-method', 'schedule-dates', 'schedule-season'].includes(name))) void switchSchedulerTab(scheduleTabBtn, div); } }; // NEW: reveal retained tab controls without saving or rebuilding the draft.
 
         tabsContainer.appendChild(dialogHeader);
         if (allocationRequiredMode) { allocationRequiredSummary.style.padding = '10px 14px'; allocationRequiredSummary.style.overflowWrap = 'anywhere'; tabsContainer.appendChild(allocationRequiredSummary); } // CHANGE
@@ -14043,10 +14471,10 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 applyAllocationLifecycleLock(); renderAllocationRequiredDefaults(); // CHANGE
             } // CHANGE
             climateSection.body.querySelectorAll('input, select, button').forEach(control => { control.disabled = true; if (control.tagName === 'BUTTON') control.title = 'Allocation uses the climate from the active garden settings.'; }); // CHANGE: explain the fixed climate on disabled actions.
-            if (allocationDraftContext.isCurrent && !allocationDraftContext.isCurrent()) { allocationDraftContext.onCancel(); return; } // CHANGE: stale async initialization must never open a dialog.
+            if (allocationDraftContext.isCurrent && !allocationDraftContext.isCurrent()) { taskPanelLayout.dispose(); document.removeEventListener('pointerdown', closeRecipePickerOutside, true); allocationDraftContext.onCancel(); return; } // CHANGE: stale initialization must not leave a divider subscription or open a dialog.
         } // CHANGE
 
-        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; return; } // CHANGE: a cancelled recovery cannot register or present controls in another project/author context.
+        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { taskPanelLayout.dispose(); document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; return; } // CHANGE: a cancelled recovery cannot register or present controls in another project/author context.
         if (!allocationDraftContext) { // CHANGE: bed-first editors also own their actual draft. // NEW: recover planting editors only; other scheduler workflows keep their existing behavior.
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
             tabsContainer.dataset.trellisCollaborativeEditor = 'planting'; // NEW
@@ -14108,18 +14536,19 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     if (Array.isArray(draft.recipeMethods)) recipeSaveMethodIds = draft.recipeMethods.slice(); // CHANGE
                     if (Array.isArray(draft.recipeStages)) recipeSaveGrowthStageKeys = draft.recipeStages.slice(); // CHANGE
                     recipeSaveContext = null; // CHANGE: restored compatibility is seeded, not a new planting-context transition.
-                    formState.timingDefaultEdits ||= {}; updateTimeline(); // CHANGE: restore the applied summaries, excluding transient editor input.
+                    formState.timingDefaultEdits ||= {}; // CHANGE
+                    await recomputeLastHarvestFromSchedule(); updateTimeline(); // CHANGE: removed date shortcuts make the restored marker and interval the authoritative visible timing controls.
                     renderTasksList(); await refreshTasksTabUI();
                 }, // CHANGE // NEW
-                discard() { clearLifecycleTimelineInteraction(); allocationDialogClosed = true; collaborationEditor?.dispose(); if (ui.dialog?.container?.contains(tabsContainer)) ui.hideDialog(); else tabsContainer.closest('.geDialog')?.remove(); } // CHANGE: direct removal also clears transient highlights.
+                discard() { taskNavigationResolve?.('keep'); taskPanelLayout.dispose(); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; collaborationEditor?.dispose(); if (ui.dialog?.container?.contains(tabsContainer)) ui.hideDialog(); else tabsContainer.closest('.geDialog')?.remove(); } // CHANGE: direct removal also clears layout listeners and pending task navigation.
             }); // NEW
             const touch = event => { if (!allocationDialogClosed && event.target.matches('input,textarea,select,[contenteditable="true"]')) collaborationEditor?.touch(); }; // NEW
             tabsContainer.addEventListener('input', touch); tabsContainer.addEventListener('change', touch); // NEW
         } // NEW
         if (options?.schedulerOpening) await updateTaskPreview(); // CHANGE: keep the loading shell until the initial preview has settled.
-        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; collaborationEditor?.dispose(); return; } // CHANGE: cancellation can also arrive while the initial preview is loading.
+        if (options?.recoveryIsCurrent && !options.recoveryIsCurrent()) { taskPanelLayout.dispose(); document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; collaborationEditor?.dispose(); return; } // CHANGE: cancellation can also arrive while the initial preview is loading.
         const showScheduler = options?.schedulerOpening ? options.schedulerOpening.present : ui.showDialog.bind(ui); // CHANGE
-        if (showScheduler(tabsContainer, 1120, 720, true, true, () => { document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; const frozen = collaborationEditor?.frozen(); collaborationEditor?.dispose(true); if (allocationDraftContext && !frozen) allocationDraftContext.onCancel(); }) === false) { collaborationEditor?.dispose(); return; } // CHANGE: closure clears transient marker and field state.
+        if (showScheduler(tabsContainer, 1120, 720, true, true, () => { taskNavigationResolve?.('keep'); taskPanelLayout.dispose(); document.removeEventListener('pointerdown', closeRecipePickerOutside, true); clearLifecycleTimelineInteraction(); allocationDialogClosed = true; const frozen = collaborationEditor?.frozen(); collaborationEditor?.dispose(true); if (allocationDraftContext && !frozen) allocationDraftContext.onCancel(); }) === false) { taskPanelLayout.dispose(); collaborationEditor?.dispose(); return; } // CHANGE: closure clears transient UI, divider listeners and pending navigation.
         continuationPreviewReady = true; // CHANGE: only a fully initialized dialog may start a background preview.
         elevateTrellisDialog(ui);
         if (allocationRequiredMode) { // CHANGE
@@ -14601,6 +15030,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             btnWrap.style.gap = "8px"; // CHANGE
 
             const saveRule = async () => { // CHANGE
+                if (saving) return false; saving = true; options.onBusy?.(true); saveBtn.disabled = true; cancelBtn.disabled = true; if (deleteBtn) deleteBtn.disabled = true; // CHANGE
+                const submittedSnapshot = snapshot(); // CHANGE: edits made during asynchronous validation must remain unapplied and dirty.
                 try { // CHANGE
                     r.title = titleInput.value.trim(); // CHANGE
                     if (equipmentMode.value === 'selected') r.equipmentIds = Array.from(equipmentChoices.selectedOptions, option => option.value); else if (Object.prototype.hasOwnProperty.call(r, 'equipmentIds')) r.equipmentIds = null; // CHANGE
@@ -14640,12 +15071,13 @@ function createScheduler(ui, referenceScope = null) { // NEW
                         throw new Error("Canonical task IDs are reserved."); // CHANGE
                     } // CHANGE
 
+                    if (submittedSnapshot !== snapshot()) throw new Error('The task changed while applying. Apply it again.'); // CHANGE
                     await options.onSave(normalized); // CHANGE
                     return true; // CHANGE
                 } catch (e) { // CHANGE
                     options.onError("Save task error: " + (e?.message || String(e))); // CHANGE
                     return false; // CHANGE
-                } // CHANGE
+                } finally { saving = false; saveBtn.disabled = false; cancelBtn.disabled = false; if (deleteBtn) deleteBtn.disabled = false; if (options.isCurrent()) options.onBusy?.(false); } // CHANGE
             }; // CHANGE
             const saveBtn = mxUtils.button(options.saveLabel || 'Save', saveRule); // CHANGE
             saveBtn.title = "Save this task rule to the current template."; // CHANGE: explicit action tooltip.
@@ -14656,13 +15088,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
             applySharedButtonStyle(saveBtn, 'add'); // CHANGE
             applySharedButtonStyle(cancelBtn, 'close'); // CHANGE: cancellation uses the shared red outline.
 
+            let saving = false, deleteBtn = null; // CHANGE: optional deletion is owned by the scheduler, not the reusable recipe manager.
+            if (options.onDelete) { deleteBtn = mxUtils.button('Delete', options.onDelete); deleteBtn.dataset.schedulerTaskDelete = '1'; deleteBtn.hidden = !editing; deleteBtn.style.marginRight = 'auto'; deleteBtn.title = 'Delete this task from the planting.'; applySharedButtonStyle(deleteBtn, 'danger'); btnWrap.appendChild(deleteBtn); } // CHANGE
             btnWrap.appendChild(saveBtn); // CHANGE
             btnWrap.appendChild(cancelBtn); // CHANGE
             container.appendChild(btnWrap); // CHANGE
         const snapshot = () => JSON.stringify(Array.from(container.querySelectorAll('input,select,textarea')).map(node => node.type === 'checkbox' ? node.checked : node.multiple ? Array.from(node.selectedOptions, option => option.value) : node.value)); // CHANGE
-        const initial = snapshot(); // CHANGE
+        let initial = snapshot(); // CHANGE
         const recoveryFields = { title: titleInput, instructions: instructionsInput, taskType: taskTypeSel, equipmentMode, equipment: equipmentChoices, startDays: startOffsetNum, startDirection: startOffsetDir, startAnchor: startAnchorSel, endMode: endModeSel, duration: durationNum, endDays: endAnchorOffsetNum, endDirection: endAnchorOffsetDir, endAnchor: endAnchorSel, repeat: repeatCheck, repeatEvery: repeatEveryNum, repeatUntil: repeatUntilModeSel, repeatTimes: repeatTimesNum, repeatDays: repeatCutoffOffsetNum, repeatDirection: repeatCutoffOffsetDir, repeatAnchor: repeatUntilAnchorSel }; // CHANGE
         return { save: saveRule, dirty: () => initial !== snapshot(), // CHANGE
+            markClean(normalized) { Object.assign(r, normalized); initial = snapshot(); editorHeader.textContent = 'Edit task'; if (deleteBtn) deleteBtn.hidden = false; }, // CHANGE: applying retains the form, caret and scroll while resetting its dirty baseline.
             capture: () => ({ rule: JSON.parse(JSON.stringify(r)), fields: Object.fromEntries(Object.entries(recoveryFields).map(([key, field]) => [key, field.type === 'checkbox' ? field.checked : field.multiple ? Array.from(field.selectedOptions, option => option.value) : field.value])) }), // CHANGE
             restore(draft) { Object.assign(r, draft.rule); for (const [key, value] of Object.entries(draft.fields)) { const field = recoveryFields[key]; if (!field) continue; if (field.type === 'checkbox') field.checked = value; else if (field.multiple) for (const option of field.options) option.selected = value.includes(option.value); else field.value = value; } syncEquipmentChoices(); syncTaskEditorVisibility(); } // CHANGE: preserve invalid and unfinished text without invoking task Save or validation.
         }; // CHANGE
@@ -19278,6 +19713,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
             normalizeVarietyMaturityClass,
             makeCropPickerOptions,
             createSchedulerCropCombobox,
+            installCropSectionPreferences, // CHANGE: verify identity-scoped display preferences through the production controller.
+            installTaskPanelPreferences, mountSchedulerTaskPanels, // CHANGE: exercise device-local persistence and divider input through production code.
             scoreSowingWindowsForDate,
             scoreCropSuitability,
             scoreCropPickerOptions,
@@ -19389,6 +19826,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             layoutLifecycleTimelineMarkerOffsets,
             attachLifecycleTimelineMarkerTooltip,
             findFirstLifecycleTimelineTaskRule,
+            revealSchedulerTaskEditor, // CHANGE: opt-in tests exercise dialog-local reveal geometry and focus.
             taskRuleLibraryForPlanningMode,
             resolveTaskRuleTaskTypeId,
             normalizeTaskRule,

@@ -4,9 +4,15 @@
     const localView = new Set(['dx', 'dy', 'grid', 'gridSize', 'guides', 'tooltips', 'connect', 'arrows']); // NEW
     const attrs = node => Object.fromEntries(Array.from(node?.attributes || []).map(a => [a.name, a.value])); // NEW
     const canonical = value => root.TrellisReferenceCore.canonical(value); // NEW
-    const normalize = node => node.nodeType === 1 ? { name: node.nodeName, attrs: attrs(node), children: Array.from(node.childNodes).filter(n => n.nodeType === 1 || n.nodeType === 3 && n.nodeValue.trim()).map(normalize) } : node.nodeValue; // NEW
+    /** Compare field-clock JSON by its complete value, independent of object-key insertion order. */ // CHANGE
+    function normalize(node) { // CHANGE
+        if (node.nodeType !== 1) return node.nodeValue; // CHANGE
+        const attributes = attrs(node); // CHANGE
+        if (attributes.trellis_field_versions_json) try { attributes.trellis_field_versions_json = canonical(JSON.parse(attributes.trellis_field_versions_json)); } catch (_) { /* Invalid metadata retains its exact conflict evidence. */ } // CHANGE
+        return { name: node.nodeName, attrs: attributes, children: Array.from(node.childNodes).filter(n => n.nodeType === 1 || n.nodeType === 3 && n.nodeValue.trim()).map(normalize) }; // CHANGE
+    } // CHANGE
     const keyFor = (page, id) => id ? JSON.stringify([page, id]) : null; // NEW
-    const fingerprint = cell => cell ? canonical([cell.hash, cell.children]) : null; // NEW
+    const fingerprint = (cell, dependency = false) => cell ? canonical([dependency ? cell.dependencyHash : cell.hash, cell.children]) : null; // CHANGE: immutable field acknowledgments do not conflict with an unchanged ancestor dependency.
     const nativeChanges = new Set(['mxChildChange', 'mxValueChange', 'mxStyleChange', 'mxTerminalChange', 'mxGeometryChange', 'mxCollapseChange', 'mxVisibleChange', 'mxCellAttributeChange']); // NEW
 
     /** Required source/navigation links participate in conflict checks as well as ordinary linkedTo edges. */ // NEW
@@ -49,9 +55,11 @@
             for (const node of Array.from(parent.childNodes).filter(n => n.nodeType === 1)) {
                 const cell = node.nodeName === 'mxCell' ? node : node.getElementsByTagName('mxCell')[0], id = node.getAttribute('id') || cell?.getAttribute('id'), key = keyFor(page, id); // NEW
                 if (!cell || !key || objects.has(key)) throw new Error('Unsupported history object.'); // NEW
+                const normalized = normalize(node), hash = root.TrellisReferenceCore.snapshotDigest(canonical(normalized)); let dependencyHash = hash; // CHANGE
+                if (cell.getAttribute('parent') === '0' && cell.getAttribute('vertex') !== '1' && Object.hasOwn(normalized.attrs, 'trellis_field_acknowledgments_json')) { delete normalized.attrs.trellis_field_acknowledgments_json; dependencyHash = root.TrellisReferenceCore.snapshotDigest(canonical(normalized)); } // CHANGE: only a layer's receipt ledger is bookkeeping; task versions, grants, geometry and child membership remain conflict evidence.
                 objects.set(key, { // NEW
                     key, page, id, node, model: cell, xml: serializer.serializeToString(node), // NEW
-                    hash: root.TrellisReferenceCore.snapshotDigest(canonical(normalize(node))), // NEW
+                    hash, dependencyHash, // CHANGE: changed objects retain their complete strict image for both conflict checks and detached previews.
                     parent: keyFor(page, cell.getAttribute('parent')), // NEW
                     source: keyFor(page, cell.getAttribute('source')), target: keyFor(page, cell.getAttribute('target')), // NEW
                     links: linkedIds(node).map(id => keyFor(page, id)), children: [] // NEW
@@ -109,7 +117,7 @@
         const graph = ui.editor.graph, model = graph.getModel(), manager = ui.editor.undoManager; // NEW
         if (!manager || graph.__trellisSessionHistory) return graph.__trellisSessionHistory; // NEW
         const entries = new WeakMap(), pending = new WeakMap(), original = { execute: model.execute, record: manager.undoableEditHappened, undo: manager.undo, redo: manager.redo, canUndo: manager.canUndo, canRedo: manager.canRedo, clear: manager.clear }; // NEW
-        let generation = 0, revision = 0, busy = false, applying = false, identity = options.user()?.id || '', knownFile = ui.getCurrentFile?.(); // NEW
+        let generation = 0, revision = 0, busy = false, applying = false, reversal = null, identity = options.user()?.id || '', knownFile = ui.getCurrentFile?.(); // NEW
         const enabled = () => options.enabled?.() !== false; // NEW
         const activePage = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
         const remote = () => ui.openingFile || graph.__trellisSharingApplying || graph.__trellisLocalViewChanging || graph.__ccHistoryRestoring; // NEW
@@ -157,7 +165,7 @@
             const changedCommands = entry.changes.length !== edit.changes.length || entry.changes.some((change, i) => change !== edit.changes[i]); // NEW
             const detachedReference = entry.references.some(cell => expected.get(keyFor(entry.page, String(cell.id))) && model.getCell(cell.id) !== cell); // NEW
             if (entry.page !== activePage() || changedCommands || detachedReference) throw new Error('the native page or object identity changed'); // NEW
-            if (current.envelope !== entry.envelope || entry.keys.some(key => fingerprint(current.objects.get(key)) !== fingerprint(expected.get(key)))) throw new Error('an affected object or dependency changed'); // NEW
+            if (current.envelope !== entry.envelope || entry.keys.some(key => { const dependency = !entry.changed.includes(key); return fingerprint(current.objects.get(key), dependency) !== fingerprint(expected.get(key), dependency); })) throw new Error('an affected object or dependency changed'); // CHANGE
             const proposed = preview(current, direction === 'undo' ? entry.before : entry.after, entry.changed), after = capture(proposed); // NEW
             if (dependencies(current.objects, after.objects, entry.changed).some(key => !entry.keys.includes(key))) throw new Error('a new dependency now uses this object'); // NEW
             return { current, proposed, after }; // NEW
@@ -165,6 +173,7 @@
 
         /** Compensate a failed native reversal before allowing any graph capture or save. */ // NEW
         function executeEntry(edit, direction, before) {
+            const priorReversal = reversal; reversal = { snapshot: before, clocks: new Map() }; // CHANGE: native XML swaps may omit metadata written after their original execution.
             const completed = [], methods = edit.changes.map(change => [change, change.execute]), flags = { undone: edit.undone, redone: edit.redone }; // NEW
             for (const [change, execute] of methods) change.execute = function () { const value = execute.apply(this, arguments); completed.push([change, execute]); return value; }; // NEW
             try { edit[direction](); manager.indexOfNextAdd += direction === 'undo' ? -1 : 1; return true; } // NEW
@@ -178,7 +187,7 @@
                     notice('Undo/Redo failed; the original state was restored. ' + error.message); // NEW
                 } catch (recoveryError) { graph.__trellisEditContext?.quarantine(new Error('Undo/Redo recovery failed. Reopen the saved project before saving. ' + recoveryError.message)); notice('Undo/Redo recovery failed. Reopen the saved project before saving.'); } // NEW
                 finally { ui.openingFile = loading; graph.__trellisSharingApplying = sharing; } return false; // NEW
-            } finally { for (const [change, execute] of methods) change.execute = execute; } // NEW
+            } finally { reversal = priorReversal; for (const [change, execute] of methods) change.execute = execute; } // CHANGE
         }
 
         function run(direction) {
@@ -223,7 +232,33 @@
         }
         manager.undo = () => run('undo'); manager.redo = () => run('redo'); // NEW
         root.addEventListener?.('trellisUsersSessionChanged', updateIdentity); ui.editor.addListener?.('fileLoaded', () => { knownFile = ui.getCurrentFile?.(); identity = options.user()?.id || ''; reset(); }); // NEW
-        const api = { reset, busy: () => busy }; graph.__trellisSessionHistory = api; return api; // NEW
+        /** Advance only clocks observed by this authorized local mutation; unmatched remote clocks remain conflicts.
+         * Native Undo/Redo swaps XML values: previous is the value being reversed, restored is its replacement.
+         * Reconcile only those exact field clocks, retaining authored snapshots and every other field's clock. */ // CHANGE
+        function rebaseFieldVersions(cell, fields, previous, restored, versions, apply) { // CHANGE
+            const key = keyFor(activePage(), String(cell.id)); // CHANGE
+            const observed = reversal?.clocks.get(key) || JSON.parse(reversal?.snapshot.objects.get(key)?.node.getAttribute('trellis_field_versions_json') || '{}'); // CHANGE: use the checked pre-reversal image, then this reversal's own subsequent clock writes.
+            for (const field of ['progress', 'annotation']) if (!fields.includes(field) && observed[field] && root.TrellisFieldProtocol.compareVersions(observed[field], versions[field]) > 0) versions[field] = observed[field]; // CHANGE: preserve the independent field clock from the actual checked source, not a historical XML replacement.
+            apply?.(versions); // CHANGE: reconcile history only after the producer's native metadata write succeeds.
+            for (const edit of manager.history) { // CHANGE
+                const entry = entries.get(edit); if (!entry) continue; // CHANGE
+                for (const index of [entry.before, entry.after]) { // CHANGE
+                    const image = index.get(key); if (!image) continue; // CHANGE
+                    const node = new root.DOMParser().parseFromString(image.xml, 'text/xml').documentElement; let clocks, changed = false; // CHANGE
+                    try { clocks = JSON.parse(node.getAttribute('trellis_field_versions_json') || '{}'); if (!clocks || Array.isArray(clocks) || typeof clocks !== 'object') continue; } catch (_) { continue; } // CHANGE: malformed prior metadata stays unverifiable without breaking the authorized command.
+                    for (const field of fields) { // CHANGE
+                        if (!['progress', 'annotation'].includes(field) || ![previous[field], restored[field], observed[field]].some(value => canonical(value ?? null) === canonical(clocks[field] ?? null))) continue; // CHANGE
+                        clocks[field] = versions[field]; changed = true; // CHANGE
+                    } // CHANGE
+                    if (!changed) continue; // CHANGE
+                    node.setAttribute('trellis_field_versions_json', JSON.stringify(clocks)); // CHANGE
+                    const hash = root.TrellisReferenceCore.snapshotDigest(canonical(normalize(node))); // CHANGE
+                    index.set(key, { ...image, xml: new root.XMLSerializer().serializeToString(node), hash, dependencyHash: hash }); // CHANGE: all authored attributes, ordered children and native identities retain their strict images.
+                } // CHANGE
+            } // CHANGE
+            reversal?.clocks.set(key, versions); // CHANGE: repeated native notifications may advance the same field more than once.
+        } // CHANGE
+        const api = { reset, busy: () => busy, rebaseFieldVersions }; graph.__trellisSessionHistory = api; return api; // CHANGE
     }
-    root.TrellisSessionHistory = { install, capture, permissionSnapshot, dependencies, fingerprint, linkedIds }; // NEW
+    root.TrellisSessionHistory = { install, capture, permissionSnapshot, dependencies, fingerprint, linkedIds, normalizeObject: normalize }; // CHANGE: native history uses the same complete field-clock normalization as the renderer.
 })(globalThis);

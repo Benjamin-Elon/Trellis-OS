@@ -5,12 +5,12 @@ const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness
 const { loadSchedulerHooks, makeCity, makePlant } = require('./helpers/garden-scheduler-harness.cjs'); // CHANGE
 
 /** Open the production scheduler against two cities and a real mxGraph model/undo history. */ // CHANGE
-function cityFixture(t, { gardenAttrs = {}, cropAttrs = {}, duplicateName = false, frostDOY = 1, derived = false, extraMethods = [], growthStages = [] } = {}) { // CHANGE: recipe tests vary context through the real scheduler controls.
+function cityFixture(t, { gardenAttrs = {}, cropAttrs = {}, duplicateName = false, frostDOY = 1, derived = false, extraMethods = [], growthStages = [], methodTasks = {} } = {}) { // CHANGE: recipe fixtures supply the lifecycle stages supported by their methods.
     const h = loadPlantTilerMxGraph(); // CHANGE
     t.after(() => h.close()); // CHANGE
     let plant, candidate, cities, dialog, onClose; // CHANGE
     const climateCities = []; // CHANGE
-    const method = { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: '{}' }; // CHANGE
+    const method = { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: JSON.stringify(methodTasks) }; // CHANGE
     const bridge = { resolvePath: async () => ({ dbPath: 'city-fixture' }), open: async () => ({ dbId: 'city-fixture' }), close: async () => ({}), exec: async () => ({}), // CHANGE
         query: async (_id, sql, params = []) => { // CHANGE
             let rows = []; // CHANGE
@@ -27,7 +27,7 @@ function cityFixture(t, { gardenAttrs = {}, cropAttrs = {}, duplicateName = fals
             else if (/FROM\s+PlantGrowthStages\b/i.test(sql)) rows = growthStages; // CHANGE
             return { rows }; // CHANGE
         } }; // CHANGE
-    const api = loadSchedulerHooks({ graph: h.graph, dbBridge: bridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry } }); // CHANGE
+    const api = loadSchedulerHooks({ graph: h.graph, dbBridge: bridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry, confirm: () => true } }); // CHANGE: explicit fixture Delete actions approve the built-in-rule confirmation.
     t.after(() => api.__testWindow.document.defaultView.close()); // CHANGE
     plant = makePlant(api, { plant_name: 'Lettuce', spacing_cm: 30, default_planting_method: method.method_id, default_planting_method_category: method.method_category_id }); // CHANGE
     if (derived) candidate = makePlant(api, { ...plant, plant_id: 2, plant_name: 'Basil' }); // CHANGE: turnover excludes the source crop from its candidates.
@@ -37,6 +37,11 @@ function cityFixture(t, { gardenAttrs = {}, cropAttrs = {}, duplicateName = fals
     api.CityClimate.prototype.loadDailyClimateModel = function (options) { climateCities.push(this.city_id); return loadClimate.call(this, options); }; // CHANGE: observe the actual climate requests, not just the picker label.
     const value = attrs => { const node = h.window.mxUtils.createXmlDocument().createElement('object'); Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value)); return node; }; // CHANGE
     Object.entries({ city_id: '2', city_name: 'Current City', ...gardenAttrs }).forEach(([key, value]) => h.moduleCell.setAttribute(key, value)); // CHANGE
+    const C = api.__testWindow.TrellisReferenceCore, scope = api.__referenceScope; // CHANGE: this SQL fixture explicitly owns its small native catalog projection.
+    scope.store = C.putCatalogBatch(scope.store, Object.fromEntries(C.CATALOGS.map(kind => [kind, gardenAttrs[kind] ? JSON.parse(gardenAttrs[kind]) : kind === 'task_type_registry_json' ? { version: 1, items: [{ id: 'general', name: 'General' }] } : C.catalog(scope.store, kind)]))); scope.manifestId = scope.store.current; scope.garden = h.moduleCell; scope.defaultsSave = true; // CHANGE
+    h.moduleCell.setAttribute(C.ATTR, JSON.stringify(scope.store)); // CHANGE
+    scope.saveCatalog = (kind, payload) => { scope.store = C.putCatalog(scope.store, kind, payload); scope.manifestId = scope.store.current; const node = h.moduleCell.value.cloneNode(true); node.setAttribute(C.ATTR, JSON.stringify(scope.store)); h.graph.model.setValue(h.moduleCell, node); }; // CHANGE: only an explicit recipe save publishes reusable definitions in this unit fixture.
+    h.graph.__trellisReferences = { read: () => scope.store, catalog: (_garden, kind) => C.catalog(scope.store, kind), pin(cell, manifestId = scope.manifestId) { const node = cell.value.cloneNode(true); node.setAttribute(C.PIN, manifestId); h.graph.model.setValue(cell, node); } }; // CHANGE: production native revision and owner approval are covered by the reference integration suite.
     const bed = h.bed(300, 300); // CHANGE
     const crop = h.graph.insertVertex(bed, 'crop', value({ tiler_group: '1', plant_id: '1', plant_name: 'Lettuce', city_id: '1', city_name: 'Old City', method_id: method.method_id, method_category_id: method.method_category_id, sow_date: '2026-04-01', germ_date: '2026-04-06', maturity_date: '2026-06-01', harvest_start: '2026-06-01', harvest_end: '2026-06-08', season_start_year: '2026', ...cropAttrs }), 0, 0, 50, 50); // CHANGE
     api.__testWindow.USL.tiler = h.tiler; // CHANGE
@@ -58,95 +63,65 @@ async function waitFor(predicate) { // CHANGE
 
 function action(f, label) { return Array.from(f.getDialog().querySelectorAll('button')).find(button => button.textContent === label); } // CHANGE
 
+/** Edit a sow date through the visible timeline, then retain its applied draft across tabs. */ // CHANGE
+async function editSowDate(f, value) { // CHANGE
+    f.getDialog().querySelector('[data-usl-lifecycle-stage="SOW"]').click(); const popup = f.getDialog().querySelector('[data-scheduler-timing-popover]'), date = popup.querySelector('input[type="date"]'); // CHANGE
+    date.value = value; date.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); const apply = [...popup.querySelectorAll('button')].find(button => button.textContent === 'Apply'); await waitFor(() => !apply.disabled); apply.click(); await waitFor(() => !popup.isConnected); return date; // CHANGE
+} // CHANGE
+
 /** Exercise required compatibility through real inputs and commits, without exposing dialog internals. */ // CHANGE
 function recipeFixture(t, options = {}) { // CHANGE
-    const f = cityFixture(t, { extraMethods: ['plug', 'pre_germinated'].map(id => ({ method_id: 'direct_sow.' + id, method_category_id: 'direct_sow', method_name: id, tasks_required_json: '{}' })), growthStages: ['mature', 'baby', 'microgreens'].map(key => ({ stage_key: key, stage_label: key, active: 1, gdd_ratio: key === 'mature' ? 1 : 0.5 })), ...options }); // CHANGE
+    const methodTasks = { sow: true, germ: true, transplant: true, harvest: true }; // CHANGE: recipe validation uses real method-supported anchors rather than an empty capability declaration.
+    const f = cityFixture(t, { methodTasks, extraMethods: ['plug', 'pre_germinated'].map(id => ({ method_id: 'direct_sow.' + id, method_category_id: 'direct_sow', method_name: id, tasks_required_json: JSON.stringify(methodTasks) })), growthStages: ['mature', 'baby', 'microgreens'].map(key => ({ stage_key: key, stage_label: key, active: 1, gdd_ratio: key === 'mature' ? 1 : 0.5 })), ...options }); // CHANGE
     let schedule; // CHANGE: Schedule controls remain live while their tab is detached.
     const row = label => [...f.getDialog().querySelectorAll('.usl-scheduler-row'), ...schedule.querySelectorAll('.usl-scheduler-row')].find(node => node.textContent.startsWith(label)); // CHANGE
-    const inputs = kind => Array.from(row(kind === 'method' ? 'Compatible methods' : 'Compatible grown for').querySelectorAll('input')); // CHANGE
-    const checked = kind => inputs(kind).filter(input => input.checked).map(input => input.value).sort(); // CHANGE
-    const change = (input, value) => { if (input.type === 'checkbox') input.checked = value; else input.value = value; input.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('change', { bubbles: true })); }; // CHANGE
-    return { ...f, row, inputs, checked, change, async open() { await f.open(); schedule = f.getDialog().querySelector('.usl-scheduler-body').firstChild; }, async chooseRecipe(name) { // CHANGE
-        f.getDialog().querySelector('input[placeholder="Search recipes, owners, gardens, methods, or stages"]').parentElement.previousElementSibling.click(); // CHANGE
-        await waitFor(() => Array.from(f.getDialog().querySelectorAll('input[type="radio"]')).some(input => input.parentElement.textContent.startsWith(name))); // CHANGE
-        const radio = Array.from(f.getDialog().querySelectorAll('input[type="radio"]')).find(input => input.parentElement.textContent.startsWith(name)); radio.checked = true; radio.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('change')); // CHANGE
-        await waitFor(() => f.getDialog().querySelector('input[placeholder="Recipe name"]').value === name); // CHANGE
+    const change = (input, value) => { if (input.type === 'checkbox') input.checked = value; else input.value = value; input.dispatchEvent(new f.api.__testWindow.document.defaultView.Event(input.type === 'text' ? 'input' : 'change', { bubbles: true })); }; // CHANGE: text drafts use their production input handler; discrete selections use change.
+    return { ...f, row, change, async open() { await f.open(); schedule = f.getDialog().querySelector('.usl-scheduler-body').firstChild; }, async chooseRecipe(name) { // CHANGE
+        f.getDialog().querySelector('[aria-label="Starting recipe"]').click(); // CHANGE: use the current accessible source picker rather than its retired search-field layout.
+        await waitFor(() => Array.from(f.getDialog().querySelectorAll('input[type="radio"]')).some(input => input.closest('label')?.textContent.includes(name))); // CHANGE
+        const radio = Array.from(f.getDialog().querySelectorAll('input[type="radio"]')).find(input => input.closest('label')?.textContent.includes(name)); radio.checked = true; radio.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('change')); // CHANGE
+        const prompt = f.getDialog().querySelector('[aria-label="Replace planting tasks"]'); await waitFor(() => !prompt.hidden || f.getDialog().querySelector('.usl-recipe-label').textContent.includes(name)); if (!prompt.hidden) [...prompt.querySelectorAll('button')].find(button => button.textContent === 'Discard changes').click(); // CHANGE: explicitly replace the retained task snapshot when requested.
+        await waitFor(() => f.getDialog().querySelector('.usl-recipe-label').textContent.includes(name) && !f.getDialog().querySelector('[aria-label="Import recipes…"]').disabled); // CHANGE: wait for the selected source's asynchronous task refresh before another action.
     }, async select(kind, value) { // CHANGE
         change(row(kind === 'method' ? 'Planting method:' : 'Grown for:').querySelector('select'), kind === 'method' ? JSON.stringify(['direct_sow', value]) : value); // CHANGE
         await new Promise(resolve => setImmediate(resolve)); // CHANGE: deterministic fixture queries settle before checking the completed refresh.
-        await waitFor(() => inputs(kind).some(input => input.value === value && input.checked && input.disabled)); // CHANGE
-    }, enable() { change(row('Save task recipe').querySelector('input'), true); }, cancel() { action(f, 'Cancel').click(); } }; // CHANGE
+    }, enable() { change(f.getDialog().querySelector('[aria-label="Save these tasks as a new recipe"]'), true); }, cancel() { action(f, 'Cancel').click(); } }; // CHANGE
 } // CHANGE
 
-test('recipe compatibility locks the current context and independently preserves broader choices', async t => { // CHANGE
+test('new recipe metadata follows the current context and survives retained tabs', async t => { // CHANGE
     const f = recipeFixture(t), before = f.snapshot(); await f.open(); action(f, 'Tasks').click(); f.enable(); // CHANGE
-    for (const [kind, value, explanation] of [['method', 'direct_sow.field', 'planting method'], ['stage', 'mature', 'grown-for stage']]) { // CHANGE
-        assert.deepEqual(f.checked(kind), [value]); // CHANGE
-        const current = f.inputs(kind).find(input => input.value === value); // CHANGE
-        assert.equal(current.disabled, true); assert.match(current.title, new RegExp(explanation)); // CHANGE
-        assert.equal(current.parentElement.title, current.title); assert.match(current.parentElement.style.color, /--trellis-surface-muted/); // CHANGE
-        assert.ok(f.inputs(kind).filter(input => input !== current).every(input => !input.disabled)); // CHANGE
-    } // CHANGE
-    f.change(f.inputs('method').find(input => input.value === 'direct_sow.pre_germinated'), true); // CHANGE
-    await f.select('stage', 'baby'); // CHANGE
-    assert.deepEqual(f.checked('stage'), ['baby']); assert.deepEqual(f.checked('method'), ['direct_sow.field', 'direct_sow.pre_germinated']); // CHANGE
-    await f.select('method', 'direct_sow.plug'); // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.field', 'direct_sow.plug', 'direct_sow.pre_germinated']); // CHANGE
-    f.change(f.inputs('stage').find(input => input.value === 'microgreens'), true); // CHANGE
-    await f.select('stage', 'mature'); // CHANGE
-    assert.deepEqual(f.checked('stage'), ['baby', 'mature', 'microgreens']); // CHANGE
-    for (const kind of ['method', 'stage']) { // CHANGE
-        const required = f.inputs(kind).find(input => input.disabled); // CHANGE
-        assert.equal(f.inputs(kind).filter(input => input.disabled).length, 1); // CHANGE
-        for (const input of f.inputs(kind).filter(input => input !== required)) { // CHANGE
-            assert.equal(input.title, ''); assert.equal(input.parentElement.style.color, ''); f.change(input, false); // CHANGE
-        } // CHANGE
-    } // CHANGE
-    await f.select('method', 'direct_sow.field'); await f.select('stage', 'baby'); // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.field']); assert.deepEqual(f.checked('stage'), ['baby']); // CHANGE
+    assert.equal(f.getDialog().querySelectorAll('.usl-recipe-save input[type=checkbox]').length, 1); // CHANGE: compatibility is managed in the library, while new recipes inherit the planting context.
+    const name = f.getDialog().querySelector('[aria-label="Recipe name"]'); name.value = 'Draft recipe'; f.change(name, name.value); // CHANGE
+    await f.select('method', 'direct_sow.plug'); await f.select('stage', 'baby'); // CHANGE
+    assert.equal(name.value, 'Draft recipe'); // CHANGE: method and stage changes retain the new recipe's typed name.
     for (let index = 0; index < 3; index++) { action(f, 'Schedule').click(); action(f, 'Tasks').click(); } // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.field']); assert.deepEqual(f.checked('stage'), ['baby']); // CHANGE
-    f.change(f.row('Grown for:').querySelector('select'), 'mature'); f.change(f.row('Grown for:').querySelector('select'), 'microgreens'); f.change(f.row('Grown for:').querySelector('select'), 'baby'); // CHANGE
-    await new Promise(resolve => setImmediate(resolve)); // CHANGE
-    assert.deepEqual(f.checked('stage'), ['baby']); assert.equal(f.inputs('stage').filter(input => input.disabled).length, 1); // CHANGE
-    f.cancel(); assert.equal(f.snapshot(), before); assert.ok(!f.moduleCell.getAttribute('task_recipe_library_json')); assert.equal(f.undoManager.history.length, 0); // CHANGE
+    assert.equal(name.value, 'Draft recipe'); assert.equal(f.api.readTaskRecipeLibrary(f.moduleCell).length, 0); // CHANGE
+    f.cancel(); assert.equal(f.snapshot(), before); assert.equal(f.undoManager.history.length, 0); // CHANGE
 }); // CHANGE
 
-for (const updating of [false, true]) test(`${updating ? 'updated' : 'new'} recipes save disabled context selections and reopen with the same locks`, async t => { // CHANGE
-    const recipe = { id: 'existing', name: 'Context recipe', plantId: '1', methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], template: { version: 2, rules: [] } }; // CHANGE
-    const f = recipeFixture(t, { gardenAttrs: updating ? { task_recipe_library_json: JSON.stringify({ version: 1, items: [recipe] }) } : {} }); // CHANGE
-    await f.open(); action(f, 'Tasks').click(); // CHANGE
-    if (updating) await f.chooseRecipe(recipe.name); // CHANGE
-    f.enable(); // CHANGE
-    const name = f.getDialog().querySelector('input[placeholder="Recipe name"]'); name.value = recipe.name; name.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
-    if (updating) assert.match(name.closest('.usl-scheduler-row').parentElement.textContent, /Updates the selected recipe/); // CHANGE
+for (const fromSavedRecipe of [false, true]) test('new recipes inherit the current context and preserve ' + (fromSavedRecipe ? 'their saved source' : 'crop defaults'), async t => { // CHANGE
+    const source = { id: 'existing', name: 'Source recipe', plantId: '1', methodIds: ['direct_sow.field'], growthStageKeys: ['mature'], template: { version: 2, rules: [{ id: 'water', title: 'Water', startAnchorStage: 'SOW', endMode: 'fixed_days', durationDays: 0 }] } }; // CHANGE: source recipes contain a usable schedule.
+    const f = recipeFixture(t, { gardenAttrs: fromSavedRecipe ? { task_recipe_library_json: JSON.stringify({ version: 1, items: [source] }) } : {} }); // CHANGE
+    await f.open(); action(f, 'Tasks').click(); if (fromSavedRecipe) await f.chooseRecipe(source.name); // CHANGE
     await f.select('method', 'direct_sow.plug'); await f.select('stage', 'baby'); // CHANGE
-    f.change(f.inputs('method').find(input => input.value === 'direct_sow.pre_germinated'), true); // CHANGE
-    for (const kind of ['method', 'stage']) f.inputs(kind).find(input => input.disabled).checked = false; // CHANGE: capture must repair stale required checkboxes.
-    f.getDialog().querySelector('.usl-scheduler-footer button[title="Save this planting schedule and apply its task rules."]').click(); // CHANGE
-    await waitFor(() => !f.getDialog().isConnected); // CHANGE
-    const saved = f.api.readTaskRecipeLibrary(f.moduleCell); assert.equal(saved.length, 1); // CHANGE
-    if (updating) assert.equal(saved[0].id, recipe.id); // CHANGE
-    assert.deepEqual(Array.from(saved[0].methodIds), ['direct_sow.plug', 'direct_sow.pre_germinated']); assert.deepEqual(Array.from(saved[0].growthStageKeys), ['baby']); // CHANGE
-    await f.open(); action(f, 'Tasks').click(); await f.chooseRecipe(recipe.name); f.enable(); // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.plug', 'direct_sow.pre_germinated']); assert.deepEqual(f.checked('stage'), ['baby']); // CHANGE
-    assert.equal(f.inputs('method').find(input => input.value === 'direct_sow.plug').disabled, true); assert.equal(f.inputs('stage').find(input => input.value === 'baby').disabled, true); f.cancel(); // CHANGE
+    for (let count = 0; count < 20 && f.getDialog().querySelector('.usl-task-rule'); count++) { const previous = f.getDialog().querySelectorAll('[data-scheduler-task-rule-index]').length; f.getDialog().querySelector('.usl-task-rule').click(); await waitFor(() => f.getDialog().querySelector('.usl-task-editor input')); action(f, 'Delete').click(); await waitFor(() => f.getDialog().querySelectorAll('[data-scheduler-task-rule-index]').length < previous); } assert.equal(action(f, 'Delete'), undefined); // CHANGE: delete source rules through their selected editor, leaving the saved source untouched.
+    action(f, 'Add Task').click(); await waitFor(() => f.getDialog().querySelector('[aria-label="Task instructions"]')); const taskEditor = f.getDialog().querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
+    const title = [...taskEditor.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent === 'Title').querySelector('input'); title.value = 'Independent watering'; f.change(title, title.value); [...taskEditor.querySelectorAll('button')].find(button => button.textContent === 'Apply task').click(); await waitFor(() => ![...taskEditor.querySelectorAll('button')].find(button => button.textContent === 'Apply task').disabled); // CHANGE: applying leaves the editor open and clean.
+    f.enable(); const name = f.getDialog().querySelector('[aria-label="Recipe name"]'); name.value = 'Independent recipe'; f.change(name, name.value); // CHANGE
+    f.getDialog().querySelector('.usl-scheduler-footer button[title="Save this planting schedule and apply its task rules."]').click(); await waitFor(() => !f.getDialog().isConnected || f.getDialog().textContent.includes('Scheduling error:')); assert.equal(f.getDialog().isConnected, false, f.getDialog().textContent.slice(-2500)); // CHANGE: report a rejected save immediately instead of reducing it to a timeout.
+    const saved = f.api.readTaskRecipeLibrary(f.moduleCell), created = saved.find(recipe => recipe.name === 'Independent recipe'); assert.ok(created); // CHANGE
+    assert.equal(saved.length, fromSavedRecipe ? 2 : 1); assert.deepEqual(Array.from(created.methodIds), ['direct_sow.plug']); assert.deepEqual(Array.from(created.growthStageKeys), ['baby']); // CHANGE
+    if (fromSavedRecipe) { const retained = saved.find(recipe => recipe.id === source.id); assert.deepEqual(Array.from(retained.methodIds), source.methodIds); assert.deepEqual(Array.from(retained.growthStageKeys), source.growthStageKeys); assert.equal(retained.name, source.name); } // CHANGE
+    await f.open(); action(f, 'Tasks').click(); await f.chooseRecipe('Independent recipe'); assert.equal(f.getDialog().querySelector('[aria-label="Save these tasks as a new recipe"]').checked, false); f.cancel(); // CHANGE
 }); // CHANGE
 
-test('recipe compatibility recovery restores choices after checkbox recreation and includes missing current values', async t => { // CHANGE
-    const f = recipeFixture(t); let editor; // CHANGE
-    f.api.__testWindow.Trellis = { sharing: { registerEditor(config) { editor = config; } } }; // CHANGE: use the production capture/restore contract directly.
-    await f.open(); action(f, 'Tasks').click(); f.enable(); // CHANGE
-    f.change(f.inputs('method').find(input => input.value === 'direct_sow.pre_germinated'), true); f.change(f.inputs('stage').find(input => input.value === 'microgreens'), true); // CHANGE
-    const draft = editor.capture(); // CHANGE
-    await f.select('method', 'direct_sow.plug'); await f.select('stage', 'baby'); // CHANGE
-    await editor.restore(draft); // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.field', 'direct_sow.pre_germinated']); assert.deepEqual(f.checked('stage'), ['mature', 'microgreens']); // CHANGE
-    assert.equal(f.inputs('method').find(input => input.value === 'direct_sow.field').disabled, true); assert.equal(f.inputs('stage').find(input => input.value === 'mature').disabled, true); // CHANGE
-    draft.recipeMethods = ['direct_sow.pre_germinated']; draft.recipeStages = ['microgreens']; await editor.restore(draft); // CHANGE
-    assert.deepEqual(f.checked('method'), ['direct_sow.field', 'direct_sow.pre_germinated']); assert.deepEqual(f.checked('stage'), ['mature', 'microgreens']); // CHANGE
-    f.change(f.row('Save task recipe').querySelector('input'), false); assert.equal(editor.capture().recipeMethods.length, 0); // CHANGE
-    f.cancel(); // CHANGE
+test('new recipe recovery restores its name and current context without reviving obsolete compatibility choices', async t => { // CHANGE
+    const f = recipeFixture(t); let editor; f.api.__testWindow.Trellis = { sharing: { registerEditor(config) { editor = config; } } }; // CHANGE
+    await f.open(); action(f, 'Tasks').click(); f.enable(); const name = f.getDialog().querySelector('[aria-label="Recipe name"]'); name.value = 'Recovered recipe'; f.change(name, name.value); // CHANGE
+    const draft = editor.capture(); await f.select('method', 'direct_sow.plug'); await f.select('stage', 'baby'); await editor.restore(draft); // CHANGE
+    assert.equal(name.value, 'Recovered recipe'); assert.equal(editor.capture().formState.methodId, draft.formState.methodId); assert.equal(editor.capture().formState.growthStageKey, draft.formState.growthStageKey); // CHANGE
+    assert.deepEqual(Array.from(editor.capture().recipeMethods), [draft.formState.methodId]); assert.deepEqual(Array.from(editor.capture().recipeStages), [draft.formState.growthStageKey]); // CHANGE
+    f.change(f.getDialog().querySelector('[aria-label="Save these tasks as a new recipe"]'), false); assert.equal(editor.capture().recipeCreating, false); assert.equal(editor.capture().recipeName, ''); f.cancel(); // CHANGE: disabling optional creation clears its metadata draft.
 }); // CHANGE
 
 /** Real editing holds expose accidental commits, baseline resets and releases during navigation. */ // CHANGE
@@ -172,19 +147,18 @@ for (const bedFirst of [false, true]) test(`${bedFirst ? 'bed-first' : 'existing
     const f = cityFixture(t), tracking = trackSchedulerDraft(t, f), before = f.snapshot(); // CHANGE
     await (bedFirst ? f.scheduler.openBedScheduleDialog(f.ui, f.bed) : f.open()); // CHANGE
     const schedule = f.getDialog().querySelector('.usl-scheduler-body').firstChild; // CHANGE
-    const start = Array.from(schedule.querySelectorAll('input[type="date"]')).find(input => !input.disabled && !input.readOnly); // CHANGE
-    start.value = '2026-04-09'; start.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
+    const start = await editSowDate(f, '2026-04-09'); // CHANGE
     action(f, 'Tasks').click(); await waitFor(() => action(f, 'Add Task')); // CHANGE
     const tasks = f.getDialog().querySelector('.usl-scheduler-body').firstChild; // CHANGE
     action(f, 'Add Task').click(); await waitFor(() => tasks.querySelector('[aria-label="Task instructions"]')); // CHANGE
     const instructions = tasks.querySelector('[aria-label="Task instructions"]'); instructions.value = 'Unfinished task notes'; // CHANGE
     instructions.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
-    const recipeSave = Array.from(tasks.querySelectorAll('.usl-scheduler-row')).find(row => row.textContent === 'Save task recipe').querySelector('input'); // CHANGE
+    const recipeSave = tasks.querySelector('[aria-label="Save these tasks as a new recipe"]'); // CHANGE
     recipeSave.checked = true; recipeSave.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('change', { bubbles: true })); // CHANGE
     const recipeName = tasks.querySelector('input[placeholder="Recipe name"]'); recipeName.value = 'Draft recipe'; // CHANGE
     recipeName.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
     const taskEditor = instructions.closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
-    const recipeFields = recipeName.closest('.usl-scheduler-row').parentElement; // CHANGE
+    const recipeFields = recipeName.closest('.usl-recipe-save'); // CHANGE
     const controls = [...taskEditor.querySelectorAll('input,textarea,select'), ...recipeFields.querySelectorAll('input,textarea,select'), recipeSave]; // CHANGE
     for (let index = 0; index < 3; index++) { // CHANGE
         action(f, 'Schedule').click(); assert.equal(f.getDialog().querySelector('.usl-scheduler-body').firstChild, schedule); // CHANGE
@@ -216,28 +190,28 @@ test('task additions, edits and deletions survive navigation, failed Save and su
     const f = cityFixture(t, { cropAttrs: { task_template_json: JSON.stringify({ version: 2, rules: [rule('water', 'Water'), rule('weed', 'Weed')] }) } }); // CHANGE
     const tracking = trackSchedulerDraft(t, f), before = f.snapshot(); await f.open(); // CHANGE
     const schedule = f.getDialog().querySelector('.usl-scheduler-body').firstChild; action(f, 'Tasks').click(); // CHANGE
-    const tasks = f.getDialog().querySelector('.usl-scheduler-body').firstChild; action(f, 'Edit').click(); // CHANGE
+    const tasks = f.getDialog().querySelector('.usl-scheduler-body').firstChild; tasks.querySelector('.usl-task-rule').click(); // CHANGE
     await waitFor(() => tasks.querySelector('[aria-label="Task instructions"]')); // CHANGE
     const editor = tasks.querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
     const title = Array.from(editor.querySelectorAll('.usl-scheduler-row')).find(row => row.textContent === 'Title').querySelector('input'); // CHANGE
     title.value = 'Edited water'; title.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
-    Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Save').click(); // CHANGE
-    await waitFor(() => Array.from(tasks.querySelectorAll('button')).some(button => button.textContent === 'Delete' && button.parentElement.parentElement.textContent.includes('Edited water'))); // CHANGE
-    Array.from(tasks.querySelectorAll('button')).find(button => button.textContent === 'Delete' && button.parentElement.parentElement.textContent.includes('Weed')).click(); // CHANGE
-    await waitFor(() => !Array.from(tasks.querySelectorAll('button')).some(button => button.textContent === 'Delete' && button.parentElement.parentElement.textContent.includes('Weed'))); // CHANGE
+    Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Apply task').click(); // CHANGE
+    await waitFor(() => tasks.querySelector('.usl-task-list').textContent.includes('Edited water') && !Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Apply task').disabled); // CHANGE
+    [...tasks.querySelectorAll('.usl-task-rule')].find(button => button.textContent.includes('Weed')).click(); // CHANGE
+    await waitFor(() => tasks.querySelector('.usl-task-editor input')?.value === 'Weed'); action(f, 'Delete').click(); // CHANGE
+    await waitFor(() => !tasks.querySelector('.usl-task-list').textContent.includes('Weed')); // CHANGE
     action(f, 'Add Task').click(); await waitFor(() => tasks.querySelector('[aria-label="Task instructions"]')); // CHANGE
     const adding = tasks.querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
     Array.from(adding.querySelectorAll('.usl-scheduler-row')).find(row => row.textContent === 'Title').querySelector('input').value = 'New feed'; // CHANGE
-    Array.from(adding.querySelectorAll('button')).find(button => button.textContent === 'Save').click(); // CHANGE
-    await waitFor(() => Array.from(tasks.querySelectorAll('button')).some(button => button.textContent === 'Delete' && button.parentElement.parentElement.textContent.includes('New feed'))); // CHANGE
+    Array.from(adding.querySelectorAll('button')).find(button => button.textContent === 'Apply task').click(); // CHANGE
+    await waitFor(() => tasks.querySelector('.usl-task-list').textContent.includes('New feed') && !Array.from(adding.querySelectorAll('button')).find(button => button.textContent === 'Apply task').disabled); // CHANGE
     action(f, 'Schedule').click(); // CHANGE
-    const start = Array.from(schedule.querySelectorAll('input[type="date"]')).find(input => !input.disabled && !input.readOnly); // CHANGE
-    start.value = '2026-04-09'; start.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
+    await editSowDate(f, '2026-04-09'); // CHANGE
     action(f, 'Tasks').click(); await waitFor(() => tasks.querySelector('[title^="Edited water"][title*="2026-04-09"]')); // CHANGE
     assert.equal(f.snapshot(), before); assert.equal(f.undoManager.history.length, 0); // CHANGE
     let rejectSave = true; f.api.__testWindow.USL.tasks.applySchedulerTaskReplacement = () => { if (rejectSave) throw new Error('Injected tab-draft save failure'); }; // CHANGE
     f.getDialog().querySelector('.usl-scheduler-footer button[title="Save this planting schedule and apply its task rules."]').click(); // CHANGE
-    await waitFor(() => schedule.textContent.includes('Injected tab-draft save failure')); // CHANGE
+    await waitFor(() => f.getDialog().textContent.includes('Injected tab-draft save failure')); // CHANGE: errors belong to the dialog's shared status region across retained tabs.
     assert.equal(f.snapshot(), before); assert.equal(tracking.editor().dirty(), true); // CHANGE
     action(f, 'Schedule').click(); action(f, 'Tasks').click(); // CHANGE
     assert.match(tasks.textContent, /Edited water/); assert.match(tasks.textContent, /New feed/); // CHANGE
@@ -256,9 +230,10 @@ test('lifecycle task links locate retained rows even when the preview sorts rule
     const f = cityFixture(t, { cropAttrs: { task_template_json: JSON.stringify(template) } }), tracking = trackSchedulerDraft(t, f); await f.open(); // CHANGE
     action(f, 'Tasks').click(); await waitFor(() => f.getDialog().querySelector('[title^="Harvest"][title*="2026-05-01"]')); action(f, 'Schedule').click(); // CHANGE
     Array.from(f.getDialog().querySelectorAll('[data-usl-lifecycle-marker]')).find(marker => marker.textContent === 'HS').click(); // CHANGE
+    action(f, 'Edit task rule').click(); // CHANGE: harvest markers now expose timing and task actions through a popover.
     await waitFor(() => f.getDialog().querySelector('[aria-label="Task instructions"]')); // CHANGE
     const editor = f.getDialog().querySelector('[aria-label="Task instructions"]').closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
-    assert.match(editor.previousElementSibling.textContent, /^Harvest/); // CHANGE
+    assert.match(f.getDialog().querySelector('.usl-task-rule[aria-pressed="true"]').textContent, /^Harvest/); assert.equal(editor.classList.contains('usl-task-editor'), true); // CHANGE
     assert.equal(tracking.calls.decisions, 0); assert.equal(tracking.calls.checkpoints, 0); // CHANGE
 }); // CHANGE
 
@@ -273,7 +248,7 @@ for (const returnToTasks of [false, true]) test(`a delayed lifecycle-link previe
         if (!release && /FROM\s+Plants\b/i.test(args[1])) await new Promise(resolve => { release = resolve; }); // CHANGE
         return query(...args); // CHANGE
     }; // CHANGE
-    marker.click(); await waitFor(() => release); // CHANGE
+    marker.click(); action(f, 'Edit task rule').click(); await waitFor(() => release); // CHANGE: defer task navigation after the explicit harvest-detail action.
     assert.equal(f.getDialog().querySelector('.usl-scheduler-tab[data-active="true"]').textContent, 'Tasks'); // CHANGE
     const tasks = f.getDialog().querySelector('.usl-scheduler-body').firstChild; action(f, 'Schedule').click(); // CHANGE
     let instructions = tasks.querySelector('[aria-label="Task instructions"]'); const retainedInstructions = instructions?.value; // CHANGE: navigation retains an editor that already existed before the query was released.

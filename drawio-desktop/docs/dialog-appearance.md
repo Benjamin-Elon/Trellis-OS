@@ -10,17 +10,23 @@ The preference is saved in this app/browser profile separately for each current 
 
 | Role | Parchment | Midnight |
 | --- | --- | --- |
-| Canvas | `#F6F2EA` | `#202729` |
+| Canvas | `#FAF7F0` | `#202729` <!-- CHANGE --> |
 | Surface | `#FFFDFA` | `#2A3335` |
-| Header | `#ECE4D7` | `#354244` |
-| Inset | `#F2ECE2` | `#253033` |
-| Border | `#D7CBBA` | `#506063` |
+| Header | `#F2ECE2` | `#354244` <!-- CHANGE --> |
+| Inset | `#FAF7F0` | `#253033` <!-- CHANGE --> |
+| Border | `#E2D9CC` | `#506063` <!-- CHANGE --> |
 | Text | `#3D352C` | `#EDF3F1` |
 | Muted text | `#6B6054` | `#B9C6C3` |
 
 Blue open actions, green add actions, red close/destructive actions, and success/warning indicators retain their meanings. Night mode uses lighter semantic text and stronger control boundaries. Solid green and red actions retain white text. Editor chrome, native editor dialogs, drawings, and chart-series colors keep their existing appearance. <!-- NEW -->
 
-Owned UI opts in with `trellis-surfaces`; its existing `data-trellis-surface` roles select canvas, section, header, inset, and entry fills. A native `.geDialog` shell participates only when it contains opted-in Trellis content. Detached popovers must opt in separately. Use shared variables with existing-color fallbacks in local styles, and avoid hardcoded light colors or editor-theme overrides inside opted-in UI. <!-- NEW -->
+Owned UI opts in with `trellis-surfaces`; `data-trellis-surface` selects canvas, group, section, header, inset, or entry. A native `.geDialog` shell participates only when it contains opted-in Trellis content. Detached popovers must opt in separately. Use shared variables with existing-color fallbacks in local styles, and avoid hardcoded light colors or editor-theme overrides inside opted-in UI. <!-- CHANGE -->
+
+Parchment uses one opaque ivory canvas across main dialog chrome, tab strips and structural groups. `group` has no enclosing border, radius or shadow; faint `header` bands, existing spacing and dividers establish hierarchy. `section` remains a distinct lighter card with a thin border and rounded corners, without a section shadow. Parchment `inset` groups share the canvas and have no enclosing border or radius. Floating menus and dialog shells retain their own shadows and opaque backgrounds. Midnight retains its existing card shadows, inset borders, radii, tab fill and darker inset headings. <!-- NEW -->
+
+The shared variables `--trellis-surface-section-shadow`, `--trellis-surface-inset-border`, `--trellis-surface-inset-radius`, `--trellis-surface-inset-header`, `--trellis-surface-chrome`, and `--trellis-surface-tabs` resolve appearance by theme without changing component layout or the existing theme APIs. Main chrome uses `surface-chrome`; group and table headings use `surface-header`. Essential controls continue using the stronger control-border token rather than the lighter decorative border. <!-- NEW -->
+
+UI photos use `TrellisSplashEnhancements.decoratePhotoFrame(host, options)` and the shared `--trellis-photo-outline` / `--trellis-photo-shadow` tokens. Outlines follow the existing visible shape at one CSS pixel: softened black (`rgba(0,0,0,.30)`) in Parchment and softened white (`rgba(255,255,255,.25)`) in Midnight. Full-size garden/community photos receive `0 2px 6px rgba(0,0,0,.08)` shadows on their unclipped frame; thumbnail slots stay flat, including full-image fallbacks. Cropping retains the outline but suppresses the shadow. Empty/error/initials states retain their existing appearance, and warning borders take precedence. Decorations do not receive input, change crop dimensions, enter stored image bytes, or affect diagram/export image sources. Fixed Parchment scopes retain Parchment photo tokens during Night mode changes. <!-- NEW -->
 
 `Trellis.ui.dialogTheme.getNightMode()` reads the active user's boolean choice. `setNightMode(boolean)` applies and remembers it. `registerDocument(document)` supports independent owner documents through `ensureSurfaceStyles(document)`. The controller sets `data-trellis-dialog-theme="parchment|midnight"` on each registered document and emits `trellisDialogThemeChanged` with `detail.nightMode` when the active scope or choice changes. Installation and listeners are window singletons. <!-- NEW -->
 

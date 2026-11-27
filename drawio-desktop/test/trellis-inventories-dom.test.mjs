@@ -7,14 +7,19 @@ import { assertButtonContract } from './helpers/button-contract.cjs'; // CHANGE
 const directory = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugins/', import.meta.url); // NEW
 /** Supply layout and identity notifications while executing the actual shared Exchange controller. */ // NEW
 async function exchangeHarness(t, options = {}) { // NEW
-    const h = await harness(t), anchor = h.document.querySelector('#anchor'), statusListeners = new Set(), lockListeners = new Set(); // NEW
+    const h = await harness(t), anchor = h.document.querySelector('#anchor'), statusListeners = new Set(), lockListeners = new Set(), exchangeListeners = new Set(); // CHANGE
     let session = options.signedOut ? null : { identityId: 'alice', generation: 1 }, status = options.status || { qualified: false, reason: 'The Exchange service is not ready.' }, reads = 0; // NEW
     anchor.textContent = 'The Grand Exchange'; anchor.title = 'Open community seed trading and CSA'; anchor.getClientRects = () => anchor.isConnected && !anchor.hidden ? [{}] : []; // NEW
     h.window.trellisIdentity = { getSession: async () => session, onStatus(fn) { statusListeners.add(fn); return () => statusListeners.delete(fn); }, onLocked(fn) { lockListeners.add(fn); return () => lockListeners.delete(fn); } }; // NEW
-    h.window.trellisExchange = { async status() { reads++; if (status instanceof Error) throw status; return typeof status === 'function' ? status() : status; } }; // NEW
-    const control = h.window.TrellisInventories.bindExchangeButton(anchor, options.getOptions); t.after(() => control.dispose()); // NEW
-    return { ...h, anchor, control, statusListeners, lockListeners, get reads() { return reads; }, setStatus(value) { status = value; }, changeIdentity(value, locked = false) { session = value; for (const fn of locked ? lockListeners : statusListeners) fn({ session }); } }; // NEW
+    h.window.trellisExchange = { async status() { reads++; if (status instanceof Error) throw status; return typeof status === 'function' ? status() : status; }, inbox: options.inbox || (async () => ({ unread: 0, complete: true })), onStatus(fn) { exchangeListeners.add(fn); return () => exchangeListeners.delete(fn); } }; // CHANGE
+    const control = h.window.TrellisInventories.bindExchangeButton(anchor, options.getOptions); h.cleanups.push(() => control.dispose()); // CHANGE: retire pending controller work before JSDOM destroys its document.
+    return { ...h, anchor, control, statusListeners, lockListeners, exchangeListeners, get reads() { return reads; }, setStatus(value) { status = value; }, changeIdentity(value, locked = false, withPayload = true) { session = value; for (const fn of locked ? lockListeners : statusListeners) fn(withPayload ? { session } : undefined); }, notifyExchange() { for (const fn of exchangeListeners) fn(); } }; // CHANGE
 } // NEW
+
+/** Resolve individual bridge reads explicitly so regressions are observed during, rather than after, refresh. */ // CHANGE
+function deferred() { // CHANGE
+    let resolve, reject; const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; }); return { promise, resolve, reject }; // CHANGE
+} // CHANGE
 
 test('inventory creation, saving, and dismissal use semantic action variants', async t => { // CHANGE
     const h = await harness(t, { styles: true }); await h.window.TrellisInventories.openSeeds(); await h.settle(); // CHANGE
@@ -22,7 +27,7 @@ test('inventory creation, saving, and dismissal use semantic action variants', a
     assert.equal(h.button('Save').dataset.trellisButtonVariant, 'add'); assert.equal(h.button('Add seed definition').dataset.trellisButtonVariant, 'add'); assert.equal(h.button('Close').dataset.trellisButtonVariant, 'close'); // CHANGE
 }); // CHANGE
 async function harness(t, options = {}) { // NEW
-    const dom = new JSDOM('<!doctype html><body><button id="anchor">Inventories ▾</button><input id="underlying" value="Unsaved plan draft"></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
+    const dom = new JSDOM('<!doctype html><body><button id="anchor">Inventories ▾</button><input id="underlying" value="Unsaved plan draft"></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }), cleanups = []; t.after(() => { cleanups.forEach(dispose => dispose()); dom.window.close(); }); // CHANGE
     const window = dom.window, document = window.document, alerts = [], saves = []; // NEW
     let confirmations = 0, fail = options.fail || false; window.alert = message => alerts.push(message); window.confirm = () => { confirmations++; return options.confirm !== false; }; // NEW
     const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }); // NEW
@@ -35,7 +40,7 @@ async function harness(t, options = {}) { // NEW
     await window.eval(await fs.readFile(new URL('Trellis_Inventories.js', directory), 'utf8')); // NEW
     const button = text => [...document.querySelectorAll('button')].find(node => node.textContent === text); // NEW
     const settle = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
-    return { window, document, saves, alerts, button, settle, get confirmations() { return confirmations; }, setFailure: value => { fail = value; } }; // NEW
+    return { window, document, saves, alerts, button, settle, cleanups, get confirmations() { return confirmations; }, setFailure: value => { fail = value; } }; // CHANGE
 } // NEW
 test('inventory dropdown exposes Equipment and Seeds and Escape returns focus to its anchor', async t => { // NEW
     const h = await harness(t), anchor = h.document.querySelector('#anchor'); // NEW
@@ -125,6 +130,72 @@ test('hiding or disposing Exchange removes explanations and prevents detached pe
     h.anchor.hidden = false; h.control.dispose(); h.control.dispose(); assert.equal(h.statusListeners.size, 0); assert.equal(h.lockListeners.size, 0); h.anchor.click(); h.anchor.focus(); await h.settle(); assert.equal(h.document.querySelector('[role="tooltip"]'), null); // NEW
     const other = await exchangeHarness(t, { status: () => new Promise(resolve => { finish = resolve; }) }); await other.settle(); other.anchor.click(); other.control.dispose(); finish({ qualified: true }); await other.settle(); assert.equal(other.document.querySelector('[role="dialog"]'), null); assert.equal(other.anchor.getAttribute('aria-disabled'), 'true'); // NEW
 }); // NEW
+
+test('routine Exchange and same-session hints retain the confirmed badge and coalesce a follow-up without DOM churn', async t => { // CHANGE
+    const ready = { qualified: true, identityId: 'alice', workflows: { activity: true } }; // CHANGE
+    const h = await exchangeHarness(t, { status: ready, inbox: async () => ({ unread: 4, complete: false }) }); await h.control.refresh(); h.anchor.focus(); await h.control.refresh(); // CHANGE
+    const changes = [], observer = new h.window.MutationObserver(records => changes.push(...records)); observer.observe(h.anchor, { attributes: true, childList: true, subtree: true, characterData: true }); t.after(() => observer.disconnect()); // CHANGE
+    const checks = []; h.setStatus(() => { const check = deferred(); checks.push(check); return check.promise; }); h.notifyExchange(); await h.settle(); // CHANGE
+    for (let count = 0; count < 4; count++) { h.notifyExchange(); h.changeIdentity({ identityId: 'alice', generation: 1 }); } // CHANGE
+    const completion = h.control.refresh(); assert.equal(checks.length, 1); assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); assert.equal(h.anchor.textContent, 'The Grand Exchange (4+)'); // CHANGE
+    checks[0].resolve(ready); await h.settle(); assert.equal(checks.length, 2); assert.equal(h.document.activeElement, h.anchor); assert.equal(h.document.querySelector('[role=tooltip]'), null); // CHANGE
+    checks[1].resolve(ready); assert.equal(await completion, true); await h.settle(); assert.equal(checks.length, 2); assert.equal(changes.length, 0, 'Unchanged results must leave the button DOM intact'); // CHANGE
+    h.control.dispose(); assert.equal(h.exchangeListeners.size, 0); // CHANGE
+}); // CHANGE
+
+test('routine refresh preserves the focused unavailable explanation until the completed result changes it', async t => { // CHANGE
+    const h = await exchangeHarness(t); await h.control.refresh(); h.anchor.focus(); await h.control.refresh(); // CHANGE
+    const tooltip = h.document.querySelector('[role=tooltip]'), previous = tooltip.textContent, check = deferred(); h.setStatus(() => check.promise); h.notifyExchange(); await h.settle(); // CHANGE
+    assert.equal(tooltip.textContent, previous); assert.ok(tooltip.isConnected); assert.equal(h.document.activeElement, h.anchor); // CHANGE
+    check.resolve({ qualified: false, reason: 'Coordinator disconnected.' }); await h.control.refresh(); assert.equal(tooltip.textContent, 'Coordinator disconnected.'); // CHANGE
+    h.setStatus({ qualified: true }); h.notifyExchange(); await h.control.refresh(); assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); assert.equal(tooltip.isConnected, false); // CHANGE
+}); // CHANGE
+
+test('session, status and required inbox failures disable Exchange atomically and clear obsolete badges', async t => { // CHANGE
+    const ready = { qualified: true, identityId: 'alice', workflows: { activity: true } }, h = await exchangeHarness(t, { status: ready, inbox: async () => ({ unread: 3 }) }); await h.control.refresh(); // CHANGE
+    const getSession = h.window.trellisIdentity.getSession, inbox = h.window.trellisExchange.inbox; // CHANGE
+    for (const failure of ['session', 'status', 'inbox']) { // CHANGE
+        const check = deferred(); if (failure === 'session') h.window.trellisIdentity.getSession = () => check.promise; else if (failure === 'status') h.setStatus(() => check.promise); else h.window.trellisExchange.inbox = () => check.promise; // CHANGE
+        h.notifyExchange(); await h.settle(); assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); assert.match(h.anchor.textContent, /\(3\)/); // CHANGE
+        check.reject(new Error(failure + ' failed')); assert.equal(await h.control.refresh(), false); assert.equal(h.anchor.textContent, 'The Grand Exchange'); assert.equal(h.anchor.getAttribute('aria-disabled'), 'true'); // CHANGE
+        h.anchor.click(); await h.settle(); assert.equal(h.document.querySelector('[role=dialog]'), null); assert.match(h.document.querySelector('[role=tooltip]').textContent, /Unable to check/); // CHANGE
+        h.window.trellisIdentity.getSession = getSession; h.window.trellisExchange.inbox = inbox; h.setStatus(ready); h.notifyExchange(); await h.control.refresh(); assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); assert.match(h.anchor.textContent, /\(3\)/); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('activation waits for a hinted follow-up and opens once only after the final successful check', async t => { // CHANGE
+    const h = await exchangeHarness(t, { status: { qualified: true } }); await h.control.refresh(); const checks = []; // CHANGE
+    h.setStatus(() => { const check = deferred(); checks.push(check); return check.promise; }); h.notifyExchange(); await h.settle(); h.anchor.click(); h.anchor.click(); h.notifyExchange(); // CHANGE
+    checks[0].resolve({ qualified: true }); await h.settle(); assert.equal(checks.length, 2); assert.equal(h.document.querySelector('[role=dialog]'), null); // CHANGE
+    checks[1].resolve({ qualified: false, reason: 'Offline now.' }); await h.control.refresh(); await h.settle(); assert.equal(h.document.querySelector('[role=dialog]'), null); assert.match(h.document.querySelector('[role=tooltip]').textContent, /Offline now/); // CHANGE
+    h.anchor.click(); await h.settle(); h.anchor.click(); checks[2].resolve({ qualified: true }); await h.control.refresh(); await h.settle(); assert.equal(h.document.querySelectorAll('[role=dialog]').length, 1); // CHANGE
+}); // CHANGE
+
+test('a status hint arriving as a result renders is not lost and still gates activation', async t => { // CHANGE
+    const h = await exchangeHarness(t); await h.control.refresh(); const checks = []; h.setStatus(() => { const check = deferred(); checks.push(check); return check.promise; }); // CHANGE
+    const observer = new h.window.MutationObserver(() => { observer.disconnect(); h.notifyExchange(); }); observer.observe(h.anchor, { attributes: true, attributeFilter: ['aria-disabled'] }); h.cleanups.push(() => observer.disconnect()); // CHANGE
+    h.anchor.click(); await h.settle(); checks[0].resolve({ qualified: true }); await h.settle(); assert.equal(checks.length, 2); assert.equal(h.document.querySelector('[role=dialog]'), null); // CHANGE
+    checks[1].resolve({ qualified: false, reason: 'Disconnected before opening.' }); await h.control.refresh(); await h.settle(); assert.equal(h.document.querySelector('[role=dialog]'), null); assert.match(h.document.querySelector('[role=tooltip]').textContent, /Disconnected before opening/); // CHANGE
+}); // CHANGE
+
+test('session changes cancel old badge reads and activations, including same-identity re-login and payload-free notifications', async t => { // CHANGE
+    for (const next of [{ identityId: 'bob', generation: 2 }, { identityId: 'alice', generation: 2 }, null]) { // CHANGE
+        const ready = { qualified: true, identityId: 'alice', workflows: { activity: true } }, h = await exchangeHarness(t, { status: ready, inbox: async () => ({ unread: 5 }) }); await h.control.refresh(); // CHANGE
+        const old = deferred(); h.window.trellisExchange.inbox = () => old.promise; h.anchor.click(); await h.settle(); // CHANGE
+        const current = deferred(); h.setStatus(() => current.promise); h.changeIdentity(next, false, next?.identityId !== 'bob'); await h.settle(); // CHANGE
+        assert.equal(h.anchor.getAttribute('aria-disabled'), 'true'); assert.equal(h.anchor.textContent, 'The Grand Exchange'); // CHANGE
+        old.resolve({ unread: 99 }); await h.settle(); assert.equal(h.document.querySelector('[role=dialog]'), null); assert.equal(h.anchor.textContent, 'The Grand Exchange'); // CHANGE
+        if (next) { current.resolve({ qualified: true, identityId: next.identityId }); await h.control.refresh(); assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); } // CHANGE
+        else { h.anchor.click(); await h.settle(); assert.match(h.document.querySelector('[role=tooltip]').textContent, /Log in/); } // CHANGE
+        h.control.dispose(); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('same-session notifications preserve an interactive signed-out login prompt', async t => { // CHANGE
+    const h = await exchangeHarness(t, { signedOut: true, getOptions: () => ({ onLoginRequired: async () => {} }) }); await h.control.refresh(); h.anchor.click(); await h.settle(); // CHANGE
+    const popover = h.document.querySelector('[role=dialog]'), login = popover.querySelector('button'); assert.equal(h.document.activeElement, login); // CHANGE
+    h.notifyExchange(); h.changeIdentity(null); await h.control.refresh(); assert.ok(popover.isConnected); assert.equal(h.document.activeElement, login); // CHANGE
+}); // CHANGE
 test('seed edits preserve the underlying plan, save current stock, and update the base for subsequent saves', async t => { // NEW
     const h = await harness(t); h.document.querySelector('#underlying').focus(); // NEW
     await h.window.TrellisInventories.openSeeds(); // NEW

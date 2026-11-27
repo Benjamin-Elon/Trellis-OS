@@ -17,7 +17,7 @@ const output = path.join(project, '.test-artifacts', 'identity-login', path.base
 fs.mkdirSync(output, { recursive: true }); // NEW
 for (const name of ['app-data/draw.io', 'documents', 'session']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // CHANGE
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('userData', path.join(profile, 'app-data', 'draw.io')); app.setPath('documents', path.join(profile, 'documents')); app.setPath('sessionData', path.join(profile, 'session')); // CHANGE: initialize every process against the same explicit disposable profile before creating a session.
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
+app.disableHardwareAcceleration(); // CHANGE: production hidden windows retain Chromium's separate GPU process, matching the bounded Home fixture.
 let window, stage = 'starting'; // NEW
 app.on('browser-window-created', (_event, created) => { if (!window || window.isDestroyed()) window = created; created.hide(); created.webContents.setBackgroundThrottling(false); created.webContents.on('did-fail-load', (_event, code, message) => console.error('Login test load failed:', code, message)); created.webContents.on('console-message', event => { if (event.level === 'error') console.error('Login test renderer:', event.message); }); }); // CHANGE: transient reference-loading windows must not replace the editor under test.
 process.on('unhandledRejection', error => { console.error('Login test unhandled error:', error); quitFixture(1); }); // CHANGE
@@ -38,6 +38,7 @@ async function until(expression, label, milliseconds = 90000) { // CHANGE
         await new Promise(resolve => setTimeout(resolve, 200)); // NEW
     } // NEW
     console.error('Login UI state:', await window.webContents.executeJavaScript("({gate:document.querySelector('.trellis-identity-gate')?.textContent,gateVersion:loginTestUi.__trellisIdentityGate?.version,busy:loginTestUi.__trellisIdentityGate?.busy,session:loginTestUi.__trellisIdentityGate?.session,mode:loginTestUi.__trellisGardenHome.mode,currentFile:!!loginTestUi.getCurrentFile(),opening:document.querySelector('.trellis-garden-loading')?.textContent,openingError:window.loginSampleError,sharing:window.Trellis?.sharing?.getInfo?.(),dialogTypes:loginTestUi.dialogs?.map(dialog=>dialog.container?.firstChild?.className)})")); // CHANGE
+    console.error('Login backend readiness:', await window.webContents.executeJavaScript("Promise.race([trellisIdentity.getStartupState().then(value=>({session:!!value.session,licenseStatus:value.licenseStatus}),error=>({error:error.message})),new Promise(resolve=>setTimeout(()=>resolve({pending:true}),2000))])")); // CHANGE: distinguish renderer navigation from a blocked startup request without logging credentials.
     throw new Error('Timed out waiting for ' + label); // NEW
 } // NEW
 async function run() { // CHANGE
@@ -45,7 +46,7 @@ async function run() { // CHANGE
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true })); // NEW
     stage = 'main import'; await import(pathToFileURL(path.join(project, 'src/main/electron.js'))); // CHANGE
     await until('!!window.Draw?.loadPlugin && !!window.TrellisIdentityGate && !!window.trellisIdentity', 'Home and preload'); // CHANGE
-    await window.webContents.executeJavaScript('new Promise(resolve => Draw.loadPlugin(ui => { window.loginTestUi = ui; resolve(); }));'); // CHANGE
+    await window.webContents.executeJavaScript('Draw.loadPlugin(ui => { window.loginTestUi = ui; });void 0;'); // CHANGE: do not await an editor callback queued behind the identity gate being tested.
     const remembered = path.join(app.getPath('userData'), 'trellis-identities', 'remembered-session.json'), gardenPath = path.join(profile, 'documents', 'Logout test.drawio'); // CHANGE
     const gate = 'document.querySelector(".trellis-identity-gate")'; // CHANGE
     /** Capture actual production surfaces at the agreed viewport matrix, including short-window footer geometry. */ // NEW
@@ -89,12 +90,12 @@ async function run() { // CHANGE
             } // CHANGE
             await window.webContents.setZoomFactor(1); window.setContentSize(1440, 900); await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
             await window.webContents.executeJavaScript('window.loginAccountHost=' + hostExpression + ';loginAccountHost.querySelector("summary").scrollIntoView({block:"center"});loginAccountHost.querySelector("summary").click()'); await capture('account-' + host + '-normal', 1440, 900); // CHANGE
-            await window.webContents.executeJavaScript('[...loginAccountHost.querySelectorAll("button")].find(b=>b.firstChild?.nodeValue==="Messages").click()'); await until('!!document.querySelector(".trellis-member-hub:not([hidden])")&&!loginAccountHost.querySelector(".trellis-account-menu").open', host + ' Messages opens above account'); // CHANGE
+            await window.webContents.executeJavaScript('[...loginAccountHost.querySelectorAll("button")].find(b=>b.firstChild?.textContent==="Messages").click()'); await until('!!document.querySelector(".trellis-member-hub:not([hidden]) .trellis-member-back")&&!loginAccountHost.querySelector(".trellis-account-menu").open', host + ' Messages opens above account'); // CHANGE: wait for the inbox header, not an intermediate account-view panel.
             await window.webContents.executeJavaScript('document.querySelector(".trellis-member-back").click()'); await until('loginAccountHost.querySelector(".trellis-account-menu").open', host + ' Messages returns to account'); await window.webContents.executeJavaScript('loginAccountHost.querySelector("summary").click()'); // CHANGE
             await window.webContents.setZoomFactor(1); window.setContentSize(360, 640); // CHANGE
             await window.webContents.executeJavaScript('(()=>{const trigger=loginAccountHost.querySelector("summary");trigger.scrollIntoView({block:"center"});trigger.click();[...loginAccountHost.querySelectorAll("button")].find(b=>b.textContent==="User settings").click();})()'); // CHANGE
-            await until('!!loginAccountHost.querySelector(".trellis-city-picker")', host + ' saved settings loaded'); assert.doesNotMatch(await window.webContents.executeJavaScript('loginAccountHost.querySelector(".trellis-city-picker>summary").textContent'), /Choose a home city/); await capture('account-' + host + '-settings-narrow', 360, 640); // CHANGE
-            await window.webContents.executeJavaScript('(()=>{[...loginAccountHost.querySelectorAll("button")].find(b=>b.textContent==="Cancel").click();[...loginAccountHost.querySelectorAll("button")].find(b=>b.textContent==="Change password").click();})()'); await capture('account-' + host + '-password-narrow', 360, 640); // CHANGE
+            await until('!!document.querySelector(".trellis-settings-dialog .trellis-city-picker")', host + ' saved settings loaded'); assert.doesNotMatch(await window.webContents.executeJavaScript('document.querySelector(".trellis-settings-dialog .trellis-city-picker>summary").textContent'), /Choose a home city/); await capture('account-' + host + '-settings-narrow', 360, 640); // CHANGE: User settings opens the shared Settings dialog.
+            await window.webContents.executeJavaScript('(()=>{[...document.querySelectorAll(".trellis-settings-dialog button")].find(b=>b.textContent==="Cancel").click();loginAccountHost.querySelector("summary").click();[...loginAccountHost.querySelectorAll("button")].find(b=>b.textContent==="Change password").click();})()'); await capture('account-' + host + '-password-narrow', 360, 640); // CHANGE
             await window.webContents.executeJavaScript('loginAccountHost.querySelector("input").focus()'); window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await until('!loginAccountHost.querySelector(".trellis-account-menu").open&&document.activeElement===loginAccountHost.querySelector("summary")', host + ' account Escape restores focus', 5000); // CHANGE
             if (host === 'library') await window.webContents.executeJavaScript('loginTestUi.hideDialog()'); // CHANGE
         } // CHANGE
@@ -146,7 +147,7 @@ async function run() { // CHANGE
         assert.equal(fs.readFileSync(remembered, 'utf8'), saved); assert.equal(await window.webContents.executeJavaScript('loginTestUi.editor.graph.convertValueToString(loginTestUi.editor.graph.getModel().getCell(loginEditedCellId))'), 'Unsaved logout check'); assert.deepEqual(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), identity); // CHANGE
         await window.webContents.executeJavaScript('loginTestUi.getCurrentFile().setModified(false)'); // CHANGE
     } else if (phase === 'restore') { // CHANGE
-        await until('TrellisIdentityGate.isReady(loginTestUi)&&!document.querySelector(".trellis-identity-gate")', 'remembered identity bypasses gate'); // CHANGE
+        await until('!!window.loginTestUi&&TrellisIdentityGate.isReady(loginTestUi)&&!document.querySelector(".trellis-identity-gate")', 'remembered identity bypasses gate'); // CHANGE: readiness may precede the plugin observer on a restored profile.
         assert.deepEqual(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), JSON.parse(fs.readFileSync(path.join(profile, 'expected-session.json')))); // CHANGE
         await until('!!document.querySelector("[data-project-launcher=open]")', 'restored Home'); await openSample(); await window.webContents.executeJavaScript('(()=>{const graph=loginTestUi.editor.graph;graph.insertVertex(graph.getDefaultParent(),null,"Saved by logout",20,20,160,60);})()'); // CHANGE
         const original = dialog.showMessageBox; dialog.showMessageBox = async () => ({ response: 2 }); // CHANGE: verify Save and Log Out for an ordinary local project.

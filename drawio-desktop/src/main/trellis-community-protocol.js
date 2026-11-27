@@ -1,6 +1,7 @@
 /** Signed community directories. Garden coordinators attest access; community roles never grant it. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
+import { images } from './trellis-project-images.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW
 import { verifyProjectAuthority } from './trellis-coordinator-policy.js'; // CHANGE
 import { applyExchangeAdvertisement } from './trellis-exchange-discovery.js'; // NEW
@@ -24,6 +25,7 @@ export function verifyGardenEvidence(record, anchor) { // NEW
     if (p.privateAuthority !== undefined && p.privateAuthority !== true) throw new Error('Unsupported private garden authority evidence.'); // NEW
     const { coordinatorPublicKey: key, membershipVersion: version, members } = verifyProjectAuthority(p.coordination, anchor); // CHANGE: live directory authority requires the current epoch contract.
     if (!version || descriptor.membershipVersion !== version || descriptor.coordinatorPublicKey !== key || !verifyRecord(record, key)) throw new Error('Garden evidence is not signed by its coordinator.'); // NEW
+    if (p.projectImages != null && canonical(images.display(p.projectImages)) !== canonical(p.projectImages)) throw new Error('Invalid public project images.'); // NEW: originals and unknown fields cannot enter discovery evidence.
     const identities = new Set(); // NEW
     if (p.userCount !== undefined && (!Number.isSafeInteger(p.userCount) || p.userCount < p.members.length)) throw new Error('Invalid garden member count.'); // NEW
     if (p.moduleCities !== undefined && (!Array.isArray(p.moduleCities) || !Number.isSafeInteger(p.gardenModuleCount) || p.gardenModuleCount < p.moduleCities.length || typeof p.locationsComplete !== 'boolean' || p.locationsComplete !== (p.moduleCities.length === p.gardenModuleCount) || p.moduleCities.some(city => !cityRecord(city)?.cityId))) throw new Error('Invalid garden location summary.'); // NEW

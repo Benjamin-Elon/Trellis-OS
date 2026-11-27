@@ -50,6 +50,19 @@ test('authorized historical or missing badge data saves while metadata-only and 
     }
 });
 
+test('native history accepts browser clock fingerprints and rejects newer accepted clock values', async t => { // CHANGE
+    const f = await fixture(t), dom = new JSDOM('', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    for (const file of ['trellis-reference-core.js', 'trellis-session-history.js']) dom.window.eval(await fs.readFile(new URL('../drawio/src/main/webapp/js/' + file, import.meta.url), 'utf8')); // CHANGE
+    const clock = { time: 5, deviceId: 'phone', counter: 1 }, base = diagram('Accepted', { trellis_field_versions_json: JSON.stringify({ progress: clock }) }); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', { kind: 'save', baseXml: diagram(), xml: base })).ok, true); // CHANGE
+    const browser = dom.window.TrellisSessionHistory, images = browser.capture(base), current = diagram('Unsaved label', { trellis_field_versions_json: JSON.stringify({ progress: { counter: 1, deviceId: 'phone', time: 5 } }) }); // CHANGE
+    const input = { kind: 'history-preflight', direction: 'undo', baseXml: base, currentXml: current, xml: base, keys: [...images.objects.keys()], expectedObjects: Object.fromEntries([...images.objects].map(([key, cell]) => [key, browser.fingerprint(cell)])) }; // CHANGE
+    const allowed = await f.store.action(1, 'alice', input); assert.equal(allowed.ok, true, allowed.reason); // CHANGE: equivalent JSON ordering must not invent a dependency mismatch.
+    const newer = diagram('Accepted', { trellis_field_versions_json: JSON.stringify({ progress: { ...clock, counter: 2 } }) }); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', { kind: 'save', baseXml: base, xml: newer })).ok, true); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', input)).code, 'CONFLICT'); // CHANGE: complete remote clock values remain strict dependency evidence.
+}); // CHANGE
+
 test('historical badge roles cannot authorize ownership changes or comment impersonation', () => {
     const at = Date.now(), record = { id: 'comment', authorUserId: 'viewer', authorName: 'Viewer', html: '<p>Original</p>', createdAt: at - 1000, updatedAt: at - 1000, resolvedAt: null, resolvedByUserId: null, resolvedByName: null, isAlert: false }; // NEW
     const comments = JSON.stringify({ version: 2, comments: [record] }), before = diagram('Original', { trellis_comments_json: comments }); // NEW

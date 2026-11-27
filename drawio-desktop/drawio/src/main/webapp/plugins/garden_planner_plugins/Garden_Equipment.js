@@ -1530,7 +1530,7 @@ Draw.loadPlugin(function (ui) {
         style.textContent = `
 .trellis-eq-overlay { position: fixed; inset: 0; z-index: ${TRELLIS_DIALOG_Z}; background: rgba(0,0,0,0.28); display: flex; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .trellis-eq-dialog { width: min(1480px, calc(100vw - 52px)); height: min(920px, calc(100vh - 52px)); background: var(--trellis-surface-base,#fff); color: var(--trellis-surface-ink,#172018); border-radius: 9px; box-shadow: 0 18px 50px rgba(0,0,0,.32); overflow: hidden; display: flex; flex-direction: column; }
-.trellis-eq-header { min-height: 54px; background: var(--trellis-surface-header,#ece4d7); color: var(--trellis-surface-ink,#3d352c); display: flex; align-items: center; justify-content: space-between; padding: 0 22px; } /* CHANGE */
+.trellis-eq-header { min-height: 54px; background: var(--trellis-surface-chrome,var(--trellis-surface-canvas,#faf7f0)); color: var(--trellis-surface-ink,#3d352c); display: flex; align-items: center; justify-content: space-between; padding: 0 22px; } /* CHANGE: light dialog chrome shares its canvas; Midnight keeps its header tone. */
 .trellis-eq-title { font-size: 18px; font-weight: 650; }
 .trellis-eq-close { border: 0; background: transparent; color: var(--trellis-red,#b91c1c); font-size: 24px; cursor: pointer; line-height: 1; }
 .trellis-eq-top { padding: 14px 20px; display: grid; grid-template-columns: minmax(160px, 1.5fr) minmax(120px, 1fr) minmax(180px, 1fr); gap: 14px; border-bottom: 1px solid var(--trellis-surface-border,#e6e9e6); background: var(--trellis-surface-base,#fafbfa); } /* CHANGE */

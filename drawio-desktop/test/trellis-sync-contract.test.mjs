@@ -22,7 +22,7 @@ test('only protocol 5 invitations and namespaces are supported', () => { // CHAN
 }); // CHANGE
 
 test('coordinator inventory support is explicit and immutable without adding a production capability override', () => { // NEW
-    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE
+    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { memberMessaging: 1, memberEditing: 2, csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1, personalProfiles: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE: independently assert the shipped messaging/editing successor requirements too.
     assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 5); // NEW
 }); // NEW
 

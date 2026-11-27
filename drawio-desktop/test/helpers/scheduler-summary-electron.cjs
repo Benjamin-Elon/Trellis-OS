@@ -3,7 +3,7 @@ const fs = require('node:fs'); // CHANGE
 const path = require('node:path'); // CHANGE
 const { app, BrowserWindow } = require('electron'); // CHANGE
 const { createSchedulerSummaryFixture, waitFor } = require('./scheduler-summary-fixture.cjs'); // CHANGE
-const output = path.resolve(__dirname, '../../.cache/summary-visual'); // CHANGE
+const output = path.resolve(__dirname, '../../.test-artifacts/summary-visual', String(process.pid)); // CHANGE: generated markup must not rewrite tracked visual inputs or invalidate source manifests.
 fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(output, 'profile-' + process.pid)); // CHANGE
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE: match the existing Windows headless render harness.
 const pluginDir = path.resolve(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins'); // CHANGE
@@ -20,6 +20,7 @@ const surfaceCSS = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')
 /** Preserve live properties when rendering the production DOM in Chromium. */ // CHANGE
 function snapshot(element) { // CHANGE
     const clone = element.cloneNode(true), fields = element.querySelectorAll('input,select,textarea'); // CHANGE
+    const styled = element.querySelectorAll('[style]'); clone.querySelectorAll('[style]').forEach((node, index) => node.setAttribute('style', styled[index].style.cssText)); // CHANGE: preserve live !important visibility that JSDOM omits from serialized style attributes.
     clone.querySelectorAll('input,select,textarea').forEach((node, index) => { // CHANGE
         if (node.tagName === 'SELECT') [...node.options].forEach(option => option.toggleAttribute('selected', option.value === fields[index].value)); // CHANGE
         else if (node.tagName === 'TEXTAREA') node.textContent = fields[index].value; // CHANGE
@@ -65,12 +66,12 @@ app.whenReady().then(async () => { // CHANGE
     } // CHANGE
     try { // CHANGE
         f.bed.setAttribute('label', 'Bed 1 — long garden bed name that must wrap within the summary'); // CHANGE
-        await f.open(); const dialog = f.getDialog(), date = dialog.querySelector('input[type=date]').value; await render('summary'); // CHANGE
+        await f.open(); const dialog = f.getDialog(), date = f.schedulerConfig.capture().formState.startISO; await render('summary'); // CHANGE: the selected sow date is independent of lifespan field order.
         dialog.querySelector('[data-scheduler-bed-context]').click(); await render('bed-popover'); // CHANGE
         dialog.querySelector('[aria-label="Close bed conditions"]').click(); await f.editBed(); await render('nested-editor'); // CHANGE
         const sun = f.bedControl('Sun exposure'); sun.value = 'full_sun'; f.dispatch(sun, 'change'); f.button('Save').click(); // CHANGE
         await waitFor(() => f.stack.length === 1 && f.api.__testWindow.document.activeElement === dialog.querySelector('[data-scheduler-bed-context]')); // CHANGE
-        assert.equal(f.getDialog(), dialog); assert.equal(dialog.querySelector('input[type=date]').value, date); assert.equal(f.schedulerConfig.capture().formState.bedProfile.sunExposure, 'full_sun'); // CHANGE
+        assert.equal(f.getDialog(), dialog); assert.equal(f.schedulerConfig.capture().formState.startISO, date); assert.equal(f.schedulerConfig.capture().formState.bedProfile.sunExposure, 'full_sun'); // CHANGE: verify sow-date preservation after moving lifespan end into Crop.
         await waitFor(() => !/calculating/i.test(dialog.querySelector('.usl-crop-combobox-button')?.textContent || '')); await render('returned'); // CHANGE: capture the completed suitability refresh rather than a transient loading label.
         assert.equal(f.decisions.includes('decision'), false); f.button('Cancel').click(); assert.equal(f.api.__testWindow.TrellisGardenBeds.readBedConditions(f.bed).sunExposure, 'full_sun'); // CHANGE
         fs.writeFileSync(path.join(output, 'measurements.json'), JSON.stringify(results, null, 2)); console.log('SCHEDULER_SUMMARY_ELECTRON_OK:' + JSON.stringify({ cases: results.length, output })); // CHANGE

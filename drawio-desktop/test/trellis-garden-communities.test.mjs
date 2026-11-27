@@ -1,3 +1,4 @@
+import { fullImage } from './helpers/project-images.cjs'; // NEW: new project fixtures require a cover.
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 /** Community behavior against real identity, library, journal, crypto, and isolated REST transports. */ // NEW
 import test from 'node:test'; // NEW
@@ -20,6 +21,7 @@ import { inspectDiagram, digest } from '../src/main/trellis-share-protocol.js'; 
 import { verifyCommunityEvidence } from '../src/main/trellis-community-current-state.js'; // CHANGE
 import { reduceCommunity, communityHash, verifyGardenEvidence } from '../src/main/trellis-community-protocol.js'; // NEW
 import { fixtureProfile } from './helpers/fixture-profile.mjs'; // CHANGE
+import { waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE: manual peer delivery observes convergence with the existing bounded integration waiter.
 
 const testCapabilities = Object.freeze({ communities: true, peerProposals: true, handoff: false, takeover: false, backup: false }); // CHANGE: baseline directory tests isolate admission policy; continuity and backup cases explicitly enable their capabilities.
 
@@ -180,8 +182,8 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
     await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username, password: 'community-password' }); // NEW
     const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
     profile.mark('identity-and-transport'); // CHANGE
-    async function garden(name = 'First garden', initializeModule) { // CHANGE
-        const created = await library.create({ name }); const xml = await fs.readFile(created.path, 'utf8'), state = inspectDiagram(xml), document = state.cells[0].node.ownerDocument; // CHANGE
+    async function garden(name = 'First garden', initializeModule, image = fullImage) { // CHANGE: scenarios can explicitly omit the optional cover.
+        const created = await library.create({ fullImage: image, name }); const xml = await fs.readFile(created.path, 'utf8'), state = inspectDiagram(xml), document = state.cells[0].node.ownerDocument; // CHANGE
         const module = document.createElement('object'), model = document.createElement('mxCell'); module.setAttribute('id', 'scope'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('label', name); model.setAttribute('parent', '1'); model.setAttribute('vertex', '1'); module.appendChild(model); state.cells[0].node.parentNode.appendChild(module); // NEW: exercise a real garden scope; a layer cannot hold access grants.
         const reference = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(referenceCore.newStore({})); module.setAttribute(referenceCore.ATTR, JSON.stringify(reference)); // CHANGE: new scopes use content-addressed native reference definitions.
         await initializeModule?.(module, created); // NEW: reference snapshots are accepted only as part of legitimate module creation.
@@ -287,6 +289,17 @@ test('a failed first discovery read is retryable and browsing does not wait for 
     } finally { release(); await background; } // NEW
 }); // NEW
 
+test('a newly created image-less garden publishes valid community discovery evidence', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden('No image', undefined, null); // NEW
+    const created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Image optional' }); // NEW
+    assert.equal(created.status, 'completed'); // NEW
+    const proof = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; // NEW
+    const anchor = { shareId: garden.entry.shareId, diagramId: garden.entry.diagramId, genesisCoordinatorPublicKey: proof.payload.descriptor.genesisCoordinatorPublicKey }; // NEW
+    assert.doesNotThrow(() => verifyGardenEvidence(proof, anchor)); assert.equal(proof.payload.projectImages ?? null, null); // NEW
+    const community = (await f.communities.list()).communities.find(item => item.id === created.communityId); // NEW
+    assert.equal(community.gardens[0].diagramId, garden.entry.diagramId); assert.equal(community.gardens[0].projectImages, null); // NEW
+}); // NEW
+
 test('signed city summaries support directory distances and unchanged polls retain their evidence revision', async t => { // NEW
     const city = { cityId: 'origin', name: 'Origin', region: 'Region', country: 'Country', latitude: 0, longitude: 0 }; // NEW
     const f = await fixture(t, 'Alice', [city]), garden = await f.garden(); // CHANGE
@@ -298,8 +311,11 @@ test('signed city summaries support directory distances and unchanged polls reta
     const community = (await f.communities.list()).communities.find(community => community.id === created.communityId); assert.equal(community.homeCity.cityId, city.cityId); assert.equal(community.distanceKm, 0); const listing = community.gardens[0]; // CHANGE assert.equal(listing.distanceKm, 0); assert.equal(listing.people.userCount, 1); assert.equal(listing.people.onlineCount, 1); // NEW
     const library = (await f.library.list()).gardens[0]; assert.equal(listing.people.memberKeys[0], library.people.memberKeys[0]); assert.equal(library.summary.members, undefined); // NEW
     const anchor = { shareId: garden.entry.shareId, diagramId: garden.entry.diagramId, genesisCoordinatorPublicKey: first.payload.descriptor.genesisCoordinatorPublicKey }; // CHANGE
+    assert.equal(first.payload.projectImages.full.dataUrl, fullImage.dataUrl); assert.doesNotMatch(JSON.stringify(first.payload.projectImages), /sourceDataUrl|editing/); // NEW
+    assert.deepEqual(listing.projectImages, first.payload.projectImages); // NEW
+    const sourceLeak = await f.daemon.communities.sign({ ...first.payload, projectImages: { ...first.payload.projectImages, full: { ...first.payload.projectImages.full, editing: fullImage.editing } } }); assert.throws(() => verifyGardenEvidence(sourceLeak, anchor), /public project images/); // NEW
     const invalid = await f.daemon.communities.sign({ ...first.payload, moduleCities: [{ ...city, latitude: 91 }] }); assert.throws(() => verifyGardenEvidence(invalid, anchor), /location/i); // CHANGE
-    const { moduleCities, gardenModuleCount, locationsComplete, userCount, ...legacyFields } = first.payload; const legacy = await f.daemon.communities.sign(legacyFields); assert.doesNotThrow(() => verifyGardenEvidence(legacy, anchor)); // NEW
+    const { projectImages, moduleCities, gardenModuleCount, locationsComplete, userCount, ...legacyFields } = first.payload; const legacy = await f.daemon.communities.sign(legacyFields); assert.doesNotThrow(() => verifyGardenEvidence(legacy, anchor)); // NEW
     await f.edit(garden, state => setCity(state, { ...city, cityId: 'changed-city', name: 'Changed city', longitude: 1 })); const changed = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.ok(changed.payload.revision > first.payload.revision); assert.equal(changed.payload.locationsComplete, true); assert.equal(changed.payload.moduleCities[0].cityId, 'changed-city'); // CHANGE // CHANGE
 }); // NEW
 
@@ -612,9 +628,13 @@ test('a remote approved device cannot borrow another roster administrator for me
     const result = (await peer.daemon.listRequests('borrowed-admin', { shareId: garden.entry.shareId, requestId: queued.requestId })).requests[0]; // NEW
     assert.equal(result.status, 'rejected'); assert.match(result.reason, /approved user/); assert.equal((await owner.daemon.libraryDescriptor(garden.entry.shareId)).members.length, 2); // NEW
 }); // NEW
-test('automatic community backup provisions a device-only replica, takes over and loses authority on departure', async t => { // CHANGE
+for (const sharedProfile of [false, true]) test('automatic community backup provisions a device-only replica, takes over and loses authority on departure' + (sharedProfile ? ' with a published personal profile' : ''), { timeout: 180000 }, async t => { // CHANGE: an unresolved mocked handoff must fail instead of blocking every later suite indefinitely.
     let clock = 0; const connections = {}, capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, options = { capabilities, monotonic: () => clock, connections: () => connections }, alice = await fixture(t, 'Alice', [], options), bob = await fixture(t, 'Bob', [], options); // CHANGE
     const first = await alice.garden('Entry'), target = await alice.garden('Backup target'), created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Backup community' }); // CHANGE
+    if (sharedProfile) { // CHANGE: domain support must remain durable through backup takeover and departure.
+        const session = alice.identities.session(), profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Shared Alice', aboutMe: 'Canonical profile' }), saved = await alice.identities.saveProfile({ ...session, profile }); // CHANGE
+        await alice.daemon.publishMemberProfile({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: session.identityId, profile, revision: saved.revision }); // CHANGE
+    } // CHANGE
     const revokedKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }), revoked = { deviceId: 'revoked-before-backup', publicKey: revokedKey, revocationId: 'accepted-identity-removal' }; // NEW
     assert.equal((await alice.daemon.retireLibraryDevices({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: alice.identityId, revocations: [revoked] })).ok, true); // NEW
     await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE
@@ -656,12 +676,13 @@ test('automatic community backup provisions a device-only replica, takes over an
     assert.equal(await fs.readFile(copy.path, 'utf8'), xml); // CHANGE
     const aliceDeviceId = (await alice.daemon.getTransportIdentity()).deviceId; connections[aliceDeviceId] = { connected: true }; connections[bobDeviceId] = { connected: true }; // CHANGE
     await deliverChannel(bob, alice, 'community', created.communityId); // CHANGE
-    for (let step = 0; step < 6; step++) { // CHANGE
+    await waitForRuntime('automatic backup transport withdrawal', async () => { // CHANGE: a fixed delivery-round count cannot establish asynchronous handoff completion.
         await bob.daemon.poll(); await deliverJson(path.join(copy.folderPath, '.trellis'), path.join(source.folderPath, '.trellis'), bobDeviceId); await alice.daemon.poll(); await deliverJson(path.join(source.folderPath, '.trellis'), path.join(copy.folderPath, '.trellis'), aliceDeviceId); // CHANGE
-    } // CHANGE
+        return !bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId); // CHANGE: retain the actual folder-removal guarantee before proceeding.
+    }, 30000); // CHANGE
     await bob.daemon.poll(); // CHANGE
     assert.equal((await alice.daemon.libraryDescriptor(target.entry.shareId)).coordination.authority.payload.deviceId, aliceDeviceId); // CHANGE
-    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId), false);
+    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId), false, JSON.stringify({ status: bob.daemon.listStatus().filter(row => row.shareId === target.entry.shareId), registration: (await bob.daemon.listCanvases()).find(row => row.shareId === target.entry.shareId), configuration: bob.logs.slice(-12) })); // CHANGE: preserve the actual withdrawal boundary when transport cleanup fails.
     await bob.daemon.setPaused({ shareId: target.entry.shareId, paused: false }); await bob.daemon.poll(); // NEW: a late reconfiguration cannot reattach the declined backup.
     assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId), false); // NEW // CHANGE
     assert.equal(await fs.readFile(copy.path, 'utf8'), xml); // CHANGE

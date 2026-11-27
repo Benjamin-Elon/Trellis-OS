@@ -85,13 +85,26 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run("(()=>{const input=document.querySelector('.trellis-member-inline-editor textarea'),row=input.closest('article');return input.getBoundingClientRect().width<=row.getBoundingClientRect().width+1&&input.clientHeight<=180&&input.scrollHeight>input.clientHeight;})()"), true); // CHANGE
         await run("[...document.querySelectorAll('.trellis-member-hub button')].find(button=>button.textContent.includes('Compact')).click();void 0;"); await settle(); await capture('narrow-compact-inline'); // CHANGE
         assert.equal(await run("document.querySelector('.trellis-member-inline-editor textarea').value.startsWith('Long edit')"), true); // CHANGE
-        await run("[...document.querySelectorAll('.trellis-member-inline-editor button')].find(button=>button.textContent==='Cancel edit').click();void 0;"); await settle(); // CHANGE
+        await run("[...document.querySelectorAll('.trellis-member-inline-editor button')].find(button=>button.textContent==='Cancel edit').click();[...document.querySelectorAll('.trellis-member-exit-prompt button')].find(button=>button.textContent==='Discard').click();void 0;"); await settle(); // CHANGE
         await run("[...document.querySelectorAll('.trellis-member-hub button')].find(button=>button.textContent.includes('Expand')).click();void 0;"); await settle(); await capture('narrow'); // CHANGE
         assert.equal(await run("document.querySelector('.trellis-member-hub').scrollWidth<=innerWidth+1"), true);
         await run("[...document.querySelectorAll('.trellis-member-hub button')].find(button=>button.textContent.includes('Compact')).click();void 0;"); await settle();
         assert.equal(await run("document.querySelector('.trellis-member-composer textarea').value"), 'I’ll bring the harvest crates.');
         assert.equal(await run("document.getElementById('editor').value"), 'Unsaved garden draft');
+        // Use real Chromium input to verify pointerdown/click ordering and inert form containment. // CHANGE
+        win.setSize(1440, 1000); await settle(); await run("window.outsideActions=0;document.getElementById('editor').addEventListener('click',()=>outsideActions++);document.querySelector('.trellis-member-composer textarea').focus();void 0;"); // CHANGE
+        const point = await run("(()=>{const rect=document.getElementById('editor').getBoundingClientRect();return {x:Math.round(rect.left+10),y:Math.round(rect.top+10)}})()"); // CHANGE
+        async function outsideGesture() { win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 }); win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 }); await settle(); } // CHANGE
+        await outsideGesture(); assert.equal(await run('outsideActions'), 0); assert.equal(await run("document.activeElement.textContent"), 'Continue editing'); assert.equal(await run("document.querySelector('.trellis-member-body').inert"), true); await capture('exit-draft-prompt'); // CHANGE
+        for (const night of [false, true]) { // CHANGE
+            await run(`Trellis.ui.dialogTheme.setNightMode(${night});void 0`); win.setSize(360, 640); await settle(); // CHANGE
+            assert.equal(await run("(()=>{const prompt=document.querySelector('.trellis-member-exit-prompt'),panel=document.querySelector('.trellis-member-hub'),bounds=prompt.getBoundingClientRect();return prompt.scrollWidth<=prompt.clientWidth+1&&bounds.left>=0&&bounds.right<=innerWidth&&getComputedStyle(prompt).color===getComputedStyle(panel).color})()"), true); await capture(night ? 'exit-draft-narrow-night' : 'exit-draft-narrow'); // CHANGE
+        } // CHANGE
+        await run('Trellis.ui.dialogTheme.setNightMode(false);void 0'); win.setSize(1440, 1000); await settle(); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await settle(); assert.equal(await run("document.activeElement.matches('.trellis-member-composer textarea')"), true); // CHANGE
+        await outsideGesture(); await run("[...document.querySelectorAll('.trellis-member-exit-prompt button')].find(button=>button.textContent==='Keep draft').click();void 0;"); await settle(); assert.equal(await run('hub.getState().visible'), false); // CHANGE
+        await run("hub.open({view:'conversation',groupKey:'willow',conversationId:'private',participants:['alex','maya']})"); await outsideGesture(); assert.equal(await run('hub.getState().visible'), false); assert.equal(await run('outsideActions'), 1); assert.equal(await run("document.activeElement.id"), 'editor'); // CHANGE
         await verifyCombinedMenus(); // CHANGE
-        console.log('MEMBER_HUB_UI_RESULT:' + JSON.stringify({ output, screenshots: 16, combinedHosts: ['splash', 'library'], hidden: true, fixtureServices: true })); win.destroy(); app.exit(0); // CHANGE
+        console.log('MEMBER_HUB_UI_RESULT:' + JSON.stringify({ output, screenshots: 19, combinedHosts: ['splash', 'library'], hidden: true, fixtureServices: true })); win.destroy(); app.exit(0); // CHANGE
     } catch (error) { console.error(error.stack || error); console.error(await run('document.body.innerText').catch(() => '')); win.destroy(); app.exit(1); }
 }); // NEW

@@ -1561,6 +1561,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             schedulePolicy = schedulePolicy || SchedulePolicyCore;
     const graph = ui.editor.graph;
     const model = graph.getModel();
+    const taskBadgeSignatures = new WeakMap(); // CHANGE: rendering caches never enter native cells; older serialized properties remain untouched.
 
     // -------------------- Runtime constants and plugin-local attributes --------------------
     const BOARD_KEY = KANBAN_BOARD_KEY;
@@ -1768,12 +1769,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function readRoleProfile(roleCard, context) { // CHANGE
         if (!isRoleCard(roleCard)) return null;
         const id = cellId(roleCard); // CHANGE
-        const name = roleFieldText(findRoleField(roleCard, 'role_name', 0), 'Name', 'Unnamed person');
+        const resolvedProfile = graph.__trellisRoleAvatars?.resolve(roleCard); // NEW
+        const name = resolvedProfile?.linked && resolvedProfile.profile ? resolvedProfile.profile.displayName || 'Unnamed person' : roleFieldText(findRoleField(roleCard, 'role_name', 0), 'Name', 'Unnamed person'); // CHANGE
         const roleTitle = roleFieldText(findRoleField(roleCard, 'role_title', 1), 'Role/Title', 'Unspecified role');
         const avatar = findRoleAvatar(roleCard);
         const directlyLinked = context.directIds.has(id) && getLinkSet(roleCard).has(context.boardId); // CHANGE
         const eligible = directlyLinked || isInheritedBoardRole(roleCard, context.team); // NEW
-        return { id, cell: roleCard, name, roleTitle, cardTitle: getCellDisplayText(roleCard), imageSource: getStyleImageSource(avatar), eligible };
+        const liveAvatar = graph.__trellisRoleAvatars?.resolve(roleCard); // NEW
+        return { id, cell: roleCard, name, roleTitle, cardTitle: getCellDisplayText(roleCard), imageSource: liveAvatar?.linked ? liveAvatar.imageSource : getStyleImageSource(avatar), eligible }; // CHANGE
     }
 
     function getBoardRoleRoster(board) { // CHANGE
@@ -2384,9 +2387,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return getAttr(group, TG_COMPLETED_ATTR) === '1';
     }
 
-    function setTilerGroupCompleted(group, completed) {
+    function setTilerGroupCompleted(group, completed, recordHistory) { // CHANGE: explicit task commands retain the previous completion value for Undo.
         if (!group) return;
-        setAttrNoUndo(group, TG_COMPLETED_ATTR, completed ? '1' : null, true);            // NEW (persist, no refresh)
+        if (recordHistory) model.setValue(group, cloneCardValueWithAttributes(group, { [TG_COMPLETED_ATTR]: completed ? '1' : null })); // CHANGE
+        else setAttrNoUndo(group, TG_COMPLETED_ATTR, completed ? '1' : null, true); // CHANGE: background reconciliation remains outside history.
     }
 
     function setStyleKey(style, key, val) {
@@ -2407,7 +2411,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return kept.join(';') + (kept.length ? ';' : '');
     }
 
-    function applyCompletedStyleToGroup(group, completed) {
+    function applyCompletedStyleToGroup(group, completed, recordHistory) { // CHANGE: native style changes preserve authored styling for Undo.
         if (!group) return;
 
         const cur = group.getStyle ? (group.getStyle() || '') : (group.style || '');
@@ -2426,7 +2430,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
 
         if (next !== cur) {
-            group.setStyle(next);
+            if (recordHistory) model.setStyle(group, next); // CHANGE
+            else group.setStyle(next); // CHANGE
         }
     }
 
@@ -2671,6 +2676,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             } else {
                 updateBadgeForLane(card, laneKeyOfCard(card), true); // CHANGE: note-only edits refresh badges without board classification
             }
+            if (shouldReflow && [TASK_WORKFLOW_STATE_ATTR, 'completed'].some(key => Object.prototype.hasOwnProperty.call(attributes || {}, key))) updateRenderForGroupsLinkedTo(card, { insideUpdate: true, recordHistory: true }); // CHANGE: linked completion belongs to this task command, before history captures dependencies.
         } finally {
             model.endUpdate();
         }
@@ -3374,21 +3380,21 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const board = findBoardAncestor(card);
         const badgeContext = board ? getBoardBadgeContext(board) : { viewMode: 'FULL' };
         const signature = buildCardBadgeInputSignature(card, laneKey, badgeContext);
-        if (card.__trellisTaskBadgeSignature === signature) { bumpTaskReflowTestCounter('labelWriteSkip'); return false; }
+        if (taskBadgeSignatures.get(card) === signature) { bumpTaskReflowTestCounter('labelWriteSkip'); return false; } // CHANGE: read only the runtime cache, never legacy cell properties.
 
         const badges = computeBadgesFor(card, laneKey, badgeContext);
         const newBadge = badges.primaryText || '';
         const newHtml = badges.html || '';
 
         if (oldBadge === newBadge && oldHtml === newHtml) {
-            card.__trellisTaskBadgeSignature = signature;
+            taskBadgeSignatures.set(card, signature); // CHANGE: cache state stays separate from serialized model data.
             refreshCardLabel(card, suppressRefresh);
             return false;
         }
 
         setBadge(card, newBadge, true);
         setAttrNoUndo(card, 'badges_html', newHtml, true);
-        card.__trellisTaskBadgeSignature = signature;
+        taskBadgeSignatures.set(card, signature); // CHANGE: cache state stays separate from serialized model data.
         refreshCardLabel(card, suppressRefresh);
         return true;
     }
@@ -4428,8 +4434,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const insideUpdate = opts && opts.insideUpdate;
         if (!insideUpdate) model.beginUpdate();
         try {
-            setTilerGroupCompleted(group, allDone);
-            applyCompletedStyleToGroup(group, allDone);
+            setTilerGroupCompleted(group, allDone, opts && opts.recordHistory); // CHANGE
+            applyCompletedStyleToGroup(group, allDone, opts && opts.recordHistory); // CHANGE
         } finally {
             if (!insideUpdate) model.endUpdate();
         }
@@ -4438,11 +4444,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
 
-    function updateRenderForGroupsLinkedTo(card) {
+    function updateRenderForGroupsLinkedTo(card, opts) { // CHANGE: completion is derived presentation within the originating task transaction.
         if (!card) return;
-        getLinkedCellsOf(card)
-            .filter(isTilerGroup)
-            .forEach(updateGroupRenderState);
+        const groups = getLinkedCellsOf(card).filter(isTilerGroup); // CHANGE
+        const update = () => groups.forEach(group => updateGroupRenderState(group, opts)); // CHANGE
+        const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
+        if (opts?.recordHistory && context?.run) return context.run('derived-presentation', { id: 'task-completion:' + card.id, title: 'Planting completion', cells: () => groups, includeAncestors: false }, update); // CHANGE: an active planting editor blocks the entire task commit instead of leaving a delayed dependency change.
+        return update(); // CHANGE
     }
 
     function isYearHiddenCard(card) {
@@ -5472,6 +5480,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function markBoardYearViewed(board, gardenModule, year) {
+        if (graph.__trellisSessionHistory?.busy()) return false; // CHANGE: Undo selection restoration is not a new dashboard visit.
         const viewerKey = userStateKeyForTaskCounts(gardenModule);
         if (!board || !viewerKey) return false;
         const y = String(year || '').trim();
@@ -7239,6 +7248,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             image.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;';
             image.addEventListener('error', function () { if (image.parentNode) image.parentNode.removeChild(image); });
             button.appendChild(image);
+            window.TrellisSplashEnhancements?.decoratePhotoFrame?.(button, { shape: 'circle', nativeBorder: true, statusBorder: !profile.eligible }); // NEW: retain the existing compact geometry and unavailable-role warning border.
         }
         button.addEventListener('mousedown', consumeDomEvent);
         button.addEventListener('mouseup', consumeDomEvent);
@@ -7411,6 +7421,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         graph.addListener('linksChanged', requestRefresh);
         window.addEventListener('trellisHistoryAfterRestore', requestRefresh);
+        window.addEventListener('trellisRoleAvatarsChanged', requestRefresh); // NEW: profile photos refresh the assignee badge layer without touching task edits.
         document.addEventListener('keydown', function (evt) { if (expandedAssigneeCardId && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); collapseExpandedAssigneeCard(requestRefresh); } });
         requestRefresh();
     }
@@ -8727,7 +8738,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         addGraphViewRefreshListener(requestRefresh);
         ['trellisEquipmentPluginReady', 'trellisEquipmentChanged', 'trellisTaskTypesChanged', 'trellisEquipmentCapabilitiesChanged', 'trellisWorkloadAssumptionsChanged'].forEach(name => document.addEventListener(name, requestRefresh)); // CHANGE
-        ['trellisReferencesChanged', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged'].forEach(name => window.addEventListener(name, requestRefresh)); // NEW // NEW
+        ['trellisReferencesChanged', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'trellisRoleAvatarsChanged'].forEach(name => window.addEventListener(name, requestRefresh)); // CHANGE
         document.addEventListener('mousedown', function (evt) { if (assignmentPicker && !assignmentPicker.contains(evt.target) && evt.target !== assignBtn) closeAssignmentPicker(); }, true);
         document.addEventListener('keydown', function (evt) { if (assignmentPicker && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); closeAssignmentPicker(); } });
         requestRefresh();

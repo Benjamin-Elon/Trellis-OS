@@ -14,6 +14,27 @@
     else root.TrellisNarrationCatalog = api; // NEW
 })(typeof window !== "undefined" ? window : globalThis, { // NEW
     "messages": { // NEW
+        "annual-example": "For this walkthrough, choose an annual crop with room for a successor. After Allocate, you will use Add Turnover to schedule the next crop in the same bed footprint.", // NEW
+        "schedule-identity": "Choose the crop and variety, then review its growing method. Keep suitable existing choices.", // NEW
+        "schedule-timing": "Review the season and planting dates. When using Add Turnover, the suggested start follows the source occupancy and may continue into the next year. Follow the native feasibility and capacity messages.", // NEW
+        "schedule-tasks-review": "Open Tasks and review the selected recipe and generated task rules. You may keep the existing tasks; editing this guide does not save them.", // NEW
+        "schedule-preview": "Choose Preview and review the projected planting dates, yield and warnings. Preview does not save a planting.", // NEW
+        "schedule-commit": "Choose Save to commit the planting schedule and its tasks. A failed save retains the draft for correction or retry.", // NEW
+        "succession-needs-source": "Allocate an annual planting with complete occupancy dates into a garden bed first. Use a crop with a feasible successor, then return to this stage.", // NEW
+        "succession-select-source": "Select the allocated source planting to show its planting overlay. Use the source selector to choose another eligible allocation.", // NEW
+        "succession-add-turnover": "Choose Add Turnover on the source planting, then review and save its successor in the scheduler.", // NEW
+        "succession-unavailable": "Add Turnover is unavailable. Review its native explanation, source dates, annual crop and editing permission. If no successor fits, use another suitable annual allocation and retry.", // NEW
+        "succession-close-scheduler": "The succession is saved. Close the scheduler to explore the planting views and Occupancy.", // NEW
+        "succession-wrong-scheduler": "This scheduler is not creating a turnover for the chosen source. Finish or close it, then use Add Turnover on that source.", // NEW
+        "succession-view-cards": "Choose Cards in the planting overlay to inspect linked tasks. This view is required only when linked tasks make it available.", // NEW
+        "succession-view-schedule": "Choose Schedule in the planting overlay to inspect the planting's task dates. Viewing the schedule does not edit its dates.", // NEW
+        "succession-view-spacing": "Choose Spacing to inspect spacing and offsets. Apply saves reviewed edits; leaving or cancelling discards a draft. You do not need to change spacing for this lesson.", // NEW
+        "succession-occupancy-source": "In Occupancy, select the source planting's row. Read its dated bar and the Today marker; plantings outside its growing period are dimmed.", // NEW
+        "succession-occupancy-successor": "In Occupancy, select the successor's row and compare its later dates. Previous and Next also navigate the succession, but this lesson verifies the two Occupancy row selections.", // NEW
+        "succession-select-pair": "Select the source or its saved successor to show the planting views and Occupancy. Keep both in the same bed footprint.", // NEW
+        "succession-return-garden": "Select the garden to show the next walkthrough controls. Your saved succession and completed viewing lesson are retained.", // NEW
+        "succession-select-view": "Select the highlighted planting to show the required view. Cards is available only when that planting has linked tasks.", // NEW
+        "succession-controls-loading": "The planting controls are not visible yet. Finish any active mode, expand the garden and check your access, then retry.", // NEW
         "source-create-details": "Name the source and check its connector and size.", // NEW
         "source-create-supply": "Enter the source flow and static pressure, then choose Commit Source.", // NEW
         "source-edit-details": "Check the source connector and size.", // NEW
@@ -25,10 +46,10 @@
         "share-recipient": "Enter the recipient’s email address.", // NEW
         "share-access": "Choose an access role and review any selected areas, then choose Create invitation.", // NEW
         "share-access-coordination": "Choose an access role and review the selected areas. Optionally allow this computer to coordinate collaboration, then choose Create invitation.", // NEW
-        "community-identity": "Enter the community name and, optionally, its description.", // NEW
+        "community-identity": "Enter the community name, choose its home city and optionally add a description.", // CHANGE
         "community-project": "Check the garden project and add an optional garden description, then choose Create community.", // NEW
-        "community-new-project": "Enter a name for the new garden and an optional garden description, then choose Create community.", // NEW
-        "community-admission": "Check the garden project and add an optional garden description, then choose Request admission.", // NEW
+        "community-new-project": "Enter a name for the new garden, optionally add an image and garden description, then choose Create community. Save or cancel an active image crop before continuing.", // CHANGE: images are optional in community creation.
+        "community-admission": "Choose the garden and optionally add a description. A new garden needs a name; its image is optional. Save or cancel an active image crop before choosing Request admission.", // CHANGE
         "community-bound-project": "Choose this walkthrough’s project to complete its community-sharing stage.", // NEW
         "join-person": "Review the project and invitation details, then check your display name.", // NEW
         "join-device-details": "Review the project and invitation details for this computer.", // NEW

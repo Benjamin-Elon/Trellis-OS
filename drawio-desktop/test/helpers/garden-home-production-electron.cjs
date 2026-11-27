@@ -1,3 +1,4 @@
+const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Smoke the real main process, preload, index, plugin loader, and home controls in an isolated profile. */ // NEW
@@ -73,10 +74,30 @@ async function run() {
     await until(() => window.webContents.executeJavaScript('!!window.Draw?.loadPlugin && !!window.TrellisGardenHome').catch(() => false), 'home scripts'); // CHANGE
     console.log('Production home scripts ready.'); // NEW
     smokeStage = 'editor plugin callback'; // NEW
-    await window.webContents.executeJavaScript(`new Promise(resolve => Draw.loadPlugin(ui => { window.smokeUi = ui; const loaded = ui.fileLoaded; ui.fileLoaded = function() { const result = loaded.apply(this, arguments); Promise.resolve(result).then(() => { window.smokeInitialFileLoaded = true; }); return result; }; resolve(); }));`); // CHANGE
+    const observeEditor = `ui => { window.smokeUi = ui; const loaded = ui.fileLoaded; ui.fileLoaded = function() { const result = loaded.apply(this, arguments); Promise.resolve(result).then(() => { window.smokeInitialFileLoaded = true; }); return result; }; }`; // NEW
+    const editorReady = window.webContents.executeJavaScript(`Draw.loadPlugin(${observeEditor});void 0;`); // CHANGE: registration must finish before authentication releases the queued editor callback.
+    if (!resume && !foldResume) { // CHANGE: every fresh-profile production scenario authenticates before awaiting its first file.
+        await editorReady; // NEW: registration completes without waiting for the gated callback.
+        smokeStage = 'quickstart identity bootstrap'; // NEW
+        await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'2',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE: native Back to log in rereads the accepted startup state after IPC bootstrap.
+        await until(() => window.webContents.executeJavaScript('!!window.smokeUi'), 'authenticated editor callback'); // NEW
+    } // NEW
+    await editorReady; // NEW
+    if (!resume && !foldResume) { // CHANGE: the same licensed fixture session releases normal Home and loading scenarios.
+        await window.webContents.executeJavaScript('TrellisIdentityGate.ensure(smokeUi)'); // CHANGE
+    } // NEW
     await until(() => window.webContents.executeJavaScript('!!window.smokeInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: the startup file must finish before the smoke opens its own garden.
+    if (process.env.TRELLIS_GARDEN_LOADING_TEST === '1') { // CHANGE: the authenticated loading fixture does not use legacy logged-out splash assertions.
+        await window.webContents.executeJavaScript('smokeUi.hideDialog();smokeUi.showSplash(true);'); // NEW
+        await require('./garden-loading-production.cjs')({ window, until, profile, output }); console.log('GARDEN_LOADING_RESULT:passed'); await cleanup(0); return; // CHANGE
+    } // NEW
+    if (process.env.TRELLIS_QUICKSTART_SMOKE === '1') { // NEW: keep this authenticated scenario independent of the older logged-out splash fixture.
+        await window.webContents.executeJavaScript('smokeUi.hideDialog()'); // NEW
+        const result = await require('./quickstart-production.cjs')({ window, until, output }); // NEW
+        fs.writeFileSync(path.join(output, 'quickstart-checks.json'), JSON.stringify(result, null, 2)); console.log('QUICKSTART_SMOKE:', JSON.stringify(result)); await cleanup(0); return; // NEW
+    } // NEW
     if (process.env.TRELLIS_LIBRARY_LAYOUT_TEST === '1') { await require('./library-layout-production.cjs')({ window, until, output, app }); await cleanup(0); return; } // NEW: verify library layout and real previews without unrelated invitation workflows.
-    await window.webContents.executeJavaScript(`localStorage.setItem('trellis.licenseWizard.v2', JSON.stringify({ version: '2', path: 'personal', contactGuidance: false, oathCompletedAt: new Date().toISOString(), name: 'Smoke Test', signature: 'Smoke Test', email: 'smoke@example.test' })); smokeUi.hideDialog(); smokeUi.showSplash(true);`);
+    await window.webContents.executeJavaScript('smokeUi.hideDialog(); smokeUi.showSplash(true);'); // CHANGE: the accepted identity already owns its persisted license; legacy localStorage cannot grant acceptance.
     if (foldResume) { // NEW: verify durable preferences after the previous Electron app has quit completely.
         await until(() => window.webContents.executeJavaScript("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent === 'Fold Smoke'"), 'app restart identity'); // CHANGE
         await window.webContents.executeJavaScript('smokeUi.pickFile()'); // NEW
@@ -87,13 +108,8 @@ async function run() {
         fs.writeFileSync(path.join(output, 'section-folds-checks.json'), JSON.stringify(result, null, 2)); console.log('SECTION_FOLDS_SMOKE:', JSON.stringify(result)); // NEW
         await cleanup(0); return; // NEW
     } // NEW
-    const splash = await until(() => window.webContents.executeJavaScript(`(()=>{const panel=document.querySelector('.trellis-splash-login-status');return panel?.textContent==='Not logged in'?{controls:panel.textContent,afterLicense:!!panel.previousElementSibling?.matches('.trellis-license-contact-panel,.trellis-saved-license-card'),installed:!!smokeUi.__trellisGardenHome,fieldInstalled:!!smokeUi.__trellisFieldRuntime}:false;})()`), 'logged-out splash status'); // CHANGE: both existing completed-license presentations precede login status.
-    assert.equal(splash.controls, 'Not logged in'); // CHANGE
-    assert.equal(splash.afterLicense, true); assert.equal(splash.installed, true); assert.equal(splash.fieldInstalled, true); // CHANGE
-    if (process.env.TRELLIS_GARDEN_LOADING_TEST === '1') { // NEW
-        await require('./garden-loading-production.cjs')({ window, until, profile, output }); // NEW
-        console.log('GARDEN_LOADING_RESULT:passed'); await cleanup(0); return; // NEW
-    } // NEW
+    const splash = await until(() => window.webContents.executeJavaScript(`(async()=>{const session=await trellisIdentity.getSession();return session&&TrellisIdentityGate.isReady(smokeUi)?{identityId:session.identityId,installed:!!smokeUi.__trellisGardenHome,fieldInstalled:!!smokeUi.__trellisFieldRuntime}:false;})()`), 'authenticated splash status'); // CHANGE: identity-first startup exposes the splash only after accepted onboarding.
+    assert.ok(splash.identityId); assert.equal(splash.installed, true); assert.equal(splash.fieldInstalled, true); // CHANGE
     if (process.env.TRELLIS_FILE_OPEN_TEST === '1') { // NEW: exercise native Browse and error dialogs through real desktop IPC.
         let selection = []; const originalPicker = dialog.showOpenDialog; // NEW
         dialog.showOpenDialog = async () => ({ canceled: selection.length === 0, filePaths: selection }); // NEW: only replace native file selection in this isolated profile.
@@ -105,11 +121,6 @@ async function run() {
         let unexpectedDialog = null; window.webContents.debugger.on('message', (_event, method, details) => { if (method === 'Page.javascriptDialogOpening') { unexpectedDialog = details.message; console.error('FIRST_OPEN_NATIVE_DIALOG:', details.message); window.webContents.debugger.sendCommand('Page.handleJavaScriptDialog', { accept: false }).catch(() => {}); } }); // NEW
         await require('./first-open-production.cjs')({ window, until }); assert.equal(unexpectedDialog, null, 'Unexpected native dialog: ' + unexpectedDialog); console.log('FIRST_OPEN_PROJECT_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW
-    if (process.env.TRELLIS_QUICKSTART_SMOKE === '1') { // NEW
-        const result = await require('./quickstart-production.cjs')({ window, until, output }); // NEW
-        fs.writeFileSync(path.join(output, 'quickstart-checks.json'), JSON.stringify(result, null, 2)); console.log('QUICKSTART_SMOKE:', JSON.stringify(result)); // NEW
-        await cleanup(0); return; // NEW
-    } // NEW
     if (process.env.TRELLIS_HOME_NAVIGATION_TEST === '1') { // NEW: test Home independently of the field-package workflows.
         const result = await require('./home-navigation-production.cjs')({ app, dialog, BrowserWindow, primary: window, profile, until }); // NEW
         fs.writeFileSync(path.join(output, 'home-navigation-checks.json'), JSON.stringify(result, null, 2)); console.log('HOME_NAVIGATION_SMOKE:', JSON.stringify(result)); // NEW
@@ -118,7 +129,7 @@ async function run() {
     if (process.env.TRELLIS_GARDEN_COMMUNITIES_TEST === '1') { await runCommunitySmoke(); await cleanup(0); return; } // NEW
     if (process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1') { await require('./community-creation-production.cjs')({ window, until, output }); await cleanup(0); return; } // NEW
     if (process.env.TRELLIS_SECTION_FOLDS_TEST === '1') { // NEW: exercise section controls without running unrelated field-package workflows.
-        await window.webContents.executeJavaScript("trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Fold Smoke',password:'local-fold-smoke-password',keepLoggedIn:true}))"); // NEW
+        await window.webContents.executeJavaScript('trellisIdentity.getSession()'); // CHANGE: fold persistence uses the already authenticated host session.
         const result = { ok: true, ...await runSectionFoldSmoke(), profile, output }; // NEW
         fs.writeFileSync(path.join(output, 'section-folds-checks.json'), JSON.stringify(result, null, 2)); console.log('SECTION_FOLDS_SMOKE:', JSON.stringify(result)); // NEW
         await cleanup(0); return; // NEW
@@ -129,7 +140,11 @@ async function run() {
         await until(() => window.webContents.executeJavaScript('!!Trellis?.users?.getCurrentUser()?.portableIdentityId'), 'restored sample login'); // NEW
         await preparePhysicalDesktop(false); return; // NEW
     } // NEW
-    await window.webContents.executeJavaScript(`(async () => { window.smokeIdentity = await trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username: 'Production Smoke', password: 'local-smoke-password' })); window.smokeGarden = await trellisGardenLibrary.create({ name: 'Production garden' }); await TrellisGardenHome.openPath(smokeUi, smokeGarden.path); })();`); // CHANGE
+    await window.webContents.executeJavaScript(`(async()=>{window.smokeIdentity={session:await trellisIdentity.getSession()};window.smokeGarden=await trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Production garden'});window.smokeGardenReady=false;window.smokeGardenOpening=TrellisGardenHome.openPath(smokeUi,smokeGarden.path,{starterPending:true}).then(result=>{smokeGardenReady=result;return result;});})()`); // CHANGE: complete real first-opening setup before preview invariants begin.
+    await until(()=>window.webContents.executeJavaScript('!!smokeUi.dialog?.container.querySelector("[data-trellis-quickstart=settings-save]")'), 'field fixture starter settings'); // CHANGE
+    await window.webContents.executeJavaScript(`(()=>{const panel=smokeUi.dialog.container,search=panel.querySelector('.trellis-city-popup input'),units=panel.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));panel.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+    await until(()=>window.webContents.executeJavaScript('smokeGardenReady===true&&!smokeUi.getCurrentFile()?.__trellisStarterSetup'), 'field fixture starter saved'); // CHANGE
+    await window.webContents.executeJavaScript('smokeUi.editor.graph.__trellisQuickstart?.close();void 0;'); // CHANGE
     await until(() => window.webContents.executeJavaScript('!!Trellis?.users?.getCurrentUser()?.portableIdentityId'));
     assert.equal(await window.webContents.executeJavaScript('Trellis.users.getCurrentUser().portableIdentityId === smokeIdentity.session.identityId'), true);
     if (process.env.TRELLIS_SMOKE_EXIT_MODE === 'failure') throw new Error('Injected production smoke failure after owned transport creation.'); // NEW
@@ -137,7 +152,7 @@ async function run() {
     await window.webContents.executeJavaScript(`smokeUi.pickFile();`);
     await until(() => window.webContents.executeJavaScript("document.querySelector('.trellis-projects-root')?.textContent.includes('Production garden')"), 'project browser'); // CHANGE
     const opening = await window.webContents.executeJavaScript("Array.from(document.querySelectorAll('.trellis-projects-section h3')).map(node => (node.querySelector('.trellis-projects-title') || node).textContent)"); // CHANGE: fold symbols are controls, not part of the static section title.
-    assert.deepEqual(opening.slice(0, 3), ['Garden communities', 'Shared garden projects', 'Private garden projects']); // CHANGE
+    assert.deepEqual(opening.slice(0, 3), ['All gardens', 'Private gardens', 'Shared gardens']); // CHANGE: assert the current unified browser and its existing category sections.
     await window.webContents.executeJavaScript("Array.from(document.querySelectorAll('.trellis-projects-root button')).find(b => b.textContent === 'Close').click();"); // CHANGE
     assert.equal(await window.webContents.executeJavaScript('smokeUi.getCurrentFile().fileObject.path === smokeGarden.path'), true);
     await window.webContents.executeJavaScript('Trellis.sharing.refresh()'); // CHANGE: load the current collaboration base before authoring fixture cells.
@@ -145,8 +160,9 @@ async function run() {
         const graph = smokeUi.editor.graph, worker = Trellis.users.getCurrentUser();
         const value = attributes => { const node = mxUtils.createXmlDocument().createElement('object'); for (const [name, text] of Object.entries(attributes)) node.setAttribute(name, text); return node; };
         window.smokeRejected = []; graph.model.addListener(mxEvent.CHANGE, (_sender, event) => { const edit = event.getProperty('edit'); if (edit?.__trellisUsersRejected && smokeRejected.length < 8) smokeRejected.push({ reason: edit.__trellisUsersRejectedReason, changes: edit.changes.slice(0, 16).map(change => ({ type: change.constructor?.name, id: change.cell?.id || change.child?.id, attribute: change.attribute })) }); }); // CHANGE: bounded fixture-only permission evidence.
-        const { garden, bed } = graph.__trellisEditContext.apply({ cells: [] }, () => { // CHANGE: the linked fixture is one valid native creation action and claim.
-            const garden = graph.__trellisModules.createModuleAtPoint({ x: 400, y: 300 }, 'garden'); // CHANGE: exercise the real garden-module discovery path.
+        const starterGarden = Object.values(graph.model.cells).find(cell => cell.getAttribute?.('garden_module') === '1'); // CHANGE: normal starter setup already created and accepted this garden.
+        const { garden, bed } = graph.__trellisEditContext.apply({ cells: [starterGarden] }, () => { // CHANGE: author the field fixture only after native references and Settings have settled.
+            const garden = starterGarden; // CHANGE
             if (graph.model.getCell(garden.id) !== garden) throw new Error('Initial garden insertion failed: ' + JSON.stringify({ id: garden.id, parent: garden.parent?.id, modelCells: Object.keys(graph.model.cells), attrs: garden.value?.outerHTML, root: graph.model.root?.id, defaultParent: graph.getDefaultParent()?.id, admin: Trellis.users.isAdmin(), sharing: Trellis.sharing.context(), status: smokeUi.editor.status })); // CHANGE
             graph.__trellisModules.clusters.revealCell(garden); graph.foldCells(false, false, [garden]); const gardenGeometry = garden.geometry.clone(); gardenGeometry.width = 600; gardenGeometry.height = 400; graph.model.setGeometry(garden, gardenGeometry); // CHANGE: insert children against the full authored container before testing folded rendering.
             const bed = graph.insertVertex(garden, 'smoke-bed', value({ garden_bed: '1', label: 'Blue bed' }), 40, 50, 120, 90, 'fillColor=#0000ff;strokeColor=none;'); // CHANGE
@@ -158,12 +174,13 @@ async function run() {
             const planting = graph.__trellisEditContext.scope('generated-content', () => USL.tiler.createPlantingFromProposal({ moduleCell: garden, proposal, attributes: { label: 'Blue planting group', plant_name: 'Lettuce', plant_abbr: 'LET' } }, { select: false, insideUpdate: true })); // CHANGE
             for (const cell of [planting, ...graph.model.getChildren(planting)]) graph.model.setStyle(cell, (cell.style || '') + ';fillColor=#0000ff;strokeColor=none;'); // CHANGE: use fixed fixture colors for the existing pixel-alignment assertion.
             graph.insertVertex(garden, 'smoke-marker', value({ label: 'Red marker' }), 550, 350, 45, 45, 'fillColor=#ff0000;strokeColor=none;'); // CHANGE
-            const unrelated = graph.insertVertex(garden, 'smoke-unrelated', value({ trellis_role_user_id: worker.id, label: 'Unrelated private role' }), 170, 50, 100, 90, 'fillColor=#00ff00;role_card=1;'); // CHANGE: a valid private role avoids an orphan task's perpetual board reparenting.
+            const unrelated = graph.__trellisModules.createRoleCard(garden, 170, 50); // CHANGE: native role construction owns its profile rows and presentation lifecycle.
+            const privateName = (graph.model.getChildren(unrelated) || []).find(cell => /(?:^|;)role_name=1(?:;|$)/.test(cell.style || '')); graph.model.setValue(privateName, 'Unrelated private role'); graph.setCellStyles('fillColor', '#00ff00', [unrelated]); // CHANGE
             const denied = graph.insertVertex(garden, 'smoke-denied', value({ label: 'Denied preview secret' }), 250, 50, 50, 50, 'fillColor=#00ff00;'); // CHANGE
             graph.insertVertex(denied, 'smoke-denied-child', value({ label: 'Denied descendant secret' }), 0, 0, 20, 20); // CHANGE
             const allowedDescendant = graph.insertVertex(denied, 'smoke-allowed-child', value({ label: 'Allowed descendant' }), 25, 25, 20, 20, 'fillColor=#ff0000;'); // CHANGE: explicit child access survives a denied ancestor without revealing that ancestor's label or shape.
             // CHANGE: create the connector after its endpoint scopes are accepted.
-            const role = graph.insertVertex(null, 'smoke-role', value({ trellis_role_user_id: worker.id }), 10, 300, 100, 60);
+            const role = Object.values(graph.model.cells).find(cell => cell.getAttribute?.('trellis_role_user_id') === worker.id && /(?:^|;)role_card=1(?:;|$)/.test(cell.style || '')); if (!role) throw new Error('The native starter administrator role is missing.'); // CHANGE: assign field work to the actual accepted role, without creating a malformed duplicate.
             const taskModule = graph.model.getCell(garden.getAttribute('trellis_task_module_id')); // CHANGE
             const template = graph.__trellisTaskManager.ensureMainBoardInTaskModule(taskModule), board = template.board, lane = template.lanes.TODO; // CHANGE: use the production template and every real workflow lane.
             // CHANGE: create the linked task after accepting its planting and role.
@@ -182,11 +199,21 @@ async function run() {
         const originalUsers = graph.__trellisUsers; graph.__trellisUsers = Object.assign(Object.create(originalUsers || Trellis.users), { isAdmin: () => false, getAccessSummary: cell => ({ effectiveOpen: cell !== denied && cell.id !== 'smoke-denied-child' }) }); // CHANGE: exercise per-cell permissions and a connector with a denied endpoint.
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); // CHANGE: settle scheduled module/board normalization before observing rendering-only invariants.
         if (graph.model.getCell(garden.id) !== garden) throw new Error('Garden fixture replaced during scheduled normalization.'); // CHANGE
-        await Trellis.field.snapshot(true); // CHANGE: assign persistent IDs before observing rendering-only invariants.
+        const convertImages = smokeUi.editor.convertImages; smokeUi.editor.convertImages = function(svg) { window.smokePreviewSvg = mxUtils.getXml(svg); return convertImages.apply(this, arguments); }; // CHANGE: preserve the actual production SVG on a raster-alignment failure.
+        await Trellis.field.snapshot(true); // CHANGE: assign persistent IDs and capture any failure from the first native preview.
         if (graph.model.getCell(garden.id) !== garden) throw new Error('Garden fixture replaced during first preview.'); // CHANGE
+        /** Retain bounded public fixture differences when an asynchronous preview changes authored state. */ // CHANGE
+        function previewModelChanges(before, after) { // CHANGE
+            const index = text => new Map(Array.from(mxUtils.parseXml(text).querySelectorAll('[id]')).map(node => [node.getAttribute('id'), node])); // CHANGE
+            const prior = index(before), next = index(after), changes = []; // CHANGE
+            for (const id of new Set([...prior.keys(), ...next.keys()])) { // CHANGE
+                const a = prior.get(id), b = next.get(id); if (a?.outerHTML === b?.outerHTML) continue; // CHANGE
+                const attributes = [...new Set([...Array.from(a?.attributes || []), ...Array.from(b?.attributes || [])].map(attribute => attribute.name))].filter(name => a?.getAttribute(name) !== b?.getAttribute(name)).map(name => ({name,before:a?.getAttribute(name)?.slice(0,100),after:b?.getAttribute(name)?.slice(0,100)})); // CHANGE
+                changes.push({id,added:!a,removed:!b,attributes,geometryBefore:a?.querySelector('mxGeometry')?.outerHTML,geometryAfter:b?.querySelector('mxGeometry')?.outerHTML}); if (changes.length === 6) break; // CHANGE
+            } return changes; // CHANGE
+        } // CHANGE
         const previewChecks = [];
         const foldPreferences = () => JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('trellis.local-folds.')).sort()); // CHANGE: unrelated background preferences may persist during asynchronous rasterization.
-        const convertImages = smokeUi.editor.convertImages; smokeUi.editor.convertImages = function(svg) { window.smokePreviewSvg = mxUtils.getXml(svg); return convertImages.apply(this, arguments); }; // CHANGE: preserve the actual production SVG on a raster-alignment failure.
         for (const [scale, mode] of [[0.7, 'current'], [1.4, 'folded'], [1, 'city-hidden']]) { // CHANGE
             graph.view.setScale(scale); graph.view.setTranslate(23, 17); graph.view.validate();
             if (mode === 'folded') graph.foldCells(true, false, [garden]); // CHANGE
@@ -197,7 +224,7 @@ async function run() {
             let work; try { work = await Trellis.field.snapshot(true); } finally { graph.getSelectionModel().removeListener(observeSelection); } const preview = work.gardens.find(item => item.id === garden.value.getAttribute('trellis_field_object_id')); // CHANGE: diagnostic observation must also be removed when preview rendering fails.
             window.smokePreviewPng = preview?.png; // CHANGE
             const unchanged = { model: before === mxUtils.getXml(new mxCodec().encode(graph.model)), history: history === smokeUi.editor.undoManager.indexOfNextAdd, preferences: preferences === foldPreferences(), hosts: hosts === document.body.children.length, selection: selection.length === graph.getSelectionCells().length && selection.every((cell, index) => graph.getSelectionCells()[index] === cell) }; // CHANGE
-            if (Object.values(unchanged).some(value => !value)) throw new Error('Preview changed editor state: ' + JSON.stringify({ mode, unchanged, selectionChanges, historyBefore: history, historyAfter: smokeUi.editor.undoManager.indexOfNextAdd, edits: smokeUi.editor.undoManager.history.slice(history).map(edit => edit.changes.map(change => ({ type: change.constructor.name, id: change.cell?.id || change.child?.id }))) })); // CHANGE: report bounded fixture-only selection stacks instead of weakening preservation checks.
+            if (Object.values(unchanged).some(value => !value)) throw new Error('Preview changed editor state: ' + JSON.stringify({ mode, unchanged, modelChanges: previewModelChanges(before, mxUtils.getXml(new mxCodec().encode(graph.model))), selectionChanges, historyBefore: history, historyAfter: smokeUi.editor.undoManager.indexOfNextAdd, edits: smokeUi.editor.undoManager.history.slice(history).map(edit => edit.changes.map(change => ({ type: change.constructor.name, id: change.cell?.id || change.child?.id }))) })); // CHANGE: report bounded fixture-only selection stacks instead of weakening preservation checks.
             if (!preview) throw new Error('Missing garden preview: ' + JSON.stringify({ mode, expected: garden.value.getAttribute('trellis_field_object_id'), gardens: work.gardens.map(item => ({ id: item.id, name: item.name })), liveGardens: Object.values(graph.model.cells).filter(cell => cell.getAttribute?.('garden_module') === '1').map(cell => ({ id: cell.id, fieldId: cell.getAttribute('trellis_field_object_id'), visible: cell.visible, collapsed: cell.collapsed })), sameGraph: graph === smokeUi.editor.graph })); // CHANGE
             if (preview.regions.some(region => region.id === unrelated.value.getAttribute('trellis_field_object_id'))) throw new Error('Preview contains unrelated task data.'); // NEW
             if (preview.regions.some(region => /Denied/.test(region.label))) throw new Error('Preview leaked denied cells or connector endpoints.'); // CHANGE
@@ -240,14 +267,14 @@ async function run() {
         const saved = await new Promise((resolve, reject) => electron.request({ action: 'readFile', filename: smokeGarden.path, encoding: 'utf8' }, resolve, reject));
         const savedModel = mxUtils.getXml(Editor.extractGraphModel(mxUtils.parseXml(saved).documentElement)); // CHANGE: saved desktop files may contain compressed pages.
         if (!savedModel.includes('smoke-phone:1') || !savedModel.includes('applied')) throw new Error('Acknowledgment was not saved in diagram.'); // CHANGE
-        const undo = smokeUi.editor.undoManager, beforeUndo = undo.history.map(edit => edit.changes.map(change => ({type:change.constructor.name,cell:change.cell?.id||change.child?.id,parent:change.parent?.id,currentParent:change.child?.parent?.id,fieldReceipt:!!change.cell?.value?.getAttribute?.('trellis_field_acknowledgments_json')}))); undo.undo(); // CHANGE: diagnostics contain only change kinds and public test object identifiers.
-        if (task.value.getAttribute('workflow_state') !== 'TODO' || !graph.getDefaultParent().value.getAttribute('trellis_field_acknowledgments_json').includes('smoke-phone:1')) throw new Error('Mobile Undo lost its command or operation receipt: '+JSON.stringify({state:task.value.getAttribute('workflow_state'),receipts:graph.getDefaultParent().value.getAttribute('trellis_field_acknowledgments_json'),beforeUndo})); // CHANGE
-        if (!undo.canRedo()) throw new Error('Field-version metadata trimmed Redo.'); undo.redo(); // NEW
-        if (task.value.getAttribute('workflow_state') !== 'DONE') throw new Error('Mobile Redo did not restore its task command.'); // NEW
-        Trellis.taskCommands.commitCardPatch(task, { card_note: 'Undo annotation test' }, { reflow: false }); undo.undo(); // NEW
+        const undo = smokeUi.editor.undoManager; await undo.undo(); // CHANGE: managed history waits for native access checks before assertions.
+        if (task.value.getAttribute('workflow_state') !== 'TODO' || !graph.getDefaultParent().value.getAttribute('trellis_field_acknowledgments_json').includes('smoke-phone:1')) throw new Error('Mobile Undo lost its command or operation receipt: ' + smokeUi.editor.status); // CHANGE
+        if (!undo.canRedo()) throw new Error('Field-version metadata trimmed Redo.'); await undo.redo(); // NEW
+        if (task.value.getAttribute('workflow_state') !== 'DONE') throw new Error('Mobile Redo did not restore its task command: ' + smokeUi.editor.status); // NEW
+        Trellis.taskCommands.commitCardPatch(task, { card_note: 'Undo annotation test' }, { reflow: false }); await undo.undo(); // NEW
         if (task.value.getAttribute('card_note')) throw new Error('Field bookkeeping added an extra desktop Undo step.'); // NEW
-        if (!undo.canRedo()) throw new Error('Desktop Undo lost Redo.'); undo.redo(); // NEW
-        if (task.value.getAttribute('card_note') !== 'Undo annotation test') throw new Error('Desktop annotation Redo failed.'); undo.undo(); // NEW
+        if (!undo.canRedo()) throw new Error('Desktop Undo lost Redo.'); await undo.redo(); // NEW
+        if (task.value.getAttribute('card_note') !== 'Undo annotation test') throw new Error('Desktop annotation Redo failed.'); await undo.undo(); // NEW
         await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject)); // NEW
         await Trellis.field.processIncoming();
         if (task.value.getAttribute('card_note')) throw new Error('An acknowledged phone edit replayed after Undo.'); // NEW
@@ -351,14 +378,22 @@ run().catch(async error => { // CHANGE: preserve public fixture pixels and vecto
     if (diagnosticMode) { clearTimeout(timeout); setTimeout(() => { void cleanup(1); }, 180000).unref(); } else void cleanup(1); // CHANGE
 }); // CHANGE
 
+/** Choose the required community city through its actual picker before submitting creation. */ // NEW
+async function selectCommunityHome(expression, wait) { // NEW
+    await expression("(async()=>{const panel=smokeUi.__trellisGardenHome.activeLibraryDetail,picker=panel.querySelector('.trellis-city-picker');picker.open=true;const city=(await trellisGardenLibrary.cities()).cities[0],search=picker.querySelector('input');search.value=city.name;search.dispatchEvent(new Event('input'));})()"); // NEW
+    await wait("!!smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-city-tree button')", 'community home city'); // NEW
+    await expression("smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-city-tree button').click()"); // NEW
+} // NEW
+
 /** Focused community creation/discovery controls use the real renderer, preload and main process. */ // NEW
 async function runCommunitySmoke() { // NEW
     const expression = code => window.webContents.executeJavaScript(code), wait = (code, label) => until(() => expression(code), label); // NEW
     await expression("(async()=>{await trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Community Smoke',password:'isolated-community-smoke-password'}));TrellisGardenHome.showProjects(smokeUi);})()"); // NEW
-    await wait("!!smokeUi.__trellisGardenHome.session&&!![...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Create Garden Community'&&!b.disabled)", 'community controls'); // NEW
-    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Create Garden Community').click();root.querySelector('input[aria-label=\"Community name\"]').value='Smoke neighborhood';root.querySelector('input[aria-label=\"Community description\"]').value='Nearby gardens';root.querySelector('input[aria-label=\"New garden name\"]').value='First community garden';root.querySelector('input[aria-label=\"Garden description\"]').value='Orchid volunteers';root.querySelector('.trellis-project-action form').requestSubmit();})()"); // NEW
-    await wait("(()=>{const state=smokeUi.__trellisGardenHome,error=document.querySelector('.trellis-project-action form [aria-live]')?.textContent||document.querySelector('.trellis-home-open')?.textContent;if(error)throw new Error(error);return state.communities?.some(c=>c.name==='Smoke neighborhood');})()", 'create community and first garden'); // NEW
-    const result = await expression("(()=>{const state=smokeUi.__trellisGardenHome,group=state.communitiesRows.querySelector('details[data-project-details^=\"community:\"]');group.open=true;return {community:state.communities[0].name,gardens:state.communities[0].gardens.length,joined:state.communities[0].gardens[0].joined,privateRows:state.privateRows.textContent,description:group.textContent.includes('Orchid volunteers'),administrator:group.textContent.includes('Community administrators: You')};})()"); // NEW
+    await wait("!!smokeUi.__trellisGardenHome.session&&!![...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Garden community'&&!b.disabled)", 'community controls'); // NEW
+    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Garden community').click();root.querySelector('input[aria-label=\"Community name\"]').value='Smoke neighborhood';root.querySelector('[aria-label=\"Community description\"]').value='Nearby gardens';root.querySelector('input[aria-label=\"New garden name\"]').value='First community garden';root.querySelector('[aria-label=\"Garden description\"]').value='Orchid volunteers';})()"); // NEW
+    await selectCommunityHome(expression, wait); await expression("smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('form').requestSubmit()"); // CHANGE: community creation requires an explicit catalog home city.
+    await wait("(()=>{const state=smokeUi.__trellisGardenHome,error=[...state.projectsRoot.querySelectorAll('[aria-live]')].find(node=>node.style.color.includes('trellis-red'))?.textContent||document.querySelector('.trellis-home-open')?.textContent;if(error)throw new Error(error);return state.communities?.some(c=>c.name==='Smoke neighborhood');})()", 'create community and first garden'); // NEW
+    const result = await expression("(()=>{const state=smokeUi.__trellisGardenHome;state.setProjectView('community:'+state.communities[0].id);const group=state.communitiesRows.querySelector('.trellis-community-card');return {community:state.communities[0].name,gardens:state.communities[0].gardens.length,joined:state.communities[0].gardens[0].joined,privateRows:state.privateRows.textContent,description:state.communities[0].gardens[0].description.includes('Orchid volunteers'),administrator:state.communities[0].administrators.includes(state.session.identityId)};})()"); // NEW
     assert.equal(result.community, 'Smoke neighborhood'); assert.equal(result.gardens, 1); assert.equal(result.joined, true); assert.equal(result.description, true); assert.equal(result.administrator, true); assert.doesNotMatch(result.privateRows, /First community garden/); // NEW
     await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot,search=root.querySelector('input[aria-label=\"Search garden projects\"]');search.value='orchid';search.dispatchEvent(new Event('input'));})()"); // NEW
     assert.match(await expression('smokeUi.__trellisGardenHome.communitiesRows.textContent'), /Smoke neighborhood/); // NEW
@@ -377,32 +412,27 @@ async function runProjectSmoke() { // NEW
     const localFolder = path.join(app.getPath('documents'), 'Trellis', 'Local Garden Projects'); fs.mkdirSync(localFolder, { recursive: true }); // NEW
     fs.writeFileSync(path.join(localFolder, 'Local fixture.drawio'), '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>'); // NEW
     await wait("document.querySelector('.trellis-splash-actions')?.style.display !== 'none'", 'splash launch reveal'); // NEW
-    await capture('splash-signed-out.png'); // CHANGE // NEW
+    await capture('splash-authenticated.png'); // CHANGE // NEW
     await expression("document.querySelector('[data-project-launcher=open]').click()"); // NEW
-    await wait("document.querySelector('.trellis-projects-root')?.textContent.includes('Local fixture')", 'signed-out local project'); // NEW
-    assert.equal(await expression("document.querySelector('.trellis-projects-root').textContent.includes('Log in')"), true); // NEW
-    await expression("(()=>{const panel=smokeUi.__trellisGardenHome.panel;[...panel.querySelectorAll('button')].find(b=>b.textContent==='Create identity').click();panel.querySelector('input[aria-label=Username]').value='Project Smoke';panel.querySelector('input[type=password]').value='isolated-project-smoke-password';})()"); // CHANGE
-    await expression("(async()=>{const picker=smokeUi.__trellisGardenHome.panel.querySelector('.trellis-city-picker');picker.open=true;const city=(await trellisGardenLibrary.cities()).cities[0],search=picker.querySelector('input');search.value=city.name;search.dispatchEvent(new Event('input'));})()"); // CHANGE
-    await wait("!!smokeUi.__trellisGardenHome.panel.querySelector('.trellis-city-tree button')", 'home city catalog'); // CHANGE
-    await expression("(()=>{const panel=smokeUi.__trellisGardenHome.panel;panel.querySelector('.trellis-city-tree button').click();panel.querySelector('form').requestSubmit();})()"); // CHANGE
-    await wait("smokeUi.__trellisGardenHome.accountHost?.textContent.includes('Project Smoke')", 'library identity creation'); // NEW
-    await wait("(()=>{const state=smokeUi.__trellisGardenHome,button=[...state.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Create New Private Garden Project');return state.session&&!state.creating&&button&&!button.disabled;})()", 'private creation controls ready'); // NEW
+    await wait("document.querySelector('.trellis-projects-root')?.textContent.includes('Local fixture')", 'authenticated local project'); // NEW
+    assert.equal(await expression("!!smokeUi.__trellisGardenHome.session?.identityId&&TrellisIdentityGate.isReady(smokeUi)"), true); // CHANGE: the isolated production host completes identity login and licensing before library access.
+    await wait("(()=>{const state=smokeUi.__trellisGardenHome,button=[...state.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Private garden');return state.session&&!state.creating&&button&&!button.disabled;})()", 'private creation controls ready'); // NEW
     async function confirmStarterSettings() { // CHANGE
         await wait("!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-city]')", 'required starter settings'); // CHANGE
-        await expression(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('input[placeholder="Search city, country, or region"]'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+        await expression(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-popup input'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');search.closest('.trellis-city-picker').open=true;search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
     } // CHANGE
-    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Create New Private Garden Project').click();root.querySelector('input[aria-label=\"Project name\"]').value='Private starter fixture';root.querySelector('form').requestSubmit();})()"); // NEW
+    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Private garden').click();root.querySelector('input[aria-label=\"Project name\"]').value='Private starter fixture';smokeUi.__trellisGardenHome.creationForm.requestSubmit();})()"); // NEW
     await confirmStarterSettings(); // CHANGE
     await wait("(()=>{const error=document.querySelector('.trellis-home-open');if(error)throw new Error(error.textContent);const graph=smokeUi.editor.graph;return !smokeUi.__trellisGardenHome.creating&&Object.values(graph.model.cells).some(cell=>cell.value?.getAttribute?.('garden_module')==='1');})()", 'private starter creation'); // NEW
     const starter = await expression("(()=>{const cells=Object.values(smokeUi.editor.graph.model.cells);return ['garden_module','team_module','task_module','roadmap_module'].map(flag=>cells.filter(cell=>cell.value?.getAttribute?.(flag)==='1').length);})()"); // NEW
     assert.deepEqual(starter, [1, 1, 1, 1]); // NEW
-    await expression("TrellisGardenHome.showProjects(smokeUi,{focus:'create'})"); // CHANGE: the confirmed settings already saved the project.
+    await expression("TrellisGardenHome.showProjects(smokeUi,{focus:'open'});smokeUi.__trellisGardenHome.setProjectView('private')"); // CHANGE: the confirmed settings already saved the project.
     await expression("smokeUi.__trellisGardenHome.projectLoadHeaders.private.reload.click()"); // CHANGE: refresh the library snapshot after the starter save.
-    await wait("smokeUi.__trellisGardenHome.privateRows?.textContent.includes('Move to Trash…')", 'private project listing'); // CHANGE
+    await wait("smokeUi.__trellisGardenHome.privateRows?.textContent.includes('Private starter fixture')&&smokeUi.__trellisGardenHome.libraryProjects.some(project=>project.name==='Private starter fixture'&&project.userCount===1)", 'private project listing'); // CHANGE
     await capture('projects-private.png'); // CHANGE // NEW
     assert.equal(await expression("smokeUi.__trellisGardenHome.projectsRoot.textContent.includes('Remove from this device') || smokeUi.__trellisGardenHome.projectsRoot.textContent.includes('Keep available offline')"), false); // NEW
-    assert.equal(await expression("[...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].every(button=>button.classList.contains('trellis-button'))"), true); // CHANGE
-    await expression("(()=>{const row=[...smokeUi.__trellisGardenHome.privateRows.querySelectorAll('.trellis-home-garden')].find(row=>row.textContent.includes('Private starter fixture'));row.querySelector('.trellis-project-menu').open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Move to Trash…').click();})()"); // CHANGE
+    assert.equal(await expression("[...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].every(button=>button.classList.contains('trellis-button')||button.dataset.trellisButtonException==='help')"), true); // CHANGE
+    await expression("(()=>{const row=[...smokeUi.__trellisGardenHome.privateRows.querySelectorAll('.trellis-home-garden')].find(row=>row.textContent.includes('Private starter fixture'));[...row.querySelectorAll('button')].find(button=>button.textContent==='Manage').click();const managed=smokeUi.__trellisGardenHome.activeLibraryDetail;managed.querySelector('.trellis-project-menu').open=true;[...managed.querySelectorAll('button')].find(button=>button.textContent==='Move to Trash…').click();})()"); // CHANGE
     await wait("document.querySelector('.trellis-project-confirmation')?.textContent.includes('Pending invitations')", 'private deletion confirmation'); // CHANGE
     const confirmation = await expression("(()=>{const state=smokeUi.__trellisGardenHome,prompt=state.confirmation,button=prompt.controls.firstChild;return {stacked:smokeUi.dialogs.at(-1).container.firstChild===prompt.panel&&smokeUi.dialogs.some(dialog=>dialog.container.firstChild===state.projectsRoot),focusedCancel:document.activeElement.textContent==='Cancel',inertLibrary:state.projectsRoot.inert,color:getComputedStyle(button).color,background:getComputedStyle(button).backgroundColor};})()"); // CHANGE: allow unrelated preexisting host dialogs while checking actual ownership.
     console.log('PROJECT_CONFIRMATION:', JSON.stringify(confirmation)); await capture('projects-delete-confirmation.png'); // CHANGE: preserve rendered evidence before assertions.
@@ -416,7 +446,7 @@ async function runProjectSmoke() { // NEW
     await capture('projects-delete-confirmation.png'); // NEW
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // CHANGE
     await wait("!smokeUi.__trellisGardenHome.confirmation&&document.activeElement?.getAttribute('data-project-focus')?.endsWith(':menu')", 'confirmation cancellation and restored focus'); // CHANGE
-    await expression("(()=>{const row=[...smokeUi.__trellisGardenHome.privateRows.querySelectorAll('.trellis-home-garden')].find(row=>row.textContent.includes('Private starter fixture'));row.querySelector('.trellis-project-menu').open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Move to Trash…').click();})()"); // CHANGE
+    await expression("(()=>{const row=[...smokeUi.__trellisGardenHome.privateRows.querySelectorAll('.trellis-home-garden')].find(row=>row.textContent.includes('Private starter fixture'));[...row.querySelectorAll('button')].find(button=>button.textContent==='Manage').click();const managed=smokeUi.__trellisGardenHome.activeLibraryDetail;managed.querySelector('.trellis-project-menu').open=true;[...managed.querySelectorAll('button')].find(button=>button.textContent==='Move to Trash…').click();})()"); // CHANGE
     await wait("document.querySelector('.trellis-project-confirmation')?.textContent.includes('Pending invitations')", 'reopened deletion confirmation'); // CHANGE
     await expression("[...document.querySelectorAll('.trellis-project-confirmation button')].find(button=>button.textContent==='Move to Trash'||button.textContent==='Save and move to Trash').click()"); // CHANGE
     await wait("!smokeUi.__trellisGardenHome.privateRows.textContent.includes('Private starter fixture')&&!document.querySelector('.trellis-project-confirmation')", 'private project removed from list'); // CHANGE
@@ -425,12 +455,13 @@ async function runProjectSmoke() { // NEW
     await capture('projects-trash.png'); // NEW
     await expression("smokeUi.__trellisGardenHome.trashRows.querySelector('button').click()"); // NEW
     await wait("smokeUi.__trellisGardenHome.trashRows.textContent.includes('Trash is empty')", 'private restoration'); // NEW
-    await expression("[...smokeUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Private gardens').click()"); // NEW
+    await expression("smokeUi.__trellisGardenHome.projectTabs.private.click()"); // NEW
     await wait("smokeUi.__trellisGardenHome.privateRows.textContent.includes('Private starter fixture')", 'restored project in active list'); // NEW
-    await wait("(()=>{const state=smokeUi.__trellisGardenHome,button=[...state.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Create Garden Community');return state.session&&!state.creating&&button&&!button.disabled;})()", 'community creation controls ready'); // CHANGE
-    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Create Garden Community').click();root.querySelector('input[aria-label=\"Community name\"]').value='Fixture neighborhood';const select=root.querySelector('select[aria-label=\"Garden project\"]');select.value='__new';select.dispatchEvent(new Event('change'));root.querySelector('input[aria-label=\"New garden name\"]').value='Shared starter fixture';root.querySelector('.trellis-project-action form').requestSubmit();})()"); // CHANGE
+    await wait("(()=>{const state=smokeUi.__trellisGardenHome,button=[...state.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Garden community');return state.session&&!state.creating&&button&&!button.disabled;})()", 'community creation controls ready'); // CHANGE
+    await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Garden community').click();root.querySelector('input[aria-label=\"Community name\"]').value='Fixture neighborhood';const select=root.querySelector('select[aria-label=\"Garden project\"]');select.value='__new';select.dispatchEvent(new Event('change'));root.querySelector('input[aria-label=\"New garden name\"]').value='Shared starter fixture';})()"); // CHANGE
+    await selectCommunityHome(expression, wait); await expression("smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('form').requestSubmit()"); // CHANGE: community creation requires an explicit catalog home city.
     await confirmStarterSettings(); // CHANGE
-    await wait("(()=>{const state=smokeUi.__trellisGardenHome,error=state.communityNotice||document.querySelector('.trellis-project-action form [aria-live]')?.textContent||document.querySelector('.trellis-home-open')?.textContent;if(error)throw new Error(error);return state.communities?.some(c=>c.name==='Fixture neighborhood')&&!state.actionPanel?.isConnected;})()", 'community first garden creation'); // CHANGE: surface errors retained after setup replaced the original form.
+    await wait("(()=>{const state=smokeUi.__trellisGardenHome,error=[...state.projectsRoot.querySelectorAll('[aria-live]')].find(node=>node.style.color.includes('trellis-red'))?.textContent||document.querySelector('.trellis-home-open')?.textContent;if(error)throw new Error(error);return state.communities?.some(c=>c.name==='Fixture neighborhood')&&!state.actionPanel?.isConnected;})()", 'community first garden creation'); // CHANGE: surface errors retained after setup replaced the original form.
     await expression("smokeUi.hideDialog();Promise.resolve(smokeUi.actions.get('trellisShareGardenProject').funct())"); // NEW: community creation keeps the existing explicit invitation action available.
     await wait("(()=>{const error=document.querySelector('.trellis-home-open');if(error)throw new Error(error.textContent);return !!document.querySelector('input[placeholder=\"Recipient email\"]');})()", 'existing invitation handoff'); // NEW
     await capture('projects-invite.png'); // CHANGE // NEW
@@ -439,27 +470,28 @@ async function runProjectSmoke() { // NEW
     await expression("if(smokeUi.dialog?.container?.textContent.includes('Invite to garden project'))smokeUi.hideDialog()"); // NEW: cancel the retained scope selector as well before editing the canvas fixture.
     smokeStage = 'collaborator fixture and saved city'; // NEW
     await expression("(async()=>{const graph=smokeUi.editor.graph;const created={ok:true,user:{id:'fixture-collaborator',name:'Fixture collaborator',portableIdentityId:'fixture-collaborator-identity',admin:false,disabled:false}};const roster=Trellis.users._test.readStore();roster.users.push(created.user);Trellis.users._test.writeStore(roster);if(!created.ok)throw new Error(created.reason);const admin=Trellis.users.setUserAdmin(created.user.id,true);if(!admin.ok)throw new Error(admin.reason);await Trellis.sharing.settleObjectEdits();const catalog=await trellisGardenLibrary.cities();if(!catalog.cities.length)throw new Error('Missing bundled city catalog');const city=catalog.cities[0];await trellisGardenLibrary.setReferenceCity({cityId:city.cityId});const garden=Object.values(graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('city_id',city.cityId);graph.model.setValue(garden,value);if(graph.model.getCell(garden.id).getAttribute('city_id')!==city.cityId)throw new Error('The fixture city edit was rejected before saving.');await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject));TrellisGardenHome.showProjects(smokeUi,{focus:'open'});})()"); // NEW
-    await wait("(()=>{const state=smokeUi.__trellisGardenHome;if(state.projectsStatus.textContent)throw new Error(state.projectsStatus.textContent);return state.communitiesRows?.querySelector('.trellis-home-garden')&&state.communitiesRows.textContent.includes('2 users');})()", 'membership classification'); // CHANGE: directory discovery can arrive before the locally refreshed membership/projection.
+    await wait("(()=>{const state=smokeUi.__trellisGardenHome;if(!state.selectedCommunityId&&state.communities.length)state.setProjectView('community:'+state.communities[0].id);if(state.projectsStatus.textContent)throw new Error(state.projectsStatus.textContent);return state.communitiesRows?.querySelector('.trellis-home-garden')&&state.communitiesRows.textContent.includes('2 users');})()", 'membership classification'); // CHANGE: directory discovery can arrive before the locally refreshed membership/projection.
     assert.match(await expression('smokeUi.__trellisGardenHome.communitiesRows.textContent'), /2 users/); // NEW
     assert.match(await expression('smokeUi.__trellisGardenHome.communitiesRows.textContent'), /Fixture neighborhood/); // CHANGE
-    await expression("smokeUi.__trellisGardenHome.communitiesRows.querySelector('details[data-project-details^=\"community:\"] > summary').click()"); // NEW
+    await expression("[...smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-home-garden').querySelectorAll('button')].find(button=>button.textContent==='Manage').click()"); // NEW
 
-    const controlPosition = await expression("(()=>{const row=smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-home-garden'),button=row.querySelector('button');return {left:button.getBoundingClientRect().left,top:button.getBoundingClientRect().top};})()"); // NEW
-    await expression("smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-project-menu').open=true;new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))"); // NEW
-    const expandedPosition = await expression("(()=>{const button=smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-home-garden button');return {left:button.getBoundingClientRect().left,top:button.getBoundingClientRect().top};})()"); // NEW
+    const controlPosition = await expression("(()=>{const row=smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-home-garden'),button=row.querySelector('[data-project-focus$=\":open\"]');return {left:button.getBoundingClientRect().left,top:button.getBoundingClientRect().top};})()"); // NEW
+    await expression("smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-project-menu').open=true;new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))"); // NEW
+    const expandedPosition = await expression("(()=>{const button=smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('[data-project-focus$=\":open\"]');return {left:button.getBoundingClientRect().left,top:button.getBoundingClientRect().top};})()"); // NEW
     assert.ok(Math.abs(controlPosition.left-expandedPosition.left)<1); // NEW
-    await expression("(()=>{const row=smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-home-garden'),more=[...row.querySelectorAll('details')].find(node=>node.classList.contains('trellis-project-menu'));more.open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Rename').click();})()"); // NEW
+    await expression("(()=>{const row=smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-home-garden'),more=[...row.querySelectorAll('details')].find(node=>node.classList.contains('trellis-project-menu'));more.open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Rename').click();})()"); // NEW
     await wait("smokeUi.dialog?.container?.querySelector('input')?.value==='Shared starter fixture'", 'application rename dialog'); // NEW
     await expression("(()=>{const dialog=smokeUi.dialog.container;dialog.querySelector('input').value='Renamed shared starter fixture';[...dialog.querySelectorAll('button')].find(button=>button.textContent==='Rename').click();})()"); // NEW
     await wait("smokeUi.__trellisGardenHome.communitiesRows?.textContent.includes('Renamed shared starter fixture')", 'project metadata rename'); // NEW
     await wait("smokeUi.getCurrentFile().fileObject.name==='Renamed shared starter fixture.drawio'&&smokeUi.editor.graph.getModel().getCell('1').getAttribute('trellis_project_name')==='Renamed shared starter fixture'", 'shared filename and editor baseline'); // NEW
-    await expression("(()=>{const file=smokeUi.getCurrentFile();file.__smokeAutosave=file.isAutosave;file.isAutosave=()=>false;const graph=smokeUi.editor.graph,garden=Object.values(graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('naming_test_note','unsaved garden detail');graph.model.setValue(garden,value);const row=smokeUi.__trellisGardenHome.communitiesRows.querySelector('.trellis-home-garden');row.querySelector('.trellis-project-menu').open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Edit my suffix').click();const field=document.querySelector('input[aria-label=\"My suffix\"]');field.value='Coordinator: west';field.dispatchEvent(new Event('input'));[...document.querySelectorAll('.trellis-project-action button')].find(button=>button.textContent==='Save suffix').click();})()"); // NEW
-    await wait("smokeUi.getCurrentFile().fileObject.name==='Renamed shared starter fixture - Coordinator- west.drawio'&&!document.querySelector('.trellis-project-action')", 'personal filename update with an unsaved draft'); // NEW
+    await expression("(()=>{const file=smokeUi.getCurrentFile();file.__smokeAutosave=file.isAutosave;file.isAutosave=()=>false;const graph=smokeUi.editor.graph,garden=Object.values(graph.model.cells).find(cell=>cell.value?.getAttribute?.('garden_module')==='1'),value=garden.value.cloneNode(true);value.setAttribute('naming_test_note','unsaved garden detail');graph.model.setValue(garden,value);const row=smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-home-garden');row.querySelector('.trellis-project-menu').open=true;[...row.querySelectorAll('button')].find(button=>button.textContent==='Edit my suffix').click();const field=document.querySelector('input[aria-label=\"My suffix\"]');field.value='Coordinator: west';field.dispatchEvent(new Event('input'));[...document.querySelectorAll('.trellis-project-action button')].find(button=>button.textContent==='Save suffix').click();})()"); // NEW
+    await wait("smokeUi.getCurrentFile().fileObject.name==='Renamed shared starter fixture - Coordinator- west.drawio'&&!document.querySelector('input[aria-label=\"My suffix\"]')", 'personal filename update with an unsaved draft'); // NEW
     assert.equal(await expression("smokeUi.getCurrentFile().isModified()&&Object.values(smokeUi.editor.graph.model.cells).some(cell=>cell.value?.getAttribute?.('naming_test_note')==='unsaved garden detail')"), true); // NEW
     await expression("(async()=>{const file=smokeUi.getCurrentFile();file.isAutosave=file.__smokeAutosave;delete file.__smokeAutosave;await new Promise((resolve,reject)=>file.save(false,resolve,reject));})()"); // NEW
     const savedNaming = await expression("(async()=>{const file=smokeUi.getCurrentFile(),xml=(await fsBridge.readText(file.fileObject.path)).data;return {path:file.fileObject.path,saved:xml.includes('unsaved garden detail'),privateSuffix:xml.includes('Coordinator: west'),display:file.__trellisDisplayName,title:document.title};})()"); // NEW
     assert.equal(savedNaming.saved, true); assert.equal(savedNaming.privateSuffix, false); assert.equal(savedNaming.display, 'Renamed shared starter fixture - Coordinator: west'); assert.match(savedNaming.title, /Coordinator: west/); // NEW
  // NEW
+    await expression("smokeUi.__trellisGardenHome.activeLibraryDetail.querySelector('.trellis-library-back').click()"); // CHANGE: return to the garden results before testing search and keyboard navigation.
     const geometry = await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot,input=root.querySelector('input[aria-label=\"Search garden projects\"]');input.focus();input.value='starter';input.dispatchEvent(new Event('input'));return {oneScroll:!root.querySelector('.trellis-home-list'),search:input.value};})()"); assert.equal(geometry.oneScroll, true); // NEW
     await expression("smokeUi.__trellisGardenHome.projectLoadHeaders.communities.reload.click()"); // NEW
     await wait("smokeUi.__trellisGardenHome.communitiesRows?.textContent.includes('2 users')", 'project refresh'); // NEW

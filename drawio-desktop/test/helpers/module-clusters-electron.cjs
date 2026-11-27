@@ -62,6 +62,7 @@ async function initialize(win) { // NEW
         await run('window.Draw.loadPlugin=()=>{};void 0;'); await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); await run('window.Draw.loadPlugin=callback=>callback(ui);void 0;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
     } // NEW
+    if (!baseline) await run(fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8') + '\n;void 0;'); // NEW: configurable module limits use the shipped local preference controller.
     for (const name of ['Modules_Standalone.js', 'Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']) { // NEW
         const source = baseline ? execFileSync('git', ['show', 'HEAD:drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/' + name], { cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) : fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8'); // NEW
         await run(source + '\n//# sourceURL=' + name); // NEW
@@ -102,7 +103,7 @@ async function selectorBehavior(run, win) { // NEW
     await run('graph.setSelectionCell(garden);window.other=makeModule("selector-other",600,{garden_module:1,label:"Other garden",city_id:"1",city_name:"Langley"});frames()'); // NEW
     await run('picker().click();frames()'); await run('document.querySelector(\'[data-garden-cell-id="selector-other"]\').click();frames()'); assert.equal(await run('pickerName()'), 'Other garden'); // NEW
     await run('graph.clearSelection();frames()'); assert.equal(await run('pickerName()'), 'Select garden…'); assert.equal(await run('picker().disabled'), false); // NEW
-    await run('picker().click();frames()'); assert.equal(await run('!!document.querySelector(".trellis-garden-dashboard-city-select")'), true); key('Escape'); await run('frames()'); // NEW
+    await run('picker().click();frames()'); assert.equal(await run('!!document.querySelector(".trellis-garden-dashboard-city-select")'), false); key('Escape'); await run('frames()'); // NEW
     await run('graph.setSelectionCell(garden);window.longName="Community garden with a very long name that must truncate without hiding the dropdown arrow";write(garden,{label:longName});frames()'); // NEW
     const geometry = await run('(()=>{const p=picker(),name=p.firstElementChild,arrow=p.lastElementChild,r=p.getBoundingClientRect(),a=arrow.getBoundingClientRect();return {width:r.width,clipped:name.scrollWidth>name.clientWidth,arrowVisible:a.width>0&&a.left>=r.left&&a.right<=r.right,fullName:p.title==="Select garden: "+longName&&p.getAttribute("aria-label")==="Select garden: "+longName};})()'); // NEW
     assert.ok(geometry.width <= 230.1 && geometry.clipped && geometry.arrowVisible && geometry.fullName, JSON.stringify(geometry)); // NEW
@@ -166,23 +167,18 @@ async function behavior(run) { // NEW
     assert.equal(await run('clusters.getCluster(b)===clusters.getCluster(c)'), true); // NEW
     await run('write(c,{linkedTo:"a"});void 0;'); // NEW
     assert.equal(await run('clusters.getCluster(a)===clusters.getCluster(c)'), true); // NEW
-    await run('clusters.setCity("id:1");void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.isRendered(c),clusters.cityForGarden(clusters.focusForCity(c))]'), [true,'id:1']); // NEW: mixed-city components render whole, while city focus still chooses a matching garden.
+    assert.deepEqual(await run('clusters.listGardens().map(cell=>cell.id)'), ['a','b','c']); // CHANGE: connected clusters must not reorder equal-name garden candidates.
+    assert.deepEqual(await run('[clusters.isRendered(c),clusters.resolveFocus(c)===c]'), [true,true]); // CHANGE: connected components and focus are independent of legacy city metadata.
     await run('write(b,{linkedTo:""});write(c,{linkedTo:""});void 0;'); // NEW
     assert.equal(await run('clusters.getCluster(a)!==clusters.getCluster(c)'), true); // NEW
-    const labels = await run('clusters.getCities().map(city=>city.label)'); // NEW
-    assert.ok(labels.includes('Springfield — North') && labels.includes('Springfield — South')); // NEW
-    await run('window.USL={scheduler:{resolveCityForModule:async cell=>({ok:true,city:{city_name:cell.getAttribute("city_name"),region_name:cell.getAttribute("region_name"),country_name:"Test Country"}})}};clusters.getCities();frames()'); // NEW
-    assert.ok((await run('clusters.getCities().map(city=>city.label)')).includes('Springfield — North, Test Country')); // NEW: use existing city resolution when geographic labels are stored in the city database.
-    await run('clusters.setCity("id:1");graph.view.validate();void 0;'); // NEW
-    assert.deepEqual(await run('[!!graph.view.getState(a),!!graph.view.getState(c),graph.model.isVisible(c),!!graph.model.getCell("c"),c.collapsed]'), [true, false, true, true, true]); // NEW
-    assert.deepEqual(await run('(()=>{const request=ui.downloadRequestBuilder("view.pdf","pdf",true);const doc=mxUtils.parseXml(request.xml);const exported=new mxCodec(doc).decode(doc.documentElement);return [!!exported.getCell("a"),!!exported.getCell("c"),request.from,request.allPages,ui.getFileData().includes(\'id="c"\')];})()'), [true,false,null,null,true]); // NEW
-    await run('graph.setSelectionCell(otherLeaf);void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.getCity(),clusters.isRendered(c)]'), ['id:2', true]); // NEW
-    await run('clusters.setCity("none");void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.isRendered(standalone),clusters.isRendered(a)]'), [true, false]); // NEW
-    await run('clusters.setCity("id:1");editor.fireEvent(new mxEventObject("fileLoaded"));void 0;'); // NEW
-    assert.equal(await run('clusters.getCity()'), 'id:1'); // NEW
+    await run('localStorage.setItem("trellis-cluster-city:cluster-test:default-page:user:test-user",JSON.stringify({city:"none",gardens:{none:"missing"}}));graph.clearSelection();editor.fireEvent(new mxEventObject("fileLoaded"));window.dispatchEvent(new Event("trellisUsersSessionChanged"));graph.view.validate();void 0;'); // CHANGE
+    assert.deepEqual(await run('[!!graph.view.getState(a),!!graph.view.getState(c),clusters.isRendered(standalone),typeof clusters.setCity]'), [true,true,true,'undefined']); // CHANGE: stale city preferences and legacy module geography cannot exclude modules.
+    await run('localStorage.setItem("trellis-cluster-city:cluster-test:default-page:user:second",JSON.stringify({city:"id:2"}));localStorage.setItem("trellis.gardenDashboard.lastGarden.v1:cluster-test:default-page:user:second","b");graph.clearSelection();Trellis.users.getCurrentUser=()=>({id:"second"});window.dispatchEvent(new Event("trellisUsersSessionChanged"));void 0;'); // CHANGE
+    assert.deepEqual(await run('[clusters.resolveFocus().id,clusters.snapshot().rendered.length]'), ['b',4]); // CHANGE: a user switch restores garden memory without restoring city exclusion.
+    await run('Trellis.users.getCurrentUser=()=>({id:"test-user"});graph.clearSelection();window.dispatchEvent(new Event("trellisUsersSessionChanged"));void 0;'); // CHANGE
+    assert.deepEqual(await run('(()=>{const request=ui.downloadRequestBuilder("view.pdf","pdf",true);const doc=mxUtils.parseXml(request.xml);const exported=new mxCodec(doc).decode(doc.documentElement);return [!!exported.getCell("a"),!!exported.getCell("c"),request.from,request.allPages,ui.getFileData().includes(\'id="c"\')];})()'), [true,true,null,null,true]); // CHANGE
+    await run('graph.setSelectionCell(otherLeaf);void 0;'); // CHANGE
+    assert.equal(await run('clusters.isRendered(c)'), true); // CHANGE
     const scans = await run('clusters.snapshot().stats.fullScans'); // NEW
     const builds = await run('clusters.snapshot().stats.topologyBuilds'); // NEW
     await run('write(leaf,{label:"Edited bed"});void 0;'); // NEW
@@ -191,7 +187,7 @@ async function behavior(run) { // NEW
     assert.equal(await run('clusters.snapshot().stats.topologyBuilds'), builds); // NEW
     await run('graph.setSelectionCell(a);frames()'); // NEW
     await run('document.querySelector(".trellis-garden-dashboard-picker-button").click();frames()'); // NEW
-    assert.deepEqual(await run('[!!document.querySelector(".trellis-garden-dashboard-city-select"),document.querySelector(".trellis-garden-dashboard-city-select").nextElementSibling.type,document.querySelectorAll(".trellis-garden-dashboard-picker-row").length]'), [true, 'search', 2]); // NEW
+    assert.deepEqual(await run('[!!document.querySelector(".trellis-garden-dashboard-city-select"),document.querySelector(".trellis-garden-dashboard-picker-popover").firstElementChild.type,document.querySelectorAll(".trellis-garden-dashboard-picker-row").length]'), [false, 'search', 3]); // NEW
     await run('document.querySelector(".trellis-garden-dashboard-picker-button").click();void 0;'); // NEW
     // Replacing the root exercises page indexes and legacy excess-expansion normalization. // NEW
     await run(` // NEW
@@ -202,14 +198,21 @@ async function behavior(run) { // NEW
     `); // NEW
     assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.snapshot().expanded.length,clusters.listGardens().length]'), [4, 2, 4]); // NEW
     assert.equal(await run('graph.model.getCell("loaded-3").collapsed'), false); // NEW
-    await run('graph.model.beginUpdate();try{clusters.listGardens().forEach(cell=>write(cell,{city_id:"only",city_name:"Only City"}));}finally{graph.model.endUpdate();}clusters.setCity("none");void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.getCity(),clusters.snapshot().rendered.length,clusters.focusForCity()]'), ['none',0,null]); // NEW
-    await run('window.previousPageRoot=graph.model.getRoot();ui.currentPage={id:"another-page"};graph.model.rootChanged(new mxGraphModel().getRoot());graph.view.validate();void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.getCity(),graph.view.states.getValues().every(state=>graph.model.getCell(state.cell.id)===state.cell)]'), [0,'all',true]); // NEW
-    await run('ui.currentPage=null;graph.model.rootChanged(previousPageRoot);graph.view.validate();void 0;'); // NEW
-    assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.getCity()]'), [4,'none']); // NEW: city preferences and states remain local across the native direct-root page path.
+    await run('graph.model.beginUpdate();try{clusters.listGardens().forEach(cell=>write(cell,{city_id:"only",city_name:"Only City"}));}finally{graph.model.endUpdate();}void 0;'); // CHANGE
+    assert.equal(await run('clusters.snapshot().rendered.length'), 4); // CHANGE
+    await run('window.previousPageRoot=graph.model.getRoot();ui.currentPage={id:"another-page"};graph.model.rootChanged(new mxGraphModel().getRoot());graph.view.validate();void 0;'); // CHANGE
+    assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.resolveFocus(),graph.view.states.getValues().every(state=>graph.model.getCell(state.cell.id)===state.cell)]'), [0,null,true]); // CHANGE
+    await run('ui.currentPage=null;graph.model.rootChanged(previousPageRoot);graph.view.validate();void 0;'); // CHANGE
+    assert.equal(await run('clusters.snapshot().clusters'), 4); // CHANGE
+    if (!baseline) { // NEW
+        await run('TrellisPerformance.install(ui).set({expandedGroups:3});graph.foldCells(false,false,clusters.listGardens());void 0;'); // NEW
+        assert.equal(await run('clusters.snapshot().expanded.length'), 3); // NEW
+        await run('graph.foldCells(false,false,[graph.model.getCell("loaded-3")]);graph.setSelectionCell(graph.model.getCell("loaded-3"));TrellisPerformance.install(ui).set({expandedGroups:1});void 0;'); // NEW
+        assert.deepEqual(await run('[clusters.snapshot().expanded.length,graph.model.getCell("loaded-3").collapsed]'), [1,false]); // NEW
+        await run('TrellisPerformance.install(ui).set({expandedGroups:2});void 0;'); // NEW
+    } // NEW
     assert.deepEqual(await run('errors'), []); // NEW
-    console.log('Cluster behavior, native undo, city filtering, picker and root replacement passed'); // NEW
+    console.log('Cluster behavior, native undo, unfiltered picker and root replacement passed'); // NEW
 } // NEW
 
 /** Deterministic summaries keep planting counts realistic without materializing every plant circle. */ // NEW
@@ -220,22 +223,28 @@ async function scale(run) { // NEW
     if (!baseline) { // NEW
     graphRendering = await run('graph.view.isRendering()'); // NEW
     await run('graph.view.clear();graph.view.setRendering(false);void 0;'); // NEW: large policy checks need real cell states, while the separately invoked benchmark measures actual paint.
-    await run('graph.model.setRoot(makeFixture(1200));clusters.setCity("all");void 0;'); // NEW
+    await run('graph.model.setRoot(makeFixture(1200));void 0;'); // NEW
     assert.equal(await run('clusters.snapshot().rendered.length'), 1000); // NEW
     await run('graph.foldCells(false,false,[graph.model.getCell("g0"),graph.model.getCell("g1")]);void 0;'); // NEW
     assert.ok(await run('clusters.snapshot().rendered.length<1000')); // NEW
     const before = await run('clusters.snapshot().rendered'); // NEW
     await run('graph.view.setTranslate(10,20);graph.zoomTo(.8);void 0;'); // NEW
     assert.deepEqual(await run('clusters.snapshot().rendered'), before); // NEW
-    await run('graph.foldCells(true,false,[graph.model.getCell("g1")]);clusters.setCity("id:0");void 0;'); // NEW
-    assert.equal(await run('clusters.snapshot().rendered.length'), 240); // NEW
-    await run('clusters.setCity("all");graph.foldCells(false,false,[graph.model.getCell("g1199")]);void 0;'); // NEW
+    await run('graph.foldCells(true,false,[graph.model.getCell("g1")]);void 0;'); // NEW
+    assert.equal(await run('clusters.snapshot().rendered.length'), 1000); // NEW
+    await run('graph.foldCells(false,false,[graph.model.getCell("g1199")]);void 0;'); // NEW
     assert.ok(await run('clusters.isRendered(graph.model.getCell("g0"))&&clusters.isRendered(graph.model.getCell("g1199"))')); // NEW
     const encodedCount = await run('(()=>{const xml=mxUtils.getXml(new mxCodec().encode(graph.model));return (xml.match(/garden_module="1"/g)||[]).length})()'); // NEW
     assert.equal(encodedCount, 1200); // NEW
     await run('graph.model.beginUpdate();try{for(let i=0;i<1199;i++)write(graph.model.getCell("g"+i),{linkedTo:"g"+(i+1)});}finally{graph.model.endUpdate();}void 0;'); // NEW
     assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.snapshot().rendered.length,clusters.getCluster(graph.model.getCell("g0")).gardens.length]'), [1,1,1200]); // NEW: the whole-component policy intentionally allows a large connected group to exceed a fixed module workload.
-    console.log('Nearest neighborhoods, overlap, city limits, stable panning and complete saves passed'); // NEW
+    if (!baseline) { // NEW
+        await run('graph.model.setRoot(makeFixture(1200));TrellisPerformance.install(ui).set({expandedGroups:10});graph.foldCells(false,false,[0,120,240,360,480,600,720,840,960,1199].map(i=>graph.model.getCell("g"+i)));void 0;'); // NEW
+        assert.deepEqual(await run('[clusters.snapshot().expanded.length,clusters.snapshot().rendered.length<=1000]'), [10,true]); // NEW
+        assert.equal(await run('clusters.snapshot().expanded.every(id=>clusters.snapshot().rendered.includes(id))'), true); // NEW
+        await run('TrellisPerformance.install(ui).set({expandedGroups:2});void 0;'); // NEW
+    } // NEW
+    console.log('Nearest neighborhoods, overlap, bounded rendering, stable panning and complete saves passed'); // NEW
     await run('graph.view.clear();graph.view.setRendering(' + graphRendering + ');void 0;'); // NEW
     } // NEW
 } // NEW

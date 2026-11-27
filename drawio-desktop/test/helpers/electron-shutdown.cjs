@@ -60,12 +60,12 @@ function approveDisposableDialog(options) { // NEW
 module.exports = { GRACEFUL_SHUTDOWN_MS, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS, monitorOwnedShutdown, createFixtureQuit }; // NEW
 
 /** Run a production fixture with isolated stop controls and retain controls if child closure is unconfirmed. */ // NEW
-async function runProductionFixture(helper, env, timeoutMs) { // NEW
+async function runProductionFixture(helper, env, timeoutMs, args = []) { // CHANGE: share owned stop controls with fixtures that select a command-line scenario.
     const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'); // NEW
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-fixture-run-')); // NEW
     if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('trellis-fixture-run-')) throw Error('Invalid fixture control directory.'); // NEW
     const stopFile = path.join(directory, 'stop'), environment = { ...process.env, ...env, TRELLIS_FIXTURE_STOP_FILE: stopFile }; delete environment.ELECTRON_RUN_AS_NODE; // NEW
-    const child = require('node:child_process').spawn(require('electron'), [helper], { env: environment, windowsHide: true }); // NEW
+    const child = require('node:child_process').spawn(require('electron'), [helper, ...args], { env: environment, windowsHide: true }); // NEW
     let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; }); child.stderr.on('data', data => { stderr += data; }); // NEW
     const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
     const timer = setTimeout(() => { void shutdown.stop('deadline'); }, timeoutMs); // NEW

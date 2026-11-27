@@ -2,6 +2,184 @@ const assert = require('node:assert/strict'); // CHANGE
 const test = require('node:test'); // CHANGE
 const { createSchedulerOverlapFixture, waitFor } = require('./helpers/scheduler-overlap-fixture.cjs'); // CHANGE
 
+test('task reveal scrolls only the scheduler body by the nearest amount and prioritizes oversized editors', t => { // CHANGE
+    const f = createSchedulerOverlapFixture(t), doc = f.api.__testWindow.document; // CHANGE
+    const body = doc.createElement('div'), row = doc.createElement('div'), editor = doc.createElement('div'), field = doc.createElement('input'); // CHANGE
+    editor.appendChild(field); body.append(row, editor); doc.body.appendChild(body); // CHANGE
+    Object.defineProperties(body, { clientHeight: { value: 200 }, scrollHeight: { value: 2000 }, clientTop: { value: 0 } }); // CHANGE
+    body.getBoundingClientRect = () => ({ top: 100, bottom: 300 }); // CHANGE
+    const focus = field.focus.bind(field); let focusOptions; field.focus = options => { focusOptions = options; focus(options); }; // CHANGE
+    for (const scenario of [ // CHANGE
+        { row: 350, editor: 400, field: 470, expected: 278 }, // CHANGE: reveal an offscreen task below with the smallest downward movement.
+        { row: 40, editor: 100, field: 160, expected: 32 }, // CHANGE: reveal an offscreen task above.
+        { row: 150, editor: 200, field: 260, expected: 100 }, // CHANGE: already-visible content must not jump.
+        { row: 200, editor: 600, field: 660, expected: 468 }, // CHANGE: a tall task card yields priority to the editor heading and first field.
+        { row: 200, editor: 400, field: 1000, expected: 392 }, // CHANGE: if even the editor start is oversized, align its heading.
+        { row: -400, editor: -350, field: -300, expected: 0 }, // CHANGE: clamp at the beginning of the scroll range.
+        { row: 2500, editor: 2600, field: 2700, expected: 1800 } // CHANGE: clamp at the end of the scroll range.
+    ]) { // CHANGE
+        body.scrollTop = 100; row.getBoundingClientRect = () => ({ top: scenario.row }); // CHANGE
+        editor.getBoundingClientRect = () => ({ top: scenario.editor }); field.getBoundingClientRect = () => ({ bottom: scenario.field }); // CHANGE
+        f.api.revealSchedulerTaskEditor(body, editor, row); // CHANGE
+        assert.equal(body.scrollTop, scenario.expected); assert.equal(doc.activeElement, field); assert.equal(focusOptions.preventScroll, true); assert.equal(doc.documentElement.scrollTop, 0); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+for (const entry of ['timeline', 'task card']) { // CHANGE
+    test(`${entry} selection reveals the permanent editor after rendering and focuses its first field`, async t => { // CHANGE
+        const target = { id: 'pick', title: 'Pick harvest', startAnchorStage: 'HARVEST_START', endMode: 'fixed_days', durationDays: 0 }; // CHANGE
+        const earlier = { ...target, id: 'sow', title: 'Sow first', startAnchorStage: 'SOW' }; // CHANGE
+        const f = await fixture(t, false, {}, { task_template_json: JSON.stringify({ version: 2, rules: [earlier, target] }) }), before = f.snapshot(); // CHANGE
+        f.button('Tasks').click(); await waitFor(() => f.dialog.querySelector('[data-scheduler-task-rule-index="1"]')); // CHANGE
+        const retainedRow = f.dialog.querySelector('[data-scheduler-task-rule-index="1"]'); retainedRow.parentElement.insertBefore(retainedRow, retainedRow.parentElement.firstElementChild); // CHANGE: display order can differ from the rule's original index.
+        if (entry === 'timeline') f.button('Schedule').click(); // CHANGE
+        const body = f.dialog.querySelector('.usl-scheduler-body'), view = f.api.__testWindow.document.defaultView; // CHANGE
+        Object.defineProperties(body, { clientHeight: { value: 200 }, scrollHeight: { value: 3000 }, clientTop: { value: 0 } }); // CHANGE
+        body.getBoundingClientRect = () => ({ top: 100, bottom: 300 }); body.scrollTop = 100; // CHANGE
+        f.api.__testWindow.requestAnimationFrame = callback => view.setTimeout(() => { // CHANGE: install geometry on the scheduler runtime's frame callback after rendering.
+            const row = f.dialog.querySelector('[data-scheduler-task-rule-index="1"]'), editor = f.dialog.querySelector('.usl-task-editor'), field = editor?.querySelector('input'); // CHANGE
+            if (field?.value === target.title) { row.getBoundingClientRect = () => ({ top: 350 }); editor.getBoundingClientRect = () => ({ top: 400 }); field.getBoundingClientRect = () => ({ bottom: 470 }); } // CHANGE
+            callback(0); // CHANGE
+        }, 0); // CHANGE
+        if (entry === 'timeline') { f.marker('HARVEST_START').click(); f.action('Edit task rule').click(); } // CHANGE
+        else retainedRow.querySelector('button').click(); // CHANGE
+        await waitFor(() => body.scrollTop === 278); // CHANGE
+        const row = f.dialog.querySelector('[data-scheduler-task-rule-index="1"]'), editor = f.dialog.querySelector('.usl-task-editor'); // CHANGE
+        assert.equal(editor.firstElementChild.textContent, 'Edit task'); assert.equal(f.api.__testWindow.document.activeElement, editor.querySelector('input')); // CHANGE
+        assert.equal(editor.querySelector('input').value, target.title); assert.equal(row.querySelector('button').getAttribute('aria-pressed'), 'true'); assert.equal(row.dataset.schedulerTaskRuleIndex, '1'); // CHANGE: selection follows rule identity independently of display position.
+        assert.equal(f.snapshot(), before); assert.equal(f.state.writes.length, 0); // CHANGE
+        const retainedField = editor.querySelector('input'); f.button('Schedule').click(); f.marker('HARVEST_START').click(); f.action('Edit task rule').click(); // CHANGE
+        await waitFor(() => f.api.__testWindow.document.activeElement === retainedField); assert.equal(f.dialog.querySelector('.usl-task-editor input'), retainedField); // CHANGE: revisiting a selected task focuses the retained editor without rebuilding it.
+    }); // CHANGE
+} // CHANGE
+
+for (const interruption of ['tab change', 'new editor', 'dialog close']) { // CHANGE
+    test(`a pending task reveal is cancelled by ${interruption}`, async t => { // CHANGE
+        const rules = ['First task', 'Second task'].map((title, index) => ({ id: String(index), title, startAnchorStage: 'HARVEST_START', endMode: 'fixed_days', durationDays: 0 })); // CHANGE
+        const f = await fixture(t, false, {}, { task_template_json: JSON.stringify({ version: 2, rules }) }); // CHANGE
+        f.button('Tasks').click(); await waitFor(() => f.dialog.querySelector('[data-scheduler-task-rule-index="0"]')); // CHANGE
+        const view = f.api.__testWindow.document.defaultView, frames = [], body = f.dialog.querySelector('.usl-scheduler-body'); // CHANGE
+        f.api.__testWindow.requestAnimationFrame = callback => frames.push(callback); body.scrollTop = 42; // CHANGE
+        const row = index => f.dialog.querySelector(`[data-scheduler-task-rule-index="${index}"]`); // CHANGE
+        const edit = index => row(index).querySelector('button').click(); // CHANGE
+        edit(0); await waitFor(() => frames.length > 0); const oldField = f.dialog.querySelector('.usl-task-editor input'); // CHANGE
+        if (interruption === 'tab change') f.button('Schedule').click(); // CHANGE
+        else if (interruption === 'new editor') { edit(1); await waitFor(() => frames.length === 2); } // CHANGE
+        else f.ui.hideDialog(); // CHANGE
+        frames.shift()(0); await new Promise(resolve => view.setTimeout(resolve, 0)); // CHANGE
+        assert.notEqual(f.api.__testWindow.document.activeElement, oldField); assert.equal(body.scrollTop, 42); // CHANGE
+        if (interruption === 'new editor') { frames.shift()(0); await waitFor(() => f.api.__testWindow.document.activeElement?.value === 'Second task'); } // CHANGE
+    }); // CHANGE
+} // CHANGE
+
+for (const transplant of [false, true]) { // CHANGE
+    test(`HS emphasizes the persistent sowing interval for ${transplant ? 'nursery transplants' : 'direct sowing'} with shared hover and focus ownership`, async t => { // CHANGE
+        const f = await fixture(t, transplant), interval = f.dialog.querySelector('[data-usl-first-harvest-interval]'); // CHANGE
+        const hs = f.marker('HARVEST_START'), sow = f.marker('SOW'), he = f.marker('HARVEST_END'); // CHANGE
+        assert.ok(interval); assert.equal(interval.hidden, false); assert.equal(interval.dataset.active, 'false'); assert.equal(interval.getAttribute('aria-hidden'), 'true'); // CHANGE
+        assert.equal(f.summary('PRIMARY_DATE'), null); assert.equal(f.summary('HARVEST_START'), null); assert.equal(f.summary('HARVEST_END'), null); // CHANGE
+        const days = Math.round((Date.parse(f.capture().formState.firstHarvestISO) - Date.parse(f.capture().formState.startISO)) / 86400000); // CHANGE
+        assert.equal(interval.querySelector('.usl-scheduler-first-harvest-label').textContent, `${days} days from sowing`); // CHANGE
+        const fill = interval.querySelector('.usl-scheduler-first-harvest-fill'); // CHANGE
+        assert.equal(parseFloat(fill.style.left), Number(sow.dataset.timelinePercent)); // CHANGE
+        assert.ok(Math.abs(parseFloat(fill.style.width) - (Number(hs.dataset.timelinePercent) - Number(sow.dataset.timelinePercent))) < 1e-8); // CHANGE
+        const before = f.snapshot(); f.dispatch(hs, 'mouseenter'); assert.equal(interval.dataset.active, 'true'); // CHANGE
+        f.dispatch(hs, 'focus'); f.dispatch(hs, 'mouseleave'); assert.equal(interval.dataset.active, 'true'); // CHANGE
+        f.dispatch(he, 'mouseenter'); assert.equal(interval.dataset.active, 'false'); // CHANGE
+        f.dispatch(he, 'mouseleave'); assert.equal(interval.dataset.active, 'true'); // CHANGE
+        hs.dispatchEvent(new f.api.__testWindow.document.defaultView.KeyboardEvent('keydown', { key: 'Escape' })); // CHANGE
+        assert.equal(interval.dataset.active, 'false'); f.dispatch(hs, 'mouseenter'); hs.click(); assert.equal(interval.dataset.active, 'false'); // CHANGE
+        assert.equal(interval.hidden, false); // CHANGE: Escape and popovers leave the duration visible.
+        assert.match(f.popup().textContent, new RegExp(days + ' days from sowing')); // CHANGE
+        assert.equal(f.snapshot(), before); // CHANGE
+    }); // CHANGE
+} // CHANGE
+
+test('direct sow date editing is temporary until Apply and replaces the Planting card and legend', async t => { // CHANGE
+    const f = await fixture(t), original = f.capture(), before = f.snapshot(); // CHANGE
+    assert.equal([...f.dialog.querySelectorAll('.usl-scheduler-section-heading')].some(el => el.textContent === 'Planting'), false); // CHANGE
+    assert.equal(f.dialog.querySelector('[data-scheduler-risk-legend]'), null); // CHANGE
+    const marker = f.dialog.querySelector('[data-usl-lifecycle-stage=SOW]'); // CHANGE
+    f.marker('PRIMARY_DATE').click(); // CHANGE
+    let date = f.popup().querySelector('input[type=date]'); // CHANGE
+    assert.equal(f.api.__testWindow.document.activeElement, date); assert.equal(f.popup().querySelector('input[type=number],input[type=checkbox]'), null); // CHANGE
+    date.value = '2026-10-20'; f.dispatch(date, 'input'); // CHANGE
+    assert.equal(f.capture().formState.startISO, original.formState.startISO); f.action('Cancel').click(); // CHANGE
+    assert.equal(f.api.__testWindow.document.activeElement, f.marker('PRIMARY_DATE')); // CHANGE
+    marker.click(); date = f.popup().querySelector('input[type=date]'); date.value = ''; f.dispatch(date, 'input'); // CHANGE
+    assert.equal(f.action('Apply').disabled, true); assert.match(f.popup().textContent, /Enter a valid date/); // CHANGE
+    date.value = '2027-01-01'; f.dispatch(date, 'input'); assert.equal(f.action('Apply').disabled, true); // CHANGE
+    date.value = '2026-10-20'; f.dispatch(date, 'input'); await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
+    await waitFor(() => !f.popup() && f.capture().formState.startISO === '2026-10-20'); // CHANGE
+    assert.deepEqual(JSON.parse(JSON.stringify(f.capture().formState.timingDefaultEdits)), {}); assert.equal(f.snapshot(), before); // CHANGE
+    await f.restore(original); assert.match(f.marker('PRIMARY_DATE').getAttribute('aria-label'), /Oct 17, 2026/); // CHANGE
+}); // CHANGE
+
+test('combined transplant editing validates and applies one date/lead pair and stages only lead defaults', async t => { // CHANGE
+    const f = await fixture(t, true), original = f.capture(); // CHANGE
+    f.marker('PRIMARY_DATE').click(); let popup = f.popup(), date = popup.querySelector('input[type=date]'), lead = popup.querySelector('input[type=number]'); // CHANGE
+    assert.equal(f.api.__testWindow.document.activeElement, date); assert.match(popup.textContent, /Also save lead days as default/); // CHANGE
+    date.value = '2026-10-27'; lead.value = '3'; f.dispatch(date, 'input'); f.dispatch(lead, 'input'); // CHANGE
+    await waitFor(() => !popup.querySelector('.usl-scheduler-timing-error').hidden); assert.equal(f.action('Apply').disabled, true); // CHANGE
+    assert.equal(date.value, '2026-10-27'); assert.equal(lead.value, '3'); assert.equal(f.capture().formState.startISO, original.formState.startISO); // CHANGE
+    lead.value = '9'; f.dispatch(lead, 'input'); popup.querySelector('input[type=checkbox]').checked = true; // CHANGE
+    await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
+    await waitFor(() => !f.popup() && /Oct 27, 2026/.test(f.marker('PRIMARY_DATE').getAttribute('aria-label'))); // CHANGE
+    assert.equal(f.capture().formState.startISO, '2026-10-18'); // CHANGE
+    assert.deepEqual(JSON.parse(JSON.stringify(f.capture().formState.timingDefaultEdits)), { days_transplant: { value: 9, baseline: 7 } }); // CHANGE
+    f.summary('TRANSPLANT').click(); assert.equal(f.api.__testWindow.document.activeElement, f.popup().querySelector('input[type=number]')); f.action('Cancel').click(); // CHANGE
+    f.dialog.querySelector('[data-usl-lifecycle-stage=SOW]').click(); assert.equal(f.popup().querySelector('input'), null); // CHANGE
+    assert.match(f.popup().textContent, /Oct 18, 2026\nCalculated from transplant date and lead days/); f.action('Close').click(); // CHANGE
+    await f.restore(original); f.marker('PRIMARY_DATE').click(); date = f.popup().querySelector('input[type=date]'); date.value = '2026-10-26'; f.dispatch(date, 'input'); // CHANGE
+    await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); await waitFor(() => !f.popup() && /Oct 26/.test(f.marker('PRIMARY_DATE').getAttribute('aria-label'))); // CHANGE
+    assert.equal(f.capture().formState.transplantDaysOverrideEnabled, false); assert.equal(f.capture().formState.startISO, '2026-10-19'); // CHANGE
+}); // CHANGE
+
+test('window popovers expose exact sowing ranges, pin without editing dates, and clean up on context replacement', async t => { // CHANGE
+    const f = await fixture(t, true), before = f.capture().formState.startISO, view = f.api.__testWindow.document.defaultView; // CHANGE
+    const segment = f.dialog.querySelector('[data-scheduler-window-kind=compatible]'), popup = () => f.dialog.querySelector('[data-scheduler-window-popover]'); // CHANGE
+    assert.ok(segment); assert.equal(segment.title, ''); assert.equal(segment.closest('[data-usl-sowing-band]').title, ''); // CHANGE
+    assert.match(segment.dataset.warningDetails, /Valid sowing window\nStart: Jan 1, 2026\nEnd: Dec 31, 2026/); // CHANGE: timeline windows stay in sowing coordinates even when the season selector projects transplant dates.
+    assert.equal(segment.dataset.sowingStart, f.capture().formState.sowingSeasons[0].segments[0].startISO); // CHANGE
+    segment.focus(); assert.equal(popup().textContent, segment.getAttribute('aria-label')); assert.equal(popup().querySelector('input,button'), null); // CHANGE
+    segment.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); segment.blur(); // CHANGE
+    assert.ok(popup()); assert.equal(f.capture().formState.startISO, before); // CHANGE
+    segment.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); assert.equal(popup(), null); assert.equal(segment.hasAttribute('aria-describedby'), false); // CHANGE
+    f.dispatch(segment, 'mouseover'); assert.ok(popup()); f.dispatch(segment, 'mouseout'); await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(popup(), null); // CHANGE
+    segment.click(); assert.ok(popup()); f.marker('PRIMARY_DATE').click(); assert.equal(popup(), null); assert.ok(f.popup()); f.action('Cancel').click(); // CHANGE
+    segment.click(); assert.ok(popup()); f.button('Tasks').click(); assert.equal(popup(), null); assert.equal(f.capture().formState.startISO, before); // CHANGE
+}); // CHANGE
+
+test('allocation timeline dates stay read-only while perennial dates remain in Planting', async t => { // CHANGE
+    const f = createSchedulerOverlapFixture(t); const { pending } = await f.openAllocation(), dialog = f.getDialog(); // CHANGE
+    dialog.querySelector('[data-trellis-quickstart="schedule-dates"]').click(); // CHANGE
+    const popup = dialog.querySelector('[data-scheduler-timing-popover]'); assert.equal(popup.querySelector('input[type=date]').readOnly, true); // CHANGE
+    assert.equal([...popup.querySelectorAll('button')].some(button => button.textContent === 'Apply'), false); // CHANGE
+    assert.ok(dialog.querySelector('.usl-scheduler-timeline-context input[type=checkbox]')); f.button('Cancel').click(); await pending; // CHANGE
+    const perennial = createSchedulerOverlapFixture(t); Object.assign(perennial.plants[0], { annual: 0, perennial: 1, lifespan_years: 3 }); await perennial.open(); // CHANGE
+    assert.equal(perennial.getDialog().querySelector('[data-scheduler-timing-summary=PRIMARY_DATE]'), null); // CHANGE
+    const date = [...perennial.getDialog().querySelectorAll('.usl-scheduler-row')].find(row => row.firstElementChild?.textContent === 'Planting date:'); // CHANGE
+    assert.ok(date); assert.equal(date.closest('[hidden]'), null); perennial.button('Cancel').click(); // CHANGE
+}); // CHANGE
+
+test('green and yellow explanations use their own exact segments rather than the containing season', async t => { // CHANGE
+    const f = createSchedulerOverlapFixture(t), load = f.api.CityClimate.prototype.loadDailyClimateModel; // CHANGE
+    Object.assign(f.plants[0], { establishment_temp_max_c: 25, establishment_heat_window_days: 1, establishment_heat_policy: 'warn' }); // CHANGE
+    f.api.CityClimate.prototype.loadDailyClimateModel = async function (params) { // CHANGE
+        const climate = await load.call(this, params); // CHANGE
+        return { ...climate, days: { ...climate.days, '2026-06-10': { min: 30, max: 30, mean: 30 } } }; // CHANGE
+    }; // CHANGE
+    await f.open(); const dialog = f.getDialog(), yellow = dialog.querySelector('[data-scheduler-window-kind=warning]'); // CHANGE
+    assert.ok(yellow); assert.equal(yellow.dataset.sowingStart, '2026-06-10'); assert.equal(yellow.dataset.sowingEnd, '2026-06-10'); // CHANGE
+    yellow.click(); const popup = dialog.querySelector('[data-scheduler-window-popover=warning]'); // CHANGE
+    assert.match(popup.textContent, /Sowing window — scheduling warnings\nStart: Jun 10, 2026\nEnd: Jun 10, 2026/); // CHANGE
+    assert.ok(popup.textContent.split('\n').length > 3); assert.equal(yellow.title, ''); // CHANGE
+    const greens = [...dialog.querySelectorAll('[data-scheduler-window-kind=compatible]')]; // CHANGE
+    assert.ok(greens.some(segment => segment.dataset.sowingEnd === '2026-06-09')); assert.ok(greens.some(segment => segment.dataset.sowingStart === '2026-06-11')); // CHANGE
+    greens[0].focus(); assert.equal(dialog.querySelector('[data-scheduler-window-popover]').textContent, greens[0].dataset.warningDetails); // CHANGE
+    f.button('Cancel').click(); // CHANGE
+}); // CHANGE
+
 test('neighboring milestone clusters remain individually clickable after spreading and boundary clamping', t => { // CHANGE
     const f = createSchedulerOverlapFixture(t); // CHANGE
     for (const percentages of [[79, 81, 86, 88], [96, 98, 99, 100], [0, 0, 1, 2]]) { // CHANGE
@@ -12,7 +190,7 @@ test('neighboring milestone clusters remain individually clickable after spreadi
     } // CHANGE
 }); // CHANGE
 
-test('timing editors share their marker anchor, track size changes, and dispose observers without changing focus return', async t => { // CHANGE
+test('marker timing editors track size changes and dispose observers without changing focus return', async t => { // CHANGE
     const f = await fixture(t), view = f.api.__testWindow.document.defaultView, observed = []; // CHANGE
     view.ResizeObserver = class { // CHANGE
         constructor(callback) { this.callback = callback; this.targets = []; observed.push(this); } // CHANGE
@@ -22,10 +200,9 @@ test('timing editors share their marker anchor, track size changes, and dispose 
     const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height }); // CHANGE
     f.dialog.getBoundingClientRect = () => box(100, 80, 800, 650); // CHANGE
     Object.defineProperties(f.dialog, { offsetWidth: { value: 800 }, offsetHeight: { value: 650 } }); // CHANGE
-    const marker = f.dialog.querySelector('[data-usl-lifecycle-stage="HARVEST_END"]'), summary = f.summary('HARVEST_END'); // CHANGE
-    let markerTop = 500, height = 150; // CHANGE
-    marker.getBoundingClientRect = () => box(700, markerTop, 24, 24); summary.getBoundingClientRect = () => box(200, 650, 180, 20); // CHANGE
-    summary.click(); let popup = f.popup(); popup.getBoundingClientRect = () => box(0, 0, 340, height); observed.at(-1).callback(); // CHANGE
+    const marker = f.marker('HARVEST_END'); let markerTop = 500, height = 150; // CHANGE
+    marker.getBoundingClientRect = () => box(700, markerTop, 24, 24); marker.click(); // CHANGE
+    const popup = f.popup(); popup.getBoundingClientRect = () => box(0, 0, 340, height); observed.at(-1).callback(); // CHANGE
     assert.deepEqual(observed.at(-1).targets, [popup, f.dialog]); // CHANGE
     const initial = { left: popup.style.left, top: popup.style.top }; // CHANGE
     assert.deepEqual(initial, { left: '252px', top: '262px' }); // CHANGE
@@ -33,13 +210,8 @@ test('timing editors share their marker anchor, track size changes, and dispose 
     height = 150; observed.at(-1).callback(); assert.equal(popup.style.top, initial.top); // CHANGE
     markerTop = 450; f.dialog.dispatchEvent(new view.Event('scroll')); assert.equal(popup.style.top, '212px'); // CHANGE
     markerTop = 500; view.dispatchEvent(new view.Event('resize')); assert.equal(popup.style.top, initial.top); // CHANGE
-    f.action('Cancel').click(); assert.equal(view.document.activeElement, summary); assert.equal(observed.at(-1).disconnected, true); // CHANGE
+    f.action('Cancel').click(); assert.equal(view.document.activeElement, marker); assert.equal(observed.at(-1).disconnected, true); // CHANGE
     const closedPosition = popup.style.top; markerTop = 300; observed.at(-1).callback(); assert.equal(popup.style.top, closedPosition); // CHANGE
-    markerTop = 500; marker.click(); await waitFor(() => f.popup()); popup = f.popup(); popup.getBoundingClientRect = () => box(0, 0, 340, height); observed.at(-1).callback(); // CHANGE
-    assert.deepEqual({ left: popup.style.left, top: popup.style.top }, initial); // CHANGE
-    f.action('Cancel').click(); assert.equal(view.document.activeElement, marker); // CHANGE
-    marker.remove(); summary.click(); popup = f.popup(); popup.getBoundingClientRect = () => box(0, 0, 340, height); observed.at(-1).callback(); // CHANGE
-    assert.equal(popup.style.left, '8px'); assert.equal(popup.style.top, '412px'); // CHANGE
 }); // CHANGE
 
 /** Exercise real scheduler controls and capture the applied draft, excluding transient popover input. */ // CHANGE
@@ -61,37 +233,38 @@ async function fixture(t, transplant = false, plantOverrides = {}, cropOverrides
     await f.open(); // CHANGE
     const dialog = f.getDialog(); // CHANGE
     const summary = stage => dialog.querySelector('[data-scheduler-timing-summary="' + stage + '"]'); // CHANGE
+    const marker = stage => dialog.querySelector('[data-usl-lifecycle-stage="' + (stage === 'PRIMARY_DATE' ? (transplant ? 'TRANSPLANT' : 'SOW') : stage) + '"]'); // CHANGE: date and harvest editors are opened through timeline markers.
     const popup = () => dialog.querySelector('[data-scheduler-timing-popover]'); // CHANGE
     const action = label => [...popup().querySelectorAll('button')].find(button => button.textContent === label); // CHANGE
     async function edit(stage, value) { // CHANGE
-        summary(stage).click(); await waitFor(() => popup()); // CHANGE
+        (summary(stage) || marker(stage)).click(); await waitFor(() => popup()); // CHANGE
         const input = popup().querySelector('input[type=number]'); input.value = String(value); f.dispatch(input, 'input'); // CHANGE
         return input; // CHANGE
     } // CHANGE
-    return { ...f, dialog, summary, popup, action, edit, capture: () => editor.capture(), restore: draft => editor.restore(draft), save: () => editor.save({ closeAfter: false }) }; // CHANGE
+    return { ...f, dialog, summary, marker, popup, action, edit, capture: () => editor.capture(), restore: draft => editor.restore(draft), save: () => editor.save({ closeAfter: false }) }; // CHANGE
 } // CHANGE
 
 test('timing summaries replace visible Harvest and transplant controls; hover and HS details remain read-only', async t => { // CHANGE
     const f = await fixture(t, false, {}, { task_template_json: JSON.stringify({ version: 2, rules: [] }) }); // CHANGE: explicitly exercise the no-task shortcut case.
     assert.equal([...f.dialog.querySelectorAll('.usl-scheduler-section-heading')].some(heading => heading.textContent === 'Harvest'), false); // CHANGE
-    assert.equal(f.summary('TRANSPLANT'), null); assert.match(f.summary('HARVEST_END').textContent, /7 days/); // CHANGE
+    assert.equal(f.summary('TRANSPLANT'), null); assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /7 days/); // CHANGE
     const oldRow = [...f.dialog.querySelectorAll('.usl-scheduler-row')].find(row => row.textContent.includes('Harvest window days:')); // CHANGE
     assert.ok(oldRow.closest('[hidden]')); // CHANGE
     const marker = stage => f.dialog.querySelector('[data-timeline-stage="' + stage + '"]') || [...f.dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(button => button.textContent === stage); // CHANGE
     const he = marker('HE'); f.dispatch(he, 'mouseenter'); // CHANGE
     const hover = f.dialog.querySelector('.usl-lifecycle-marker-tooltip').textContent; // CHANGE
     assert.match(hover, /^Harvest end · \w+ \d+, 2026\nConfigured window: 7 days\nClick to edit harvest window$/); // CHANGE
-    assert.equal(he.getAttribute('aria-label'), hover); assert.equal(f.summary('HARVEST_END').title, hover); // CHANGE
-    assert.ok(f.summary('HARVEST_END').classList.contains('usl-scheduler-timeline-field-highlight')); // CHANGE
+    assert.equal(he.getAttribute('aria-label'), hover); assert.equal(f.summary('HARVEST_END'), null); // CHANGE
+    assert.equal(f.dialog.querySelector('.usl-scheduler-timeline-field-highlight'), null); // CHANGE
     f.dispatch(he, 'mouseleave'); f.dispatch(he, 'focus'); // CHANGE
     assert.equal(f.dialog.querySelector('.usl-lifecycle-marker-tooltip').textContent, hover); // CHANGE
-    assert.doesNotMatch(f.summary('HARVEST_START').title, /Click/); // CHANGE
+    assert.equal(f.summary('HARVEST_START'), null); assert.equal(f.summary('PRIMARY_DATE'), null); // CHANGE
     marker('HS').click(); await waitFor(() => f.popup()); // CHANGE
     assert.equal(f.popup().querySelector('input'), null); // CHANGE
     assert.match(f.popup().querySelector('.usl-scheduler-timing-details').textContent, /^\w+ \d+, 2026\n\d+ days from sowing$/); // CHANGE
     assert.equal(f.action('Edit task rule'), undefined); // CHANGE
     f.action('Close').click(); assert.equal(f.popup(), null); assert.equal(f.api.__testWindow.document.activeElement, marker('HS')); // CHANGE
-    f.summary('HARVEST_END').click(); // CHANGE
+    f.marker('HARVEST_END').click(); // CHANGE
     assert.equal(f.popup().querySelector('.usl-scheduler-timing-details'), null); // CHANGE
     assert.doesNotMatch(f.popup().textContent, /Current predicted|First harvest:|Harvest end:|growing conditions/); // CHANGE
     f.action('Cancel').click(); // CHANGE
@@ -101,18 +274,18 @@ test('harvest Apply stages only the applied value and default choice; Cancel and
     const f = await fixture(t), before = f.snapshot(); // CHANGE
     await f.edit('HARVEST_END', 14); f.popup().querySelector('input[type=checkbox]').checked = true; // CHANGE
     assert.equal(f.capture().formState.harvestWindowDays, 7); assert.deepEqual(JSON.parse(JSON.stringify(f.capture().formState.timingDefaultEdits)), {}); // CHANGE
-    f.action('Cancel').click(); assert.match(f.summary('HARVEST_END').textContent, /7 days/); // CHANGE
+    f.action('Cancel').click(); assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /7 days/); // CHANGE
     await f.edit('HARVEST_END', 14); f.popup().querySelector('input[type=checkbox]').checked = true; // CHANGE
     await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
-    await waitFor(() => !f.popup() && /14 days/.test(f.summary('HARVEST_END').textContent)); // CHANGE
+    await waitFor(() => !f.popup() && /14 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); // CHANGE
     const saved = f.capture(); assert.equal(saved.formState.timingDefaultEdits.harvest_window_days.value, 14); // CHANGE
     assert.equal(f.state.writes.length, 0); assert.equal(f.snapshot(), before); // CHANGE
     await f.edit('HARVEST_END', 99); // CHANGE
     f.popup().dispatchEvent(new f.api.__testWindow.document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // CHANGE
-    assert.equal(f.popup(), null); assert.match(f.summary('HARVEST_END').textContent, /14 days/); // CHANGE
+    assert.equal(f.popup(), null); assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /14 days/); // CHANGE
     await f.edit('HARVEST_END', 21); await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
-    await waitFor(() => /21 days/.test(f.summary('HARVEST_END').textContent)); // CHANGE
-    await f.restore(saved); assert.match(f.summary('HARVEST_END').textContent, /14 days/); // CHANGE
+    await waitFor(() => /21 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); // CHANGE
+    await f.restore(saved); assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /14 days/); // CHANGE
     assert.equal(f.capture().formState.timingDefaultEdits.harvest_window_days.value, 14); // CHANGE
     f.button('Cancel').click(); assert.equal(f.state.writes.length, 0); assert.equal(f.snapshot(), before); // CHANGE
 }); // CHANGE
@@ -123,15 +296,15 @@ test('harvest validation preserves zero-day windows and rejects blank, negative,
         await f.edit('HARVEST_END', value); assert.equal(f.action('Apply').disabled, true); f.action('Cancel').click(); // CHANGE
     } // CHANGE
     await f.edit('HARVEST_END', 0); await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
-    await waitFor(() => /0 days/.test(f.summary('HARVEST_END').textContent)); // CHANGE
-    assert.match(f.summary('HARVEST_END').title, /Configured window: 0 days/); // CHANGE
+    await waitFor(() => /0 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); // CHANGE
+    assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /Configured window: 0 days/); // CHANGE
     assert.equal(f.capture().formState.firstHarvestISO, f.capture().formState.lastHarvestISO); // CHANGE
 }); // CHANGE
 
 test('minimal transplant editor applies a valid lead with a fixed transplant date and restores inheritance', async t => { // CHANGE
     const f = await fixture(t, true); // CHANGE
     const marker = [...f.dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === 'T'); // CHANGE
-    assert.match(marker.getAttribute('aria-label'), /^Transplant · Oct 24, 2026\nTransplant lead: 7 days\nClick to edit transplant lead$/); // CHANGE
+    assert.match(marker.getAttribute('aria-label'), /^Transplant · Oct 24, 2026\nTransplant lead: 7 days\nClick to view or edit transplant timing$/); // CHANGE
     assert.equal(f.summary('TRANSPLANT').title, marker.getAttribute('aria-label')); // CHANGE
     assert.match(f.summary('TRANSPLANT').textContent, /7 days/); // CHANGE
     await f.edit('TRANSPLANT', 9); // CHANGE
@@ -160,14 +333,14 @@ test('timing popovers close on outside click, tab changes, and allocation locks 
     const f = await fixture(t); // CHANGE
     await f.edit('HARVEST_END', 14); // CHANGE
     f.dialog.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('pointerdown', { bubbles: true })); assert.equal(f.popup(), null); // CHANGE
-    f.summary('HARVEST_END').click(); f.button('Tasks').click(); assert.equal(f.popup(), null); // CHANGE
+    f.marker('HARVEST_END').click(); f.button('Tasks').click(); assert.equal(f.popup(), null); // CHANGE
     f.button('Schedule').click(); f.button('Cancel').click(); // CHANGE
     const { pending } = await f.openAllocation(); // CHANGE
-    const summary = f.getDialog().querySelector('[data-scheduler-timing-summary="HARVEST_END"]'); // CHANGE
-    assert.match(summary.title, /Click to view harvest settings$/); // CHANGE
+    const summary = f.getDialog().querySelector('[data-usl-lifecycle-stage="HARVEST_END"]'); // CHANGE
+    assert.match(summary.getAttribute('aria-label'), /Click to view harvest settings$/); // CHANGE
     const he = [...f.getDialog().querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === 'HE'); // CHANGE
-    assert.equal(he.getAttribute('aria-label'), summary.title); // CHANGE
-    f.getDialog().querySelector('[data-scheduler-timing-summary="HARVEST_END"]').click(); // CHANGE
+    assert.equal(he, summary); // CHANGE
+    f.getDialog().querySelector('[data-usl-lifecycle-stage="HARVEST_END"]').click(); // CHANGE
     const popup = f.getDialog().querySelector('[data-scheduler-timing-popover]'); // CHANGE
     assert.equal(popup.querySelector('input[type=number]').disabled, true); // CHANGE
     assert.equal([...popup.querySelectorAll('button')].find(button => button.textContent === 'Apply').disabled, true); // CHANGE
@@ -210,11 +383,11 @@ test('lead validation respects holes in valid ranges without substituting a near
 test('allocation preview carries timing-default intent without writing it before planting creation', async t => { // CHANGE
     const f = await fixture(t); f.button('Cancel').click(); const { pending } = await f.openAllocation(); // CHANGE
     const dialog = f.getDialog(), lock = dialog.querySelector('[data-allocation-lifecycle-lock]'); lock.checked = false; f.dispatch(lock, 'change'); // CHANGE
-    dialog.querySelector('[data-scheduler-timing-summary="HARVEST_END"]').click(); // CHANGE
+    dialog.querySelector('[data-usl-lifecycle-stage="HARVEST_END"]').click(); // CHANGE
     const popup = dialog.querySelector('[data-scheduler-timing-popover]'), number = popup.querySelector('input[type=number]'); // CHANGE
     number.value = '12'; f.dispatch(number, 'input'); popup.querySelector('input[type=checkbox]').checked = true; // CHANGE
     const apply = [...popup.querySelectorAll('button')].find(button => button.textContent === 'Apply'); await waitFor(() => !apply.disabled); apply.click(); // CHANGE
-    await waitFor(() => /12 days/.test(dialog.querySelector('[data-scheduler-timing-summary="HARVEST_END"]').textContent)); // CHANGE
+    await waitFor(() => /12 days/.test(dialog.querySelector('[data-usl-lifecycle-stage="HARVEST_END"]').getAttribute('aria-label'))); // CHANGE
     f.button('Preview Planting').click(); const result = await pending; // CHANGE
     assert.equal(result.draft.timingDefaultEdits.harvest_window_days.value, 12); assert.equal(f.state.writes.length, 0); // CHANGE
     assert.equal(typeof result.draft.commitAllocationDefaults, 'function'); // CHANGE
@@ -228,7 +401,7 @@ test('main Save writes opted-in timing defaults only after the planting commit a
         return { value: await action({ ...f.api.__referenceScope, defaultsSave: true }), manifestId: f.api.__referenceScope.store.current }; // CHANGE
     }; // CHANGE
     await f.edit('HARVEST_END', 14); f.popup().querySelector('input[type=checkbox]').checked = true; f.action('Apply').click(); // CHANGE
-    await waitFor(() => /14 days/.test(f.summary('HARVEST_END').textContent)); assert.equal(calls, 0); // CHANGE
+    await waitFor(() => /14 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); assert.equal(calls, 0); // CHANGE
     assert.equal(await f.save(), true, f.dialog.querySelector('[role=alert]')?.textContent); await waitFor(() => calls === 1); // CHANGE
     await waitFor(() => /Reusable defaults failed/.test(f.dialog.textContent)); // CHANGE
     assert.equal(f.crop.getAttribute('harvest_window_days'), '14'); // CHANGE
@@ -240,18 +413,18 @@ test('main Save writes opted-in timing defaults only after the planting commit a
 test('unchecked timing defaults preserve the crop default while the saved planting retains its duration after reopening', async t => { // CHANGE
     const f = await fixture(t); // CHANGE
     await f.edit('HARVEST_END', 14); await waitFor(() => !f.action('Apply').disabled); f.action('Apply').click(); // CHANGE
-    await waitFor(() => /14 days/.test(f.summary('HARVEST_END').textContent)); // CHANGE
+    await waitFor(() => /14 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); // CHANGE
     assert.equal(await f.save(), true, f.dialog.querySelector('[role=alert]')?.textContent); // CHANGE
     assert.equal(f.crop.getAttribute('harvest_window_days'), '14'); assert.equal(f.plants[0].harvest_window_days, 7); assert.equal(f.state.writes.length, 0); // CHANGE
     f.button('Cancel').click(); await f.open(); // CHANGE
-    assert.match(f.getDialog().querySelector('[data-scheduler-timing-summary="HARVEST_END"]').textContent, /14 days/); // CHANGE
+    assert.match(f.getDialog().querySelector('[data-usl-lifecycle-stage="HARVEST_END"]').getAttribute('aria-label'), /14 days/); // CHANGE
 }); // CHANGE
 
 test('harvest summary popovers preserve the task-rule shortcut while transplant editors omit it', async t => { // CHANGE
     const task = { id: 'pick', title: 'Pick harvest', startAnchorStage: 'HARVEST_START', endMode: 'fixed_days', durationDays: 0 }; // CHANGE
     const endTask = { ...task, id: 'finish', title: 'Finish harvest', startAnchorStage: 'HARVEST_END' }; // CHANGE
     const f = await fixture(t, false, {}, { task_template_json: JSON.stringify({ version: 2, rules: [task, endTask] }) }); // CHANGE
-    f.summary('HARVEST_END').click(); // CHANGE
+    f.marker('HARVEST_END').click(); // CHANGE
     assert.ok(f.action('Edit task rule')); f.action('Cancel').click(); // CHANGE
     [...f.dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === 'HS').click(); // CHANGE
     await waitFor(() => f.popup()); const shortcut = f.action('Edit task rule'); assert.ok(shortcut); shortcut.click(); // CHANGE
@@ -272,47 +445,47 @@ test('automatic lead adjustment after another edit stays local and clears the pe
 test('crop changes clear pending defaults and delayed validation cannot revive a dismissed popover', async t => { // CHANGE
     const f = await fixture(t, true); // CHANGE
     await f.edit('HARVEST_END', 14); f.popup().querySelector('input[type=checkbox]').checked = true; f.action('Apply').click(); // CHANGE
-    await waitFor(() => /14 days/.test(f.summary('HARVEST_END').textContent)); // CHANGE
+    await waitFor(() => /14 days/.test(f.marker('HARVEST_END').getAttribute('aria-label'))); // CHANGE
     await f.edit('TRANSPLANT', 8); f.action('Cancel').click(); // CHANGE
     const plant = f.dialog.querySelector('[data-trellis-schedule-control="plant"]') || [...f.dialog.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === '2' && /Basil/.test(option.textContent))); // CHANGE
     assert.ok(plant); plant.value = '2'; f.dispatch(plant, 'change'); // CHANGE
-    await waitFor(() => f.capture().formState.plantId === 2 && f.summary('HARVEST_END').textContent.includes('7 days')); // CHANGE
+    await waitFor(() => f.capture().formState.plantId === 2 && f.marker('HARVEST_END').getAttribute('aria-label').includes('7 days')); // CHANGE
     assert.deepEqual(JSON.parse(JSON.stringify(f.capture().formState.timingDefaultEdits)), {}); assert.equal(f.popup(), null); // CHANGE
 }); // CHANGE
 
-test('cuttings expose the lead editor while purchased transplants retain their existing marker action', async t => { // CHANGE
+test('cuttings expose lead editing while purchased transplants edit only their date', async t => { // CHANGE
     const cutting = await fixture(t, 'transplant.cutting'); // CHANGE
     await cutting.edit('TRANSPLANT', 3); await waitFor(() => !cutting.action('Apply').disabled); // CHANGE: cuttings do not require seed germination time.
     cutting.action('Cancel').click(); // CHANGE
     const purchased = await fixture(t, 'transplant.purchased'); // CHANGE
     assert.equal(purchased.summary('TRANSPLANT'), null); // CHANGE
     const marker = [...purchased.dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === 'T'); // CHANGE
-    if (marker) { assert.equal(marker.hasAttribute('aria-haspopup'), false); marker.click(); } // CHANGE
-    assert.equal(purchased.popup(), null); // CHANGE
+    assert.ok(marker); marker.click(); // CHANGE
+    assert.equal(purchased.popup().querySelector('input[type=number]'), null); // CHANGE
+    assert.equal(purchased.popup().querySelector('input[type=date]').value, '2026-10-17'); // CHANGE: purchased plants retain the existing primary-date storage semantics. // CHANGE // CHANGE
 }); // CHANGE
 
 test('milestone dates retain their year across seasons and first-harvest details stay compact', async t => { // CHANGE
     const f = await fixture(t, false, { annual: 0, biennial: 1, lifespan_years: 2, gdd_to_maturity: 1500 }); // CHANGE
     const markers = [...f.dialog.querySelectorAll('[data-usl-lifecycle-marker]')]; // CHANGE
-    assert.match(markers.find(marker => marker.textContent === 'S').getAttribute('aria-label'), /^Sow · Oct 17, 2026\nClick to focus date field$/); // CHANGE
+    assert.match(markers.find(marker => marker.textContent === 'S').getAttribute('aria-label'), /^Sow · Oct 17, 2026\nClick to edit sow date$/); // CHANGE
     const hs = markers.find(marker => marker.textContent === 'HS'); // CHANGE
     assert.match(hs.getAttribute('aria-label'), /^First harvest · Jan 22, 2027\n97 days from sowing\nClick for first-harvest details$/); // CHANGE
-    assert.match(f.summary('HARVEST_END').title, /^Harvest end · Jan 29, 2027\nConfigured window: 7 days/); // CHANGE
+    assert.match(f.marker('HARVEST_END').getAttribute('aria-label'), /^Harvest end · Jan 29, 2027\nConfigured window: 7 days/); // CHANGE
     hs.click(); // CHANGE
     assert.equal(f.popup().querySelector('.usl-scheduler-timing-details').textContent, 'Jan 22, 2027\n97 days from sowing'); // CHANGE
     f.action('Close').click(); // CHANGE
 }); // CHANGE
 
-test('unavailable forecast dates and durations are explicit in summary tooltips', async t => { // CHANGE
+test('unavailable forecast dates omit the interval and removed timing summaries', async t => { // CHANGE
     const f = await fixture(t, false, { gdd_to_maturity: null, days_maturity: null }); // CHANGE
-    assert.equal(f.summary('HARVEST_START').title, 'First harvest · Unavailable\nDays from sowing: Unavailable'); // CHANGE
-    assert.equal(f.summary('HARVEST_END').title, 'Harvest end · Unavailable\nConfigured window: 7 days\nClick to edit harvest window'); // CHANGE
-    f.summary('HARVEST_END').click(); // CHANGE
-    assert.equal(f.popup().querySelector('.usl-scheduler-timing-details'), null); // CHANGE
-    assert.equal(f.popup().querySelector('input[type=number]').value, '7'); f.action('Cancel').click(); // CHANGE
+    assert.equal(f.dialog.querySelector('[data-usl-first-harvest-interval]'), null); // CHANGE
+    assert.equal(f.summary('HARVEST_START'), null); assert.equal(f.summary('HARVEST_END'), null); // CHANGE
+    assert.equal(f.dialog.querySelector('.usl-scheduler-timing-summaries'), null); // CHANGE
+    assert.ok(f.marker('PRIMARY_DATE')); // CHANGE
 }); // CHANGE
 
-test('purchased and outdoor transplant tooltips advertise only their available task action', async t => { // CHANGE
+test('purchased and outdoor transplants expose date editing independently of task rules', async t => { // CHANGE
     const task = { id: 'move', title: 'Move plant', startAnchorStage: 'TRANSPLANT', endMode: 'fixed_days', durationDays: 0 }; // CHANGE
     for (const method of ['transplant.purchased', 'transplant.outdoor']) for (const withTask of [false, true]) { // CHANGE
         const f = await fixture(t, method, {}, { task_template_json: JSON.stringify({ version: 2, rules: withTask ? [task] : [] }) }); // CHANGE
@@ -320,9 +493,9 @@ test('purchased and outdoor transplant tooltips advertise only their available t
         assert.ok(marker); assert.equal(f.summary('TRANSPLANT'), null); // CHANGE
         const text = marker.getAttribute('aria-label'); // CHANGE
         assert.match(text, /^Transplant · \w+ \d+, 2026/); assert.doesNotMatch(text, /lead|settings/); // CHANGE
-        assert.equal(text.includes('Click to edit task rule'), withTask); // CHANGE
-        marker.click(); assert.equal(f.popup(), null); // CHANGE
-        if (withTask) await waitFor(() => f.button('Tasks').dataset.active === 'true'); // CHANGE
-        else assert.doesNotMatch(text, /Click/); // CHANGE
+        assert.match(text, /Click to view or edit transplant timing$/); // CHANGE
+        marker.click(); assert.ok(f.popup().querySelector('input[type=date]')); // CHANGE
+        assert.equal(f.popup().querySelector('input[type=number]'), null); assert.equal(f.action('Edit task rule'), undefined); // CHANGE
+        f.action('Cancel').click(); f.button('Tasks').click(); await waitFor(() => f.button('Tasks').dataset.active === 'true'); // CHANGE // CHANGE
     } // CHANGE
 }); // CHANGE

@@ -3,10 +3,17 @@ import { canonical, digest, inspectDiagram } from './trellis-share-protocol.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Allocation_Core.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // CHANGE
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Planner_Core.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 
 const allocation = globalThis.TrellisAllocationCore; // NEW
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); }; // NEW
 const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0; // NEW
+
+/** Publication uses accepted project policy; existing fulfilment deliberately keeps its retained calculations. */ // NEW
+export function assertCsaPublication(xml, year) { // NEW
+    const policy = globalThis.TrellisProjectLicense, parsed = inspectDiagram(xml), record = policy.fromCells(parsed.cells, cell => cell.node); // NEW
+    requireThat(policy.enabled(record, year), 'Commercial CSA publication is disabled for this year. Ask a project administrator to enable Commercial in Project Settings.'); // NEW
+} // NEW
 
 /** Adapt verified, accepted cells to the planner's read-only model contract without loading the editor. */ // NEW
 function acceptedModel(parsed, garden, ownerIdentityId) { // CHANGE

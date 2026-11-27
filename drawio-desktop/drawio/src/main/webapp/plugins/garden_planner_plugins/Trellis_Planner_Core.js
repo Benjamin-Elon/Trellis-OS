@@ -3,7 +3,7 @@
 (function (root) { // NEW
     'use strict'; // NEW
     /** Reads accepted planting cells through an injected model; this core never writes garden data or accesses UI. */ // NEW
-    function create({ model, getCellAttr, allocation = root.TrellisAllocationCore, onDiagnostic = null, gardenModules = module => [module], cellKey = null } = {}) { // CHANGE: aggregate one owner plan across explicitly supplied physical gardens.
+    function create({ model, getCellAttr, allocation = root.TrellisAllocationCore, onDiagnostic = null, gardenModules = module => [module], cellKey = null, commercialEnabled = () => true } = {}) { // CHANGE: inject trusted project policy without attaching it to authored plans.
         if (!allocation) throw new Error('Shared allocation mechanics are required.'); // NEW
         const EPS = 0.0001; // NEW
         const PACKAGE_BASE_OPTIONS = ['g', 'kg', 'ounce', 'pound', 'plant'].map(value => ({ value, label: value })); // NEW
@@ -539,7 +539,7 @@
                     }
                 } // NEW: self-use demand participates in total crop requirements but remains independently reportable.
 
-                for (const [lineIndex, line] of ((plan && plan.demands) || []).entries()) {
+                for (const [lineIndex, line] of (commercialEnabled(year) ? ((plan && plan.demands) || []) : []).entries()) { // CHANGE: the project gate suspends commercial demand without editing saved switches.
                     demandLineOrder.set(String(line && line.id || ""), lineIndex);
                     const channel = demandChannelById.get(String(line && line.channelId || "")); // CHANGE
                     if (channel && channel.enabled === false) continue; // CHANGE
@@ -581,7 +581,7 @@
 
                 // CSA
                 const csa = plan && plan.csa;
-                if (csa && csa.enabled) {
+                if (commercialEnabled(year) && csa && csa.enabled) { // CHANGE
                     let pickups = null; // CHANGE: plans without recurrence keep their existing weekly demand buckets.
                     if (Object.hasOwn(csa, "recurrence")) { // CHANGE
                         try { pickups = allocation.planPickupDates(plan).map(day => ({ day, week: weekIndexForDate(weeks, day) })); } // CHANGE
@@ -1096,9 +1096,9 @@
                     const crop = PlanMath.findCrop(plan, line.cropId);
                     if (!crop || !PlanMath.hasPackageUnit(crop, line.unit)) line.unit = ""; // CHANGE: legacy built-in or stale units must be reselected from crop packages.
                 };
-                for (const line of ((plan && plan.demands) || [])) clearIfUnavailable(line);
+                for (const line of (commercialEnabled(Number(plan?.year)) ? ((plan && plan.demands) || []) : [])) clearIfUnavailable(line); // CHANGE
                 for (const line of ((plan && plan.selfSufficiency && plan.selfSufficiency.lines) || [])) clearIfUnavailable(line);
-                for (const component of ((plan && plan.csa && plan.csa.components) || [])) clearIfUnavailable(component);
+                for (const component of (commercialEnabled(Number(plan?.year)) ? ((plan && plan.csa && plan.csa.components) || []) : [])) clearIfUnavailable(component); // CHANGE
             } // CHANGE
 
             function normalizeForRuntime(plan, year) {
@@ -1321,6 +1321,7 @@
 
             function validateCsa(plan) {
                 const errors = [];
+                if (!commercialEnabled(Number(plan?.year))) return errors; // NEW: retained inactive CSA rows cannot block household planning.
                 if (plan && plan.csa && plan.csa.enabled) {
                     if (!Number.isFinite(Number(plan.csa.boxesPerWeek)) || Number(plan.csa.boxesPerWeek) <= 0) {
                         errors.push(makeValidation("csa", "csa.invalid_boxes_per_week", "Enter CSA boxes/week greater than 0.", { field: "boxesPerWeek", target: csaTarget("boxesPerWeek") }));
@@ -1357,6 +1358,7 @@
 
             function validateDemand(plan) {
                 const errors = [];
+                if (!commercialEnabled(Number(plan?.year))) return errors; // NEW
                 const channels = (plan && plan.demandChannels) || [];
                 const demands = (plan && plan.demands) || [];
                 const channelIds = new Set();
@@ -2031,7 +2033,7 @@
                 const availableEnd = cropAvailableEndYmd(crop);
                 const previousHarvestEnd = oldSnapshot && oldSnapshot.he;
                 const previousLegacyEnd = legacyShelfExtendedEndYmd(crop, previousHarvestEnd);
-                const csa = plan && plan.csa ? plan.csa : null;
+                const csa = commercialEnabled(Number(plan?.year)) && plan && plan.csa ? plan.csa : null; // CHANGE
 
                 crop.__sync_lastHarvestStart = crop.__sync_lastHarvestStart ?? (oldSnapshot && oldSnapshot.hs) ?? "";
                 crop.__sync_lastHarvestEnd = crop.__sync_lastHarvestEnd ?? (oldSnapshot && oldSnapshot.he) ?? "";
@@ -2056,7 +2058,7 @@
                     selfLine.to = clampYmdIntoRange(selfLine.to, harvestStart, availableEnd); // NEW
                 }
 
-                for (const demandLine of ((plan && plan.demands) || [])) {
+                for (const demandLine of (commercialEnabled(Number(plan?.year)) ? ((plan && plan.demands) || []) : [])) { // CHANGE
                     if (!demandLine || demandLine.cropId !== crop.id) continue;
                     if (previousLegacyEnd && String(demandLine.to || "") === previousLegacyEnd) demandLine.to = previousHarvestEnd;
                     if (shouldAutoReplaceDate(demandLine.from, crop.__sync_lastHarvestStart) && PlanMath.hasYmd(harvestStart)) {
@@ -2102,6 +2104,7 @@
             }
 
             function autoFillAndClampCsa(plan) {
+                if (!commercialEnabled(Number(plan?.year))) return; // NEW: switching modes never reclamps retained CSA dates.
                 plan.csa = plan.csa || { enabled: false, boxesPerWeek: 0, start: "", end: "", components: [] };
                 plan.csa.components = Array.isArray(plan.csa.components) ? plan.csa.components : [];
                 const cropsWithWindows = (plan.crops || []).filter(
@@ -2181,7 +2184,7 @@
                 for (const crop of plan.crops) if (crop.__growthStageUnavailable) warnings.push(PlanSchema.cropDisplayLabel(crop) + ": " + crop.__growthStageUnavailable); // CHANGE: unavailable stage rows retain demand and surface a plan warning.
                 if (plan.__carryoverCrops.length) warnings.push(`${plan.__carryoverCrops.length} prior-year harvest window${plan.__carryoverCrops.length === 1 ? '' : 's'} included as carryover supply.`);
                 const weekly = PlanMath.computePlanWeekly(plan, warnings);
-                if (plan.csa && weekly && weekly.csa) {
+                if (commercialEnabled(selectedYear) && plan.csa && weekly && weekly.csa) { // CHANGE: disabled calculations must not overwrite the retained CSA sale value.
                     plan.csa.__componentValuePerBox = Math.max(0, Number(weekly.csa.componentValuePerBox) || 0);
                     if (plan.csa.salePriceMode !== "manual") plan.csa.salePricePerBox = Math.max(0, Number(weekly.csa.salePricePerBox) || 0);
                 }

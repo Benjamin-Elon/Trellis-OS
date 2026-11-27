@@ -87,11 +87,9 @@ Draw.loadPlugin(function (ui) {
 
     // ---------- LOD settings ----------
     const LOD_TILE_THRESHOLD = 300; // collapse if rows*cols > this
-    const ATTR_CIRCLE_MAX_GROUP = 'plant_circle_max_per_planting'; // NEW: absent garden attributes retain legacy LOD until Settings is saved.
-    const ATTR_CIRCLE_MAX_TOTAL = 'plant_circle_max_total'; // NEW
     const ATTR_DETAIL_MODE = 'plant_circle_detail_mode'; // NEW: requested presentation is independent of budget-forced summary rendering.
-    const DEFAULT_CIRCLE_MAX_GROUP = 200, DEFAULT_CIRCLE_MAX_TOTAL = 1000; // NEW
-    let reconcilingCircleLimits = false, circleBudgetSelection = null, circleLimitsRestoring = false, circleToggleTarget = null; // NEW
+    const performanceController = window.TrellisPerformance?.install(ui); // NEW: identity-local limits never enter the authored garden.
+    const plantingIndex = new Set(); let plantingIndexRoot = null, activeDetailGarden = null, displayedPlantings = new Set(); // NEW
     const derivedCircleChanges = new WeakMap(); // NEW: exact generated changes, never a transaction-wide permission bypass.
     let plantingPresentation = null; // NEW: authored layout and personal detail have independent lifecycles.
     const presentationTileGroups = new WeakMap(); // NEW: personal expansion children remain addressable during authored transactions.
@@ -708,7 +706,7 @@ Draw.loadPlugin(function (ui) {
         const { bandPx } = groupLabelMetrics(groupCell);
         const stats = classifyPlantingSlots(groupCell, spacingXpx, spacingYpx, bandPx, readDisabledSet(groupCell));
         const mode = getXmlAttr(groupCell, ATTR_DETAIL_MODE, ''); // CHANGE
-        return mode === 'collapsed' || (mode !== 'expanded' && stats.actual > LOD_TILE_THRESHOLD) || !plantCircleAdmission(groupCell, stats.actual, true).ok; // CHANGE: aggregate allocation finishes atomically before the edit is published.
+        return mode === 'collapsed' || (mode !== 'expanded' && stats.actual > LOD_TILE_THRESHOLD); // CHANGE: authored LOD is independent of device-local circle limits.
     }
 
     function isCollapsedLOD(groupCell) {
@@ -1201,7 +1199,7 @@ Draw.loadPlugin(function (ui) {
             const { actual } = applyCounts(model, groupCell, slotStats, disabledSet2); // CHANGE: expanded rebuild count matches omitted outside slots.
             updateGroupYield(model, groupCell, { abbr, countOverride: actual });
 
-            if (!plantCircleAdmission(groupCell, slotStats.actual, true).ok) { // CHANGE: every expansion path observes both garden budgets and the safety ceiling.
+            if (slotStats.actual > MAX_TILES) { // CHANGE: only the fixed safety ceiling applies to authored tiling.
                 collapseToSummary(graph, groupCell, abbr, spacingXpx, spacingYpx, { layoutSnapshot: snapObj, useLiveSnapshot: false });
                 return;
             }
@@ -2059,7 +2057,7 @@ Draw.loadPlugin(function (ui) {
         starter?.registerPreparationCleanup?.(() => { settingsReferenceContext?.release().catch(() => {}); }); // NEW: release a captured context even if its pending query never returns.
         let settingsHold = null, cityPickerCleanup = null, shell; // CHANGE
         const L = window.TrellisProjectLocation, C = window.TrellisReferenceCore, openedRoot = model.getRoot(); // NEW
-        let catalogBaseline, projectCatalog, cityReferenceContext, projectReviewed = false; // NEW
+        let catalogBaseline, projectCatalog, cityReferenceContext, projectReviewed = false, gardenReviewed = false; // CHANGE: opening personal preferences cannot implicitly save unreviewed project or garden defaults.
         /** Rebuild an isolated project city view without touching any garden's accepted definitions. */ // NEW
         async function refreshCityContext(store) { // NEW
             const previous = cityReferenceContext; projectCatalog = store; // NEW
@@ -2107,11 +2105,11 @@ Draw.loadPlugin(function (ui) {
         }
         // Empty city lists are allowed so the City Manager can create the first scheduler-ready city.
 
-        shell = window.TrellisSettings.create(ui, { garden: moduleCell, onTabChange: tab => { if (tab === 'project') projectReviewed = true; } }); const div = shell.div, err = shell.error; // CHANGE
+        shell = window.TrellisSettings.create(ui, { garden: moduleCell, onTabChange: tab => { if (tab === 'project') projectReviewed = true; if (tab === 'garden') gardenReviewed = true; } }); const div = shell.div, err = shell.error; // CHANGE
         const projectScope = document.createElement('p'); projectScope.className = 'trellis-settings-note'; projectScope.textContent = 'Applies to every garden in this project.'; shell.panels.project.append(projectScope); // NEW
         const generalSection = shell.section('project', 'General'), projectSection = shell.section('project', 'Garden project'); // NEW
         const gardenScope = document.createElement('p'); gardenScope.textContent = 'Editing: ' + curGardenName; gardenScope.className = 'trellis-settings-note'; shell.panels.garden.append(gardenScope); // NEW
-        const gardenSection = shell.section('garden', 'Garden'), layoutSection = shell.section('garden', 'Layout defaults'), circlesSection = shell.section('garden', 'Plant circle limits'); // NEW
+        const gardenSection = shell.section('garden', 'Garden'), layoutSection = shell.section('garden', 'Layout defaults'); // CHANGE: performance controls belong to personal preferences.
         let rowParent = gardenSection; // NEW
 
         function row(labelText, controlEl) {
@@ -2139,19 +2137,6 @@ Draw.loadPlugin(function (ui) {
         const projectLicense = window.TrellisProjectLicense?.settings(ui, (label, control) => { const previous = rowParent; rowParent = generalSection; const result = row(label, control); rowParent = previous; return result; }, !!starter); // NEW: one shared declaration across all garden modules.
         const templateSelect = creating ? document.createElement('select') : null; // NEW
         if (templateSelect) { const local = document.createElement('option'); local.value = ''; local.textContent = 'Local defaults'; templateSelect.appendChild(local); row('Start from:', templateSelect); } // NEW
-        rowParent = circlesSection; // NEW
-        const existingCircleLimits = readPlantCircleLimits(moduleCell); // NEW
-        const circleInputs = [ // NEW
-            { key: ATTR_CIRCLE_MAX_GROUP, label: 'Max circles per planting:', value: existingCircleLimits.active ? existingCircleLimits.perPlanting : DEFAULT_CIRCLE_MAX_GROUP, max: MAX_TILES }, // NEW
-            { key: ATTR_CIRCLE_MAX_TOTAL, label: 'Max circles in garden:', value: existingCircleLimits.active ? existingCircleLimits.total : DEFAULT_CIRCLE_MAX_TOTAL, max: Number.MAX_SAFE_INTEGER } // NEW
-        ].map(setting => { // NEW
-            const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.max = String(setting.max); input.step = '1'; input.value = String(setting.value); input.style.flex = '1'; // NEW
-            input.disabled = !moduleCell || !canConfigurePlantCircleLimits(moduleCell); // NEW
-            input.dataset.plantCircleLimit = setting.key; // NEW
-            input.title = 'Maximum rendered plant circles. Zero shows summaries only. Only the garden owner or an admin can change this setting.'; // NEW
-            row(setting.label, input); return { ...setting, input }; // NEW
-        }); // NEW
-
         rowParent = projectSection; // NEW
         // City (mandatory)
         const citySel = makeCityTreePicker(cities, curCityId);
@@ -2395,13 +2380,12 @@ Draw.loadPlugin(function (ui) {
                     const previousContext = settingsReferenceContext; preparedReferences = prepared; settingsReferenceContext = nextContext; await previousContext?.release(); // CHANGE
                     activeBedDisplayUnits = activePathDisplayUnits = activeMarginDisplayUnits = ''; bedDimensionsEdited = pathWidthsEdited = false; // CHANGE: reset form units without changing garden geometry.
                     unitsSel.value = source?.settings.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
-                    circleInputs.forEach(item => { item.input.value = String(item.value); }); err.style.display = 'none'; // NEW
+                    err.style.display = 'none'; // CHANGE
                     if (source) { // CHANGE: reflect all copied settings in the editable creation form.
                         const saved = source.settings; unitsSel.value = saved.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
                         if (saved.default_bed_width_cm && saved.default_bed_length_cm) setBedInputsFromCm({ widthCm: Number(saved.default_bed_width_cm), lengthCm: Number(saved.default_bed_length_cm) }, unitsSel.value); // NEW
                         pathPresetRows.forEach(item => { item.enabledInput.checked = saved[pathPresetEnabledAttr(item.preset.id)] !== '0'; item.widthInput.disabled = !item.enabledInput.checked; const width = saved[pathPresetWidthAttr(item.preset.id)]; if (width != null) item.widthInput.value = formatBedDisplayValue(lengthCmToDisplay(Number(width), unitsSel.value)); }); // NEW
                         if (saved.module_external_margin != null) setModuleMarginInputFromUnits(moduleExternalMarginInput, Number(saved.module_external_margin), unitsSel.value); // NEW
-                        circleInputs.forEach(item => { if (saved[item.key] != null) item.input.value = saved[item.key]; }); // NEW
                     } // NEW
                 } catch (error) { if (version === templateVersion) { templateError = error.message; showError(templateError); } } finally { if (version === templateVersion) templateLoading = false; } // CHANGE
             }); // NEW
@@ -2430,6 +2414,7 @@ Draw.loadPlugin(function (ui) {
             } finally { okBtn.disabled = false; } // CHANGE
         } // CHANGE
         async function commitGardenSettings(saveOptions = {}) { // CHANGE
+            if (!starter && !projectReviewed && !gardenReviewed) { settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } // CHANGE: personal controls save themselves; an untouched document form has nothing to commit.
             if (starter && saveOptions.confirmStarter !== starter) return false; // CHANGE: editor transitions cannot authorize the first save.
             starter?.assertCurrent(); // CHANGE
             if (starterApplied) return finishStarterSettings(); // CHANGE
@@ -2448,13 +2433,6 @@ Draw.loadPlugin(function (ui) {
             const chosenBedDimsCm = readBedInputsAsCm(chosenUnits);
             const chosenPathPresetsCm = readPathWidthInputsAsCm(chosenUnits); // NEW
             const chosenModuleExternalMargin = readModuleMarginInput(moduleExternalMarginInput, chosenUnits); // NEW
-            const circleAttrs = {}; // NEW: disabled inputs must not silently activate limits in a legacy garden.
-            if (moduleCell && canConfigurePlantCircleLimits(moduleCell)) for (const setting of circleInputs) { // NEW
-                const raw = setting.input.value.trim(), value = Number(raw); // NEW
-                if (!raw || !Number.isSafeInteger(value) || value < 0 || value > setting.max) { showError(`${setting.label} must be a whole number from 0 to ${setting.max}.`, setting.input); setting.input.focus(); return false; } // NEW
-                circleAttrs[setting.key] = String(value); // NEW
-            } // NEW
-
             if (!chosenCity && (moduleCell || projectLicense?.changed())) { showError("City is required.", citySel); citySel.focus(); return false; } // CHANGE
             if (moduleCell && !chosenUnits) { showError("Units are required.", unitsSel); unitsSel.focus(); return false; } // CHANGE
             try { projectLicense?.validate(); } catch (error) { showError(error.message, generalSection); return false; } // CHANGE
@@ -2496,7 +2474,6 @@ Draw.loadPlugin(function (ui) {
                     pathAttrs[pathPresetWidthAttr(preset.id)] = formatBedCmAttr(preset.widthCm); // NEW
                 }); // NEW
                 setCellAttrsNoTxn(model, moduleCell, pathAttrs); // NEW
-                setCellAttrsNoTxn(model, moduleCell, circleAttrs); // NEW: END_UPDATE reconciles the garden within this same undoable edit.
                 setGardenModuleExternalMargin(moduleCell, chosenModuleExternalMargin); // NEW
                 } // NEW
             } finally {
@@ -3243,6 +3220,7 @@ Draw.loadPlugin(function (ui) {
 
 
     /** Project and personal entry points share the garden form's existing transition/overlay guards. */ // NEW
+    window.TrellisProjectLicense?.install(ui); // NEW: initialize project policy after ordinary as well as library file openings.
     graph.__trellisSettings = { open: async (options = {}) => { // NEW
         const selected = graph.getSelectionCell?.(), garden = options.garden || (options.tab !== 'preferences' && selected && isGardenModule(selected) ? selected : null); // NEW
         if (openGardenSettingsDialogWithOverlaySuppressed) return openGardenSettingsDialogWithOverlaySuppressed(garden, null, null, options); // NEW
@@ -5803,6 +5781,7 @@ Draw.loadPlugin(function (ui) {
         const value = activeGraphArg.__trellisLocalView ? activeGraphArg.__trellisLocalView.canonical(() => cloneXmlValueWithAttrs(sourceCell, attrs)) : cloneXmlValueWithAttrs(sourceCell, attrs); // CHANGE: related plantings inherit authored layout rather than personal folding artifacts.
         for (const key of ['createdAt', 'lastEditedAt', 'createdByUserId', 'lastEditedByUserId', 'trellis_actor_name', 'trellis_actor_role']) value.removeAttribute(key); // CHANGE: new sibling attribution is independent of the source; existing access policy remains intact.
         stripSiblingCompanionMetadata(value);
+        for (const attribute of Array.from(value.attributes || [])) if (attribute.name.startsWith('allocation_')) value.removeAttribute(attribute.name); // NEW: a manually scheduled sibling must not inherit its source's year-plan allocation provenance.
         for (const [k, v] of Object.entries(attrs || {})) {
             if (v === null || v === undefined || v === "") value.removeAttribute(k);
             else value.setAttribute(k, String(v));
@@ -6709,134 +6688,104 @@ Draw.loadPlugin(function (ui) {
         return false;
     }
 
-    /** Read persisted budgets without migrating legacy gardens or changing graph history. */ // NEW
-    function readPlantCircleLimits(moduleCell) { // NEW
-        const read = (key, fallback, ceiling) => { // NEW
-            const raw = getXmlAttr(moduleCell, key, ''), n = Number(raw); // NEW
-            return raw !== '' && Number.isSafeInteger(n) && n >= 0 && n <= ceiling ? n : fallback; // NEW
-        }; // NEW
-        const active = !!moduleCell && (getXmlAttr(moduleCell, ATTR_CIRCLE_MAX_GROUP, '') !== '' || getXmlAttr(moduleCell, ATTR_CIRCLE_MAX_TOTAL, '') !== ''); // NEW
-        return { active, perPlanting: active ? read(ATTR_CIRCLE_MAX_GROUP, DEFAULT_CIRCLE_MAX_GROUP, MAX_TILES) : MAX_TILES, total: active ? read(ATTR_CIRCLE_MAX_TOTAL, DEFAULT_CIRCLE_MAX_TOTAL, Number.MAX_SAFE_INTEGER) : Infinity }; // NEW
+    /** Effective limits belong to this user/device; legacy garden attributes are deliberately inert. */ // CHANGE
+    function readPlantCircleLimits() { // CHANGE
+        const values = performanceController?.get() || { perPlanting: 200, total: 1000 }; // NEW
+        return { active: true, perPlanting: values.perPlanting, total: values.total }; // CHANGE
+    } // CHANGE
+
+    /** Index only authored plantings; ordinary edits never rescan every cell in a project. */ // NEW
+    function indexPlantingTree(cell) { // NEW
+        if (!cell) return; // NEW
+        if (isTilerGroup(cell)) { if (model.contains(cell)) plantingIndex.add(cell); else plantingIndex.delete(cell); } // NEW
+        for (const child of model.getChildren(cell) || []) indexPlantingTree(child); // NEW
     } // NEW
 
-    /** Settings authorization is narrower than general garden-content editing. */ // NEW
-    function canConfigurePlantCircleLimits(moduleCell) { // NEW
-        const file = ui.getCurrentFile && ui.getCurrentFile(); // NEW
-        if (file && file.isEditable && !file.isEditable()) return false; // NEW
-        const users = window.Trellis && window.Trellis.users; // NEW
-        if (!users || !users.isEnabled || !users.isEnabled()) return true; // NEW
-        const actor = users.getCurrentUser && users.getCurrentUser(); // NEW
-        return !!actor && (users.isAdmin() || getXmlAttr(moduleCell, users.attrs.owner, '') === actor.id); // NEW
+    function indexedPlantings() { // NEW
+        if (plantingIndexRoot !== model.getRoot()) { // NEW
+            plantingIndexRoot = model.getRoot(); plantingIndex.clear(); activeDetailGarden = null; displayedPlantings = new Set(); indexPlantingTree(plantingIndexRoot); // NEW
+        } // NEW
+        return plantingIndex; // NEW
     } // NEW
 
-    /** Enumerate the entire owning garden, excluding nested gardens and their independent budgets. */ // NEW
-    function gardenPlantingGroups(moduleCell) { // NEW
-        return allDescendantsOf(moduleCell).filter(cell => isTilerGroup(cell) && findGardenModuleAncestor(graph, cell) === moduleCell); // NEW
+    /** Match module membership and native ancestor folding, including the current drill-down root. */ // NEW
+    function plantingDetailEligible(group) { // NEW
+        if (!model.contains(group) || !graph.isCellVisible(group)) return false; // NEW
+        const currentRoot = graph.view.currentRoot; // NEW
+        if (currentRoot && group !== currentRoot && !model.isAncestor(currentRoot, group)) return false; // NEW
+        for (let cell = group; cell; cell = model.getParent(cell)) { // NEW
+            if (!graph.isCellVisible(cell) || (cell !== group && cell !== currentRoot && graph.isCellCollapsed(cell))) return false; // NEW
+            if (cell === currentRoot) break; // NEW
+        } // NEW
+        return true; // NEW
     } // NEW
 
-    /** Use the tiler's slot classifier, including manual layout snapshots and disabled slots. */ // NEW
-    function plantCircleCount(group) { // NEW
+    /** Use the dashboard's companion-aware context; keep the last garden through neutral selections. */ // NEW
+    function activePlantingDetailGarden() { // NEW
+        const selected = graph.getSelectionCell(), localParent = presentationTileGroups.get(selected); // NEW
+        const garden = graph.__trellisGardenDashboard?.resolveContext?.().moduleCell || findGardenModuleAncestor(graph, localParent || selected); // NEW
+        if (garden) activeDetailGarden = garden; // NEW
+        return activeDetailGarden && model.contains(activeDetailGarden) ? activeDetailGarden : null; // NEW
+    } // NEW
+
+    /** Use the existing slot classifier, retaining disabled slots and manual layout snapshots. */ // CHANGE
+    function plantCircleCount(group) { // CHANGE
         const sx = toPx(Number(getXmlAttr(group, 'spacing_x_cm', '') || getXmlAttr(group, 'spacing_cm', '30'))); // NEW
         const sy = toPx(Number(getXmlAttr(group, 'spacing_y_cm', '') || getXmlAttr(group, 'spacing_cm', '30'))); // NEW
         return classifyPlantingSlots(group, sx, sy, groupLabelMetrics(group).bandPx, readDisabledSet(group)).actual; // NEW
     } // NEW
 
-    /** Admission for a direct expansion never displaces another group's existing detail. */ // NEW
-    function plantCircleAdmission(group, count = plantCircleCount(group), deferTotal = false) { // NEW
-        const garden = findGardenModuleAncestor(graph, group), limits = readPlantCircleLimits(garden); // NEW
-        if (limits.perPlanting === 0 || count > limits.perPlanting) return { ok: false, reason: `This planting needs ${count} circles; the per-planting limit is ${limits.perPlanting}.` }; // NEW
-        if (circleBudgetSelection) return { ok: circleBudgetSelection.has(group), reason: 'The garden plant-circle budget is full.' }; // NEW
-        if (deferTotal && model.updateLevel > 0 && limits.total > 0) return { ok: true }; // NEW: unpublished layout edits are allocated together in END_UPDATE; user commands always preflight the full total.
-        const used = garden && limits.active ? gardenPlantingGroups(garden).filter(cell => cell !== group).reduce((sum, cell) => sum + (graph.getChildVertices(cell) || []).filter(child => getXmlAttr(child, 'plant_tiler', '') === '1').length, 0) : 0; // NEW
-        return limits.total === 0 || count + used > limits.total ? { ok: false, reason: `This planting needs ${count} circles; the garden limit is ${limits.total} with ${used} circles already shown.` } : { ok: true }; // NEW
-    } // NEW
-
-    /** Preserve manual intent while deriving a deterministic, complete-garden rendering allocation. */ // NEW
-    function reconcilePlantCircleLimits(garden, edit, triggers) { // NEW
-        const limits = readPlantCircleLimits(garden); // NEW
-        if (!limits.active) return; // NEW
-        const rows = gardenPlantingGroups(garden).map(group => ({ group, count: plantCircleCount(group), mode: getXmlAttr(group, ATTR_DETAIL_MODE, '') })); // NEW
-        const policyChanged = triggers.some(change => (change.cell || change.child) === garden && [ATTR_CIRCLE_MAX_GROUP, ATTR_CIRCLE_MAX_TOTAL].some(key => { // NEW
-            if (change.constructor.name === 'mxCellAttributeChange') return change.attribute === key; // NEW
-            return change.constructor.name === 'mxValueChange' && change.previous && change.previous.getAttribute && change.value && change.value.getAttribute && change.previous.getAttribute(key) !== change.value.getAttribute(key); // NEW
-        })); // NEW: unrelated garden metadata edits do not restore automatic detail.
-        const candidates = rows.filter(row => row.mode !== 'collapsed' && (row.mode === 'expanded' || ((!isCollapsedLOD(row.group) || policyChanged) && row.count <= LOD_TILE_THRESHOLD)) && limits.perPlanting > 0 && row.count <= limits.perPlanting && (!circleToggleTarget || row.group === circleToggleTarget || !isCollapsedLOD(row.group))); // NEW: a header toggle changes only its target; settings may restore automatic detail.
-        candidates.sort((a, b) => a.count - b.count || (String(a.group.id) < String(b.group.id) ? -1 : String(a.group.id) > String(b.group.id) ? 1 : 0)); // NEW
-        const retained = new Set(); let remaining = limits.total; // NEW
-        const current = candidates.filter(row => !isCollapsedLOD(row.group)); // NEW
-        const overBudget = current.reduce((sum, row) => sum + row.count, 0) > limits.total || rows.some(row => !isCollapsedLOD(row.group) && (limits.perPlanting === 0 || row.count > limits.perPlanting)); // NEW
-        const allocation = overBudget ? candidates : current.concat(candidates.filter(row => isCollapsedLOD(row.group))); // NEW: a successful expansion does not displace another group; waiting manual detail uses spare capacity.
-        for (const row of allocation) if (limits.total > 0 && row.count <= remaining) { retained.add(row.group); remaining -= row.count; } // NEW
-        circleBudgetSelection = retained; // NEW
-        try { // NEW
-            // Remove excess detail before adding newly eligible circles, so intermediate states fit too. // NEW
-            const ordered = rows.filter(row => !retained.has(row.group)).concat(rows.filter(row => retained.has(row.group))); // NEW
-            for (const row of ordered) { // NEW
-                const expanded = retained.has(row.group), children = graph.getChildVertices(row.group) || []; // NEW
-                const rendered = children.filter(child => getXmlAttr(child, 'plant_tiler', '') === '1').length; // NEW
-                const summaries = children.filter(child => getXmlAttr(child, 'lod_summary', '') === '1').length; // NEW
-                const renderingMatches = expanded ? rendered === row.count && summaries === 0 : rendered === 0 && summaries === 1; // NEW: a cloned collapsed sibling has saved flags but still needs its generated summary.
-                if (expanded === !isCollapsedLOD(row.group) && renderingMatches && Number(getXmlAttr(row.group, ATTR_PLANT_COUNT_ACT, '-1')) === row.count) continue; // NEW
-                const start = edit.changes.length; // NEW
-                if (expanded) expandGroupDetail(graph, row.group); else collapseGroupDetail(graph, row.group); // NEW
-                const record = { garden, group: row.group, triggers }; // NEW
-                edit.changes.slice(start).forEach(change => derivedCircleChanges.set(change, record)); // NEW
-            } // NEW
-        } finally { circleBudgetSelection = null; } // NEW
-    } // NEW
-
-    /** Reconcile inside END_UPDATE, before mxGraph publishes the outer edit, including derived changes in Undo. */ // NEW
-    function installPlantCircleBudgetLifecycle() { // NEW
-        if (!model.addListener || !mxEvent.END_UPDATE) return; // NEW
-        model.addListener(mxEvent.END_UPDATE, (_sender, event) => { // NEW
-            const edit = event.getProperty('edit'); // NEW
-            if (graph.__trellisLocalViewChanging || model.updateLevel !== 0 || reconcilingCircleLimits || circleLimitsRestoring || ui.openingFile || !edit || edit.undone || edit.redone || !edit.changes.length) return; // CHANGE: local rendering must not reconcile the authored garden allocation.
-            const gardens = new Map(); // NEW
-            for (const change of edit.changes.slice()) { // NEW
-                if (derivedCircleChanges.has(change)) continue; // NEW
-                const cell = change.cell || change.child; // NEW
-                for (const target of [cell, change.parent, change.previous && change.previous.vertex != null ? change.previous : null]) { // NEW
-                    const garden = target && findGardenModuleAncestor(graph, target); // NEW
-                    if (garden) { if (!gardens.has(garden)) gardens.set(garden, []); gardens.get(garden).push(change); } // NEW
-                } // NEW
-            } // NEW
-            reconcilingCircleLimits = true; // NEW
-            try { gardens.forEach((triggers, garden) => reconcilePlantCircleLimits(garden, edit, triggers)); } // NEW
-            finally { reconcilingCircleLimits = false; } // NEW
+    /** Allocate whole plantings: active garden, requested detail, existing detail, then stable small-first ties. */ // NEW
+    function allocatePlantCircleDetails(preferences, page, requested = null) { // NEW
+        const limits = readPlantCircleLimits(), active = requested ? findGardenModuleAncestor(graph, requested) : activePlantingDetailGarden(); // NEW
+        const rows = Array.from(indexedPlantings()).filter(plantingDetailEligible).map(group => { // NEW
+            const preference = group === requested ? true : preferences[JSON.stringify([page, String(group.id)])]; // NEW
+            const mode = getXmlAttr(group, ATTR_DETAIL_MODE, ''), count = plantCircleCount(group); // NEW
+            const wantsDetail = preference === undefined ? mode === 'expanded' || (mode !== 'collapsed' && count <= LOD_TILE_THRESHOLD) : preference; // NEW
+            return { group, count, requested: preference === true, wantsDetail, current: displayedPlantings.has(group), active: findGardenModuleAncestor(graph, group) === active }; // CHANGE: authored LOD does not describe the preceding local allocation.
         }); // NEW
-        window.addEventListener('trellisHistoryBeforeRestore', () => { circleLimitsRestoring = true; }); // NEW
-        window.addEventListener('trellisHistoryAfterRestore', () => { circleLimitsRestoring = false; }); // NEW
+        const candidates = rows.filter(row => row.wantsDetail && limits.perPlanting > 0 && row.count <= limits.perPlanting && row.count <= MAX_TILES); // NEW
+        candidates.sort((a, b) => Number(b.active) - Number(a.active) || Number(b.requested) - Number(a.requested) || Number(b.current) - Number(a.current) || a.count - b.count || String(a.group.id).localeCompare(String(b.group.id))); // NEW
+        const retained = new Set(); let remaining = limits.total; // NEW
+        for (const row of candidates) if (limits.total > 0 && row.count <= remaining) { retained.add(row.group); remaining -= row.count; } // NEW
+        return { rows, retained }; // NEW
     } // NEW
+
+    /** Admission previews the same project allocation that will be applied after selection/expansion. */ // CHANGE
+    function plantCircleAdmission(group, count = plantCircleCount(group)) { // CHANGE
+        const limits = readPlantCircleLimits(); // NEW
+        if (limits.perPlanting === 0 || count > limits.perPlanting) return { ok: false, reason: `This planting needs ${count} circles; your per-planting limit is ${limits.perPlanting}.` }; // CHANGE
+        if (limits.total === 0 || count > limits.total) return { ok: false, reason: `This planting needs ${count} circles; your project limit is ${limits.total}.` }; // NEW
+        const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
+        const preferences = plantingPresentation?.preferences() || {}; // NEW
+        return allocatePlantCircleDetails(preferences, page, group).retained.has(group) ? { ok: true } : { ok: false, reason: 'Your project plant-circle budget is full.' }; // CHANGE
+    } // CHANGE
 
     /** A personal view command requires visibility, never permission to edit the planting. */ // CHANGE
     function setPlantingGroupDetail(group, expanded) { // CHANGE
-        if (!isTilerGroup(group) || !model.contains(group) || !graph.isCellVisible(group) || !graph.view.getState(group)) return { ok: false, reason: 'This planting is not visible.' }; // CHANGE
+        if (!isTilerGroup(group) || !model.contains(group) || !plantingDetailEligible(group) || !graph.view.getState(group)) return { ok: false, reason: 'This planting is not visible.' }; // CHANGE
         const admission = expanded ? plantCircleAdmission(group) : { ok: true }; // NEW
         if (!admission.ok) return admission; // NEW
         if (!plantingPresentation) return { ok: false, reason: 'Local planting views are unavailable.' }; // NEW
-        graph.setSelectionCell(group); // CHANGE
-        plantingPresentation.set(group, expanded); // NEW
-        graph.refresh(group); // NEW
+        graph.setSelectionCell(group); plantingPresentation.set(group, expanded); graph.refresh(group); // CHANGE
         graph.__trellisPlantingGroup?.growth?.scheduleRefresh(); // NEW
-        return { ok: true }; // CHANGE: a surrounding authored transaction reapplies the accepted preference when it completes.
+        return { ok: true }; // NEW
     } // NEW
 
-    /** Restore collapses first so their freed circle budget is available to remembered expansions. */ // NEW
-    function restorePlantingPresentation(preferences, page) { // NEW
-        const entries = Object.entries(preferences).map(([key, expanded]) => { // NEW
-            const [savedPage, id] = JSON.parse(key); // NEW
-            return { group: savedPage === page && model.getCell(id), expanded }; // NEW
-        }).filter(entry => isTilerGroup(entry.group)); // NEW
+    /** Apply budget summaries through the presentation journal, never the authored transaction. */ // CHANGE
+    function restorePlantingPresentation(preferences, page) { // CHANGE
+        const { rows, retained } = allocatePlantCircleDetails(preferences, page); // NEW
         const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
         const render = () => { // NEW
-            for (const { group, expanded } of entries.filter(entry => !entry.expanded).concat(entries.filter(entry => entry.expanded))) { // NEW
+            const ordered = rows.filter(row => !retained.has(row.group)).concat(rows.filter(row => retained.has(row.group))); // NEW
+            for (const { group } of ordered) { // NEW
+                const expanded = retained.has(group); // NEW
                 if (expanded === !isCollapsedLOD(group)) continue; // NEW
-                if (expanded && !plantCircleAdmission(group).ok) continue; // NEW
-                if (expanded) { // CHANGE
+                if (expanded) { // NEW
                     expandGroupDetail(graph, group); // NEW
-                    const retained = presentationTiles.get(group) || new Map(), next = new Map(); // NEW
+                    const previousTiles = presentationTiles.get(group) || new Map(), next = new Map(); // CHANGE
                     for (const tile of (graph.getChildVertices(group) || []).slice()) { // NEW
-                        const key = tile.getAttribute('tile_r') + ',' + tile.getAttribute('tile_c'), previous = retained.get(key); // NEW
+                        const key = tile.getAttribute('tile_r') + ',' + tile.getAttribute('tile_c'), previous = previousTiles.get(key); // CHANGE
                         if (previous && previous !== tile && !model.contains(previous)) { // NEW
                             const index = group.getIndex(tile); model.remove(tile); // NEW
                             model.setValue(previous, tile.value); model.setGeometry(previous, tile.geometry); model.setStyle(previous, tile.style); model.add(group, previous, index); // NEW
@@ -6844,11 +6793,30 @@ Draw.loadPlugin(function (ui) {
                         } else next.set(key, tile); // NEW
                     } // NEW
                     presentationTiles.set(group, next); // NEW
-                } else collapseGroupDetail(graph, group); // CHANGE
+                } else collapseGroupDetail(graph, group); // NEW
             } // NEW
-            for (const { group } of entries) for (const tile of graph.getChildVertices(group) || []) if (isPlantCircle(tile)) presentationTileGroups.set(tile, group); // NEW
+            for (const { group } of rows) for (const tile of graph.getChildVertices(group) || []) if (isPlantCircle(tile)) presentationTileGroups.set(tile, group); // CHANGE
+            displayedPlantings = retained; // NEW
         }; // NEW
         if (context) context.scope('derived-presentation', render); else render(); // NEW
+    } // NEW
+
+    /** Membership changes update the planting index before the local-view adapter rebuilds display detail. */ // NEW
+    function installLocalCircleBudgetLifecycle() { // NEW
+        model.addListener(mxEvent.EXECUTED, (_sender, event) => { // CHANGE: Undo/Redo execute before END_EDIT rebuilds the presentation.
+            if (graph.__trellisLocalViewChanging) return; // NEW
+            indexedPlantings(); // NEW
+            const change = event.getProperty('change'); // CHANGE
+            if (change?.constructor.name === 'mxChildChange') indexPlantingTree(change.child); // CHANGE
+            else if (change?.cell && isTilerGroup(change.cell)) plantingIndex.add(change.cell); // CHANGE
+            else if (change?.cell) plantingIndex.delete(change.cell); // CHANGE
+        }); // NEW
+        const refresh = () => graph.__trellisLocalView?.refresh(); // NEW
+        graph.addListener('trellisClustersChanged', refresh); // NEW
+        graph.getSelectionModel().addListener(mxEvent.CHANGE, refresh); // NEW
+        graph.view.addListener(mxEvent.DOWN, refresh); graph.view.addListener(mxEvent.UP, refresh); // NEW
+        const unsubscribe = performanceController?.subscribe(refresh); // NEW
+        graph.addListener(mxEvent.DESTROY || 'destroy', () => { unsubscribe?.(); graph.getSelectionModel().removeListener(refresh); }); // NEW
     } // NEW
 
     /** Map edits on circles generated only for a personal expansion into the saved manual layout. */ // NEW
@@ -6857,6 +6825,7 @@ Draw.loadPlugin(function (ui) {
         const tile = change.cell, group = tile && (model.getParent(tile) || presentationTileGroups.get(tile)); // CHANGE
         if (!isPlantCircle(tile) || !isTilerGroup(group)) return null; // NEW
         const row = tile.getAttribute('tile_r'), col = tile.getAttribute('tile_c'); // NEW
+        if (row == null || col == null) return null; // NEW: legacy authored circles without grid identities must never be remapped to a sibling.
         const geometry = change.constructor.name === 'mxGeometryChange' ? change.geometry : tile.geometry; // NEW
         const logical = childLogicalGeometryFromVisual(group, tile, getTilerRotationDeg(group), geometry); // NEW
         const value = change.constructor.name === 'mxValueChange' ? change.value : tile.value; // NEW
@@ -6877,7 +6846,7 @@ Draw.loadPlugin(function (ui) {
         const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
         const rows = []; // NEW
         for (const group of Object.values(model.cells || {})) { // NEW
-            if (!isTilerGroup(group) || plantingPresentation?.get(group) === undefined || !graph.isCellVisible(group)) continue; // NEW
+            if (!isTilerGroup(group) || !plantingDetailEligible(group)) continue; // CHANGE: automatic budget summaries also belong to current-view exports.
             const doc = mxUtils.createXmlDocument(), node = doc.createElement('root'); doc.appendChild(node); // NEW
             new mxCodec(doc).encodeCell(group, node, true); // NEW
             const cellNode = node.firstChild.nodeName === 'mxCell' ? node.firstChild : node.firstChild.getElementsByTagName('mxCell')[0]; cellNode.removeAttribute('parent'); // NEW: the projection subtree decodes without looking up its live garden.
@@ -9538,6 +9507,7 @@ Draw.loadPlugin(function (ui) {
             const button = document.createElement('button'); // CHANGE: migrated planting overlay.
             button.type = 'button'; // CHANGE: migrated planting overlay.
             button.textContent = mode === 'turnover' ? 'Add Turnover' : 'Add Companion'; // CHANGE: migrated planting overlay.
+            if (mode === 'turnover') button.setAttribute('data-trellis-quickstart', 'planting-add-turnover'); // NEW
             button.disabled = !enabled; // CHANGE: migrated planting overlay.
             button.title = !opener ? 'Scheduler plugin is unavailable.' : (!allowed ? 'You do not have permission to schedule this planting group.' : (!hasDates ? 'Source occupancy dates are required.' : (!annualOk ? 'Turnover is available only for annual source groups.' : button.textContent))); // CHANGE: migrated planting overlay.
             applyPlantingOverlayButtonStyle(button, 'add', { compact: true }); button.style.whiteSpace = 'nowrap'; // CHANGE: reuse the shared creation style without local paint overrides.
@@ -9933,6 +9903,7 @@ Draw.loadPlugin(function (ui) {
             button.type = 'button'; // CHANGE: migrated planting overlay.
             button.textContent = label; // CHANGE: migrated planting overlay.
             button.dataset.plantingView = mode; // CHANGE: identify the replacement segment after a view rebuild.
+            const guideTarget = { cards: 'planting-view-cards', schedule: 'planting-view-schedule', spacing: 'planting-view-spacing' }[mode]; window.TrellisQuickstartCatalog?.bindControls({ [guideTarget]: button }); // CHANGE
             button.title = mode === MODE_CARDS ? 'Show linked planting cards.' : mode === MODE_SCHEDULE ? 'Show planting schedules and occupancy dates.' : 'Edit planting spacing and offsets.'; // CHANGE
             const active = (activeOverride || activeMode) === mode; // CHANGE: migrated planting overlay.
             button.setAttribute('aria-pressed', String(active)); // CHANGE: expose the selected planting view.
@@ -9942,7 +9913,10 @@ Draw.loadPlugin(function (ui) {
                 button.style.cssText = 'box-sizing:border-box;border:0;border-radius:0;padding:3px 6px;font:12px Arial,sans-serif;white-space:nowrap;outline-offset:-2px;cursor:pointer;background:' + (active ? 'var(--trellis-teal-soft,#ecfeff)' : 'var(--trellis-surface-base,#fff)') + ';color:' + (active ? 'var(--trellis-teal,#155e75)' : 'var(--trellis-surface-ink,#374151)') + ';font-weight:' + (active ? '700' : '400') + ';'; // CHANGE: match the irrigation segment palette and dimensions.
             } // CHANGE
             mxEvent.addListener(button, 'click', function (evt) { // CHANGE: native click covers pointer, Enter, and Space once.
+                if (!button.isConnected || !entry.panel?.contains(button)) return; // NEW: callbacks from replaced native views cannot change modes or grant lesson credit.
+                const quickstart = graph.__trellisQuickstart, capture = quickstart?.capture(); // NEW: capture before rebuilding the native overlay.
                 if (!button.disabled && (activeOverride || activeMode) !== mode) { const focused = document.activeElement === button; setMode(mode); if (focused) entry.panel?.querySelector('[data-planting-view="' + mode + '"]')?.focus({ preventScroll: true }); } // CHANGE: native keyboard activation retains focus after the owner rebuilds the view.
+                if (!button.disabled && entry.panel?.querySelector('[data-planting-view="' + mode + '"][aria-pressed="true"]')) quickstart?.recordPlantingAction?.('overlay-view', capture, { plantingId: entry.sourceId, view: mode }); // NEW: only native activation grants lesson credit.
                 mxEvent.consume(evt); // CHANGE: migrated planting overlay.
                 if (evt.stopPropagation) evt.stopPropagation(); // CHANGE: migrated planting overlay.
                 if (evt.preventDefault) evt.preventDefault(); // CHANGE: migrated planting overlay.
@@ -11369,6 +11343,7 @@ Draw.loadPlugin(function (ui) {
                 while (entry.panel.firstChild) entry.panel.removeChild(entry.panel.firstChild); // CHANGE: migrated planting overlay.
                 entry.visibleItems = []; // CHANGE: migrated planting overlay.
                 entry.panel.appendChild(createScheduleOnlyHeader(entry)); // CHANGE: migrated planting overlay.
+                window.TrellisQuickstartCatalog?.bindSurface(entry.panel, 'planting-overlay', { gardenId: findGardenModuleAncestor(source)?.id, objectId: source.id }, entry.panel.firstElementChild); // NEW
                 if (activeMode === MODE_SPACING) { // CHANGE: migrated planting overlay.
                     const body = createBody(); // CHANGE: migrated planting overlay.
                     entry.panel.appendChild(body); // CHANGE: migrated planting overlay.
@@ -11408,6 +11383,7 @@ Draw.loadPlugin(function (ui) {
             entry.visibleItems = []; // CHANGE: migrated planting overlay.
             const headerCount = activeMode === MODE_SPACING ? countSpacingRows(entry) : (activeMode === MODE_SCHEDULE ? countScheduleRows(visibleCards) : countGroupItems(groups)); // CHANGE: migrated planting overlay.
             entry.panel.appendChild(createHeader(entry, headerCount)); // CHANGE: migrated planting overlay.
+            window.TrellisQuickstartCatalog?.bindSurface(entry.panel, 'planting-overlay', { gardenId: findGardenModuleAncestor(source)?.id, objectId: source.id }, entry.panel.firstElementChild); // NEW
             const body = createBody(); // CHANGE: migrated planting overlay.
             entry.panel.appendChild(body); // CHANGE: migrated planting overlay.
             mxEvent.addListener(body, 'scroll', function () { refreshLines(entry); }); // CHANGE: migrated planting overlay.
@@ -12002,7 +11978,7 @@ Draw.loadPlugin(function (ui) {
             window.addEventListener('trellisHistoryBeforeRestore', () => { restoringHistory = true; detailControl.hide(); taskScheduleOverlay.clear(); }); // CHANGE
             window.addEventListener('trellisHistoryAfterRestore', () => { restoringHistory = false; syncSelection(); }); // CHANGE
         } // CHANGE
-        return Object.assign({}, taskScheduleOverlay, { syncSelection, detailControl }); // CHANGE
+        return Object.assign({}, taskScheduleOverlay, { syncSelection, detailControl, getAvailableViews(cell) { const context = graph.__trellisPlantingLinking?.getContext?.(cell); return context?.cards?.length ? ['cards', 'schedule', 'spacing'] : ['schedule', 'spacing']; } }); // CHANGE: expose native view availability without rendering or selecting a planting.
     } // CHANGE
 
     graph.__trellisPlantingGroup = { preview: plantingPreview, overlay: createPlantingOverlayLifecycle(), spacingEditor: graph.__trellisPlantingSpacingEditor }; // CHANGE
@@ -12016,9 +11992,9 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     graph.__trellisPlantingGroup.growth = createPlantGrowthController(); // CHANGE: estimates stay transient; outline visibility is a personal local preference.
     if (window.dispatchEvent && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); // NEW: dashboard controls may have loaded before this controller.
-    graph.__trellisPlantingGroup.circleLimits = { read: readPlantCircleLimits, admission: plantCircleAdmission, canConfigure: canConfigurePlantCircleLimits, getDerivedChange: change => derivedCircleChanges.get(change) }; // NEW: permissions inspect exact changes from this controller.
-    installPlantCircleBudgetLifecycle(); // NEW
-    plantingPresentation = window.TrellisLocalView?.install(ui)?.registerPresentation('planting-folds', { restore: restorePlantingPresentation, prepareChange: preparePlantingPresentationChange }); // NEW
+    graph.__trellisPlantingGroup.circleLimits = { read: readPlantCircleLimits, admission: plantCircleAdmission, getDerivedChange: change => derivedCircleChanges.get(change) }; // CHANGE: legacy permission probes find no authored budget-derived changes.
+    installLocalCircleBudgetLifecycle(); // CHANGE
+    plantingPresentation = window.TrellisLocalView?.install(ui)?.registerPresentation('planting-folds', { always: true, restore: restorePlantingPresentation, prepareChange: preparePlantingPresentationChange }); // NEW
     const plantingExportVariables = graph.getExportVariables; // NEW
     graph.getExportVariables = function () { return { ...(plantingExportVariables?.apply(this, arguments) || {}), __trellisPlantingProjection: plantingExportProjection() }; }; // NEW
 

@@ -27,7 +27,7 @@
         // Presentation journals retain the actual authored cells, including native undo references. // NEW
         const presentations = new Map(); // NEW
         const valueOrigins = new WeakMap(), trackedValues = new WeakSet(); // CHANGE: remember XML clones made before an authored transaction suspends presentation.
-        const hasPresentationPreferences = () => Array.from(presentations.values()).some(entry => Object.keys(entry.preferences).length); // NEW
+        const hasPresentationPreferences = () => Array.from(presentations.values()).some(entry => entry.adapter.always || Object.keys(entry.preferences).length); // CHANGE: automatic device limits are active without explicit fold choices.
         let presentationChanges = [], presentationDepth = 0, suspended = 0, mutationDepth = 0, transaction = false, endingTransaction = false, history = false, encoding = 0; // CHANGE
 
         /** Direct replay changes no history, events, attribution, or dirty state. */ // NEW
@@ -172,6 +172,7 @@
             const entry = { name, adapter, key: null, preferences: {} }; // NEW
             const api = { // NEW
                 get: cell => { loadPresentationPreferences(entry); return entry.preferences[objectKey(cell)]; }, // NEW
+                preferences() { loadPresentationPreferences(entry); return { ...entry.preferences }; }, // NEW: admission previews the same remembered choices as rendering.
                 set(cell, expanded) { // NEW
                     loadPresentationPreferences(entry); // NEW
                     entry.preferences[objectKey(cell)] = !!expanded; // NEW
@@ -318,7 +319,20 @@
             const cloneCells = graph.cloneCells; // NEW
             graph.cloneCells = function () { const args = arguments; return canonical(() => cloneCells.apply(this, args)); }; // NEW
         } // NEW
-        const api = { canonical, apply, restore, registerPresentation, isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying }; // CHANGE
+        let refreshScheduled = null; // NEW
+        /** Coalesce module/identity changes until native transactions and presentation replay have settled. */ // NEW
+        function refresh() { // NEW
+            if (disposed) return; // NEW
+            if (suspended || presentationDepth || depth || mutationDepth || encoding || applying || model.updateLevel || model.endingUpdate) { // NEW
+                if (refreshScheduled == null) refreshScheduled = root.setTimeout(() => { refreshScheduled = null; refresh(); }, 0); // NEW
+                return; // NEW
+            } // NEW
+            if (refreshScheduled != null) { root.clearTimeout(refreshScheduled); refreshScheduled = null; } // NEW
+            editPresentationBase(() => {}); // NEW
+        } // NEW
+        let disposed = false; // NEW
+        graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { disposed = true; if (refreshScheduled != null) root.clearTimeout(refreshScheduled); }); // NEW
+        const api = { canonical, apply, restore, refresh, registerPresentation, isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying }; // CHANGE
         graph.__trellisLocalView = api;
         ui.editor.addListener?.('fileLoaded', () => { authored.clear(); preferenceKey = ''; restore(); });
         ui.editor.addListener?.('pageSelected', restore);
@@ -326,7 +340,7 @@
         restore(); return api;
     }
     /** Apply captured planting visuals only to an isolated export model, never its embedded XML. */ // NEW
-    function applyPlantingProjection(graph, projection, page) { // NEW
+    function applyCellProjection(graph, projection, page, kind = 'tiler_group') { // NEW
         const entries = projection?.[page || '']; // CHANGE: unpaged exports use the same empty identity as the editor.
         if (!Array.isArray(entries)) return; // NEW
         const model = graph.getModel(); // NEW
@@ -334,16 +348,16 @@
         try { // NEW
             for (const entry of entries) { // NEW
                 const group = model.getCell(entry.id); // NEW
-                if (!group || group.getAttribute?.('tiler_group') !== '1') continue; // NEW
+                if (!group || (kind === 'role_card' ? !/(?:^|;)role_card=1(?:;|$)/.test(group.style || '') : group.getAttribute?.(kind) !== '1')) continue; // CHANGE // NEW
                 const doc = root.mxUtils.parseXml(entry.xml), decoder = new root.mxCodec(doc); // NEW
                 const copies = Array.from(doc.documentElement.childNodes).filter(node => node.nodeType === 1).map(node => decoder.decodeCell(node)); // NEW
                 const display = copies.find(cell => cell.id === group.id); // NEW
                 if (!display) continue; // NEW
                 for (const child of (group.children || []).slice()) model.remove(child); // NEW
-                model.setValue(group, display.value); model.setStyle(group, display.style); // NEW
+                model.setValue(group, display.value); model.setStyle(group, display.style); if (kind === 'role_card') model.setGeometry(group, display.geometry); // CHANGE // NEW
                 for (const child of (display.children || []).slice()) model.add(group, child); // NEW
             } // NEW
         } finally { model.endUpdate(); } // NEW
     } // NEW
-    root.TrellisLocalView = Object.freeze({ install, applyPlantingProjection }); // CHANGE
+    root.TrellisLocalView = Object.freeze({ install, applyCellProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

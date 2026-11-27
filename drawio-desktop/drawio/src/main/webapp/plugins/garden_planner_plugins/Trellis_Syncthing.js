@@ -966,7 +966,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     async function coordinate(input) { // NEW
         if (!isCollaborative()) return null; const current = file(), shareId = info.shareId, generation = contextGeneration, expectedUserId = context().userId; // CHANGE
-        if (bridge.activityAction && ['claim', 'view', 'request', 'release'].includes(input.kind)) { // CHANGE
+        if (bridge.activityAction && ['claim', 'view', 'request', 'release'].includes(input.kind) && !(input.kind === 'claim' && input.usersPolicyAction === true)) { // CHANGE: protected account transitions synchronize the actor and adopt native policy through the content route.
             const { baseXml, xml, ...activity } = input; // CHANGE
             if (input.kind === 'release' && activity.claimIds === undefined) activity.claimIds = [...(collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId), ...(collaboration?.losses || [])].filter(hold => !input.targets || input.targets.includes(hold.key)).map(hold => hold.claimId); // CHANGE: recovery and ordinary release name only their observed generation.
             const releasing = input.kind === 'release' ? (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && (!input.targets || input.targets.includes(hold.key)) && !releasingClaims.has(hold.claimId)).map(hold => hold.claimId) : []; // CHANGE
@@ -1663,21 +1663,22 @@ Draw.loadPlugin(function (ui) {
         if (identityJoinInProgress) throw new Error('This invitation is already being completed.'); // NEW
         const current = file(); identityJoinInProgress = true; // NEW
         try { // NEW
+            await refresh(); // CHANGE: classify the approved device before verifying its invitation proof.
+            const result = await users().finishIdentityJoin(options); if (!result.ok) return result; // CHANGE: normal editing availability requires the invited account to be authenticated first.
+            if (file() !== current) throw new Error('The project changed before the invitation could be saved.'); // NEW
+            await refresh(); // CHANGE: native policy evaluates the verified provisional actor before its protected account transition.
+            if (file() !== current || context().userId !== result.user.id) throw new Error('The project account changed before claiming this invitation.'); // CHANGE
+            if (isCollaborative() && current.isModified()) { // CHANGE
+                const claim = await coordinate({ kind: 'claim', baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), usersPolicyAction: true }); // CHANGE
+                if (!claim?.ok) throw new Error(claim?.reason || 'Project access is still loading. Resume the invitation.'); // CHANGE
+            } // CHANGE
             const generation = contextGeneration, actor = context().userId, deadline = performance.now() + 10000; // CHANGE
-            await refresh(); // CHANGE: classify the approved device before mutating its pending account.
             while (isCollaborative() && !coordinationAvailable()) { // CHANGE
                 if (file() !== current || generation !== contextGeneration || actor !== context().userId) throw new Error('The project or account changed before accepting this invitation.'); // CHANGE
                 if (performance.now() >= deadline) throw new Error(lastStatus?.editingAvailability?.reason || info?.editingAvailability?.reason || 'Waiting for a verified coordinator response.'); // CHANGE
                 await new Promise(resolve => setTimeout(resolve, 100)); await refresh(); // CHANGE: retain real heartbeat timing and the public read-only boundary.
             } // CHANGE
-            const result = await users().finishIdentityJoin(options); if (!result.ok) return result; // NEW
-            if (file() !== current) throw new Error('The project changed before the invitation could be saved.'); // NEW
-            await refresh(); // NEW
             if (file() !== current || context().userId !== result.user.id) throw new Error('The project account changed before saving. Resume the invitation.'); // NEW
-            if (isCollaborative() && current.isModified()) { // NEW
-                const claim = await coordinate({ kind: 'claim', baseXml: collaborationBaseline || current.data, xml: ui.getFileData(), usersPolicyAction: true }); // NEW
-                if (!claim?.ok) throw new Error(claim?.reason || 'Project access is still loading. Resume the invitation.'); // NEW
-            } // NEW
             await saveCurrent(); return result; // NEW
         } finally { identityJoinInProgress = false; } // NEW
     }; // NEW

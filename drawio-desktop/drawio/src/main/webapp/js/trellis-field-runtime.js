@@ -62,13 +62,16 @@
                 const fields = [];
                 if (['workflow_state', 'completed'].some(key => (before.getAttribute(key) || '') !== attr(cell, key))) fields.push('progress'); // CHANGE: use the existing Task Manager attribute contract.
                 if ((before.getAttribute('card_note') || '') !== attr(cell, 'card_note')) fields.push('annotation');
-                if (fields.length) targets.set(cell, fields);
+                if (fields.length) targets.set(cell, { fields, previous: parse(before.getAttribute(VERSIONS), {}) }); // CHANGE: native reversal exposes its prior clock through the actual value change.
             }
             if (targets.size) editMetadata(() => {
-                for (const [cell, fields] of targets) {
-                    const versions = parse(attr(cell, VERSIONS), {});
+                for (const [cell, { fields, previous }] of targets) { // CHANGE
+                    const restored = parse(attr(cell, VERSIONS), {}), versions = { ...restored }; // CHANGE
+                    for (const field of ['progress', 'annotation']) if (p.compareVersions(previous[field], versions[field]) > 0) versions[field] = previous[field]; // CHANGE: reversing one field cannot rewind the independent field's latest clock.
                     for (const field of fields) versions[field] = stamp();
-                    setAttribute(cell, VERSIONS, JSON.stringify(versions));
+                    const write = updated => setAttribute(cell, VERSIONS, JSON.stringify(updated)); // CHANGE
+                    if (graph.__trellisSessionHistory?.rebaseFieldVersions) graph.__trellisSessionHistory.rebaseFieldVersions(cell, fields, previous, restored, versions, write); // CHANGE: local clock bookkeeping preserves Undo/Redo; incoming phone versions never enter this path.
+                    else write(versions); // CHANGE
                 }
             });
         });
@@ -150,7 +153,10 @@
                 render = new Graph(host); // CHANGE: standard exporter behavior without editor plugin view hooks.
                 const stylesheet = new mxStylesheet(); // CHANGE: export may temporarily adjust styles, so do not share mutable style objects.
                 stylesheet.styles = Object.fromEntries(Object.entries(graph.getStylesheet().styles).map(([name, style]) => [name, { ...style }])); render.setStylesheet(stylesheet); // CHANGE
-                render.setEnabled(false); render.setHtmlLabels(graph.isHtmlLabels()); // CHANGE
+                render.setEnabled(false); render.setHtmlLabels(false); // CHANGE: embedded previews use passive SVG text rather than foreignObject HTML.
+                const isHtmlLabel = render.isHtmlLabel.bind(render), getLabel = render.getLabel.bind(render); // CHANGE
+                render.getLabel = cell => { const label = getLabel(cell); return isHtmlLabel(cell) ? Editor.convertHtmlToText(label) : label; }; // CHANGE: preserve readable rich-label text with the existing sanitized conversion.
+                render.isHtmlLabel = () => false; // CHANGE: Graph's per-cell HTML styles otherwise override setHtmlLabels(false).
                 render.getModel().add(render.getDefaultParent(), copies[0]); render.view.validate(); render.setSelectionCells(copies); // CHANGE: production SVG selection bounds belong only to the isolated graph.
                 const bounds = render.getBoundingBox(copies), scale = render.view.scale; // CHANGE
                 if (!bounds) throw new Error('The garden preview has no drawable bounds.'); // CHANGE

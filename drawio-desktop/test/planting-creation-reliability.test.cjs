@@ -52,9 +52,10 @@ test('deferred module callbacks cannot resurrect circles replaced by retile, rem
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
-test('collapsed proposals generate one summary without first expanding circles', async () => { // CHANGE
+test('proposals above the personal circle budget generate one summary without first expanding circles', async () => { // CHANGE: current rendering admission is a personal setting rather than an authored proposal flag.
     const h = fixture(); // CHANGE
     try { // CHANGE
+        h.window.TrellisPerformance.install(h.ui).set({ perPlanting: 1, total: 1 }); // CHANGE: exercise the actual production admission boundary.
         const added = []; h.graph.addListener(h.window.mxEvent.CELLS_ADDED, (_sender, event) => added.push(...event.getProperty('cells'))); // CHANGE
         const group = h.create({ ...h.proposal, lodCollapsed: true }); await h.flush(); // CHANGE
         assert.equal(added.filter(cell => cell.getAttribute?.('plant_tiler') === '1').length, 0); // CHANGE

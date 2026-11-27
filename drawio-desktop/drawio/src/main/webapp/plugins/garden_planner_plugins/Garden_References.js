@@ -246,7 +246,7 @@
             return true;
         }
         const SETTINGS = [ // CHANGE: templates cannot own or replace the project's city.
-             'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'plant_circle_max_per_planting', 'plant_circle_max_total', 'path_width_presets_json'];
+             'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'path_width_presets_json']; // CHANGE: templates never carry user/device performance limits.
         function settings(cell) {
             const result = {}; for (const item of Array.from(cell.value?.attributes || [])) if (SETTINGS.includes(item.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(item.name)) result[item.name] = item.value; // CHANGE
             const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(model.getStyle?.(cell) || cell.style || ''); if (margin) result.module_external_margin = margin[1]; // NEW
@@ -284,7 +284,7 @@
                 if (original !== attr(cell, C.ATTR) || !owner(cell) || userId !== actor()) throw new Error('The garden changed. Prepare its settings again.');
                 set(cell, C.ATTR, store); set(cell, 'trellis_reference_pending', '0');
                 for (const kind of C.CATALOGS) if (kind !== 'equipment_inventory_json' && C.catalog(store, kind)) set(cell, kind, C.resetInventory(kind, C.catalog(store, kind))); // CHANGE: optional assignment catalogs remain absent; inventory balances stay private.
-                if (source) { set(cell, 'trellis_template_source_json', source.source); for (const [key, value] of Object.entries(source.settings || {})) if (key !== 'geometry') set(cell, key, value); }
+                if (source) { set(cell, 'trellis_template_source_json', source.source); for (const [key, value] of Object.entries(source.settings || {})) if (key !== 'geometry' && !key.startsWith('plant_circle_max_')) set(cell, key, value); } // CHANGE: ignore legacy library-template budgets.
             } };
         }
         function messages(cell) { return json(cell, C.PROPOSALS, { version: 1, requests: [], decisions: [] }); }

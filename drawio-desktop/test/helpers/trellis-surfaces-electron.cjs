@@ -20,6 +20,17 @@ app.whenReady().then(async () => { // NEW
         fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
     } // NEW
     /** Measure real Chromium colors, including semantic actions and untouched host controls. */ // NEW
+    async function verifySurfaceRoles(night) { // NEW
+        await run(`window.surfaceRoles=document.createElement('div');surfaceRoles.innerHTML='<section data-trellis-surface="group"><h3 data-trellis-surface="header">Group heading</h3></section><section data-trellis-surface="inset"><h4 data-trellis-surface="header">Nested heading</h4></section><div class="trellis-dialog-tabs">Navigation</div><section class="trellis-surfaces" data-trellis-surface-theme="parchment" data-trellis-surface="inset"><h4 data-trellis-surface="header">Fixed Parchment</h4></section>';themeProbe.append(surfaceRoles);void 0;`); // NEW
+        const roles = await run(`(()=>{const group=surfaceRoles.querySelector('[data-trellis-surface=group]'),inset=surfaceRoles.querySelector('[data-trellis-surface=inset]'),fixed=surfaceRoles.querySelector('[data-trellis-surface-theme=parchment]'),css=node=>getComputedStyle(node);return {cardShadow:css(themeProbe).boxShadow,cardBorder:css(themeProbe).borderTopWidth,group:css(group).backgroundColor,groupBorder:css(group).borderTopWidth,groupShadow:css(group).boxShadow,header:css(group.firstChild).backgroundColor,inset:css(inset).backgroundColor,insetBorder:css(inset).borderTopWidth,insetRadius:css(inset).borderTopLeftRadius,insetHeader:css(inset.firstChild).backgroundColor,tabs:css(surfaceRoles.querySelector('.trellis-dialog-tabs')).backgroundColor,fixed:css(fixed).backgroundColor,fixedBorder:css(fixed).borderTopWidth,fixedHeader:css(fixed.firstChild).backgroundColor};})()`); // NEW
+        assert.ok(parseFloat(roles.cardBorder) >= 0.75 && parseFloat(roles.cardBorder) <= 1.25); assert.equal(roles.cardShadow === 'none', !night); // CHANGE: Windows DPI snapping can report a one-pixel CSS border as 0.8px.
+        assert.equal(roles.group, night ? 'rgb(32, 39, 41)' : 'rgb(250, 247, 240)'); assert.equal(roles.groupBorder, '0px'); assert.equal(roles.groupShadow, 'none'); // NEW
+        assert.equal(roles.header, night ? 'rgb(53, 66, 68)' : 'rgb(242, 236, 226)'); // NEW
+        assert.equal(roles.inset, night ? 'rgb(37, 48, 51)' : 'rgb(250, 247, 240)'); assert.equal(parseFloat(roles.insetBorder) > 0, night); assert.equal(parseFloat(roles.insetRadius), night ? 6 : 0); // CHANGE: compare bordered versus flat geometry independently of device scale.
+        assert.equal(roles.insetHeader, night ? 'rgb(37, 48, 51)' : 'rgb(242, 236, 226)'); assert.equal(roles.tabs, night ? 'rgb(42, 51, 53)' : 'rgb(250, 247, 240)'); // NEW
+        assert.equal(roles.fixed, 'rgb(250, 247, 240)'); assert.equal(roles.fixedBorder, '0px'); assert.equal(roles.fixedHeader, 'rgb(242, 236, 226)'); // NEW
+        await run('surfaceRoles.remove();void 0;'); // NEW
+    } // NEW
     async function verifyPalette() { // NEW
         await run(`window.themeProbe=document.createElement('section');themeProbe.className='trellis-surfaces';themeProbe.dataset.trellisSurface='section';document.body.append(themeProbe);window.hostButton=Trellis.ui.button('Host action','open');document.body.append(hostButton);for(const variant of ['open','add','close','danger','neutral','mode'])themeProbe.append(Trellis.ui.button(variant,variant,()=>{}, {active:variant==='mode'}));themeProbe.append(Trellis.ui.button('Filled add','add',()=>{}, {filled:true}));for(const button of themeProbe.querySelectorAll('button'))button.style.transition='none';void 0;`); // CHANGE: isolate palette measurements from animations in a hidden compositor.
         const hostBefore = await run(`({background:getComputedStyle(hostButton).backgroundColor,color:getComputedStyle(hostButton).color})`); // NEW
@@ -40,6 +51,7 @@ app.whenReady().then(async () => { // NEW
             assert.equal(result.buttons[0].color, night ? 'rgb(147, 197, 253)' : 'rgb(29, 78, 216)'); // NEW
             assert.equal(result.buttons[1].color, night ? 'rgb(134, 239, 172)' : 'rgb(22, 101, 52)'); // NEW
             assert.equal(result.buttons[2].color, night ? 'rgb(252, 165, 165)' : 'rgb(185, 28, 28)'); // NEW
+            await verifySurfaceRoles(night); // NEW: assert flat Parchment groups, retained cards and unchanged Midnight geometry in the real cascade.
         } // NEW
         await run('themeProbe.remove();hostButton.remove();Trellis.ui.dialogTheme.setNightMode(false);void 0;'); // NEW
     } // NEW
@@ -68,7 +80,7 @@ app.whenReady().then(async () => { // NEW
         await loadYear('year-plan-expanded'); // NEW
         const hierarchy = await run(`(()=>{const style=selector=>getComputedStyle(document.querySelector(selector));return {canvas:style('.yp-scroll-body').backgroundColor,section:style('[data-year-plan-strip="demand"]').backgroundColor,header:style('[data-year-plan-strip="demand"] > .yp-strip-header').backgroundColor,inset:style('.yp-demand-channel').backgroundColor,entry:style('.yp-demand-line-shell').backgroundColor,shadow:style('[data-year-plan-strip="demand"]').boxShadow,nestedShadow:style('.yp-demand-channel').boxShadow};})()`); // NEW
         assert.notEqual(hierarchy.canvas, hierarchy.section); assert.notEqual(hierarchy.header, hierarchy.section); // NEW
-        assert.notEqual(hierarchy.inset, hierarchy.entry); assert.notEqual(hierarchy.shadow, 'none'); assert.equal(hierarchy.nestedShadow, 'none'); // NEW
+        assert.notEqual(hierarchy.inset, hierarchy.entry); assert.equal(hierarchy.inset, hierarchy.canvas); assert.equal(hierarchy.shadow, 'none'); assert.equal(hierarchy.nestedShadow, 'none'); // CHANGE: light nested groups share the canvas and no longer introduce section elevation.
         await capture('year-plan-after'); // NEW
         await capturePair('year-plan'); // NEW
         await loadYear('year-plan-picker'); await capture('year-plan-picker'); await loadYear('year-plan-expanded'); // NEW
@@ -88,7 +100,7 @@ app.whenReady().then(async () => { // NEW
         await win.webContents.setZoomFactor(1.25); await loadYear('year-plan-expanded'); await capture('year-plan-zoom'); win.webContents.setZoomFactor(1); // NEW
         await win.loadFile(path.join(output, 'allocate-panel.html')); // NEW
         assert.equal(await run(`document.querySelector('.trellis-allocate-hud').dataset.trellisSurface`), 'canvas'); // NEW
-        assert.notEqual(await run(`getComputedStyle(document.querySelector('.trellis-allocate-hud')).backgroundColor`), await run(`getComputedStyle(document.querySelector('[data-trellis-quickstart="allocation-preview"]')).backgroundColor`)); // NEW
+        assert.equal(await run(`getComputedStyle(document.querySelector('.trellis-allocate-hud')).backgroundColor`), await run(`getComputedStyle(document.querySelector('[data-trellis-quickstart="allocation-preview"]')).backgroundColor`)); // CHANGE: the light allocation inset shares its opaque canvas.
         await capture('allocate-after'); // NEW
 
         // Start a real graph for the production floating-panel builders. // NEW

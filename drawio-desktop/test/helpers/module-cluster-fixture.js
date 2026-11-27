@@ -49,7 +49,6 @@ window.benchmarkFixture=async(count,enabled,samples=25)=>{ // NEW
     if(window.smokeUi?.currentPage)smokeUi.currentPage.root=decoded.getRoot();graph.model.setRoot(decoded.getRoot());undo.clear();await frames();const openMs=performance.now()-start; // NEW
     console.log('CLUSTER_STAGE: decoded fixture '+openMs); // NEW
     const selection=[],edit=[],switches=[]; // NEW
-    if(enabled)clusters.setCity('all'); // NEW
     for(let i=0;i<samples;i++){ // NEW
         const garden=graph.model.getCell('g'+(i*197%count)); // NEW
         if(!garden)throw Error('Fixture garden missing at '+i+'; root has '+Object.keys(graph.model.cells).length+' cells; first IDs '+Object.keys(graph.model.cells).slice(0,12).join(',')); // NEW

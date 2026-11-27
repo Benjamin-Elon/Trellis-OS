@@ -27,7 +27,8 @@ export function communityRequestAccount(state, request, manager, at) { // NEW
     const user = state.store.users.find(user => user.portableIdentityId === request.actorIdentityId); // NEW
     if (user?.disabled && !manager.admin) throw new Error('Only a project administrator may restore a suspended account.'); // NEW
     if ((!user || user.disabled) && state.store.invites?.some(invite => invite.status === 'pending' && invite.pendingUserId === (user?.id || request.data.workerId))) throw new Error('This account has a pending project invitation. Complete or revoke it first.'); // NEW
-    if (user) { if (user.projectProfile === undefined && request.data.projectProfile !== undefined) user.projectProfile = globalThis.TrellisPersonalProfile.snapshot(request.data.projectProfile); if (user.disabled) user.disabled = false; return user; } // CHANGE: explicit first sharing upgrades an existing membership without replacing its approved details.
+    if (user?.disabled) throw new Error('Review and reactivate this suspended member in People & Access before approving the request.'); // NEW: one reviewed restoration path preserves the original account and its obligations.
+    if (user) { if (user.projectProfile === undefined && request.data.projectProfile !== undefined) user.projectProfile = globalThis.TrellisPersonalProfile.snapshot(request.data.projectProfile); return user; } // CHANGE
     const created = { id: request.data.workerId, portableIdentityId: request.actorIdentityId, name: request.data.name, ...(request.data.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(request.data.projectProfile) }), admin: false, disabled: false, createdAt: at }; state.store.users.push(created); return created; // NEW
 } // NEW
 export function applyCommunityAccess(previous, proposal, canvas) { // NEW

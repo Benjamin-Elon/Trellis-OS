@@ -6,6 +6,8 @@ import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { AsyncLocalStorage } from 'node:async_hooks'; // NEW
 import { naming, withProjectName, validateProjectNameChange } from './trellis-project-naming.js'; // NEW
+import { images, projectImages, withProjectImages, imageVersion } from './trellis-project-images.js'; // NEW
+import { withMemberProfile } from './trellis-profile-publication.js'; // NEW
 import { SYNC_PROTOCOL, digest, makeId, safeId, signRecord, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
 import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationPolicyAction, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { createCurrentStateStore } from './trellis-current-state.js'; // CHANGE: accepted state replaces historical arbitration.
@@ -28,7 +30,7 @@ function historyObjects(xml) { // NEW
     const index = objects(xml), result = new Map(); // NEW
     for (const [key, cell] of index) { // NEW
         const qualified = id => id ? JSON.stringify([cell.pageId, id]) : null; // NEW
-        result.set(key, { key, hash: cell.hash, parent: qualified(cell.parent), source: qualified(cell.model.getAttribute('source')), target: qualified(cell.model.getAttribute('target')), links: globalThis.TrellisSessionHistory.linkedIds(cell.node).map(qualified), children: [] }); // NEW
+        result.set(key, { key, hash: digest(canonical(globalThis.TrellisSessionHistory.normalizeObject(cell.node))), parent: qualified(cell.parent), source: qualified(cell.model.getAttribute('source')), target: qualified(cell.model.getAttribute('target')), links: globalThis.TrellisSessionHistory.linkedIds(cell.node).map(qualified), children: [] }); // CHANGE: history hashes normalize clock ordering without changing signed protocol hashes or remote-version comparisons.
     } // NEW
     for (const cell of result.values()) result.get(cell.parent)?.children.push(cell.key); // NEW
     return result; // NEW
@@ -134,11 +136,11 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
         return structuredClone({ protocolVersion: canvas.protocolVersion || COLLABORATION_VERSION, projectFormat: 2, references: { snapshots, unavailable: referenceView.unavailable }, sessionId, hash: presentation.hash, policyHash, policyRevision, policy, policyDelta, holds: state.holds.map(identify), reservations: state.reservations.map(identify), presence: state.presence.map(identify), pending: state.pending.length, errors: state.errors, rejected: state.rejected, recoveries: recoveryPaths }); // CHANGE
     } // NEW
     /** A no-peer action still writes a signed durable proposal and succeeds locally. */ // NEW
-    async function action(callerId, userId, input) { // NEW
+    async function action(callerId, userId, input, assertCurrent = () => {}) { // CHANGE: native library operations fence their captured identity through acceptance.
         const actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // CHANGE: capture ownership before asynchronous preparation.
-        actor.assertActive = () => assertActor(actor, generation); // NEW: native-only callback remains outside signed data and survives preparation inside the accepted-state owner.
+        actor.assertActive = () => { assertCurrent(); assertActor(actor, generation); }; // CHANGE: callbacks remain native and outside signed data.
         return serialized(async () => { // NEW
-            assertActor(actor, generation); // CHANGE
+            actor.assertActive(); // CHANGE
             if (input.references) await stageReferences(input.references); // CHANGE: staging bytes does not authorize a pointer update.
             if (input.kind === 'portable-export') return { ok: true, xml: await references.portable(input.xml) }; // CHANGE: exports capture local draft content without submitting it.
             const cachedRead = ['changes', 'review', 'ack-refresh', 'history-state'].includes(input.kind); // NEW: these read the latest verified state; refresh preparation and every edit re-read the journal.
@@ -179,11 +181,27 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
             } // CHANGE
             const roster = inspectDiagram(state.xml).store; // NEW
             const actorKey = JSON.stringify([callerId, userId]), checkpoint = checkpointRetries.get(actorKey); // NEW
-            if (checkpoint && ['save', 'projectName'].includes(input.kind)) { // CHANGE: complete the accepted save checkpoint before deriving any subsequent local changes.
+            if (checkpoint && ['save', 'projectName', 'projectImage', 'memberProfile'].includes(input.kind)) { // CHANGE: finish accepted metadata checkpoints before another edit.
                 await views.saved(actor, checkpoint.baseXml, checkpoint.xml);
                 checkpointRetries.delete(actorKey);
                 if (input.baseXml === checkpoint.baseXml) input = { ...input, baseXml: checkpoint.xml };
             }
+            if (input.kind === 'memberProfile') { // NEW
+                const member = roster.users?.find(user => user.id === userId && user.portableIdentityId === input.identityId && !user.disabled); // NEW
+                if (!member) throw new Error('The profile author is not an active linked member.'); // NEW
+                const changed = withMemberProfile(state.xml, input.identityId, input.profile, input.revision, userId); // NEW
+                input = { kind: 'save', baseXml: state.xml, xml: changed.xml, usersPolicyAction: true, personalProfileProtocol: 1 }; // NEW: normal acceptance still checks holds, permissions, predecessors and actor generation.
+            } // NEW
+            if (input.kind === 'projectImage') { // NEW
+                if (!roster.users?.some(user => user.id === userId && user.admin && !user.disabled)) throw new Error('Only an active project administrator can change project images.'); // NEW
+                if (!['full', 'thumbnail'].includes(input.target)) throw new Error('Choose a project image target.'); // NEW
+                const accepted = projectImages(inspectDiagram(state.xml)); // NEW
+                if (input.expectedVersion !== imageVersion(accepted?.[input.target])) throw new Error('This image changed. Reopen its editor before saving.'); // NEW
+                const ownView = views.get(actor), baseXml = ownView?.xml || state.xml, value = projectImages(inspectDiagram(baseXml)); // NEW
+                if (imageVersion(value?.[input.target]) !== input.expectedVersion) throw new Error('Refresh this project image before editing it.'); // NEW
+                const changed = { ...(value || { version: 1, full: null, thumbnail: null }), [input.target]: images.photo(input.image, input.target) }; // NEW
+                input = { kind: 'save', baseXml, xml: withProjectImages(baseXml, changed), explicitRefresh: !!ownView }; // NEW: the normal save owns holds, conflicts, and unsaved editor content.
+            } // NEW
             if (input.kind === 'projectName') { // NEW
                 if (!roster.users?.some(user => user.id === userId && user.admin && !user.disabled)) throw new Error('Only an active project administrator can change the shared project name.'); // NEW
                 const ownView = views.get(actor), baseXml = ownView?.xml || state.xml; // NEW: a window's own rename follows its freshness and remembered-object boundary.
@@ -324,7 +342,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
                         const id = input.proposalId || makeId(); // CHANGE
                         stagedRecovery = await preserve(input.xml, 'Submitted work retained until acceptance and local save completion.', { id, userId, requestHash: clientRequestHash }); // CHANGE: the indexed ID resolves the original signed private proposal after interruption.
                         assertActor(actor, generation); // NEW: retaining a draft never authorizes publication after its caller changes.
-                        const edit = await current.append(actor, 'save', { id, targets: delta.targets, changes: delta.changes, ...(clientRequestHash ? { clientRequestHash } : {}), ...(accountSetup ? { usersPolicyAction: true } : {}) }); // CHANGE
+                        const edit = await current.append(actor, 'save', { id, targets: delta.targets, changes: delta.changes, ...(clientRequestHash ? { clientRequestHash } : {}), ...(accountSetup ? { usersPolicyAction: true } : {}), ...(input.personalProfileProtocol === 1 ? { personalProfileProtocol: 1 } : {}) }); // CHANGE
                         state = await read(); const rejection = state.rejected.find(r => r.id === edit.id); // NEW
                         if (rejection) { const ended = delta.targets.filter(key => !state.holds.some(hold => hold.key === key && hold.sessionId === actor.sessionId)); return { ok: false, ...rejection, ...(ended.length ? { code: 'HOLD_LOST', targets: ended } : {}), recoveryPath: stagedRecovery, xml: state.xml, collaboration: publicState(state, actor.sessionId) }; } // CHANGE
                         if (!await current.receipt(edit.id)) throw new Error('Changes are preserved locally but are waiting for missing predecessor records.'); // CHANGE: a peer acceptance remains valid after a later edit supersedes its current attribution.

@@ -24,6 +24,8 @@ import { createHistoryTransport } from './trellis-history-transport.js'; // NEW
 import { createProjectTransport } from './trellis-project-transport.js'; // NEW
 import { createProjectPublication } from './trellis-project-publication.js'; // NEW
 import { naming, projectName, withProjectName } from './trellis-project-naming.js'; // CHANGE
+import { projectImages as readProjectImages, withProjectImages, imageVersion } from './trellis-project-images.js'; // NEW
+import { profileSupport } from './trellis-profile-publication.js'; // NEW
 import { diffObjects } from './trellis-collaboration-protocol.js'; // CHANGE
 import { permissions, permissionSnapshot } from './trellis-permission-policy.js'; // NEW // NEW
 import { createProjectionNaming } from './trellis-projection-naming.js'; // NEW
@@ -295,6 +297,45 @@ export function createSyncthingService(options) {
         canvas.namingEnabled = input.personalProjection !== false; canvas.namingSuffix = canvas.namingEnabled ? naming.suffix(input.suffix || '') : ''; // CHANGE: never personalize a legacy projection shared by local identities.
         await store.refresh(); await persist(); // NEW
         return canvasListing(canvas); // CHANGE: a naming edit does not rescan unrelated canvases.
+    } // NEW
+    /** Library image edits use the same accepted metadata action as project naming. */ // NEW
+    async function projectImages(input, assertCurrent = () => {}) { // NEW
+        await initialize(); assertCurrent(); const canvas = canvasById(input.shareId); // NEW
+        if (canvas.localRemoved || canvas.pending || canvas.revoked || canvas.projectRetired || canvas.projectFenced) throw new Error('Download an active project before editing its images.'); // NEW
+        const store = collaborationStore(canvas), state = inspectDiagram((await store.snapshot()).xml); assertCurrent(); // NEW
+        const user = state.store.users?.find(user => user.id === input.userId && user.portableIdentityId === input.identityId && !user.disabled && user.admin); // NEW
+        if (!user || !hasCanvasAccess(state, user.id)) throw new Error('Only an active project administrator can edit project images.'); // NEW
+        if (input.target !== undefined) { // NEW
+            const owner = sessions.get(input.callerId); // NEW
+            const caller = owner?.diagramId === canvas.diagramId && owner.userId === user.id ? input.callerId : 'project-image:' + input.identityId; // CHANGE: unopened projects use authenticated library authority without replacing the window's document context.
+            const targets = diffObjects(state.document.serialize(), withProjectImages(state.document.serialize(), { ...(readProjectImages(state) || { version: 1, full: null, thumbnail: null }), [input.target]: input.image })).targets; // NEW // NEW
+            const result = await store.action(caller, user.id, { kind: 'projectImage', target: input.target, image: input.image, expectedVersion: input.expectedVersion }, assertCurrent); assertCurrent(); // CHANGE
+            if (!result.ok) throw new Error(result.reason || 'The project image could not be accepted.'); // NEW
+            await store.action(caller, user.id, { kind: 'release', targets }); // NEW: leave unrelated window holds intact. // NEW
+            await store.refresh(); // NEW
+        } // NEW
+        const value = readProjectImages(inspectDiagram((await store.snapshot()).xml)); assertCurrent(); // NEW
+        return { ok: true, images: value, versions: { full: imageVersion(value?.full), thumbnail: imageVersion(value?.thumbnail) } }; // NEW
+    } // NEW
+    /** Internal identity orchestration publishes through the normal accepted object transaction. */ // NEW
+    async function publishMemberProfile(input, assertCurrent = () => {}) { // NEW
+        await initialize(); assertCurrent(); const canvas = canvasById(input.shareId); // NEW
+        if (canvas.localRemoved || canvas.pending || canvas.revoked || canvas.projectRetired || canvas.projectFenced) throw new Error('Download an active project before updating its profile.'); // NEW
+        const store = collaborationStore(canvas), state = inspectDiagram((await store.snapshot()).xml); assertCurrent(); // NEW
+        const member = state.store.users?.find(user => user.id === input.userId && user.portableIdentityId === input.identityId && !user.disabled); // NEW
+        if (!member || !hasCanvasAccess(state, member.id)) throw new Error('The linked project membership is unavailable.'); // NEW
+        const author = deviceId || canvas.localDeviceId, directory = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + (canvas.protocolVersion || 5), 'profile-support'), filename = path.join(directory, safeId(author) + '.json'); // NEW
+        const support = signRecord({ schema: 1, kind: 'personal-profile-support', version: 1, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: author }, keys.privateKey); assertCurrent(); // NEW
+        const prior = await readJson(filename).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+        if (canonical(prior) !== canonical(support)) { await writeAtomic(filename, JSON.stringify(support)); await announcePublishedFiles(canvas, [filename]); } // NEW
+        const announcements = new Map(await Promise.all(canvas.members.map(async device => [device.deviceId, await readJson(path.join(directory, safeId(device.deviceId) + '.json')).catch(error => { if (error.code === 'ENOENT') return null; throw error; })]))); assertCurrent(); // NEW
+        const missing = profileSupport(canvas, announcements); if (missing.length) throw Object.assign(new Error('Update Trellis and sign in on every project device before retrying shared profile updates. Waiting for: ' + [...new Set(missing)].map(id => state.store.users?.find(user => user.id === id)?.name || 'project device').join(', ')), { code: 'PROFILE_CLIENT_UPGRADE_REQUIRED' }); // NEW
+        const caller = 'member-profile:' + input.identityId; // NEW
+        try { // NEW
+            const result = await store.action(caller, member.id, { kind: 'memberProfile', identityId: input.identityId, profile: input.profile, revision: input.revision }, assertCurrent); assertCurrent(); // NEW
+            if (!result.ok || result.submissionStatus && result.submissionStatus !== 'accepted' || result.localComplete === false) throw new Error(result.reason || 'Profile publication is awaiting project acceptance. Update older Trellis clients if this persists.'); // NEW
+            await store.refresh(); return { ok: true }; // NEW
+        } finally { store.forget(caller); } // NEW
     } // NEW
     function validateCollaborationActor(canvas, actor, xml) { // CHANGE // NEW
         if (typeof actor.callerId !== 'number') return; // NEW: internal library orchestration uses its separately authenticated identity owner.
@@ -979,6 +1020,8 @@ export function createSyncthingService(options) {
         } else { // CHANGE
             if (canvas.genesisCoordinatorPublicKey !== trusted.genesisCoordinatorPublicKey) throw new Error('The retained backup trust anchor changed.'); // CHANGE
             if (canvas.backupConsent?.payload.approvalHash === consent.approvalHash && (consent.revision < canvas.backupConsent.payload.revision || consent.revision === canvas.backupConsent.payload.revision && canonical(input.consent) !== canonical(canvas.backupConsent))) throw new Error('Backup consent regressed or diverged.'); // CHANGE
+            const accepted = await collaborationStore(canvas).snapshot().catch(error => { if (error.code === 'ENOENT' || error.code === 'PEER_DEPENDENCY_PENDING') return null; throw error; }); // CHANGE: initial replication may still lack its first verified project files.
+            if (accepted?.backupConsents?.some(policy => policy.detached && canonical(policy.approval) === canonical(input.approval))) { canvas.backupDeclined = true; await persist(); await finishBackupWithdrawal(canvas); return { ok: true, shareId: canvas.shareId, retained: true, ready: false }; } // CHANGE: retain handoff transport until succession, then keep the local copy detached.
             Object.assign(canvas, { backupEntry: input.entry, backupApproval: input.approval, backupConsent: input.consent, backupDeclined: false, backupDetached: false, paused: false }); await persist(); // CHANGE: resume the retained copy without replacing its verified project position.
         } // CHANGE
         await configureCanvas(canvas); let ready = false; // CHANGE
@@ -1539,5 +1582,5 @@ export function createSyncthingService(options) {
         catch (err) { sessions.set(callerId, session); old.paused = wasPaused; await configureCanvas(old); await persist(); throw err; }
         finally { await fs.rm(source, { force: true }); }
     }
-    return { csa, workspaceAction, exchangeRequest, exchangeRoutes, exchangeActivity, exchange, acceptExchangeReference: input => exchange.acceptReference(canvasById(input.shareId), input), exchangeSubmit, exchangeSubmissionStatus, inventoryAction, handoffCoordinators, prepareCanvas, isProjectReady, cancelVerification, activityAction, activityForCaller, onActivity: listener => { events.on('activity', listener); return () => events.off('activity', listener); }, memberConnections, communities, configureMetadataChannel: metadataChannels.configure, hasBackgroundWork: () => registry.some(canvas => !canvas.localRemoved && !canvas.revoked), backgroundStatus: () => ({ state: !runtimeReady ? starting ? 'initializing' : 'unavailable' : identitySync?.paused ? 'paused' : 'syncing', reason: lastError }), initialize, start, stop, poll, setProjectNaming, collaborationAction, shareInfo, setupCanvas, reshareCanvas, createInviteBlock, createDeviceInvite, joinCanvas, resumeJoin, requestMembership, listRequests, setPaused, setPausedForContext, assetPath, readAsset, isManagedAssetRequest, exportHistory, importHistory, historyStorage, recovery, setContext, forgetContext: id => { sessions.delete(id); for (const activity of activityServices.values()) activity.forget(id); for (const store of collaborationStores.values()) store.forget(id); }, listStatus, hasCanvases: () => registry.length > 0, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, savedHash: digest, listCanvases, getRegistrationIssues: () => registrationIssues.map(issue => ({ ...issue })), getTransportIdentity, configureIdentityMetadata, approveLibraryDevice, retireLibraryDevices, registerLibraryDownload, removeLibraryDownload, libraryDescriptor, libraryAccessEvidence, libraryDevice, ...projectTransport }; // CHANGE: reuse the managed sharing engine for identity and community metadata.
+    return { publishMemberProfile, csa, workspaceAction, exchangeRequest, exchangeRoutes, exchangeActivity, exchange, acceptExchangeReference: input => exchange.acceptReference(canvasById(input.shareId), input), exchangeSubmit, exchangeSubmissionStatus, inventoryAction, handoffCoordinators, prepareCanvas, isProjectReady, cancelVerification, activityAction, activityForCaller, onActivity: listener => { events.on('activity', listener); return () => events.off('activity', listener); }, memberConnections, communities, configureMetadataChannel: metadataChannels.configure, hasBackgroundWork: () => registry.some(canvas => !canvas.localRemoved && !canvas.revoked), backgroundStatus: () => ({ state: !runtimeReady ? starting ? 'initializing' : 'unavailable' : identitySync?.paused ? 'paused' : 'syncing', reason: lastError }), initialize, start, stop, poll, setProjectNaming, projectImages, collaborationAction, shareInfo, setupCanvas, reshareCanvas, createInviteBlock, createDeviceInvite, joinCanvas, resumeJoin, requestMembership, listRequests, setPaused, setPausedForContext, assetPath, readAsset, isManagedAssetRequest, exportHistory, importHistory, historyStorage, recovery, setContext, forgetContext: id => { sessions.delete(id); for (const activity of activityServices.values()) activity.forget(id); for (const store of collaborationStores.values()) store.forget(id); }, listStatus, hasCanvases: () => registry.length > 0, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, savedHash: digest, listCanvases, getRegistrationIssues: () => registrationIssues.map(issue => ({ ...issue })), getTransportIdentity, configureIdentityMetadata, approveLibraryDevice, retireLibraryDevices, registerLibraryDownload, removeLibraryDownload, libraryDescriptor, libraryAccessEvidence, libraryDevice, ...projectTransport }; // CHANGE: reuse the managed sharing engine for identity and community metadata.
 }

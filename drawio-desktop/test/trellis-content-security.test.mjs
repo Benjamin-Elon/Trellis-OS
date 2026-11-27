@@ -257,6 +257,30 @@ test('the shipped bundle retains every embedded editor icon and uses CSS for its
 const svgUriForms = ['', ';utf8', ';charset=utf-8', ';charset=utf8', ';base64', ';charset=utf-8;base64', ';charset=utf8;base64', ';UTF8;BASE64']; // NEW
 function svgUri(xml, parameters = '') { return 'data:image/svg+xml' + parameters + ',' + (/base64/i.test(parameters) ? Buffer.from(xml, 'utf8').toString('base64') : encodeURIComponent(xml)); } // NEW
 
+test('shared profile photo masks pass installed image and export policies for all four shapes', async t => { // NEW
+    const w = await browser(t); w.eval(await fs.readFile(path.join(webapp, 'js/trellis-personal-profile.js'), 'utf8')); // NEW
+    for (const shape of ['circle', 'rounded', 'square', 'hexagon']) { // NEW
+        const source = w.TrellisPersonalProfile.avatarImageSource({ version: '1', dataUrl: 'data:image/png;base64,' + png.toString('base64'), shape }), image = new w.Image(); image.src = source; // NEW
+        assert.equal(image.src, source, shape); assert.equal(w.TrellisContentPolicy.imageSource(source), source); // NEW
+        const exported = new w.DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml').documentElement, photo = exported.ownerDocument.createElementNS(exported.namespaceURI, 'image'); photo.setAttribute('href', source); exported.append(photo); // NEW
+        w.TrellisContentPolicy.cleanExport(exported); assert.equal(photo.getAttribute('href'), source); // NEW
+    } // NEW
+    assert.equal(w.TrellisContentPolicy.diagnostics().length, 0); // NEW
+}); // NEW
+
+test('SVG raster exceptions reject dependencies, mismatches, invalid headers and expanded pixel excess', async t => { // NEW
+    const w = await browser(t), raster = 'data:image/png;base64,' + png.toString('base64'), wrap = content => svgUri('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' + content + '</svg>'); // NEW
+    const huge = Buffer.from(png); huge.writeUInt32BE(100000, 16); huge.writeUInt32BE(100000, 20); // NEW
+    for (const value of ['https://invalid.test/pixel', 'file:///private', 'assets/0123456789abcdef.png', svgUri('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'data:image/png;base64,AAAA', 'data:image/png;base64,%%%%', 'data:image/jpeg;base64,' + png.toString('base64'), 'data:image/png;base64,' + huge.toString('base64')]) assert.equal(w.TrellisContentPolicy.imageSource(wrap('<image href="' + value + '"/>')), null, value.slice(0, 80)); // NEW
+    for (const content of ['<image href="' + raster + '" onload="bad()"/>', '<image href="' + raster + '" style="filter:url(https://invalid.test/filter)"/>', '<image href="' + raster + '" xlink:href="https://invalid.test/fallback"/>', '<use href="' + raster + '"/>', '<image href="#photo"/>', '<image xmlns="urn:other" href="' + raster + '"/>']) assert.equal(w.TrellisContentPolicy.imageSource(wrap(content)), null); // NEW
+    const large = Buffer.from(png); large.writeUInt32BE(4000, 16); large.writeUInt32BE(4000, 20); const image = '<image id="photo" href="data:image/png;base64,' + large.toString('base64') + '"/>'; // NEW
+    assert.ok(w.TrellisContentPolicy.imageSource(wrap(image))); assert.equal(w.TrellisContentPolicy.imageSource(wrap(image + '<use href="#photo"/><use href="#photo"/>')), null); // NEW: each referenced copy consumes the raster pixel budget.
+    const animation = Buffer.alloc(20); animation.writeUInt32BE(8); animation.write('acTL',4); animation.writeUInt32BE(2,8); const animated = Buffer.concat([png.subarray(0,33),animation,png.subarray(33)]); animated.writeUInt32BE(4000,16); animated.writeUInt32BE(2000,20); // NEW
+    const animatedImage = '<image id="photo" href="data:image/png;base64,' + animated.toString('base64') + '"/>'; assert.equal(policy.rasterInfo(animated).pixels,16000000); assert.ok(w.TrellisContentPolicy.imageSource(wrap(animatedImage))); assert.equal(w.TrellisContentPolicy.imageSource(wrap(animatedImage+'<use href="#photo"/><use href="#photo"/>')),null); // NEW
+    const padded = Buffer.concat([png,Buffer.alloc(1024*1024)]); padded.writeUInt32BE(1024*1024-12,png.length); padded.write('tEXt',png.length+4); let copies='<image id="photo" href="data:image/png;base64,'+padded.toString('base64')+'"/>'; for(let index=0;index<32;index++) copies+='<use href="#photo"/>'; // NEW
+    assert.equal(w.TrellisContentPolicy.imageSource(wrap(copies)),null); // NEW: references also share the encoded raster byte budget.
+}); // NEW
+
 test('SVG data URI headers select one explicit decoding and preserve safe Unicode sources', async t => { // NEW
     const w = await browser(t), svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Jalapeño 🌱, 50% &amp; %3C</text></svg>'; // NEW
     for (const parameters of svgUriForms) { const uri = svgUri(svg, parameters); assert.equal(w.TrellisContentPolicy.imageSource(uri), uri, parameters); assert.equal(w.Graph.sanitizeHtml('<img src="' + uri + '">').includes(uri), true, parameters); } // NEW

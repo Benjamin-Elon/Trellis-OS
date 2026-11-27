@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { SYNC_PROTOCOL, digest, inspectDiagram, diagramDocument, hasCanvasAccess } from './trellis-share-protocol.js'; // CHANGE
 import { cityRecord, projectSummary, nearestDistance } from './trellis-project-summary.js'; // CHANGE
 import { projectPeople } from './trellis-project-people.js'; // NEW
+import { images, projectImages as readProjectImages, withProjectImages } from './trellis-project-images.js'; // NEW
 import { projectPreviewModel } from './trellis-project-preview.js'; // NEW: library thumbnails expose visual cells only.
 import { createGardenLifecycle } from './trellis-garden-lifecycle.js'; // NEW
 import { createLibraryNaming } from './trellis-library-naming.js'; // NEW
@@ -262,6 +263,20 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const state = inspectDiagram(await readBounded(filename, LIMITS.diagram)); assertIdentitySession(session); // NEW
         return { ok: true, model: projectPreviewModel(state, session.identityId, workerId) }; // NEW
     } // NEW
+    /** Resolve only an active registered project; sources and authority never come from renderer claims. */ // NEW
+    async function projectImageOperation(input, callerId, write) { // NEW
+        const session = own(); await identities.requireSession(); const entry = await getEntry(safe(input.diagramId)); // NEW
+        const source = await localSource(session.identityId, entry.diagramId), daemon = await sourceService(session.identityId, source); // NEW
+        const assertCurrent = () => assertIdentitySession(session); assertCurrent(); // NEW
+        const result = await daemon.projectImages({ shareId: entry.shareId, userId: entry.workerId, identityId: session.identityId, callerId, ...(write ? { target: input.target, image: input.image, expectedVersion: input.expectedVersion } : {}) }, assertCurrent); // NEW
+        if (write) summaries.delete(session.identityId + ':' + entry.diagramId); assertCurrent(); return result; // NEW
+    } // NEW
+    async function projectImages(input = {}, callerId) { return projectImageOperation(input, callerId, false); } // NEW: separate read-only IPC entrypoint.
+    async function setProjectImage(input = {}, callerId) { // NEW
+        if (!['full', 'thumbnail'].includes(input.target)) throw new Error('Choose a project image target.'); // NEW
+        if (input.target === 'full' && !input.image) throw new Error('Replace the full project image instead of removing it.'); // NEW
+        return projectImageOperation(input, callerId, true); // NEW
+    } // NEW
     async function getEntry(diagramId) {
         const session = own(), entry = (await catalog(session.identityId, undefined, undefined, true)).find(item => item.diagramId === diagramId); // CHANGE
         if (!entry) throw new Error('Garden is not in this identity library.');
@@ -270,8 +285,9 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         return entry;
     }
     /** Import only a saved diagram that explicitly links this authenticated identity. */
-    async function importCurrent(input) {
+    async function importCurrent(input) { // CHANGE
         const session = own(); await identities.requireSession();
+        if (identities.getProfile) { const saved = await identities.getProfile(session); assertIdentitySession(session); input = { ...input, projectProfile: globalThis.TrellisPersonalProfile.snapshot(saved.profile || {}), projectProfileRevision: saved.revision }; } // NEW
         const assertCurrent = () => assertIdentitySession(session); assertCurrent(); // NEW
         const xml = await readBounded(input.path, LIMITS.diagram) /* CHANGE */, diagram = inspectDiagram(xml);
         const retirement = input.diagramId ? await lifecycle.lifecycle(session.identityId, input.diagramId) : { state: 'active' }; // CHANGE
@@ -291,7 +307,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         else {
             daemon = await identities.transport(session.identityId);
             daemon.setContext(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, userId: user.id });
-            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }, { localOwner: { userId: user.id, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile) }) }, assertCurrent }); // CHANGE: verified owner setup and its accepted private import share the original identity generation.
+            managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramPath: input.path, diagramId: input.diagramId, xml, protocolVersion: SYNC_PROTOCOL.garden }, { localOwner: { userId: user.id, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile), ...(input.projectProfileRevision === undefined ? {} : { projectProfileRevision: input.projectProfileRevision }) }) }, assertCurrent }); // CHANGE: verified owner setup and its accepted private import share the original identity generation.
             descriptor = await daemon.libraryDescriptor(managed.shareId);
         }
         assertCurrent(); const entry = { ...descriptor, workerId: user.id, shared: !!existing, ownerIdentityId: session.identityId }; // CHANGE
@@ -303,14 +319,16 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     async function create(input = {}) {
         const session = own(); await identities.requireSession();
         const diagramId = uuid(), workerId = uuid();
-        const name = naming.projectName(input.name || 'New garden'); // CHANGE
+        const name = naming.projectName(input.name || 'New garden');
+        const projectImages = input.fullImage == null ? null : images.normalize({ version: 1, full: input.fullImage, thumbnail: null }); // CHANGE: optional covers are still validated before storage begins.
         if (!name) throw new Error('Enter a garden name.');
-        const projectProfile = input.projectProfile === undefined ? undefined : globalThis.TrellisPersonalProfile.snapshot(input.projectProfile); // NEW
-        const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, ...(projectProfile ? { projectProfile } : {}), admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
+        const savedProfile = identities.getProfile ? await identities.getProfile(session) : { profile: input.projectProfile, revision: null }; assertIdentitySession(session); // NEW
+        const projectProfile = globalThis.TrellisPersonalProfile.snapshot(savedProfile.profile || {}); // CHANGE
+        const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, projectProfile, projectProfileRevision: savedProfile.revision || null, admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
         const xml = '<mxfile><diagram id="' + uuid() + '" name="Page-1">' + '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="' + diagramId + '" trellis_history_id="' + diagramId + '" trellis_users_json="' + escape(JSON.stringify(store)) + '"><mxCell parent="0"/></object></root></mxGraphModel>' + '</diagram></mxfile>'; // CHANGE: stable page identity precedes accepted policy, editor loading and the first save.
         const daemon = await identities.transport(session.identityId);
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: workerId });
-        const namedXml = withProjectName(xml, name); // NEW
+        const named = withProjectName(xml, name), namedXml = projectImages ? withProjectImages(named, projectImages) : named; // CHANGE: image-less projects omit image metadata.
         const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: namedXml, protocolVersion: SYNC_PROTOCOL.garden, filename: naming.filename(name) }); // CHANGE
         const entry = { ...(await daemon.libraryDescriptor(managed.shareId)), name, projectName: name, workerId, shared: false, ownerIdentityId: session.identityId, starterPending: true, summary: projectSummary(namedXml, [], true) }; // CHANGE
         await publish(entry); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
@@ -334,14 +352,21 @@ export function createGardenLibraryService({ identities, legacyService, listLega
     async function rename(input, callerId) {
         return projectNaming.rename(input, callerId); // CHANGE: main-process administrator and identity checks precede the shared edit.
     }
-    /** Copies retain attribution but gain fresh document/cell/task identities. */
-    async function duplicate(input) {
-        const session = own(), entry = await getEntry(input.diagramId);
+    /** Copies retain attribution and optional images but gain fresh document/cell/task identities. */ // CHANGE
+    async function duplicate(input) { // CHANGE
+        const session = own(); // CHANGE
+        if (identities.getProfile) { const saved = await identities.getProfile(session); assertIdentitySession(session); input = { ...input, projectProfile: globalThis.TrellisPersonalProfile.snapshot(saved.profile || {}), projectProfileRevision: saved.revision }; } // NEW
+        const entry = await getEntry(input.diagramId); // CHANGE
         const assertCurrent = () => assertIdentitySession(session); assertCurrent(); // NEW
         const local = (await list()).gardens.find(item => item.diagramId === entry.diagramId);
         assertCurrent(); // NEW
         if (!local.available) throw new Error('Download the garden before duplicating it.');
         const xml = await portableProjectXml(await readBounded(local.path, LIMITS.diagram), path.dirname(local.path)), parsedCopy = inspectDiagram(xml), document = parsedCopy.document, diagramId = uuid(); // CHANGE: reuse the parsed layer and portable definitions without assuming a particular page/layer ID.
+        if (!readProjectImages(parsedCopy) && input.fullImage != null) { // CHANGE: copies inherit image absence unless an optional cover is supplied.
+            const covered = inspectDiagram(withProjectImages(document.serialize(), { version: 1, full: input.fullImage, thumbnail: null })); // NEW
+            const target = parsedCopy.cells.find(cell => cell.node.hasAttribute('trellis_users_diagram_id') || cell.node.hasAttribute('trellis_history_id')); // NEW
+            target.node.setAttribute(images.ATTR, covered.cells.find(cell => cell.node.hasAttribute(images.ATTR)).node.getAttribute(images.ATTR)); // NEW
+        } // NEW
         const daemon = await identities.transport(session.identityId), caller = virtualCaller(session.identityId); // NEW
         daemon.setContext(caller, { diagramPath: local.path, diagramId: entry.diagramId, userId: entry.workerId }); // NEW
         const account = await daemon.workspaceAction(caller, { shareId: entry.shareId }, assertCurrent), W = globalThis.TrellisOwnerWorkspaceCore; assertCurrent(); // CHANGE: recipient authority is checked again after private decryption.
@@ -372,7 +397,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         }
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: entry.workerId });
         const copyName = naming.projectName(input.name || Array.from(local.projectName || entry.projectName || entry.name).slice(0, 115).join('') + ' copy'); // NEW
-        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile) }) }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
+        const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile), ...(input.projectProfileRevision === undefined ? {} : { projectProfileRevision: input.projectProfileRevision }) }) }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
         assertCurrent(); // NEW: a late reply cannot publish another identity's private copy into the new session.
         const copy = { ...(await daemon.libraryDescriptor(managed.shareId)), name: copyName, projectName: copyName, workerId: entry.workerId, shared: false, ownerIdentityId: session.identityId }; // CHANGE
         await publish(copy); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
@@ -515,7 +540,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 if (!user || !hasCanvasAccess(state, user.id)) continue; // NEW
                 for (const cell of state.cells.filter(cell => cell.node.hasAttribute(references.ATTR))) { // NEW
                     const store = await projectReference(cell.node.getAttribute(references.ATTR), path.dirname(entry.path)), settings = {}; // CHANGE
-                    for (const attr of Array.from(cell.node.attributes)) if (['city_id', 'city_name', 'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'plant_circle_max_per_planting', 'plant_circle_max_total'].includes(attr.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(attr.name)) settings[attr.name] = attr.value; // CHANGE
+                    for (const attr of Array.from(cell.node.attributes)) if (['city_id', 'city_name', 'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin'].includes(attr.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(attr.name)) settings[attr.name] = attr.value; // CHANGE: library templates exclude legacy performance budgets.
                     const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(cell.node.getElementsByTagName('mxCell')[0]?.getAttribute('style') || ''); if (margin) settings.module_external_margin = margin[1]; // NEW
                     const geometry = cell.node.getElementsByTagName('mxGeometry')[0]; if (geometry) settings.geometry = { width: Number(geometry.getAttribute('width')), height: Number(geometry.getAttribute('height')) }; // NEW
                     const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
@@ -526,6 +551,25 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             } catch (error) { errors.push({ diagramId: entry.diagramId, message: error.message }); } // NEW
         } // NEW
         return { ok: true, templates, messages, errors }; // NEW
+    } // NEW
+    /** Enumerate only registered downloads and direct children of the configured local folder. */ // NEW
+    async function profileTargets() { // NEW
+        const session = own(), targets = new Map(), key = filename => process.platform === 'win32' ? path.resolve(filename).toLowerCase() : path.resolve(filename); // NEW
+        const managed = await list(), local = await listLocal(); assertIdentitySession(session); // NEW
+        for (const entry of managed.gardens.filter(entry => entry.available && entry.path && entry.shareId)) targets.set(key(entry.path), { path: entry.path, name: entry.name, diagramId: entry.diagramId, shareId: entry.shareId, userId: entry.workerId, managed: true }); // NEW
+        for (const entry of local.gardens.filter(entry => entry.available && entry.path)) { // NEW
+            if (targets.has(key(entry.path))) continue; // NEW
+            try { const state = inspectDiagram(await readBounded(entry.path, LIMITS.diagram)); if (!state.cells.some(cell => cell.node.hasAttribute('trellis_managed_project_json')) && state.store.users?.some(user => user.portableIdentityId === session.identityId && !user.disabled)) targets.set(key(entry.path), { path: entry.path, name: entry.name, managed: false }); } catch (_) { /* Invalid files are already isolated by the local-folder listing. */ } // NEW
+        } // NEW
+        return [...targets.values()]; // NEW
+    } // NEW
+    /** Called only by the native publication worker, never by renderer-selected identity or file paths. */ // NEW
+    async function publishMemberProfile(target, profile, revision, session, assertCurrent) { // NEW
+        assertIdentitySession(session); const entry = await getEntry(target.diagramId), source = await localSource(session.identityId, entry.diagramId); // NEW
+        await lifecycle.assertActive(session.identityId, entry.diagramId); assertCurrent(); // NEW
+        const daemon = await sourceService(session.identityId, source); // NEW
+        if (!daemon.publishMemberProfile) throw new Error('Update Trellis to publish shared profile details to this project.'); // NEW
+        return daemon.publishMemberProfile({ shareId: entry.shareId, userId: entry.workerId, identityId: session.identityId, profile, revision }, assertCurrent); // NEW
     } // NEW
     async function sendReferenceProposal(input) { // NEW: reuse signed object transactions and their recoverable concurrent-edit rejection.
         const session = own(); await identities.requireSession(); const entry = await getEntry(input.diagramId), source = await localSource(session.identityId, entry.diagramId), daemon = await sourceService(session.identityId, source); // NEW
@@ -546,5 +590,5 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

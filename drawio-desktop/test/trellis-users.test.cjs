@@ -213,11 +213,11 @@ function loadUsersPlugin(options = {}) {
     const graphListeners = new Map();
     const editorListeners = new Map();
     const timers = [];
-    let nextTimerId = 1;
+    let nextTimerId = 1, timerTime = 0; // CHANGE: opt-in controlled time preserves existing fixture timing by default.
     function setTestTimeout(fn, delay) {
         const ms = Number(delay) || 0;
-        if (ms <= 0) { fn(); return 0; }
-        const timer = { id: nextTimerId++, fn, delay: ms, cleared: false };
+        if (ms <= 0 && !options.controlledTimers) { fn(); return 0; } // CHANGE
+        const timer = { id: nextTimerId++, fn, delay: ms, due: timerTime + ms, cleared: false }; // CHANGE
         timers.push(timer);
         return timer.id;
     }
@@ -230,6 +230,14 @@ function loadUsersPlugin(options = {}) {
         pending.forEach(timer => { if (!timer.cleared) timer.fn(); });
     }
     function pendingTimers() { return timers.filter(timer => !timer.cleared); }
+    function advanceTimers(ms) { // NEW: run elapsed callbacks in browser order without consuming later deadlines.
+        const target = timerTime + ms; // NEW
+        for (;;) { // NEW
+            const timer = timers.filter(entry => !entry.cleared && entry.due <= target).sort((a, b) => a.due - b.due || a.id - b.id)[0]; // NEW
+            if (!timer) break; timerTime = timer.due; timer.cleared = true; timer.fn(); // NEW
+        } // NEW
+        timerTime = target; // NEW
+    } // NEW
     const graph = {
         container: document.getElementById("graph"),
         getModel() { return model; },
@@ -306,7 +314,7 @@ function loadUsersPlugin(options = {}) {
     identityFixture.register(context.window.Trellis.users, context.window, graph); // CHANGE
     const loginButton = document.querySelector(".trellis-users-login-button");
     if (loginButton) loginButton.getBoundingClientRect = () => ({ left: 850, right: 910, top: 10, bottom: 34, width: 60, height: 24 });
-    return { context, document, graph, model, layer, module, card, outside, actions, ui, toolbarContainer, editorListeners, flushTimers, pendingTimers, get lastDialog() { return ui.lastDialog; } };
+    return { context, document, graph, model, layer, module, card, outside, actions, ui, toolbarContainer, editorListeners, flushTimers, pendingTimers, advanceTimers, get lastDialog() { return ui.lastDialog; } }; // CHANGE
 }
 
 function buttonByText(document, text) {
@@ -627,13 +635,13 @@ test("enabled diagram load changes are allowed while logged out but later edits 
     harness.ui.openingFile = false;
     harness.ui.fileLoaded({});
     assert.equal(loadUndone, false);
-    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-checking")); // CHANGE: pending identity proof cannot establish missing membership.
     let editUndone = false;
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() { editUndone = true; } });
     assert.equal(editUndone, true);
 });
 
-test("direct setGraphXml load changes are allowed and then show the auth gate", () => {
+test("direct setGraphXml load changes are allowed and then check project access", () => { // CHANGE
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
     identityFixture.seedProject(users, "Alice");
@@ -642,7 +650,7 @@ test("direct setGraphXml load changes are allowed and then show the auth gate", 
     harness.ui.editor.setGraphXml(harness.document.createElement("mxGraphModel"));
     assert.equal(harness.ui.setGraphXmlCalls, 1);
     assert.equal(harness.ui.setGraphXmlUndone, false);
-    assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
+    assert.ok(harness.document.querySelector(".trellis-users-access-checking")); // CHANGE
 });
 
 test('missing membership shows access guidance without credential fields or editor alerts', () => { // CHANGE
@@ -663,6 +671,170 @@ test('repeated missing-membership notices reuse one access surface', () => { // 
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); users.clearSession(); // CHANGE
     users._test.applyAuthGateIfNeeded(); users.showAccessUnavailable(); assert.equal(h.document.querySelectorAll('.trellis-users-access-unavailable').length, 1); // CHANGE
 }); // CHANGE
+
+/** Hold authenticated IPC independently of browser timers to observe every startup boundary. */ // NEW
+async function accessRestorationHarness(t) { // NEW
+    const h = loadUsersPlugin({ controlledTimers: true }), users = h.context.window.Trellis.users; // NEW
+    t.after(() => h.document.defaultView.close()); identityFixture.seedProject(users, 'Alice'); // NEW
+    h.advanceTimers(0); await users.whenLoginRestored(); // NEW
+    const session = await h.context.window.trellisIdentity.getSession(), requests = []; // NEW
+    h.context.window.trellisIdentity.getSession = () => new Promise((resolve, reject) => { requests.push({ resolve, reject }); }); // NEW
+    return { ...h, users, session, requests }; // NEW
+} // NEW
+
+test('delayed opening verification never displays denial and keeps editing blocked across event-loop turns', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.fileLoaded({}); const ready = h.users.whenLoginRestored(); // NEW
+    assert.equal(h.users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); // NEW
+    assert.match(h.document.querySelector('.trellis-users-access-checking').textContent, /Checking project access/); // NEW
+    assert.equal(h.document.querySelector('.trellis-users-access-unavailable'), null); // NEW
+    await new Promise(setImmediate); h.advanceTimers(1000); // NEW
+    assert.equal(h.document.querySelector('.trellis-users-access-unavailable'), null); assert.equal(h.graph.enabled, false); // NEW
+    let rejected = false; h.model.fireChange({ changes: [{ constructor: { name: 'mxValueChange' }, cell: h.card }], undo() { rejected = true; } }); assert.equal(rejected, true); // NEW
+    h.requests[0].resolve(h.session); assert.equal((await ready).ok, true); // NEW
+    assert.equal(h.users.getCurrentUser().name, 'Alice'); assert.equal(h.graph.enabled, true); assert.equal(h.document.querySelector('.trellis-users-access-overlay'), null); // NEW
+}); // NEW
+
+test('pending access reuses the garden loader and direct openings provide a modal fallback', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.__trellisOpenOperation = { handedOff: false }; h.ui.fileLoaded({}); // NEW
+    assert.equal(h.graph.enabled, false); assert.equal(h.document.querySelector('.trellis-users-access-overlay'), null); // NEW
+    h.graph.setEnabled(true); assert.equal(h.graph.enabled, false, 'Late native callbacks cannot enable an unverified project.'); // CHANGE
+    h.requests[0].resolve(h.session); await h.users.whenLoginRestored(); delete h.ui.__trellisOpenOperation; // NEW
+    h.ui.fileLoaded({}); const surface = h.document.querySelector('.trellis-users-access-checking'); // NEW
+    assert.ok(surface.contains(h.document.activeElement)); h.document.querySelector('.trellis-users-login-button').focus(); assert.ok(surface.contains(h.document.activeElement)); // NEW
+    h.document.activeElement.dispatchEvent(new h.context.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); assert.ok(surface.contains(h.document.activeElement)); // NEW
+    h.requests[1].resolve(h.session); await h.users.whenLoginRestored(); // NEW
+}); // NEW
+
+test('verified membership preserves a read-only file and logout retires its successful readiness result', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.fixtureFile.isEditable = () => false; h.ui.fileLoaded({}); // NEW
+    h.requests[0].resolve(h.session); assert.equal((await h.users.whenLoginRestored()).ok, true); assert.equal(h.users.getCurrentUser().name, 'Alice'); assert.equal(h.graph.enabled, false); // NEW
+    h.users.clearSession(); assert.equal((await h.users.whenLoginRestored()).ok, false); assert.equal(h.users.getCurrentUser(), null); // NEW
+}); // NEW
+
+test('graph XML and fileLoaded share one startup request in either callback order', async t => { // NEW
+    for (const graphFirst of [true, false]) { // NEW
+        const h = await accessRestorationHarness(t); h.users.clearSession(); // NEW
+        const graphLoad = () => h.ui.editor.setGraphXml(h.document.createElement('mxGraphModel')); // NEW
+        if (graphFirst) graphLoad(); else h.ui.fileLoaded({}); // NEW
+        const ready = h.users.whenLoginRestored(); if (graphFirst) { h.graph.setEnabled(true); h.ui.fileLoaded({}); } else graphLoad(); // CHANGE: native file opening enables the graph between XML decoding and fileLoaded.
+        assert.equal(h.requests.length, 1); assert.equal(h.users.whenLoginRestored(), ready); // NEW
+        assert.equal(h.graph.enabled, false); // NEW
+        assert.equal(h.users.restorePortableLogin(), ready); h.advanceTimers(0); assert.equal(h.requests.length, 1); // NEW
+        let settled = false; ready.then(() => { settled = true; }); await new Promise(setImmediate); assert.equal(settled, false); // NEW
+        h.requests[0].resolve(h.session); assert.equal((await ready).ok, true); assert.equal(h.graph.enabled, true); // NEW
+    } // NEW
+}); // NEW
+
+test('a shared native opening notifies synchronization after file listeners retire the previous document', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.users.clearSession(); const actors = []; // NEW
+    h.context.window.addEventListener('trellisUsersSessionChanged', () => { actors.push(h.users.getCurrentUser()?.name || null); }); // NEW
+    h.ui.openingFile = true; h.ui.editor.setGraphXml(h.document.createElement('mxGraphModel')); h.ui.openingFile = false; h.ui.fileLoaded({}); // NEW
+    assert.deepEqual(actors, []); await new Promise(setImmediate); assert.deepEqual(actors, [null]); assert.equal(h.requests.length, 1); // NEW
+    h.requests[0].resolve(h.session); await h.users.whenLoginRestored(); assert.deepEqual(actors, [null, 'Alice']); // NEW
+}); // NEW
+
+test('deferred plugin startup cannot replace a fileLoaded verification already in progress', async t => { // NEW
+    const h = loadUsersPlugin({ controlledTimers: true }), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // NEW
+    identityFixture.seedProject(users, 'Alice'); const session = await h.context.window.trellisIdentity.getSession(); let release, reads = 0; // NEW
+    h.context.window.trellisIdentity.getSession = () => { reads++; return new Promise(resolve => { release = resolve; }); }; // NEW
+    h.ui.fileLoaded({}); const ready = users.whenLoginRestored(); h.advanceTimers(0); // NEW
+    assert.equal(reads, 1); assert.equal(users.whenLoginRestored(), ready); release(session); assert.equal((await ready).ok, true); // NEW
+}); // NEW
+
+test('a completed direct XML check cannot suppress a later independent fileLoaded check', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.users.clearSession(); h.ui.editor.setGraphXml(h.document.createElement('mxGraphModel')); // NEW
+    h.requests[0].resolve(h.session); await h.users.whenLoginRestored(); h.ui.fileLoaded({}); // NEW
+    assert.equal(h.requests.length, 2); assert.equal(h.users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); // NEW
+    h.requests[1].resolve(h.session); assert.equal((await h.users.whenLoginRestored()).ok, true); // NEW
+}); // NEW
+
+test('missing and synchronously failing identity bridges settle into retryable recovery', async t => { // NEW
+    for (const bridge of [null, { getSession() { throw new Error('Bridge failed'); } }]) { // NEW
+        const h = await accessRestorationHarness(t); h.context.window.trellisIdentity = bridge; h.ui.fileLoaded({}); // NEW
+        assert.equal((await h.users.whenLoginRestored()).ok, false); assert.equal(h.graph.enabled, false); assert.equal(h.pendingTimers().length, 0); // NEW
+        assert.ok(h.document.querySelector('.trellis-users-access-error')); assert.ok(buttonByText(h.document, 'Retry')); // NEW
+    } // NEW
+}); // NEW
+
+test('accepted shared policy revocation overrides the local draft during access verification', async t => { // NEW
+    const h = await accessRestorationHarness(t), store = h.users._test.readStore(); h.ui.fileLoaded({}); store.users[0].disabled = true; // NEW
+    h.graph.__trellisSharedPolicy = { diagramId: h.users.getDiagramKey(), store, cells: new Map() }; h.users.revalidateCurrentSession(); // NEW
+    h.requests[0].resolve(h.session); assert.equal((await h.users.whenLoginRestored()).ok, false); assert.equal(h.graph.enabled, false); // NEW
+    assert.ok(h.document.querySelector('.trellis-users-access-unavailable')); // NEW
+}); // NEW
+
+test('a completed check distinguishes denied memberships from an unavailable authenticated session', async t => { // NEW
+    for (const kind of ['foreign', 'disabled', 'conflicting', 'no-session']) { // NEW
+        const h = await accessRestorationHarness(t); // NEW
+        if (kind === 'disabled' || kind === 'conflicting') { const store = h.users._test.readStore(); if (kind === 'disabled') store.users[0].disabled = true; else store.users.push({ ...store.users[0], id: 'duplicate' }); h.users._test.writeStore(store); } // NEW
+        h.ui.fileLoaded({}); h.requests[0].resolve(kind === 'no-session' ? null : kind === 'foreign' ? { identityId: 'foreign', generation: 99 } : h.session); // NEW
+        assert.equal((await h.users.whenLoginRestored()).ok, false); assert.equal(h.graph.enabled, false); // NEW
+        const surface = h.document.querySelector(kind === 'no-session' ? '.trellis-users-access-error' : '.trellis-users-access-unavailable'); assert.ok(surface); // NEW
+        assert.ok(buttonByTextIn(surface, 'Return to login')); // NEW
+        if (kind === 'no-session') { assert.match(surface.textContent, /No authenticated Trellis session/); assert.ok(buttonByTextIn(surface, 'Retry')); assert.doesNotMatch(surface.textContent, /does not have active membership/); } // NEW
+        else { assert.ok(buttonByTextIn(surface, 'Return Home')); assert.ok(buttonByTextIn(surface, 'Join a garden project')); } // NEW
+    } // NEW
+}); // NEW
+
+test('failed and timed-out identity requests offer one retry and ignore late successful replies', async t => { // NEW
+    for (const failure of ['reject', 'timeout']) { // NEW
+        const h = await accessRestorationHarness(t); h.ui.fileLoaded({}); const first = h.users.whenLoginRestored(); // NEW
+        if (failure === 'reject') h.requests[0].reject(new Error('IPC unavailable')); // NEW
+        else { h.advanceTimers(14999); assert.equal(h.document.querySelector('.trellis-users-access-error'), null); h.advanceTimers(1); } // NEW
+        assert.equal((await first).ok, false); const error = h.document.querySelector('.trellis-users-access-error'); // NEW
+        assert.match(error.textContent, /Couldn’t verify project access/); assert.equal(h.graph.enabled, false); // NEW
+        if (failure === 'timeout') { h.requests[0].resolve(h.session); await new Promise(setImmediate); assert.equal(h.users.getCurrentUser(), null); assert.equal(h.document.querySelector('.trellis-users-access-error'), error); } // NEW
+        let reloads = 0; const loaded = h.ui.fileLoaded; h.ui.fileLoaded = (...args) => { reloads++; return loaded(...args); }; // NEW
+        const retry = buttonByTextIn(error, 'Retry'); retry.click(); retry.click(); const second = h.users.whenLoginRestored(); // NEW
+        assert.equal(h.requests.length, 2); assert.equal(h.users.restorePortableLogin(), second); assert.equal(h.document.querySelector('.trellis-users-access-checking button'), null); // CHANGE
+        h.requests[1].resolve(h.session); assert.equal((await second).ok, true); assert.equal(h.graph.enabled, true); assert.equal(h.pendingTimers().length, 0); // NEW
+        assert.equal(reloads, 0); // CHANGE: retry did not close or reload the file.
+    } // NEW
+}); // NEW
+
+test('document replacement settles obsolete waiters even when the files have the same diagram ID', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.fileLoaded({}); const obsolete = h.users.whenLoginRestored(); // NEW
+    h.ui.currentFile = {}; h.ui.fileLoaded(h.ui.currentFile); assert.equal((await obsolete).ok, false); // NEW
+    const latest = h.users.whenLoginRestored(); h.requests[0].resolve(h.session); await new Promise(setImmediate); assert.equal(h.users.getCurrentUser(), null); // NEW
+    h.requests[1].resolve(h.session); assert.equal((await latest).ok, true); // NEW
+}); // NEW
+
+test('native identity events settle pending reads and old replies cannot restore a different actor', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.fileLoaded({}); const ready = h.users.whenLoginRestored(); // NEW
+    h.users._test.applyIdentitySession({ identityId: 'foreign', generation: 99 }); assert.equal((await ready).ok, false); // NEW
+    h.requests[0].resolve(h.session); await new Promise(setImmediate); assert.equal(h.users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); // NEW
+    assert.equal(h.pendingTimers().length, 0); // NEW
+}); // NEW
+
+test('explicit rechecks preserve the verified actor while reading and use current accepted membership', async t => { // NEW
+    const h = await accessRestorationHarness(t), initial = h.users.getCurrentUser(); const checking = h.users.restorePortableLogin(); // NEW
+    assert.equal(h.users.getCurrentUser().id, initial.id); assert.equal(h.document.querySelector('.trellis-users-access-overlay'), null); // NEW
+    const store = h.users._test.readStore(); store.users[0].disabled = true; h.users._test.writeStore(store); h.users.revalidateCurrentSession(); // NEW
+    assert.equal(h.users.getCurrentUser(), null); assert.equal(h.graph.enabled, false); assert.equal(h.document.querySelector('.trellis-users-access-unavailable'), null); // NEW
+    h.requests[0].resolve(h.session); assert.equal((await checking).ok, false); assert.ok(h.document.querySelector('.trellis-users-access-unavailable')); // NEW
+    store.users[0].disabled = false; h.users._test.writeStore(store); const fresh = h.users.restorePortableLogin(); assert.equal(h.requests.length, 2); // NEW
+    h.requests[1].resolve(h.session); assert.equal((await fresh).ok, true); // NEW
+}); // NEW
+
+test('a failed explicit recheck blocks editing without publishing an account switch or discarding the file', async t => { // NEW
+    const h = await accessRestorationHarness(t); let changes = 0; h.context.window.addEventListener('trellisUsersSessionChanged', () => { changes++; }); // NEW
+    h.ui.fixtureFile.modified = true; const checking = h.users.restorePortableLogin(); h.requests[0].reject(new Error('IPC unavailable')); // NEW
+    assert.equal((await checking).ok, false); assert.equal(h.graph.enabled, false); assert.equal(h.users.getCurrentUser(), null); assert.equal(changes, 0); assert.equal(h.ui.fixtureFile.modified, true); // NEW
+    buttonByText(h.document, 'Retry').click(); h.requests[1].resolve(h.session); await h.users.whenLoginRestored(); // NEW
+    assert.equal(h.users.getCurrentUser().name, 'Alice'); assert.equal(h.ui.fixtureFile.modified, true); assert.equal(changes, 1); // NEW
+}); // NEW
+
+test('access recovery uses voluntary logout and retains its screen on cancel or failure', async t => { // NEW
+    const h = await accessRestorationHarness(t); h.ui.fileLoaded({}); h.requests[0].reject(new Error('IPC unavailable')); await h.users.whenLoginRestored(); // NEW
+    const surface = h.document.querySelector('.trellis-users-access-error'), login = buttonByTextIn(surface, 'Return to login'); let release, locks = 0; // NEW
+    h.context.window.trellisIdentity.lock = () => { locks++; return new Promise(resolve => { release = resolve; }); }; login.click(); login.click(); // NEW
+    assert.equal(locks, 1); assert.equal(login.disabled, true); release({ ok: false, canceled: true }); await new Promise(setImmediate); // NEW
+    assert.equal(h.document.querySelector('.trellis-users-access-error'), surface); assert.equal(login.disabled, false); assert.equal(h.graph.enabled, false); // NEW
+    h.context.window.trellisIdentity.lock = async () => { throw new Error('Save failed'); }; login.click(); await new Promise(setImmediate); // NEW
+    assert.match(surface.textContent, /Save failed/); assert.equal(login.disabled, false); assert.equal(h.ui.loadedFile != null, true); // NEW
+    h.context.window.trellisIdentity.lock = async () => { h.users.clearSession(); h.ui.currentFile = null; h.ui.fileLoaded(null); return { ok: true }; }; // NEW
+    login.click(); await new Promise(setImmediate); assert.equal(h.ui.getCurrentFile(), null); assert.equal(h.document.querySelector('.trellis-users-access-overlay'), null); // NEW
+}); // NEW
 
 test('foreign identities remain blocked until an accepted member identity is active', () => { // CHANGE
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
@@ -2436,6 +2608,23 @@ test('existing members require an unchanged identity binding and cannot claim un
     assert.equal((await users.finishIdentityJoin({ identityId: session.identityId, generation: 1, userId: member.id })).ok, false); // CHANGE
 }); // CHANGE // NEW
 
+test('guided identity proof survives matching session updates and retains cancellation fences', async t => { // CHANGE
+    for (const transition of ['same', 'logout', 'identity', 'document', 'logout-then-same']) { // CHANGE
+        const h = loadUsersPlugin(), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // CHANGE
+        identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // CHANGE
+        const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }), session = { identityId: 'portable', generation: 1 }; users.clearSession(); // CHANGE
+        let release; h.context.window.trellisIdentity.getSession = () => new Promise(resolve => { release = resolve; }); // CHANGE
+        const input = { ...session, userId: invite.invite.pendingUserId, email: 'member@example.org', code: invite.code, displayName: 'Member' }, pending = users.finishIdentityJoin(input); // CHANGE
+        if (transition === 'same') users._test.applyIdentitySession(session); // CHANGE: an initial membership read can finish while the guide awaits its own native proof.
+        if (transition.startsWith('logout')) users.clearSession(); // CHANGE
+        if (transition === 'logout-then-same') users._test.applyIdentitySession(session); // CHANGE: a later matching event must not undo explicit cancellation.
+        if (transition === 'identity') { users._test.applyIdentitySession({ identityId: 'foreign', generation: 2 }); users._test.applyIdentitySession(session); } // CHANGE
+        if (transition === 'document') { h.context.window.trellisIdentity.getSession = async () => null; h.ui.fileLoaded({}); await users.whenLoginRestored(); } // CHANGE
+        release(session); const result = await pending; assert.equal(result.ok, transition === 'same', transition + ': ' + result.reason); // CHANGE
+        assert.equal(users._test.readStore().users.length, transition === 'same' ? 2 : 1, transition); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
 test('a proven guided account survives pending native policy until saved, but revocation ends that provisional login', async () => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
     const invite = users.createPendingInvite({ email: 'member@example.org', scopeCellIds: [h.module.id] }), policy = JSON.parse(JSON.stringify(users._test.readStore())); users.clearSession(); // NEW
@@ -2913,9 +3102,25 @@ test('approved profiles persist through normalization and seed only newly create
 }); // NEW
 
 
-test('invitation profile sharing keeps contact email separate and supports final display-name corrections', async () => { // NEW
+test('invitation account-name corrections preserve the shared personal display name and separate contact email', async () => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Owner'); h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
     const invite = users.createPendingInvite({ email: 'invited@example.test', scopeCellIds: [h.module.id] }), session = { identityId: 'identity-member', generation: 7, username: 'Member' }; assert.equal(invite.ok, true); h.context.window.trellisIdentity.getSession = async () => session; // NEW
     const result = await users.finishIdentityJoin({ ...session, userId: invite.invite.pendingUserId, email: 'invited@example.test', code: invite.code, displayName: 'Corrected project name', projectProfile: h.context.window.TrellisPersonalProfile.snapshot({ displayName: 'Original display name', email: '', phone: '555', aboutMe: 'Volunteer' }) }); // NEW
-    assert.equal(result.ok, true); assert.equal(result.user.name, 'Corrected project name'); assert.equal(result.user.projectProfile.displayName, 'Corrected project name'); assert.equal(result.user.projectProfile.email, ''); assert.equal(result.user.email, 'invited@example.test'); // NEW
+    assert.equal(result.ok, true); assert.equal(result.user.name, 'Corrected project name'); assert.equal(result.user.projectProfile.displayName, 'Original display name'); assert.equal(result.user.projectProfile.email, ''); assert.equal(result.user.email, 'invited@example.test'); // NEW
 }); // NEW
+
+
+test('avatar publication uses only the current identity membership and preserves project-specific text', async () => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users, core = h.context.window.TrellisPersonalProfile; identityFixture.seedProject(users, 'Owner'); const bob = identityFixture.addMember(users, 'Bob', false).user, store = users._test.readStore(); store.users.find(user => user.id === bob.id).projectProfile = core.snapshot({ displayName: 'Project Bob', email: 'contact@example.test', aboutMe: 'Keep this introduction', phone: '555' }); users._test.writeStore(store); identityFixture.signIn(users, 'Bob'); // NEW
+    const expected = await h.context.window.trellisIdentity.getSession(), before = users._test.readStore(), avatar = { version: '1', dataUrl: 'data:image/png;base64,AAAA', editing: { sourceDataUrl: 'data:image/png;base64,BBBB', shape: 'hexagon', zoom: 2, centerX: 0.5, centerY: 0.5 } }; // NEW
+    assert.equal(users.updateProjectAvatar(avatar, expected).ok, true); const after = users._test.readStore(), saved = after.users.find(user => user.id === bob.id); assert.equal(saved.projectProfile.avatar.shape, 'hexagon'); assert.equal(saved.projectProfile.avatar.editing, undefined); assert.equal(saved.projectProfile.aboutMe, 'Keep this introduction'); assert.equal(saved.projectProfile.email, 'contact@example.test'); assert.deepEqual(after.users.find(user => user.id !== bob.id), before.users.find(user => user.id !== bob.id)); // NEW
+    assert.equal(users.updateProjectAvatar(null, { ...expected, generation: -1 }).ok, false); assert.equal(users.updateProjectAvatar(null, expected).ok, true); assert.equal(users._test.readStore().users.find(user => user.id === bob.id).projectProfile.avatar, null); assert.equal(users.updateProjectAvatar(null, expected).changed, false); users.clearSession(); assert.equal(users.updateProjectAvatar(avatar, expected).ok, false); // NEW
+}); // NEW
+
+test('full profile publication changes only the current member and rejects stale revisions and login generations', async () => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users, core = h.context.window.TrellisPersonalProfile; identityFixture.seedProject(users, 'Owner'); const bob = identityFixture.addMember(users, 'Bob', false).user; identityFixture.signIn(users, 'Bob'); // CHANGE
+    const expected = await h.context.window.trellisIdentity.getSession(), before = users._test.readStore(), profile = core.snapshot({ displayName: 'Shared Bob', aboutMe: 'Canonical introduction', email: 'contact@example.test', phone: '555' }), revision = { time: 2, recordId: 'profile-2' }; // CHANGE
+    assert.equal(users.updateProjectProfile(profile, revision, expected).ok, true); const after = users._test.readStore(), saved = after.users.find(user => user.id === bob.id); assert.equal(saved.projectProfile.displayName, 'Shared Bob'); assert.equal(saved.name, 'Bob'); assert.equal(saved.admin, false); // CHANGE
+    assert.deepEqual(after.users.find(user => user.id !== bob.id), before.users.find(user => user.id !== bob.id)); assert.equal(users.updateProjectProfile(profile, revision, expected).changed, false); // CHANGE
+    assert.equal(users.updateProjectProfile({}, { time: 1, recordId: 'profile-1' }, expected).ok, false); assert.equal(users.updateProjectProfile(profile, revision, { ...expected, generation: -1 }).ok, false); // CHANGE
+}); // CHANGE

@@ -78,7 +78,12 @@ test('real scheduler renders a single pill and keeps continuation out of selecti
     assert.equal(green.querySelector('[data-scheduler-risk]').style.background, 'rgb(187, 247, 208)'); // CHANGE
     assert.equal(green.style.width, grey.style.left); assert.equal(green.style.borderRadius, '999px 0 0 999px'); // CHANGE
     assert.equal(grey.style.borderLeftWidth, '0px'); assert.equal(grey.style.borderRadius, '0 999px 999px 0'); // CHANGE
-    assert.match(grey.title, /2027-01-01 to 2027-12-31/); assert.equal(grey.getAttribute('aria-label'), grey.title); // CHANGE
+    assert.equal(grey.title, ''); assert.match(grey.dataset.warningDetails, /Start: Jan 1, 2027\nEnd: Dec 31, 2027/); assert.equal(grey.getAttribute('aria-label'), grey.dataset.warningDetails); // CHANGE
+    grey.click(); const popup = dialog.querySelector('[data-scheduler-window-popover=preview]'); // CHANGE
+    assert.match(popup.textContent, /Preview only.*Season start year to 2027/); assert.equal(f.snapshot(), baseline); // CHANGE
+    assert.equal(popup.querySelector('input,button'), null); // CHANGE
+    popup.dispatchEvent(new f.api.__testWindow.document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-window-popover]'), null); // CHANGE // CHANGE
     const seasons = [...dialog.querySelectorAll('select')].find(select => select.closest('.usl-scheduler-row')?.textContent.includes('Sowing season:')); // CHANGE
     assert.ok(seasons); assert.ok([...seasons.options].every(option => !/2027|Preview/.test(option.textContent))); // CHANGE
     const start = dialog.querySelector('[data-scheduler-primary-date]') || [...dialog.querySelectorAll('input[type="date"]')].find(input => input.value === '2026-12-15'); // CHANGE
@@ -110,7 +115,7 @@ test('a delayed preview cannot overwrite a newer year', async t => { // CHANGE
     const year = dialog.querySelector('[aria-label="Season start year"]'); // CHANGE: the live control now belongs to Schedule summary.
     assert.ok(year); year.value = '2025'; f.dispatch(year, 'input'); // CHANGE
     pending.splice(0).forEach(resolve => resolve()); // CHANGE
-    await waitFor(() => dialog.querySelector('[data-usl-sowing-band]')?.title.includes('2025')); // CHANGE
+    await waitFor(() => dialog.querySelector('[data-sowing-start]')?.dataset.sowingStart.startsWith('2025')); // CHANGE
     assert.equal(dialog.querySelector('[data-usl-sowing-continuation]'), null); // CHANGE
     f.button('Cancel').click(); // CHANGE
 }); // CHANGE

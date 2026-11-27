@@ -47,7 +47,7 @@ test('Quickstart binds the current recipe controls through the real editor trans
     Array.from(panel.querySelectorAll('button')).find(button => button.textContent === 'Tasks').click(); // CHANGE
     const targets = Array.from(panel.querySelectorAll('[data-quickstart-controls~="schedule-recipe"]')); // CHANGE
     assert.equal(targets.length, 2); assert.ok(targets.some(node => node.classList.contains('usl-recipe-combo'))); // CHANGE
-    assert.ok(targets.some(node => node.tagName === 'BUTTON' && node.textContent === 'Add recipes…')); // CHANGE
+    assert.ok(targets.some(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Import recipes…')); // CHANGE: the contextual import action retains its Quickstart target under the current label.
     assert.equal(f.bed.value.outerHTML, before); assert.equal(f.undoManager.history.length, 0); assert.deepEqual(f.statuses, []); // CHANGE
 }); // CHANGE
 

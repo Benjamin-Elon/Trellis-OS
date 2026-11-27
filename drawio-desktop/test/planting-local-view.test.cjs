@@ -149,14 +149,14 @@ test('storage corruption and write failures leave local folding usable for the s
     assert.equal(h.tiler.setPlantingGroupDetail(group, true).ok, true); assert.equal(h.folded(group), false); // NEW
 }); // NEW
 
-test('remembered expansion observes changing budgets and does not displace existing detail', t => { // NEW
+test('remembered expansion observes device budgets and manual collapses', t => { // NEW
     const h = fixture(t), group = h.group('crop', 180, 130, { plant_circle_detail_mode: 'collapsed' }); // NEW
     assert.equal(h.tiler.setPlantingGroupDetail(group, true).ok, true); // NEW
-    h.attrs(h.moduleCell, { plant_circle_max_per_planting: 0, plant_circle_max_total: 1000 }); assert.equal(h.folded(group), true); // NEW
+    h.w.TrellisPerformance.install(h.ui).set({ perPlanting: 0, total: 1000 }); assert.equal(h.folded(group), true); // NEW
     const before = h.xml(); h.undoManager.clear(); // NEW
     assert.equal(h.tiler.setPlantingGroupDetail(group, true).ok, false); assert.equal(h.xml(), before); assert.equal(h.undoManager.canUndo(), false); // NEW
-    h.attrs(h.moduleCell, { plant_circle_max_per_planting: 200 }); assert.equal(h.folded(group), false); // NEW
-    const other = h.group('other'); h.attrs(h.moduleCell, { plant_circle_max_total: h.circles(other).length }); // NEW
+    h.w.TrellisPerformance.install(h.ui).set({ perPlanting: 200 }); assert.equal(h.folded(group), false); // NEW
+    const other = h.group('other'); h.w.TrellisPerformance.install(h.ui).set({ total: h.circles(other).length }); h.tiler.setPlantingGroupDetail(group, false); // NEW
     assert.equal(h.folded(other), false); assert.equal(h.folded(group), true); // NEW
 }); // NEW
 

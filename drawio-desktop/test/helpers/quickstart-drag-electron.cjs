@@ -394,21 +394,20 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
         assert.equal(point.hit, true, key + ' is reachable by native input'); // NEW
         mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); // NEW
     } // NEW
-    async function completed(index, key) { // NEW
+    async function completed(index, key, count = 1) { // CHANGE: one guidance action may read several exact-text recordings in sequence.
         await click(key); // NEW
         const result = await run(`new Promise(resolve => { // NEW
             const deadline = performance.now() + 40000; // NEW
             const check = () => { // NEW
-                if (narrationProbe.clips[${index}]?.status === 'ended' || narrationProbe.spoken.length || performance.now() >= deadline) resolve(narrationProbe); // NEW
+                if (narrationProbe.clips[${index + count - 1}]?.status === 'ended' || narrationProbe.spoken.length || performance.now() >= deadline) resolve(narrationProbe); // CHANGE
                 else setTimeout(check, 50); // NEW
             }; // NEW
             check(); // NEW
         })`); // NEW
         console.log('Quickstart playback:', key, JSON.stringify(result)); // NEW
         assert.deepEqual(result.spoken, [], key + ' must use the recorded voice'); // NEW
-        assert.equal(result.clips.length, index + 1, key + ' starts exactly one recording'); // NEW
-        assert.equal(result.clips[index]?.status, 'ended', JSON.stringify(result)); // NEW
-        assert.ok(result.clips[index].time > 0, JSON.stringify(result)); // NEW
+        assert.equal(result.clips.length, index + count, key + ' plays only its authored recordings'); // CHANGE
+        for (const clip of result.clips.slice(index)) { assert.equal(clip.status, 'ended', JSON.stringify(result)); assert.ok(clip.time > 0, JSON.stringify(result)); } // CHANGE
         return result.clips[index].src; // NEW
     } // NEW
 
@@ -419,7 +418,8 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
     assert.ok(first.endsWith('/' + firstFile), first); // CHANGE
     assert.equal(await completed(1, 'button:Read again'), first); // NEW
     await run("(()=>{const control=document.createElement('button');control.dataset.trellisQuickstart='plan';document.body.appendChild(control)})()"); // NEW: expose the Plan action without a recovery sentence.
-    const next = await completed(2, 'plan'); // NEW
+    const next = await completed(2, 'plan', 2); // CHANGE: the annual example follows the planning action.
+    assert.equal(await run("narrationProbe.clips[3].src.endsWith('/'+TrellisNarrationRecordings.clips.find(clip=>clip.text===TrellisNarrationCatalog.text('annual-example')).file)"), true); // NEW
     assert.notEqual(next, first); // NEW
     assert.ok([first, next].every(url => mediaDecisions.some(entry => entry.url === url && !entry.cancel))); // NEW
 
@@ -430,16 +430,17 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
     })()`); // NEW
     await click('button:Read again'); // NEW
     const failure = await run(`new Promise(resolve => { // NEW
-        const deadline = performance.now() + 12000; // NEW
+        const deadline = performance.now() + 25000; // CHANGE: a successful fallback resumes the annual-example recording.
         const check = () => { // NEW
-            if (narrationProbe.spoken.length || performance.now() >= deadline) setTimeout(() => resolve(narrationProbe), 250); // NEW
+            if (narrationProbe.spoken.length && narrationProbe.clips[5]?.status === 'ended' || performance.now() >= deadline) setTimeout(() => resolve(narrationProbe), 250); // CHANGE
             else setTimeout(check, 50); // NEW
         }; // NEW
         check(); // NEW
     })`); // NEW
     assert.deepEqual(failure.spoken, [expected], JSON.stringify(failure)); // NEW
-    assert.equal(failure.clips.length, 4); // NEW
-    assert.ok(failure.clips[3].mediaError || failure.clips[3].playError, JSON.stringify(failure)); // NEW
+    assert.equal(failure.clips.length, 6); // CHANGE
+    assert.ok(failure.clips[4].mediaError || failure.clips[4].playError, JSON.stringify(failure)); // CHANGE
+    assert.equal(failure.clips[5].status, 'ended'); assert.equal(failure.clips[5].src, (await run('narrationProbe.clips[3].src'))); // NEW: only the failed main instruction uses system speech.
     assert.ok(mediaDecisions.some(entry => entry.url.endsWith('/clip-999999999.mp3') && entry.cancel)); // NEW
     console.log('Native Quickstart narration policy checks passed:', JSON.stringify(failure)); // NEW
 } // NEW

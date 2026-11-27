@@ -42,13 +42,15 @@ app.whenReady().then(async () => {
         const html = path.join(directory, 'fixture.html'); await fs.writeFile(html, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:1080px;height:720px;overflow:auto;border:1px solid #ccc"></div></body>'); await window.loadFile(html); // CHANGE: native persistent preferences need a non-opaque origin.
         await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};');
         await evaluate(await fs.readFile(path.join(webapp, 'js/app.min.js'), 'utf8'));
+        await evaluate(await fs.readFile(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8')); // CHANGE: initialize the native garden format before accepted policy captures its first model.
         await evaluate(`
             window.graph = new Graph(document.getElementById('graph')); window.editor = new mxEventSource(); editor.graph=graph; editor.undoManager=new mxUndoManager();editor.extractGraphModel=Editor.prototype.extractGraphModel; // CHANGE: exercise the real XML decoder used by draft rollback.
             graph.model.addListener(mxEvent.UNDO,(_s,event)=>editor.undoManager.undoableEditHappened(event.getProperty('edit')));
             const xmlDocument=mxUtils.createXmlDocument(), metadata=xmlDocument.createElement('object');
             metadata.setAttribute('trellis_history_id','native-diagram'); metadata.setAttribute('trellis_users_json',JSON.stringify({usersEnabled:true,users:[{id:'alice',name:'Alice',admin:true},{id:'bob',name:'Bob',admin:true}]})); graph.model.setValue(graph.getDefaultParent(),metadata);
             const value=label=>{const node=xmlDocument.createElement('object');node.setAttribute('label',label);return node;};
-            window.a=graph.insertVertex(null,'a',value('A1'),60,120,180,90); a.value.setAttribute('garden_module','1');
+            window.a=graph.insertVertex(null,'a',value('A1'),60,120,180,90); a.value.setAttribute('garden_module','1');a.value.setAttribute(TrellisReferenceCore.ATTR,JSON.stringify(TrellisReferenceCore.newStore({}))); // CHANGE: the fixture owns native definitions rather than an unsupported legacy garden.
+
             window.b=graph.insertVertex(null,'b',value('B0'),380,120,180,90);
             window.bulk=[];graph.model.beginUpdate();try{for(let i=0;i<${benchmark ? 2000 : 0};i++)bulk.push(graph.insertVertex(null,'bulk-'+i,value('Original '+i),i%40*30,1000+Math.floor(i/40)*30,20,20));}finally{graph.model.endUpdate();} // NEW
             const page=new DiagramPage(mxUtils.parseXml('<diagram id="page-a" name="Garden"/>').documentElement);page.root=graph.model.root;page.viewState={};
@@ -67,7 +69,7 @@ app.whenReady().then(async () => {
         const output = path.join(project, '.test-artifacts/explicit-refresh'); await fs.mkdir(output, { recursive: true }); // CHANGE
         if (!benchmark) { // NEW: keep the large workload separate from the small failure/race scenarios.
         const initial = (await journal.snapshot()).xml;
-        const peer = await journal.action(999, 'bob', { kind: 'save', baseXml: initial, xml: initial.replace('label="B0"', 'label="B1"') }); assert.equal(peer.ok, true);
+        const peer = await journal.action(999, 'bob', { kind: 'save', baseXml: initial, xml: initial.replace('label="B0"', 'label="B1"') }); assert.equal(peer.ok, true, peer.reason); // CHANGE: preserve a concise domain rejection when fixture preparation is invalid.
         await evaluate('ui.handleFileChange({mtimeMs:2},null,current); void 0;');
         await until('Trellis.sharing.getPendingChanges().length === 1');
         assert.equal(await evaluate("b.value.getAttribute('label')"), 'B0');

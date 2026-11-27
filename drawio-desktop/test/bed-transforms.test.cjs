@@ -450,12 +450,12 @@ test('detail-summary transitions preserve rotated circle centers, upright labels
         const circles = h.graph.getChildVertices(group).filter(cell => cell.getAttribute('plant_tiler') === '1'); // CHANGE
         assert.equal(circles.length, 8); // CHANGE
         const originals = new Map(circles.map(cell => [cell.getAttribute('tile_r') + ',' + cell.getAttribute('tile_c'), world(cell)])), pivot = world(h.bed); // CHANGE
-        h.tiler.retileGroup(h.graph, group, { forceCollapse: true }); // CHANGE
+        const collapse = h.tiler.setPlantingGroupDetail(group, false); assert.equal(collapse.ok, true, collapse.reason); // CHANGE: personal presentation owns the summary across subsequent model changes.
         h.graph.setCellStyles('rotation', '-30', [h.bed]); // CHANGE
         const summary = h.graph.getChildVertices(group).find(cell => cell.getAttribute('lod_summary') === '1'); // CHANGE
-        assert.ok(summary); assert.equal(Number(h.graph.getCellStyle(summary).rotation), -30); // CHANGE: summaries retain their established bed rotation behavior.
+        assert.ok(summary); assert.equal(Number(h.graph.getCellStyle(summary).rotation || 0), 0); // CHANGE: the personal summary label stays upright while the bed and authored circle positions rotate.
         assert.equal(h.graph.view.getState(group).text.getTextRotation(), 0); // CHANGE: collapsed groups retain an upright native title.
-        h.tiler.retileGroup(h.graph, group, { forceExpand: true }); // CHANGE
+        h.tiler.setPlantingGroupDetail(group, true); // CHANGE
         const restored = h.graph.getChildVertices(group).filter(cell => cell.getAttribute('plant_tiler') === '1'); // CHANGE
         assert.equal(restored.length, 8); assert.equal(group.getAttribute('plant_count_actual'), '8'); // CHANGE
         assert.equal(h.graph.view.getState(group).text.getTextRotation(), 0); // CHANGE: expanding details restores circles without rotating the title.

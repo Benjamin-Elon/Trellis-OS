@@ -3,6 +3,7 @@ const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
+const { referencePreload, installNativeReferenceService, initializeNativeGarden } = require('./native-reference-electron.cjs'); // CHANGE
 const project = path.resolve(__dirname, '../..'); // NEW
 const output = process.env.TRELLIS_EQUIPMENT_SCREENSHOT_DIR || path.join(project, '.test-artifacts/equipment-planning'); // NEW
 app.disableHardwareAcceleration(); // NEW
@@ -12,7 +13,8 @@ const profile = path.join(app.getPath('temp'), 'trellis-equipment-' + process.pi
 fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile); // NEW
 
 app.whenReady().then(async () => { // NEW
-    const win = new BrowserWindow({ show: false, width: 1440, height: 980, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }); // CHANGE: keep the hidden capture and animation-frame clock active.
+    await installNativeReferenceService(); // CHANGE
+    const win = new BrowserWindow({ show: false, width: 1440, height: 980, webPreferences: { preload: referencePreload, sandbox: false, backgroundThrottling: false } }); // CHANGE: keep the hidden capture and animation-frame clock active.
     const run = code => win.webContents.executeJavaScript(code); // NEW
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms)); // NEW
     async function capture(name) { // NEW
@@ -25,7 +27,8 @@ app.whenReady().then(async () => { // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW
     try { // NEW
         const webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#eef3ef;overflow:hidden"><div id="graph" style="width:100%;height:100vh"></div></body>')); // NEW
+        const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;background:#eef3ef;overflow:hidden"><div id="graph" style="width:100%;height:100vh"></div></body>'); await win.loadFile(host); // CHANGE: native references require the secure file origin used by the application.
+        win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // CHANGE: focus hidden Chromium for native keyboard input.
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
         await run(String.raw`
@@ -35,7 +38,7 @@ app.whenReady().then(async () => { // NEW
             const actions=new Map(); window.ui={editor:{graph,undoManager:historyManager,addListener(){},fireEvent(){}},actions:{addAction(id,fn){actions.set(id,{funct:fn});},get:id=>actions.get(id)},menus:{get(){return null;}},setStatus(){},handleError(error){throw error;}};
             window.Draw={loadPlugin:callback=>callback(ui)};window.TrellisContextMenu={install(){},register(){}};window.alert=message=>{throw new Error(message);}; // CHANGE: report fixture failures without blocking on an invisible native alert.
             function cell(parent,id,attrs,x=0,y=0,w=180,h=80){const node=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,value));return graph.insertVertex(parent,id,node,x,y,w,h,'');}
-            window.garden=cell(null,'garden',{garden_module:'1',label:'Market garden',trellis_owner_user_id:'fixture-owner'},20,20,1000,700); // CHANGE
+            window.garden=cell(null,'garden',{garden_module:'1',label:'Market garden',trellis_owner_user_id:'fixture-owner',trellis_reference_pending:'1'},20,20,1000,700); // CHANGE: initialize only a genuinely new garden.
             graph.__trellisUsers={isEnabled:()=>true,getCurrentUser:()=>({id:'fixture-owner'})}; // CHANGE: fixture authority matches the accepted owner-only equipment rule.
             window.source=cell(garden,'planting',{tiler_group:'1',plant_id:'10',plant_count:'20',label:'Tomatoes',task_template_json:JSON.stringify({version:2,rules:[{id:'harvest',title:'Harvest tomatoes',taskTypeId:'harvesting',repeatMode:'none'}]})},0,0,180,100);
             window.taskModule=cell(null,'tasks',{task_module:'1'},40,40,1000,720);
@@ -46,6 +49,7 @@ app.whenReady().then(async () => { // NEW
             graph.__trellisModules={findExistingCompanionTask:target=>target===garden?taskModule:null};void 0;
         `); // NEW
         for (const name of ['Garden_Equipment.js', 'Garden_Task_Manager.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
+        await initializeNativeGarden(win); // CHANGE: task types, tools and capabilities come from a real accepted native catalog.
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         await run(`const equipment=graph.__trellisEquipment, inventory=equipment.readEquipmentInventory(garden);inventory.forEach(item=>{if(item.status==='owned')item.skillLevelRequired='none';});equipment.writeEquipmentInventory(garden,inventory);equipment.openDialog(garden);[...document.querySelectorAll('.trellis-eq-table tbody tr')].find(row=>row.textContent.includes('Bypass Pruners')).click();void 0;`); // NEW
         const desktop = await run(`({tabs:document.querySelectorAll('.trellis-eq-editor-tab').length,maintenance:document.querySelector('[data-section="maintenance"]').open,tasks:document.querySelector('[data-section="plannedTasks"]').textContent})`); // NEW
@@ -55,7 +59,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run(`document.activeElement.value`), 'Precision pruners'); // NEW
         await capture('equipment-desktop'); // NEW
         await run(`document.querySelector('[data-section="taskTypes"]').open=true;const link=document.querySelector('[data-section="taskTypes"] input[value="pruning"]');link.focus();window.originalPruningLink=link.checked;void 0;`); // NEW
-        win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' }); win.webContents.sendInputEvent({ type: 'char', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' }); await delay(100); // NEW
+        win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'char', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' }); await delay(100); // NEW
         assert.deepEqual(await run(`({focused:document.activeElement.value,checked:document.activeElement.checked})`), { focused: 'pruning', checked: !(await run(`originalPruningLink`)) }); // NEW
         await run(`document.querySelector('[data-section="taskTypes"] input[value="pruning"]').click();document.querySelector('[data-section="taskTypes"]').open=false;document.querySelector('[data-section="plannedTasks"]').open=false;document.querySelector('[data-section="suitability"]').open=true;document.querySelector('.trellis-eq-crew-range').scrollIntoView({block:'center'});void 0;`); // NEW
         const crew = await run(`(()=>{const group=document.querySelector('.trellis-eq-crew-range'),inputs=group.querySelectorAll('input');inputs[0].focus();inputs[0].value='3';inputs[0].dispatchEvent(new Event('input',{bubbles:true}));return {legend:group.querySelector('legend').textContent,min:inputs[0].value,max:inputs[1].value,focus:document.activeElement===inputs[0],labels:[...inputs].map(input=>input.getAttribute('aria-label'))};})()`); // NEW

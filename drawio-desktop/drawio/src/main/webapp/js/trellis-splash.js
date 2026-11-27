@@ -54,6 +54,7 @@
 			email: ['M4 6h16v12H4z', 'M4 7l8 6 8-6'],
 			phone: ['M6.5 4.5l3 3-2 2c1.2 2.5 3 4.3 5.5 5.5l2-2 3 3-1.2 2.2c-.4.8-1.2 1.2-2.1 1.1C8.8 18.9 5.1 15.2 4.2 9.3c-.1-.9.3-1.7 1.1-2.1z'],
 			github: ['M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.2-.3-4.5-1.1-4.5-4.9 0-1.1.4-2 1.1-2.7-.1-.3-.5-1.3.1-2.7 0 0 .9-.3 2.8 1a9.7 9.7 0 0 1 5.2 0c1.9-1.3 2.8-1 2.8-1 .6 1.4.2 2.4.1 2.7.7.7 1.1 1.6 1.1 2.7 0 3.8-2.3 4.6-4.5 4.9.4.3.8 1 .8 2v3.2c0 .3.2.6.8.5A10 10 0 0 0 12 2z'],
+			image: ['M3 3h18v18H3z', 'm3 17 6-6 4 4 3-3 5 5', 'M8 7h.01'], // NEW: neutral project-image placeholder.
 			user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21a8 8 0 0 1 16 0']
 		};
 
@@ -126,6 +127,7 @@
 			dataUrl: record.dataUrl,
 			mimeType: record.mimeType || 'image/png',
 			updatedAt: record.updatedAt || '', // CHANGE
+			shape: record.shape, // NEW: display-only project thumbnails retain their mask.
 			editing: normalizeAvatarEditing(record.editing) // NEW: older records retain their cropped thumbnail as the source.
 		};
 	}
@@ -133,7 +135,7 @@
 	/** Reject incomplete editing metadata while leaving its saved thumbnail usable. */ // NEW
 	function normalizeAvatarEditing(editing) { // NEW
 		if (editing == null || !isValidAvatarDataUrl(editing.sourceDataUrl) || // NEW
-			['circle', 'rounded', 'square', 'hexagon'].indexOf(editing.shape) < 0 || // NEW
+			['circle', 'rounded', 'square', 'hexagon', 'landscape'].indexOf(editing.shape) < 0 || // CHANGE: project thumbnails retain wide crop metadata.
 			!['zoom', 'centerX', 'centerY'].every(function(key) { return typeof editing[key] == 'number' && isFinite(editing[key]); })) return null; // NEW
 		return { sourceDataUrl: editing.sourceDataUrl, shape: editing.shape, zoom: Math.max(1, Math.min(4, editing.zoom)), // NEW
 			centerX: Math.max(0, Math.min(1, editing.centerX)), centerY: Math.max(0, Math.min(1, editing.centerY)) }; // NEW
@@ -198,10 +200,45 @@
 	/** Return one source-space crop for both CSS preview and PNG export; never expose an empty edge. */ // NEW
 	function avatarCrop(draft) { // NEW
 		draft.zoom = Math.max(1, Math.min(4, draft.zoom)); // NEW
-		var size = Math.min(draft.width, draft.height) / draft.zoom; // NEW
+		var ratio = draft.aspectRatio || 1; // NEW: square avatars and rectangular covers share one crop calculation.
+		var size = Math.min(draft.width, draft.height * ratio) / draft.zoom, height = size / ratio; // CHANGE // NEW
 		draft.centerX = Math.max(size / draft.width / 2, Math.min(1 - size / draft.width / 2, draft.centerX)); // NEW
-		draft.centerY = Math.max(size / draft.height / 2, Math.min(1 - size / draft.height / 2, draft.centerY)); // NEW
-		return { x: draft.centerX * draft.width - size / 2, y: draft.centerY * draft.height - size / 2, size: size }; // NEW
+		draft.centerY = Math.max(height / draft.height / 2, Math.min(1 - height / draft.height / 2, draft.centerY)); // NEW
+		return { x: draft.centerX * draft.width - size / 2, y: draft.centerY * draft.height - height / 2, size: size, height: height }; // NEW
+	} // NEW
+
+	/** // NEW
+	 * Decorate UI photos without altering crop geometry, stored pixels or diagram image sources. // NEW
+	 * The host already owns the visible mask; a separate shadowHost keeps full-image shadows outside clipping. // NEW
+	 * nativeBorder recolors a specialized control's existing border; statusBorder leaves its semantic border intact. // NEW
+	 * Repeated calls update shape/availability in place, and image failures remove only the decorative treatment. // NEW
+	 */ // NEW
+	function decoratePhotoFrame(host, { shape = 'square', hasImage = true, shadowHost = host, large = false, nativeBorder = false, statusBorder = false } = {}) { // NEW
+		host.classList.add('trellis-photo-frame'); // NEW
+		host.dataset.photoShape = shape; // NEW
+		host.classList.toggle('trellis-photo-native-border', nativeBorder); // NEW
+		host.trellisPhotoFrame = { enabled: hasImage && !statusBorder, shadowHost: shadowHost, large: large }; // NEW
+		var contour = host.querySelector(':scope > .trellis-photo-contour'); // NEW
+		if (shape === 'hexagon' && !contour) { // NEW
+			contour = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg'); // NEW
+			contour.classList.add('trellis-photo-contour'); contour.setAttribute('viewBox', '0 0 96 96'); contour.setAttribute('preserveAspectRatio', 'none'); // NEW
+			contour.setAttribute('aria-hidden', 'true'); contour.setAttribute('focusable', 'false'); // NEW
+			var polygon = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'polygon'); // NEW
+			polygon.setAttribute('points', '24,0 72,0 96,48 72,96 24,96 0,48'); // NEW
+			polygon.setAttribute('vector-effect', 'non-scaling-stroke'); contour.appendChild(polygon); host.appendChild(contour); // NEW
+		} else if (shape !== 'hexagon' && contour) contour.remove(); // NEW
+		function show(available) { // NEW
+			var frame = host.trellisPhotoFrame, visible = frame.enabled && available; // NEW
+			host.classList.toggle('trellis-photo-visible', visible); // NEW
+			frame.shadowHost.classList.toggle('trellis-photo-shadow', visible && frame.large); // NEW
+		} // NEW
+		var image = host.querySelector(':scope > img'); // NEW
+		if (image && !image.trellisPhotoFrameBound) { // NEW
+			image.trellisPhotoFrameBound = true; // NEW
+			image.addEventListener('load', function () { show(true); }); // NEW
+			image.addEventListener('error', function () { show(false); }); // NEW
+		} // NEW
+		show(!image || !image.complete || image.naturalWidth > 0); // NEW
 	} // NEW
 
 	/** Render saved thumbnails without disturbing a pending, unsaved editor. */ // NEW
@@ -212,10 +249,12 @@
 		var placeholder = control.querySelector('.trellis-avatar-placeholder-icon'); // NEW
 		var wrap = control.parentNode; // NEW
 		wrap.querySelector('.trellis-avatar-add').hidden = record != null; // NEW: show the add cue only for an empty photo tile.
-		wrap.querySelector('.trellis-avatar-remove').hidden = record == null; // NEW
+		wrap.querySelector('.trellis-avatar-remove').hidden = record == null || control.trellisAvatarOptions.allowRemove === false || control.trellisAvatarOptions.canRemove?.() === false; // CHANGE // NEW
 		wrap.querySelector('.trellis-avatar-edit').hidden = record == null; // NEW
-		control.dataset.shape = record != null && record.editing != null ? record.editing.shape : 'rounded'; // NEW
+		wrap.querySelector('.trellis-avatar-more').hidden = record == null; // NEW: saved photos hint at actions without displaying the buttons at rest.
+		control.dataset.shape = record?.editing?.shape || record?.shape || control.trellisAvatarOptions.defaultShape || 'rounded'; // CHANGE // NEW
 		control.classList.toggle('trellis-avatar-has-image', record != null); // NEW
+		if (control.trellisAvatarOptions.shapeFormats) wrap.style.aspectRatio = avatarFormat(control, control.dataset.shape).aspectRatio; // CHANGE: saved and draft frames share the selected format.
 		if (record != null) { // NEW
 			if (image == null) { // NEW
 				image = control.ownerDocument.createElement('img'); // NEW
@@ -230,27 +269,37 @@
 			image.remove(); // NEW
 		} // NEW
 		placeholder.style.display = record != null ? 'none' : ''; // CHANGE: the placeholder is SVG, whose hidden property is not portable.
-		control.setAttribute('aria-label', record != null ? 'Change avatar' : 'Add profile photo'); // CHANGE: describe the empty tile's action explicitly.
+		decoratePhotoFrame(control, { shape: control.dataset.shape, hasImage: record != null, large: control.trellisAvatarOptions.aspectRatio > 1, shadowHost: wrap }); // NEW
+		control.setAttribute('aria-label', control.trellisAvatarOptions.label ? (record ? 'Change ' : 'Add ') + control.trellisAvatarOptions.label : record != null ? 'Change avatar' : 'Add profile photo'); // CHANGE // CHANGE: describe the empty tile's action explicitly.
 		control.title = control.getAttribute('aria-label'); // NEW
 	} // NEW
 
 	/** Report failures inline, leaving the saved record and any usable draft intact. */ // NEW
 	function avatarError(control, message) { // NEW
+		if (message && control.trellisAvatarOptions.label) message = message.replace(/\bavatar\b/g, control.trellisAvatarOptions.label); // NEW: project surfaces keep errors consistent with their image labels.
 		var error = control.trellisAvatarError; // CHANGE
 		if (message) (control.trellisAvatarEdit != null ? control.trellisAvatarEdit.panel : control.parentNode.parentNode).appendChild(error); // NEW: errors occupy their own row instead of obscuring the small photo.
 		error.textContent = message; // NEW
 		error.hidden = !message; // NEW
 	} // NEW
 
-	/** Keep the mask, crop, slider and accessible state in step after every adjustment. */ // NEW
+	/** Resolve optional project thumbnail geometry; ordinary user photos keep their existing options. */ // CHANGE
+	function avatarFormat(control, shape) { // CHANGE
+		return control.trellisAvatarOptions.shapeFormats?.[shape] || control.trellisAvatarOptions; // CHANGE
+	} // CHANGE
+
+	/** Keep the mask, crop and accessible state in step after every adjustment. */ // CHANGE
 	function updateAvatarDraft(control) { // NEW
 		var draft = control.trellisAvatarEdit; // NEW
 		if (draft == null) return; // NEW
-		draft.panel.querySelector('[data-avatar-action=save]').disabled = draft.loading || draft.image == null; // NEW
-		draft.panel.querySelector('[data-avatar-action=change]').disabled = draft.loading; // NEW
-		draft.panel.querySelector('[data-avatar-action=reset]').disabled = draft.loading || draft.image == null; // NEW
-		draft.panel.querySelector('input[type=range]').disabled = draft.loading || draft.image == null; // NEW
-		control.setAttribute('aria-busy', draft.loading ? 'true' : 'false'); // NEW
+		var format = avatarFormat(control, draft.shape); // CHANGE
+		draft.aspectRatio = format.aspectRatio || 1; // CHANGE
+		if (control.trellisAvatarOptions.shapeFormats) control.parentNode.style.aspectRatio = draft.aspectRatio; // CHANGE
+		draft.panel.querySelectorAll('button').forEach(function(button) { button.disabled = !!draft.saving; }); // CHANGE: pending saves cannot change or cancel their own crop.
+		control.trellisAvatarOptions.renderDraft?.(control, draft, { chooseImage: () => openAvatarPicker(control), update: () => updateAvatarDraft(control) }); // NEW: owning surfaces may add controls without changing the default photo editor.
+		draft.panel.querySelector('[data-avatar-action=save]').disabled = draft.loading || draft.image == null || !!draft.saving; // CHANGE // NEW
+		control.setAttribute('aria-busy', draft.loading || draft.saving ? 'true' : 'false'); // CHANGE
+		control.classList.toggle('trellis-avatar-ready', !draft.loading && draft.image != null); // NEW: advertise repositioning only when a decoded draft accepts pointer input.
 		if (draft.image == null) return; // NEW
 		var crop = avatarCrop(draft); // NEW
 		var image = control.querySelector('.trellis-avatar-image'); // NEW
@@ -263,18 +312,17 @@
 		} // NEW
 		if (image.getAttribute('src') != draft.sourceDataUrl) image.src = draft.sourceDataUrl; // NEW
 		image.style.width = draft.width / crop.size * 100 + '%'; // NEW
-		image.style.height = draft.height / crop.size * 100 + '%'; // NEW
+		image.style.height = draft.height / crop.height * 100 + '%'; // NEW
 		image.style.left = -crop.x / crop.size * 100 + '%'; // NEW
-		image.style.top = -crop.y / crop.size * 100 + '%'; // NEW
+		image.style.top = -crop.y / crop.height * 100 + '%'; // NEW
 		var guideImage = draft.guide.querySelector('img'); // NEW: share the exact source and geometry with the opaque crop, including after replacement.
 		if (guideImage.getAttribute('src') != draft.sourceDataUrl) guideImage.src = draft.sourceDataUrl; // NEW
 		guideImage.style.cssText = image.style.cssText; // NEW
 		draft.guide.hidden = false; // NEW: no guide is visible until a source has decoded successfully.
 		control.dataset.shape = draft.shape; // NEW
 		addClass(control, 'trellis-avatar-has-image'); // NEW
+		decoratePhotoFrame(control, { shape: draft.shape, large: draft.aspectRatio > 1, shadowHost: control.parentNode }); // CHANGE
 		control.querySelector('.trellis-avatar-placeholder-icon').style.display = 'none'; // CHANGE
-		draft.panel.querySelector('input[type=range]').value = draft.zoom; // NEW
-		draft.panel.querySelector('output').textContent = Math.round(draft.zoom * 100) + '%'; // NEW
 		var shapes = draft.panel.querySelectorAll('[data-avatar-shape]'); // NEW
 		for (var i = 0; i < shapes.length; i++) shapes[i].setAttribute('aria-pressed', shapes[i].dataset.avatarShape == draft.shape ? 'true' : 'false'); // NEW
 	} // NEW
@@ -286,6 +334,7 @@
 		if (draft == null) return; // NEW
 		if (draft.stopDrag != null) draft.stopDrag(); // NEW
 		draft.observer.disconnect(); // NEW
+		removeClass(control, 'trellis-avatar-ready'); // NEW: saved thumbnails return to their ordinary image-picker cursor.
 		control.ownerDocument.removeEventListener('keydown', draft.onEscape, true); // CHANGE
 		draft.guide.remove(); // NEW: the source overflow is an editing aid and never belongs to the saved view.
 		draft.panel.remove(); // NEW
@@ -303,26 +352,30 @@
 	/** Save the same crop shown in the frame; the shape is applied by CSS to either source or thumbnail. */ // NEW
 	async function saveAvatarDraft(control) { // CHANGE: identity persistence may cross the native bridge.
 		var draft = control.trellisAvatarEdit; // NEW
-		if (draft == null || draft.loading || draft.saving || draft.image == null || !control.isConnected) return; // CHANGE
+		if (draft == null || draft.loading || draft.saving || draft.image == null || !control.isConnected) return false; // CHANGE
 		draft.saving = true; // NEW: repeated clicks cannot publish overlapping photo saves.
+		draft.stopDrag?.(); updateAvatarDraft(control); // CHANGE: lock all shared controls before awaiting persistence.
 		try { // NEW
 			var crop = avatarCrop(draft); // NEW
 			var canvas = control.ownerDocument.createElement('canvas'); // NEW
-			canvas.width = canvas.height = splashAvatarSize; // NEW
+			var format = avatarFormat(control, draft.shape); // CHANGE
+			canvas.width = format.exportWidth || splashAvatarSize; canvas.height = format.exportHeight || splashAvatarSize; // CHANGE
 			var context = canvas.getContext('2d'); // NEW
-			context.drawImage(draft.image, crop.x, crop.y, crop.size, crop.size, 0, 0, splashAvatarSize, splashAvatarSize); // NEW
+			context.drawImage(draft.image, crop.x, crop.y, crop.size, crop.height, 0, 0, canvas.width, canvas.height); // NEW
 			var editing = { sourceDataUrl: draft.sourceDataUrl, centerX: draft.centerX, centerY: draft.centerY, zoom: draft.zoom, shape: draft.shape }; // NEW
 			control.setAttribute('aria-busy', 'true'); // NEW
 			var saved = writeAvatarRecord(canvas.toDataURL('image/png'), control.trellisAvatarStorageKey, editing); if (saved && typeof saved.then === 'function') saved = await saved; // CHANGE
 			if (!saved) { // CHANGE
 				avatarError(control, 'Could not save the avatar on this device. Try again or cancel.'); // NEW
-				return; // NEW
+				return false; // CHANGE
 			} // NEW
-			if (control.trellisAvatarEdit !== draft || !control.isConnected) return; // NEW: an identity switch retires the editor.
+			if (control.trellisAvatarEdit !== draft || !control.isConnected) return false; // CHANGE: an identity switch retires the editor.
 			finishAvatarEditing(control, true); // NEW
+			return true; // CHANGE: navigation resumes only after the accepted crop is saved.
 		} catch (e) { // NEW
-			avatarError(control, 'Could not save that avatar image. Try again or cancel.'); // NEW
-		} finally { draft.saving = false; if (control.trellisAvatarEdit === draft) control.removeAttribute('aria-busy'); } // CHANGE
+			avatarError(control, control.trellisAvatarOptions.label && e.message ? e.message : 'Could not save that avatar image. Try again or cancel.'); // CHANGE // NEW
+			return false; // CHANGE
+		} finally { draft.saving = false; if (control.trellisAvatarEdit === draft) updateAvatarDraft(control); } // CHANGE
 	} // NEW
 
 	/** Create a single draft, with local controls and lifecycle cleanup owned by its avatar. */ // NEW
@@ -333,17 +386,19 @@
 		var panel = documentRef.createElement('div'); // NEW
 		panel.className = 'trellis-avatar-editor'; // NEW
 		panel.setAttribute('role', 'group'); // NEW
-		panel.setAttribute('aria-label', 'Edit photo'); // NEW
+		panel.setAttribute('aria-label', control.trellisAvatarOptions.label ? 'Edit ' + control.trellisAvatarOptions.label : 'Edit photo'); // CHANGE // NEW
 		panel.innerHTML = '<div class="trellis-avatar-editor-heading"><strong>Edit photo</strong><span>Unsaved changes</span></div>' + // NEW
-			'<p>Drag to move \u00b7 Drag corners to resize</p>' + // NEW
+			'<p>Drag photo to reposition \u00b7 Drag corners to resize</p>' + // CHANGE: name the draggable content explicitly beside the preview.
 			'<div class="trellis-avatar-shapes" role="group" aria-label="Photo shape"></div>' + // NEW
-			'<label class="trellis-avatar-zoom">Zoom <input type="range" min="1" max="4" step="0.01" value="1" aria-label="Photo zoom"><output>100%</output></label>' + // NEW
-			'<div class="trellis-avatar-editor-actions"><button type="button" data-avatar-action="change">Change image</button><button type="button" data-avatar-action="reset">Reset crop</button><button type="button" data-avatar-action="cancel">Cancel</button><button type="button" data-avatar-action="save">Save</button></div>'; // NEW
-		var names = { circle: 'Circle', rounded: 'Rounded square', square: 'Square', hexagon: 'Hexagon' }; // NEW
-		Object.keys(names).forEach(function(shape) { // NEW
+			'<div class="trellis-avatar-editor-actions"><button type="button" data-avatar-action="cancel">Cancel</button><button type="button" data-avatar-action="save">Save</button></div>'; // CHANGE: crop composition uses the photo and its corner handles.
+		panel.querySelector('.trellis-avatar-shapes').hidden = control.trellisAvatarOptions.shapes?.length === 0; // NEW
+		panel.querySelector('strong').textContent = panel.getAttribute('aria-label'); // NEW
+		var names = { circle: 'Circle', rounded: 'Rounded square', square: 'Square', hexagon: 'Hexagon', landscape: 'Landscape (16:9)' }; // CHANGE
+		(control.trellisAvatarOptions.shapes || ['circle', 'rounded', 'square', 'hexagon']).forEach(function(shape) { // CHANGE: landscape is opt-in for projects only.
 			var button = documentRef.createElement('button'); // NEW
 			button.type = 'button'; // NEW
 			button.dataset.avatarShape = shape; // NEW
+			button.dataset.trellisButtonException = 'avatar'; // NEW: shape selectors retain their documented avatar geometry and receive semantic classes below.
 			button.setAttribute('aria-pressed', 'false'); // NEW
 			button.innerHTML = '<span aria-hidden="true" class="trellis-avatar-shape-icon" data-shape="' + shape + '"></span>'; // NEW
 			button.appendChild(documentRef.createTextNode(names[shape])); // NEW
@@ -361,42 +416,37 @@
 		guide.hidden = true; // NEW
 		guide.innerHTML = '<span class="trellis-avatar-guide-frame"><img class="trellis-avatar-image trellis-avatar-guide-image" alt="" draggable="false"></span>'; // NEW
 		wrap.appendChild(guide); // NEW
-		var draft = { panel: panel, guide: guide, image: null, zoom: 1, centerX: 0.5, centerY: 0.5, shape: 'rounded', loading: true }; // CHANGE
+		var draft = { panel: panel, guide: guide, image: null, zoom: 1, centerX: 0.5, centerY: 0.5, shape: control.trellisAvatarOptions.defaultShape || 'rounded', aspectRatio: control.trellisAvatarOptions.aspectRatio || 1, loading: true }; // CHANGE
 		control.trellisAvatarEdit = draft; // NEW
 		addClass(wrap, 'trellis-avatar-editing'); // NEW
 		wrap.querySelector('.trellis-avatar-add').hidden = true; // NEW: the add cue must not overlap a loading or unsaved photo.
 		wrap.querySelector('.trellis-avatar-edit').hidden = true; // NEW
+		wrap.querySelector('.trellis-avatar-more').hidden = true; // NEW: an active crop session keeps its own controls visible without the resting cue.
 		wrap.querySelector('.trellis-avatar-remove').hidden = true; // NEW
-		wrap.parentNode.appendChild(panel); // NEW
+		(control.trellisAvatarOptions.editorHost || wrap.parentNode).appendChild(panel); // CHANGE: library controls occupy their own row without moving the photo.
 		avatarError(control, ''); // NEW
 		control.setAttribute('aria-label', 'Move photo. Use arrow keys to adjust the crop.'); // NEW
 		control.title = 'Drag to move the photo'; // NEW
 		panel.addEventListener('click', function(evt) { // NEW
 			evt.stopPropagation(); // NEW
 			var button = evt.target.closest('button'); // NEW
-			if (button == null || !panel.contains(button)) return; // NEW
+			if (button == null || !panel.contains(button) || draft.saving) return; // CHANGE
 			if (button.dataset.avatarShape) { // NEW
+				draft.stopDrag?.(); // CHANGE: shape changes retire a pointer gesture using the previous frame geometry.
 				draft.shape = button.dataset.avatarShape; // NEW
 				updateAvatarDraft(control); // NEW
 				return; // NEW
 			} // NEW
 			switch (button.dataset.avatarAction) { // NEW
-				case 'change': openAvatarPicker(control); break; // NEW
-				case 'reset': draft.zoom = 1; draft.centerX = draft.centerY = 0.5; updateAvatarDraft(control); break; // NEW
 				case 'cancel': finishAvatarEditing(control, true); break; // NEW
 				case 'save': saveAvatarDraft(control); break; // NEW
 			} // NEW
 		}); // NEW
-		panel.querySelector('input').addEventListener('input', function(evt) { // NEW
-			if (draft.stopDrag != null) draft.stopDrag(); // NEW
-			draft.zoom = Number(evt.target.value); // NEW
-			updateAvatarDraft(control); // NEW
-		}); // NEW
 		draft.onEscape = function(evt) { // NEW
-			if (evt.key != 'Escape') return; // NEW
+			if (evt.key != 'Escape' || control.closest('[inert]')) return; // CHANGE: a confirmation above the crop owns Escape.
 			evt.preventDefault(); // NEW
 			evt.stopImmediatePropagation(); // NEW
-			finishAvatarEditing(control, true); // NEW
+			if (!draft.saving) finishAvatarEditing(control, true); // CHANGE
 		}; // NEW
 		documentRef.addEventListener('keydown', draft.onEscape, true); // CHANGE: Escape cancels the editor before dialog-level shortcuts can close the splash.
 		draft.observer = new documentRef.defaultView.MutationObserver(function() { // NEW
@@ -418,7 +468,7 @@
 		avatarError(control, ''); // NEW
 		updateAvatarDraft(control); // NEW
 		var image = new control.ownerDocument.defaultView.Image(); // NEW
-		var current = function() { return control.isConnected && control.trellisAvatarEdit === draft && control.trellisAvatarRequest === request; }; // NEW
+		var current = function() { return control.isConnected && control.trellisAvatarEdit === draft && control.trellisAvatarRequest === request && control.trellisAvatarOptions.isActive?.() !== false; }; // CHANGE
 		var failed = function() { // NEW
 			if (!current()) return; // NEW
 			draft.loading = false; // NEW
@@ -448,7 +498,7 @@
 				draft.zoom = editing != null ? editing.zoom : 1; // NEW
 				draft.centerX = editing != null ? editing.centerX : 0.5; // NEW
 				draft.centerY = editing != null ? editing.centerY : 0.5; // NEW
-				if (editing != null) draft.shape = editing.shape; // NEW
+				if (editing != null && (control.trellisAvatarOptions.shapes || ['circle', 'rounded', 'square', 'hexagon']).includes(editing.shape)) draft.shape = editing.shape; // CHANGE: project-only formats cannot enter a user photo editor.
 				draft.loading = false; // NEW
 				updateAvatarDraft(control); // NEW
 			} catch (e) { failed(); } // NEW
@@ -464,7 +514,7 @@
 	function openAvatarPicker(control) { // NEW
 		var documentRef = control.ownerDocument; // NEW
 		var request = control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
-		var current = function() { return control.isConnected && control.trellisAvatarRequest === request; }; // NEW
+		var current = function() { return control.isConnected && control.trellisAvatarRequest === request && control.trellisAvatarOptions.isActive?.() !== false; }; // CHANGE
 		var failed = function() { if (current()) avatarError(control, 'Could not open that image. Choose a PNG, JPEG, or WebP image.'); }; // NEW
 		avatarError(control, ''); // NEW
 		if (typeof electron != 'undefined' && electron != null && typeof electron.request == 'function') { // NEW
@@ -512,7 +562,7 @@
 	/** Pointer capture keeps dragging local; corners zoom proportionally around the fixed frame center. */ // NEW
 	function startAvatarDrag(control, evt) { // NEW
 		var draft = control.trellisAvatarEdit; // NEW
-		if (draft == null || draft.loading || draft.image == null || evt.button != 0 || evt.isPrimary === false) return; // CHANGE: a second touch cannot take over an active photo gesture.
+		if (draft == null || draft.saving || draft.loading || draft.image == null || evt.button != 0 || evt.isPrimary === false) return; // CHANGE: a second touch cannot take over an active photo gesture.
 		var target = evt.target.closest('[data-avatar-corner]') || control; // NEW
 		if (target === control && !control.contains(evt.target)) return; // NEW
 		evt.preventDefault(); // NEW
@@ -522,6 +572,7 @@
 		var crop = avatarCrop(draft); // NEW
 		var startX = evt.clientX, startY = evt.clientY, zoom = draft.zoom, centerX = draft.centerX, centerY = draft.centerY; // NEW
 		var corner = target.dataset.avatarCorner; // NEW
+		if (!corner) addClass(control, 'trellis-avatar-dragging'); // NEW: corner resizing keeps its directional cursor.
 		var onMove = function(move) { // NEW
 			if (move.pointerId != evt.pointerId) return; // NEW
 			var dx = (move.clientX - startX) / rect.width; // NEW
@@ -530,7 +581,7 @@
 				draft.zoom = zoom * Math.max(0.01, 1 + dx * (corner.indexOf('e') >= 0 ? 1 : -1) + dy * (corner.indexOf('s') >= 0 ? 1 : -1)); // NEW
 			} else { // NEW
 				draft.centerX = centerX - dx * crop.size / draft.width; // NEW
-				draft.centerY = centerY - dy * crop.size / draft.height; // NEW
+				draft.centerY = centerY - dy * crop.height / draft.height; // NEW
 			} // NEW
 			updateAvatarDraft(control); // NEW
 		}; // NEW
@@ -540,6 +591,7 @@
 			target.removeEventListener('pointerup', stop); // NEW
 			target.removeEventListener('pointercancel', stop); // NEW
 			target.removeEventListener('lostpointercapture', stop); // NEW
+			removeClass(control, 'trellis-avatar-dragging'); // NEW: every pointer or editor cleanup restores the idle cursor.
 			if (target.hasPointerCapture != null && target.hasPointerCapture(evt.pointerId)) target.releasePointerCapture(evt.pointerId); // NEW
 			draft.stopDrag = null; // NEW
 		}; // NEW
@@ -552,15 +604,15 @@
 	} // NEW
 
 	/** The thumbnail selects files; a separate pencil enters composition without changing the splash layout. */ // NEW
-	function createAvatarControl(documentRef, storageKey) { // NEW
+	function createAvatarControl(documentRef, storageKey, options = {}) { // NEW
 		var wrap = documentRef.createElement('div'); // NEW
 		var control = documentRef.createElement('button'); // NEW
-		control.trellisAvatarStorageKey = storageKey; // NEW
+		control.trellisAvatarStorageKey = storageKey; control.trellisAvatarOptions = options; // CHANGE // NEW
 		control.dataset.trellisButtonException = 'avatar'; // NEW
 		wrap.className = 'trellis-avatar-wrap'; // NEW
 		control.className = 'trellis-license-icon trellis-avatar-control'; // NEW
 		control.type = 'button'; // NEW
-		var placeholder = createIcon(documentRef, 'user'); // NEW
+		var placeholder = createIcon(documentRef, options.placeholderIcon || 'user'); // CHANGE // NEW
 		addClass(placeholder, 'trellis-avatar-placeholder-icon'); // NEW
 		control.appendChild(placeholder); // NEW
 		wrap.appendChild(control); // NEW
@@ -569,18 +621,25 @@
 		add.setAttribute('aria-hidden', 'true'); // NEW: the existing photo button owns the label and keyboard focus.
 		add.appendChild(createIcon(documentRef, 'plus')); // NEW
 		wrap.appendChild(add); // NEW: keep the badge outside the photo's clipping boundary.
-		control.addEventListener('click', function(evt) { // NEW
+		var more = documentRef.createElement('span'); // NEW
+		more.className = 'trellis-avatar-more'; // NEW
+		more.setAttribute('aria-hidden', 'true'); // NEW: decorative hint; the existing buttons retain their accessible names.
+		more.textContent = '...'; // NEW
+		wrap.appendChild(more); // NEW: keep the cue outside circular and polygonal photo masks.
+		control.addEventListener('click', async function(evt) { // CHANGE // NEW
 			evt.stopPropagation(); // NEW
-			if (control.trellisAvatarEdit == null) openAvatarPicker(control); // NEW
+			if (control.trellisAvatarEdit == null) { // CHANGE
+				try { if (options.beforeEdit && !await options.beforeEdit()) return; if (!options.beforeEdit || control.isConnected) openAvatarPicker(control); } catch (error) { avatarError(control, error.message); } // NEW
+			} // NEW // NEW
 		}); // NEW
 		control.addEventListener('keydown', function(evt) { // NEW
 			var draft = control.trellisAvatarEdit; // NEW
-			if (draft == null || draft.image == null || draft.loading || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(evt.key) < 0) return; // NEW
+			if (draft == null || draft.saving || draft.image == null || draft.loading || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(evt.key) < 0) return; // NEW
 			evt.preventDefault(); // NEW
 			evt.stopPropagation(); // NEW
 			var crop = avatarCrop(draft), step = evt.shiftKey ? 10 : 1; // NEW
 			if (evt.key == 'ArrowLeft' || evt.key == 'ArrowRight') draft.centerX += (evt.key == 'ArrowLeft' ? 1 : -1) * step * crop.size / control.clientWidth / draft.width; // NEW
-			else draft.centerY += (evt.key == 'ArrowUp' ? 1 : -1) * step * crop.size / control.clientHeight / draft.height; // NEW
+			else draft.centerY += (evt.key == 'ArrowUp' ? 1 : -1) * step * crop.height / control.clientHeight / draft.height; // NEW
 			updateAvatarDraft(control); // NEW
 		}); // NEW
 		wrap.addEventListener('pointerdown', function(evt) { startAvatarDrag(control, evt); }); // NEW
@@ -589,11 +648,13 @@
 		edit.className = 'trellis-avatar-edit trellis-button trellis-button-neutral'; // CHANGE: retain semantic styling during early startup.
 		edit.dataset.trellisButtonVariant = 'neutral'; // CHANGE
 		if (window.Trellis?.ui?.applyButtonStyle) window.Trellis.ui.applyButtonStyle(edit, 'neutral', { radius: '50%', padding: '3px' }); // NEW: shared paint and interaction states with existing badge geometry.
-		edit.setAttribute('aria-label', 'Edit photo'); // NEW
-		edit.title = 'Edit photo'; // NEW
+		edit.setAttribute('aria-label', options.label ? 'Edit ' + options.label : 'Edit photo'); // CHANGE // NEW
+		edit.title = edit.getAttribute('aria-label'); // CHANGE // NEW
 		edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14z"/></svg>'; // NEW
-		edit.addEventListener('click', function(evt) { // NEW
+		edit.addEventListener('click', async function(evt) { // CHANGE // NEW
 			evt.stopPropagation(); // NEW
+			try { if (options.beforeEdit && !await options.beforeEdit()) return; } catch (error) { avatarError(control, error.message); return; } // NEW
+			if (options.beforeEdit && !control.isConnected) return; // NEW
 			var record = readAvatarRecord(storageKey); // NEW
 			if (record != null) loadAvatarSource(control, record.editing != null ? record.editing.sourceDataUrl : record.dataUrl, record.editing); // NEW
 		}); // NEW
@@ -604,12 +665,13 @@
 		remove.dataset.trellisButtonVariant = 'danger'; // CHANGE
 		if (window.Trellis?.ui?.applyButtonStyle) window.Trellis.ui.applyButtonStyle(remove, 'danger', { radius: '50%', padding: '0', font: '16px Arial, sans-serif' }); // NEW: preserve the compact remove badge while using the shared contract.
 		remove.textContent = '\u00d7'; // NEW
-		remove.setAttribute('aria-label', 'Remove avatar'); // NEW
-		remove.title = 'Remove avatar'; // NEW
+		remove.setAttribute('aria-label', options.removeLabel || 'Remove avatar'); // CHANGE // NEW
+		remove.title = remove.getAttribute('aria-label'); // CHANGE // NEW
 		remove.addEventListener('click', async function(evt) { // CHANGE
 			evt.stopPropagation(); // NEW
 			control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
-			try { var cleared = clearAvatarRecord(storageKey); if (cleared && typeof cleared.then === 'function') cleared = await cleared; if (!cleared) throw new Error(); } catch (_) { avatarError(control, 'Could not remove the avatar. Try again.'); return; } // CHANGE
+			try { if (options.beforeEdit && !await options.beforeEdit()) return; if (options.allowRemove === false || options.canRemove?.() === false || options.beforeEdit && !control.isConnected) return; var cleared = clearAvatarRecord(storageKey); // CHANGE
+			 if (cleared && typeof cleared.then === 'function') cleared = await cleared; if (!cleared) throw new Error(); } catch (error) { avatarError(control, options.label && error.message ? error.message : 'Could not remove the avatar. Try again.'); return; } // CHANGE // CHANGE
 			renderAvatarControl(control); // NEW
 		}); // NEW
 		wrap.appendChild(remove); // NEW
@@ -620,7 +682,7 @@
 			handle.dataset.avatarCorner = corner; // NEW
 			handle.dataset.trellisButtonException = 'avatar'; // NEW
 			handle.tabIndex = -1; // NEW
-			handle.setAttribute('aria-label', 'Resize photo; use the Zoom slider for keyboard adjustments'); // NEW
+			handle.setAttribute('aria-label', 'Drag corner to resize photo'); // CHANGE
 			handle.addEventListener('click', function(evt) { evt.stopPropagation(); }); // NEW
 			wrap.appendChild(handle); // NEW
 		}); // NEW
@@ -1069,9 +1131,12 @@
 	}
 
 	window.TrellisSplashEnhancements = {
+		decoratePhotoFrame: decoratePhotoFrame, // NEW: shared DOM decoration keeps diagram/export sources unchanged.
 		createAvatarControl: createAvatarControl, // NEW: reuse one crop/picker implementation across profile surfaces.
 		readAvatarRecord: readAvatarRecord, // NEW
-		finishAvatarEditing: finishAvatarEditing, // NEW
+		finishAvatarEditing: finishAvatarEditing,
+		saveAvatarDraft: saveAvatarDraft, // CHANGE: owning surfaces can await Save before navigating.
+		renderAvatarControl: renderAvatarControl, // NEW: project display refreshes reuse mounted editors. // NEW
 		install: install,
 		enhanceSplashDialog: enhanceSplashDialog,
 		decorateOuterDialog: decorateOuterDialog,

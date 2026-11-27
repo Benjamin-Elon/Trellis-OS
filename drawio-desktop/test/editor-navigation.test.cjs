@@ -8,15 +8,19 @@ test('scheduler tabs preserve one draft and leaving the editor requires Commit, 
     vm.runInNewContext(holdsSource, { window: w }); // CHANGE
     let choice = 'stay', prompts = 0; // CHANGE
     const registry = w.TrellisEditingHolds.create(h.ui, { isCollaborative: () => false, status(message) { console.log('NAVIGATION_STATUS', message); }, release: async () => {}, decide: async () => { prompts++; return choice; } }); // CHANGE
-    const sharing = { registerEditor: config => registry.register(config), transitionEditor: operation => registry.transition(operation), automationHolds: () => [] }; // CHANGE
+    let editor; const sharing = { registerEditor: config => { editor = config; return registry.register(config); }, transitionEditor: operation => registry.transition(operation), automationHolds: () => [] }; // CHANGE: inspect the owner's draft independently of transient date popovers.
     h.api.__testWindow.Trellis = { sharing }; h.graph.__trellisSharing = sharing; h.graph.removeCells([h.basil]); // CHANGE
-    await h.open(); const dialog = h.getDialog(), date = dialog.querySelector('input[type="date"]'); assert.ok(date); const initial = date.value; // CHANGE
-    date.value = '2026-10-18'; h.dispatch(date, 'input'); h.dispatch(date, 'change'); // CHANGE
-    h.button('Tasks').click(); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Tasks'); assert.equal(prompts, 0); assert.equal(date.value, '2026-10-18'); assert.equal(h.state.taskCalls, 0); // CHANGE
-    assert.equal(await sharing.transitionEditor(() => true), false); assert.equal(prompts, 1); assert.equal(date.value, '2026-10-18'); // CHANGE
-    choice = 'discard'; assert.equal(await sharing.transitionEditor(() => true), true); assert.equal(date.value, initial); assert.equal(h.state.taskCalls, 0); // CHANGE
+    await h.open(); const dialog = h.getDialog(), dateValue = () => editor.capture().formState.startISO, initial = dateValue(); // CHANGE
+    async function editSowDate(value) { // CHANGE: use the visible timeline's explicit Apply boundary.
+        dialog.querySelector('[data-usl-lifecycle-stage="SOW"]').click(); const popup = dialog.querySelector('[data-scheduler-timing-popover]'), date = popup.querySelector('input[type="date"]'); // CHANGE
+        date.value = value; h.dispatch(date, 'input'); const apply = [...popup.querySelectorAll('button')].find(button => button.textContent === 'Apply'); await waitFor(() => !apply.disabled); apply.click(); await waitFor(() => !popup.isConnected && dateValue() === value); // CHANGE
+    } // CHANGE
+    await editSowDate('2026-10-18'); // CHANGE
+    h.button('Tasks').click(); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Tasks'); assert.equal(prompts, 0); assert.equal(dateValue(), '2026-10-18'); assert.equal(h.state.taskCalls, 0); // CHANGE
+    assert.equal(await sharing.transitionEditor(() => true), false); assert.equal(prompts, 1); assert.equal(dateValue(), '2026-10-18'); // CHANGE
+    choice = 'discard'; assert.equal(await sharing.transitionEditor(() => true), true); assert.equal(dateValue(), initial); assert.equal(h.state.taskCalls, 0); // CHANGE
     h.button('Schedule').click(); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Schedule'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
-    date.value = '2026-10-19'; h.dispatch(date, 'input'); h.dispatch(date, 'change'); choice = 'commit'; h.button('Tasks').click(); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Tasks'); assert.equal(h.state.taskCalls, 0); await sharing.transitionEditor(() => true); // CHANGE
+    await editSowDate('2026-10-19'); choice = 'commit'; h.button('Tasks').click(); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Tasks'); assert.equal(h.state.taskCalls, 0); await sharing.transitionEditor(() => true); // CHANGE
     await waitFor(() => h.state.taskCalls === 1 || [...dialog.querySelectorAll('div')].some(node => node.textContent.startsWith('Scheduling error:'))); assert.equal(h.state.taskCalls, 1, dialog.textContent); await waitFor(() => dialog.querySelector('.usl-scheduler-tab[data-active="true"]').textContent === 'Tasks'); // CHANGE
     assert.equal(dialog.isConnected, true); assert.equal(h.crop.getAttribute('sow_date'), '2026-10-19'); assert.deepEqual(Array.from(registry.pinnedTargets()), []); // CHANGE
 }); // CHANGE

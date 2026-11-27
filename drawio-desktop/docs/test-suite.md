@@ -1,10 +1,12 @@
 # Local test suites
 
-`npm test` discovers the top-level `test/*.test.cjs` and `test/*.test.mjs` files. Ordinary files use Node's normal parallel execution. Electron files run next with file concurrency one. Daemon integration and save-stress files run last with file concurrency one. Lanes are awaited in order, and failures in one lane do not prevent later lanes from running. <!-- CHANGE -->
+`npm test` discovers the top-level `test/*.test.cjs` and `test/*.test.mjs` files. Ordinary files use Node's normal parallel execution. Electron files run next with file concurrency one, including the mixed splash-dialog, trellis-file-opening and trellis-identity-gate files that launch native windows despite their older names. Daemon integration, save stress, physical crash recovery and the large community directory integration file run last with file concurrency one. Lanes are awaited in order, and failures in one lane do not prevent later lanes from running. This gives crash workers and the directory performance assertions an isolated resource window while retaining their operation deadlines. <!-- CHANGE -->
 
 Explicit Node paths, globs and filters are forwarded intact and run in a single serial lane. For example: `npm run test:plugins -- --test-name-pattern="spacing" ./test/regular-spacing-preview.test.cjs`. A filter without explicit paths applies to default discovery. Reports combine lane summaries without losing earlier failures, process errors, skipped tests or missing reporter output. <!-- CHANGE -->
 
 Structured reports preserve native and transported Error messages, stacks and nested causes, including circular cause chains. Duration reports sort the measured times; integration tests verify the recorded values rather than assuming that a nominally quick fixture must remain faster under system load. <!-- CHANGE -->
+
+Each Node lane retains its original reporter stream in `raw/<lane>.ndjson` under the chosen report directory. A malformed or missing stream records a lane reporting error, fails the run, and still allows later lanes to execute. Earlier test results remain in the combined report; an incomplete stream is never treated as passing evidence. <!-- CHANGE -->
 
 `npm run test:full` enables all opt-in local tests and then runs Python seed tests, Android host JavaScript tests, Android JVM tests, the compiled native-engine ownership harness, and the production Home smoke. Use `npm run test:full -- --out-dir .test-artifacts/acceptance` to choose the report directory. Each suite has its own log and exit status; Node test counts are never combined with Python counts or native scenario counts. <!-- CHANGE -->
 
@@ -18,6 +20,58 @@ Paired lifecycle checks wait for physical retirement after both Trash commands b
 
 Serial lanes coordinate one invocation only; simultaneous test commands or other applications can still compete for native resources. A passing rerun does not establish the unique cause of an earlier intermittent failure. Tests keep their operation deadlines and failures; there are no new quarantines or skips. <!-- CHANGE -->
 
+Scheduler summary and timeline visual helpers write generated captures beneath `.test-artifacts`, with a process-specific directory unless the caller supplies an output location. Generated screenshots should not overwrite tracked visual inputs during a source-stability check. <!-- CHANGE -->
+
+Fixture setup follows current input contracts. Public community records contain a chosen city identifier and public place names; coordinates remain in the city catalog. Native catalog renderers initialize a new garden through `Garden_References` and the isolated production reference database service, then accept fixture definition changes before construction consumes them. Lightweight SQL model fixtures explicitly supply their captured catalog view; they do not add a production SQLite fallback. <!-- CHANGE -->
+
+The receipt/history regression keeps mobile operation acknowledgments through Undo and Redo. An unchanged ancestor dependency may receive new field acknowledgment bookkeeping without invalidating a task command. Changes to task versions, access policy, geometry, child membership, or an object owned by the history entry still conflict. In particular, an entry that changed the metadata object itself cannot use this dependency exception to reverse its receipt ledger. <!-- CHANGE -->
+
 The collaboration regression also covers a model-event batch with no net shared content change, such as an edit followed immediately by Undo or a viewport-only change. A supplied unchanged document succeeds without acquiring holds or writing journal records; a target-only claim with no selected object still fails. This prevents asynchronous claim rejection from undoing an already completed local command batch. <!-- CHANGE -->
 
 Field previews render permitted garden content from a canonical, disposable graph, independent of local folds, city visibility and zoom. Task/team subtrees and denied content stay out of its model; connectors with denied endpoints are excluded. Rendering preserves field identities and releases the graph/host on failure. Generated light/dark colors are resolved to light colors before the existing passive-SVG validation; unsupported SVG content fails explicitly rather than publishing an “Image unavailable” placeholder. The package schema is unchanged. <!-- CHANGE -->
+
+Crash-recovery sweeps report every discovered durable boundary as its own before/after subtest. A worker retains its thirty-second operation deadline; each boundary separately bounds the crash, retry, verification and profile restore. Cancellation stops the owned worker, and a failed boundary stops that sweep before another restore or retry. A worker watchdog firing is a failure even if a fault marker was already written. <!-- CHANGE -->
+
+When other work must continue in the checkout, acceptance may run from an isolated source copy inside the workspace. Record the original input hashes, copied files and any shared installed dependencies or build caches. Apply repair patches to the checkout and test copy, then stop changing the test copy for the full run. Its before/after manifest must match; those results describe the recorded copy, not later concurrent edits to the original checkout. <!-- CHANGE -->
+
+Native Settings checks run immediate and delayed city loading in independent profiles with the same per-run deadline. First-opening checks retain cold-then-warm creation in one profile, while injected failure/retry owns a separate profile and the same deadline. Neither split relaxes the native input, duplicate prevention, history, persistence or owned-resource cleanup assertions. <!-- CHANGE -->
+
+Pending membership keeps the graph disabled even when a later native load or indexing callback requests editing. The garden loader owns pending presentation; membership restoration alone releases the access block, subject to the file's existing read-only state. <!-- CHANGE -->
+
+Guided joining verifies the invited portable account before waiting for member-only editing availability. The provisional actor must still pass native policy, the protected account claim, coordinator readiness and the durable save before library registration. Ordinary editing receives no bootstrap exception. <!-- CHANGE -->
+
+An automatic editing touch may still be awaiting validation when a successful save completes its generation. A clean completed editor retires that background status error. Explicit acquisition still rejects obsolete generations, and dirty or active editors still report acquisition failures. <!-- CHANGE -->
+
+Phone progress commands record linked planting completion values and styles in the same native transaction as the task. The existing derived-presentation scope checks planting editor holds before applying the decoration; background reconciliation remains outside history. Undo restores authored styling without weakening dependency fingerprints or discarding durable phone receipts. <!-- CHANGE -->
+
+Field previews flatten rich labels through the existing HTML-to-text converter in their isolated render graph. Live labels remain unchanged, and the passive SVG validator continues rejecting embedded HTML and active content. <!-- CHANGE -->
+
+Field clock reconciliation updates history only for the exact progress or annotation clocks observed by an authorized local mutation. Incoming operations never use that path; unmatched remote clocks still invalidate a reversal. Native Undo selection does not refresh dashboard seen timestamps, and badge signatures stay outside native cells so their runtime cache cannot enter XML. <!-- CHANGE -->
+
+The source audit includes required binary fixtures and branding assets. The root build directory holds tracked icon masters and packaging inputs; nested build directories remain generated outputs. Frozen validation copies must include those root build inputs before acceptance begins. <!-- CHANGE -->
+
+A WeakMap owns runtime badge signatures independently of native cells. New cache values never enter XML, and older serialized properties remain unchanged through rendering and saving, including on read-only objects. The native regression exercises actual task commands and preserves authored custom data with the same field name. <!-- CHANGE -->
+
+The bed/Dill fixture retires its disposable startup document through the real file lifecycle before opening the benchmark. Its ten-minute work deadline remains unchanged; cooperative shutdown and bounded failure-state capture have a separate cleanup budget. Forced exits and unconfirmed child retirement fail the check. <!-- CHANGE -->
+
+The bed/Dill opening request is polled through its existing ninety-second readiness boundary. A renderer Promise that never settles cannot suppress failure-state diagnostics or defer owned cleanup until the global work deadline. <!-- CHANGE -->
+
+Guided account claims use the existing native content-validation route even when the activity fast path is available. Actor synchronization and the protected claim precede member-editing readiness, and rejected claims retain the unsaved transition for retry. <!-- CHANGE -->
+
+Private runtime submissions may retry only EXCHANGE_OFFLINE with submissionStatus not-submitted, preserving the captured operation and delivery IDs within the existing ninety-second bound. Uncertain or rejected operations are never retried by that fixture. Vault startup retains its existing operation bound and reports public readiness state after failure; unconfirmed cleanup remains a failure. <!-- CHANGE -->
+
+Native backup readiness and detachment checks reuse the fixture's coalesced directory maintenance while observing accepted state. They do not run both devices' full maintenance and polling passes serially inside a fifteen-second observation. Convergence deadlines and backup, revocation, and retained-file assertions remain unchanged. <!-- CHANGE -->
+
+The mocked automatic-backup takeover and departure scenario has an explicit three-minute test bound. An unresolved handoff fails that case instead of indefinitely blocking the later runtime and independent suites. <!-- CHANGE -->
+
+Manual backup delivery waits for confirmed transport withdrawal within thirty seconds rather than assuming six delivery rounds complete the handoff. The authority, retained-file, and late-resume assertions still run after convergence. <!-- CHANGE -->
+
+Native history fingerprints reuse the renderer's complete field-clock normalization. Equivalent JSON key order does not invent a dependency mismatch; changed accepted clock values still conflict. Signed collaboration object hashes retain their existing protocol representation. <!-- CHANGE -->
+
+Guided joining owns an identity-proof token independently of background membership reads. Matching session updates preserve that token; logout, identity-generation changes, and document replacement cancel it permanently. The native join check still requires approval, durable account saving, one collaborator, and identity-based reopening. <!-- CHANGE -->
+
+Frozen validation includes ignored Cordova Gradle sources and both dependency lockfiles, plus the Android companion's separate installed Node dependencies. Source auditing hashes those ignored inputs. Generated scheduler and planner screenshots use per-process artifact directories rather than rewriting source-tree PNGs. <!-- CHANGE -->
+
+Mocked departure after reconnection waits up to thirty seconds for the existing request's acknowledgment. Offline successors remain ineligible and pending departures retain local files. Sharing-service handoff timing tests run in the serial runtime lane so ordinary test concurrency does not consume their protocol freshness windows. <!-- CHANGE -->
+
+The join fixture updates only changed loopback addresses through Syncthing's [scoped device PATCH endpoint](https://docs.syncthing.net/rest/config.html). A race regression verifies that concurrent production folder updates and other device settings survive discovery. Cold native settings and managed saving/access readiness use the host's existing production-readiness wait, within the unchanged overall work deadline; short keyboard-feedback checks keep their own bound. <!-- CHANGE -->

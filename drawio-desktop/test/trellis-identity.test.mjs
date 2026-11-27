@@ -13,9 +13,9 @@ const p = globalThis.TrellisIdentityProtocol;
 test('personal profiles are optional, signed, paired, isolated and bound to the current login', async t => { // NEW
     const a = await fixture(t, 'profile'), b = await fixture(t, 'profile-peer'); // NEW
     const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }), auth = created.session; // NEW
-    assert.deepEqual(await a.service.getProfile(auth), { profile: null }); // NEW
+    assert.deepEqual(await a.service.getProfile(auth), { profile: null, revision: null }); // CHANGE
     const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='; // NEW
-    const profile = globalThis.TrellisPersonalProfile.normalize({ displayName: 'Alice Gardener', aboutMe: 'I grow food.\nI teach.', email: 'contact@example.test', phone: '+1 555 0100', website: 'https://garden.example.test', avatar: { version: '1', dataUrl: photo, editing: { sourceDataUrl: photo, shape: 'hexagon', centerX: 0.5, centerY: 0.5, zoom: 1 } } }); // CHANGE
+    const profile = globalThis.TrellisPersonalProfile.normalize({ displayName: 'Alice Gardener', aboutMe: 'I grow food.\nI teach.', email: 'contact@example.test', phone: '+1 555 0100', website: 'garden.example.test/path?q=soil#beds', avatar: { version: '1', dataUrl: photo, editing: { sourceDataUrl: photo, shape: 'hexagon', centerX: 0.5, centerY: 0.5, zoom: 1 } } }); // CHANGE: signed storage and device pairing preserve the scheme-free website.
     await a.service.saveProfile({ ...auth, profile }); // NEW
     assert.deepEqual((await a.service.getProfile(auth)).profile, profile); // NEW
     await assert.rejects(a.service.saveProfile({ ...auth, generation: -1, profile }), /identity changed/); // NEW
@@ -23,7 +23,7 @@ test('personal profiles are optional, signed, paired, isolated and bound to the 
     assert.deepEqual((await b.service.getProfile(b.service.session())).profile, profile); // NEW
     await a.service.lock(); await assert.rejects(a.service.saveProfile({ ...auth, profile }), /Log in/); // NEW
     const bob = await a.service.create({ username: 'Bob', password: 'bob-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
-    assert.deepEqual(await a.service.getProfile(bob.session), { profile: null }); // NEW
+    assert.deepEqual(await a.service.getProfile(bob.session), { profile: null, revision: null }); // CHANGE
     await assert.rejects(a.service.getProfile(auth), /identity changed/); // NEW
     await a.service.lock(); await a.service.unlock({ identityId: auth.identityId, password: 'first-password' }); // NEW
     await assert.rejects(a.service.saveProfile({ ...auth, profile }), /identity changed/); // NEW

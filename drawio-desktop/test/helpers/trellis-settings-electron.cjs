@@ -14,6 +14,7 @@ app.whenReady().then(async () => { // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); }); // NEW
     try { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;font:14px Arial,sans-serif;background:#F6F2EA"><div id="graph" style="position:absolute;inset:0;overflow:auto"></div></body>'); await win.loadFile(host); // NEW
+        await run("document.head.appendChild(document.createElement('style')).textContent=" + JSON.stringify(fs.readFileSync(path.join(webapp, 'styles/trellis-splash.css'), 'utf8')) + ';void 0;'); // CHANGE: exercise the actual shared picker geometry.
         win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.Draw={loadPlugin(){}};void 0;'); await load('mxgraph/mxClient.js'); await load('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
         await run(` // NEW
@@ -37,15 +38,59 @@ app.whenReady().then(async () => { // NEW
             TrellisProjectLocation.write(ui,TrellisProjectLocation.capture(projectCity.city_id,graph.__trellisReferences.read(garden)));TrellisProjectLicense.write(ui,{version:1,category:'personal',organization:''});graph.setSelectionCell(garden);await graph.__trellisSettings.open({garden,tab:'project'}); // NEW
         })()`); // NEW
         fs.mkdirSync(output, { recursive: true }); // NEW
+        assert.equal(await run("document.querySelectorAll('[aria-label=\"Project use\"] button').length"), 2); assert.equal(await run("document.querySelector('[aria-label=\"Project use\"]').getAttribute('role')"), 'group'); // CHANGE
+        await run("window.commercialConfirmations=[];ui.confirm=(message,yes,no)=>commercialConfirmations.push({message,yes,no});window.commercialButtons=[...document.querySelector('[aria-label=\"Project use\"]').querySelectorAll('button')];commercialButtons[1].focus();void 0;"); // CHANGE
+        assert.deepEqual(await run("commercialButtons.map(button=>[button.dataset.trellisButtonVariant,button.getAttribute('aria-pressed')])"), [['mode', 'true'], ['mode', 'false']]); // NEW
+        win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); // CHANGE
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
+        assert.equal(await run('commercialConfirmations.length'), 1); // NEW
+        await run('commercialConfirmations.shift().yes();void 0;'); // NEW
+        assert.equal(await run("document.querySelectorAll('[aria-label=\"Project use\"] button')[1].getAttribute('aria-pressed')"), 'true'); // CHANGE
+        assert.equal(await run('TrellisProjectLicense.read(ui).version'), 1); // NEW: native activation changes only the draft.
+        await run('commercialButtons[0].click();commercialConfirmations.shift().yes();void 0;'); // NEW
+        assert.equal(await run("document.querySelectorAll('[aria-label=\"Project use\"] button')[0].getAttribute('aria-pressed')"), 'true'); // CHANGE
         for (const tab of ['project', 'garden', 'preferences', 'project']) { // NEW
             await run(`document.querySelector('[role=tab][data-settings-tab=${tab}]').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`); // NEW
             if (tab === 'preferences') { for (let i = 0; i < 100 && !await run("!!document.querySelector('.trellis-settings-location')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(await run("!!document.querySelector('.trellis-settings-location')"), true); } // NEW
+            if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Garden', 'Layout defaults']); // NEW
+            if (tab === 'preferences') { // NEW
+                assert.deepEqual(await run("[...document.querySelectorAll('[data-performance-setting]')].map(input=>[input.dataset.performanceSetting,input.value,input.disabled])"), [['perPlanting','200',false],['total','1000',false],['expandedGroups','2',false]]); // NEW
+                assert.equal(await run("document.querySelector('[data-performance-setting]').closest('section').querySelector('h3').textContent"), 'Performance'); // NEW
+            } // NEW
             const layout = await run(`(()=>{const dialog=document.querySelector('.trellis-settings-dialog'),r=dialog.getBoundingClientRect(),footer=dialog.querySelector('.trellis-settings-footer').getBoundingClientRect();return{tab:dialog.dataset.settingsTab,fits:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,horizontalOverflow:dialog.scrollWidth>dialog.clientWidth+1,footerVisible:footer.bottom<=innerHeight};})()`); // NEW
             assert.deepEqual(layout, { tab, fits: true, horizontalOverflow: false, footerVisible: true }); // NEW
             await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW: flush the hidden compositor before retaining the next frame.
             await new Promise(resolve => setTimeout(resolve, 100)); // NEW: wait for the hidden compositor's next frame before recording it.
             fs.writeFileSync(path.join(output, tab + '-settings.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
         } // NEW
+        await run("document.querySelector('[data-settings-tab=project]').click();window.projectPicker=document.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-picker');projectPicker.open=true;window.citySearch=projectPicker.querySelector('input');citySearch.value='Canada';citySearch.dispatchEvent(new Event('input'));void 0;"); // CHANGE
+        for (let i = 0; i < 100 && !await run("!!projectPicker.querySelector('.trellis-city-tree button')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); // CHANGE
+        assert.equal(await run("!!projectPicker.querySelector('.trellis-city-tree details details button')"), true); // CHANGE
+        for (const night of [false, true]) { // CHANGE
+            await run('Trellis.ui.dialogTheme.setNightMode(' + night + ');void 0;'); await new Promise(resolve => setTimeout(resolve, 150)); // CHANGE
+            for (const width of [1500, 850]) { // CHANGE
+                win.setSize(width, 1000); await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+                assert.equal(await run("(()=>{const popup=projectPicker.querySelector('.trellis-city-popup'),tree=popup.querySelector('.trellis-city-tree'),bounds=popup.getBoundingClientRect();return bounds.left>=0&&bounds.right<=innerWidth&&tree.scrollWidth<=tree.clientWidth+1;})()"), true); // CHANGE
+                fs.writeFileSync(path.join(output, 'city-picker-' + (night ? 'night' : 'day') + '-' + width + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        await run("citySearch.focus();void 0;"); // CHANGE
+        win.webContents.focus(); // CHANGE: send native keys to the emulated hidden renderer after resizing.
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Down' }); // CHANGE
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE: wait for native input dispatch before inspecting focus.
+        assert.equal(await run("document.activeElement.closest('.trellis-city-tree')!==null"), true, await run("JSON.stringify({active:document.activeElement.outerHTML.slice(0,240),open:projectPicker.open,disabled:[...projectPicker.querySelectorAll('.trellis-city-tree button')].map(node=>node.disabled)})")); // CHANGE
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); // CHANGE
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+        assert.equal(await run('projectPicker.open'), false); // CHANGE
+        await run('Trellis.ui.dialogTheme.setNightMode(false);void 0;'); win.setSize(1500, 1000); // CHANGE
+        await run("document.querySelector('[data-settings-tab=preferences]').click();window.performanceBefore=mxUtils.getXml(new mxCodec().encode(graph.model));window.performanceInput=document.querySelector('[data-performance-setting=expandedGroups]');performanceInput.value='11';performanceInput.dispatchEvent(new Event('change'));void 0;"); // NEW
+        assert.equal(await run("performanceInput.getAttribute('aria-invalid')"), 'true'); assert.equal(await run('TrellisPerformance.install(ui).get().expandedGroups'), 2); // NEW
+        await run("performanceInput.value='3';performanceInput.dispatchEvent(new Event('change'));void 0;"); assert.equal(await run('TrellisPerformance.install(ui).get().expandedGroups'), 3); // NEW
+        assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))===performanceBefore'), true); // NEW
+        await win.setSize(850, 760); await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
+        assert.equal(await run("(()=>{const d=document.querySelector('.trellis-settings-dialog'),f=d.querySelector('.trellis-settings-footer').getBoundingClientRect();return d.scrollWidth<=d.clientWidth+1&&f.bottom<=innerHeight})()"), true); // NEW
+        fs.writeFileSync(path.join(output, 'performance-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); // NEW
+        await win.setSize(1500, 1000); // NEW
         await run(`document.querySelector('[role=tab][data-settings-tab=project]').click();document.querySelector('[data-trellis-quickstart=settings-city]').value='';document.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;`); // NEW
         assert.equal(await run("document.querySelector('.trellis-settings-dialog').dataset.settingsTab"), 'project'); assert.match(await run("document.querySelector('.trellis-settings-error').textContent"), /City is required/); // NEW
         console.log('TABBED_SETTINGS:passed'); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(0); // NEW

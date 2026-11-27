@@ -239,6 +239,7 @@
         if (!frames || frames > LIMITS.pixels) fail('IMAGE_LIMIT', 'Invalid image frame count.'); // NEW
         frame(width, height); // NEW
         if (width * height * frames > LIMITS.pixels) fail('IMAGE_LIMIT', 'Animated image exceeds its pixel limit.'); // NEW
+        frameCount = frames; // NEW: charge APNG canvases too when several raster images share an SVG budget.
       } else if (data.length >= 13 && /^GIF8[79]a$/.test(ascii(0, 6))) { // NEW
         mime = 'image/gif'; // NEW
         width = view.getUint16(6, true); // NEW
@@ -328,7 +329,8 @@
     return { // NEW
       mime, // NEW
       width, // NEW
-      height // NEW
+      height, // CHANGE
+      pixels: width * height * frameCount // NEW: include animation canvases when budgeting embedded raster references.
     }; // NEW
   } // NEW
   /** Only this historical host declaration is removed, before parsing a disposable image copy. */ // NEW
@@ -387,7 +389,7 @@
     return safe; // NEW
   } // NEW
   /** Static SVG only: no executable elements, event attributes, remote URLs or CSS imports. */
-  function validateSvgReferences(node) { // NEW
+  function validateSvgReferences(node, rasterCosts) { // CHANGE
     const elements = [node, ...Array.from(node.getElementsByTagName('*'))], // NEW
       ids = new Map(), // NEW
       edges = new Map(), // NEW
@@ -416,9 +418,9 @@
     while (stack.length) { // NEW
       const [element, exit, depth] = stack.pop(); // NEW
       if (exit) { // NEW
-        let size = 1; // NEW
-        for (const child of edges.get(element)) size += sizes.get(child); // NEW
-        if (size > 1000000) fail('IMAGE_LIMIT', 'SVG reference expansion exceeds its limit.'); // NEW
+        const size = { nodes: 1, bytes: 0, pixels: 0, ...rasterCosts.get(element) }; // CHANGE
+        for (const child of edges.get(element)) { const cost = sizes.get(child); size.nodes += cost.nodes; size.bytes += cost.bytes; size.pixels += cost.pixels; } // CHANGE
+        if (size.nodes > 1000000 || size.bytes > LIMITS.raster || size.pixels > LIMITS.pixels) fail('IMAGE_LIMIT', 'SVG reference expansion exceeds its image limit.'); // CHANGE
         sizes.set(element, size); // NEW
         active.delete(element); // NEW
         continue; // NEW
@@ -430,17 +432,31 @@
       for (const child of edges.get(element)) stack.push([child, false, depth + 1]); // NEW
     } // NEW
   } // NEW
+  /** Embedded SVG photos may depend only on bounded raster bytes, never another SVG or URL. */ // NEW
+  function svgRasterCost(value) { // NEW
+    if (value.length > Math.ceil(LIMITS.raster * 4 / 3) + 256 || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value)) fail('INVALID_IMAGE', 'SVG images require embedded PNG, JPEG or WebP data.'); // NEW
+    let data; // NEW
+    try { data = Uint8Array.from(root.atob(value.slice(value.indexOf(',') + 1)), char => char.charCodeAt(0)); } catch (_) { fail('INVALID_IMAGE', 'Invalid embedded raster encoding.'); } // NEW
+    const info = rasterInfo(data); // NEW
+    if (value.slice(5, value.indexOf(';')).toLowerCase() !== info.mime) fail('INVALID_IMAGE', 'Embedded raster type does not match its header.'); // NEW
+    return { bytes: data.length, pixels: info.pixels }; // NEW
+  } // NEW
   function validateSvg(node) { // NEW
     validateNode(node, false); // NEW
     if (node.localName !== 'svg') fail('INVALID_IMAGE', 'Invalid SVG image.'); // NEW
-    const allowed = new Set(['svg', 'g', 'defs', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'title', 'desc', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'use', 'symbol', 'marker']); // NEW
+    const allowed = new Set(['svg', 'g', 'defs', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'title', 'desc', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'use', 'symbol', 'marker', 'image']), rasterCosts = new Map(); // CHANGE
     for (const element of [node, ...Array.from(node.getElementsByTagName('*'))]) { // NEW
       if (!allowed.has(element.localName)) fail('INVALID_IMAGE', 'Active SVG content is not supported.'); // NEW
       for (const attr of Array.from(element.attributes || [])) { // NEW
+        if (element.localName === 'image' && element.namespaceURI === 'http://www.w3.org/2000/svg' && (attr.name === 'href' && !attr.namespaceURI || attr.name === 'xlink:href' && attr.namespaceURI === 'http://www.w3.org/1999/xlink')) { // NEW
+          const cost = svgRasterCost(attr.value), previous = rasterCosts.get(element); // NEW
+          rasterCosts.set(element, { bytes: cost.bytes + (previous?.bytes || 0), pixels: cost.pixels + (previous?.pixels || 0) }); continue; // NEW: validate both attributes if present; neither can hide an unsafe fallback.
+        } // NEW
         if (/^on/i.test(attr.name) || /(?:href|src)$/i.test(attr.name) && !/^#[A-Za-z0-9_.:-]+$/.test(attr.value) || /@import|expression\s*\(|javascript:|data:|https?:|file:|\/\/|var\s*\(|\\/i.test(attr.value) && !/^xmlns(?::|$)/.test(attr.name) || /url\s*\(/i.test(attr.value) && !/^(?:[^;]*:\s*)?url\(\s*#[A-Za-z0-9_.:-]+\s*\)\s*;?$/.test(attr.value)) fail('INVALID_IMAGE', 'SVG contains an unsafe dependency.'); // NEW
       } // NEW
+      if (element.localName === 'image' && !rasterCosts.has(element)) fail('INVALID_IMAGE', 'SVG image requires embedded raster data.'); // NEW
     } // NEW
-    validateSvgReferences(node); // NEW
+    validateSvgReferences(node, rasterCosts); // CHANGE
     return node; // NEW
   } // NEW
   /** Clean the disposable visual DOM after font/image processing, preserving inert embedded source metadata. */ // NEW

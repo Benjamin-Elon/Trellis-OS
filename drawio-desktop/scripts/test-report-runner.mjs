@@ -310,8 +310,8 @@ export function parseCliArgs(argv) { // CHANGE: exercise flag/path routing witho
 
 /** Keep native windows and daemon owners serial while ordinary files use Node's normal concurrency. */ // CHANGE
 export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CHANGE
-	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress))\.test\.mjs$/; // CHANGE: serialize new daemon suites across Exchange and owner workspaces too.
-	const native = /-electron\.test\.cjs$/; // CHANGE
+	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress|phase5-recovery|garden-communities|syncthing))\.test\.mjs$/; // CHANGE: crash sweeps, directory benchmarks and service handoff timing need the same isolated resource window as daemon owners.
+	const native = /(?:-electron|(?:^|\/)(?:splash-dialog|trellis-file-opening|trellis-identity-gate))\.test\.cjs$/; // CHANGE: legacy mixed files also launch real Electron windows.
 	if (!defaultDiscovery) return [{ name: 'selected', testArgs: ['--test-concurrency=1', ...testArgs] }]; // CHANGE: explicit paths, globs and filter arguments pass through intact.
 	const flags = testArgs.filter(arg => !DEFAULT_TEST_PATTERNS.includes(arg)); // CHANGE
 	const lanes = [{ name: 'ordinary', files: [] }, { name: 'native', files: [] }, { name: 'runtime', files: [] }]; // CHANGE
@@ -319,6 +319,13 @@ export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CH
 		lanes[serialRuntime.test(file) ? 2 : native.test(file) ? 1 : 0].files.push(file); // CHANGE
 	} // CHANGE
 	return lanes.filter(lane => lane.files.length).map(lane => ({ name: lane.name, testArgs: [...flags, ...(lane.name === 'ordinary' ? [] : ['--test-concurrency=1']), ...lane.files] })); // CHANGE
+} // CHANGE
+
+/** Keep the latest raw lane stream beside its report, including malformed failure evidence. */ // CHANGE
+async function preserveLaneEvents(reportDir, laneName, raw) { // CHANGE
+	const directory = path.join(reportDir, 'raw'); // CHANGE
+	await fs.mkdir(directory, { recursive: true }); // CHANGE
+	await fs.writeFile(path.join(directory, laneName + '.ndjson'), raw); // CHANGE
 } // CHANGE
 
 function runNodeTests({ testArgs, eventsPath }) {
@@ -346,6 +353,7 @@ export async function runCli(argv = process.argv.slice(2), operations = {}) {
 		parseArgs = parseCliArgs,
 		makeTempDir = fs.mkdtemp,
 		readFile = fs.readFile,
+		saveEvents = preserveLaneEvents, // CHANGE: injectable alongside the existing report I/O.
 		rm = fs.rm,
 		runTests = runNodeTests,
 		write = writeReport,
@@ -364,8 +372,11 @@ export async function runCli(argv = process.argv.slice(2), operations = {}) {
 		const result = await runTests({ testArgs: lane.testArgs, eventsPath }); // CHANGE
 		const code = result.code == null ? 1 : result.code; if (code) exitCode = code; // CHANGE
 		phases.push({ name: lane.name, exitCode: code, signal: result.signal || null }); // CHANGE
-		try { const laneEvents = parseNdjsonEvents(await readFile(eventsPath, 'utf8')); events.push(...laneEvents); if (!laneEvents.some(event => event.type === 'test:summary' && !event.data?.file)) exitCode = exitCode || 1; } // CHANGE: a truncated or empty reporter stream is incomplete evidence.
-		catch (error) { if (error.code !== 'ENOENT') throw error; exitCode = exitCode || 1; } // CHANGE: missing reports cannot count as success.
+		try { // CHANGE: retain the stream before parsing so a truncated final record remains inspectable.
+			const raw = await readFile(eventsPath, 'utf8'); await saveEvents(options.reportDir, lane.name, raw); // CHANGE
+			const laneEvents = parseNdjsonEvents(raw); events.push(...laneEvents); // CHANGE
+			if (!laneEvents.some(event => event.type === 'test:summary' && !event.data?.file)) exitCode = exitCode || 1; // CHANGE
+		} catch (error) { phases.at(-1).reportError = error.message; exitCode = exitCode || 1; } // CHANGE: incomplete evidence fails this run while later lanes still execute.
 	} // CHANGE
 	const report = buildTestReport(events, {
 		exitCode,

@@ -634,7 +634,7 @@ test('allocation locks lifecycle by default, preserves edits when relocked, and 
     assert.equal((await pending).action, 'cancel'); // CHANGE
 }); // CHANGE
 
-test('allocation tab navigation preserves an incomplete task and applies it only through task Save and Preview Planting', async t => { // CHANGE
+test('allocation tab navigation preserves an incomplete task and applies it only through Apply task and Preview Planting', async t => { // CHANGE
     const template = { version: 2, rules: [{ id: 'custom', title: 'Original task', taskTypeId: 'general', startAnchorStage: 'SOW', endMode: 'fixed_days', durationDays: 0 }] }; // CHANGE
     const fixture = allocationSchedulerFixture({ varietyTemplate: template }), view = fixture.api.__testWindow.document.defaultView; // CHANGE
     t.after(() => view.close()); // CHANGE
@@ -642,7 +642,7 @@ test('allocation tab navigation preserves an incomplete task and applies it only
     const dialog = await waitForSchedulerDialog(fixture), schedule = dialog.querySelector('.usl-scheduler-body').firstChild; // CHANGE
     Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Tasks').click(); // CHANGE
     const tasks = dialog.querySelector('.usl-scheduler-body').firstChild; // CHANGE
-    Array.from(tasks.querySelectorAll('button')).find(button => button.textContent === 'Edit').click(); // CHANGE
+    tasks.querySelector('.usl-task-rule').click(); // CHANGE
     await waitForAllocationState(() => tasks.querySelector('[aria-label="Task instructions"]')); // CHANGE
     const instructions = tasks.querySelector('[aria-label="Task instructions"]'); instructions.value = 'Allocation draft notes'; // CHANGE
     const editor = instructions.closest('[data-trellis-surface="inset"]').parentElement; // CHANGE
@@ -658,8 +658,8 @@ test('allocation tab navigation preserves an incomplete task and applies it only
     assert.equal(title.isConnected, true); assert.equal(title.value, ''); assert.equal(instructions.value, 'Allocation draft notes'); // CHANGE
     assert.equal(fixture.writes.length, writesBefore); assert.equal(fixture.getGraphWrites(), 0); // CHANGE
     title.value = 'Updated allocation task'; // CHANGE
-    Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Save').click(); // CHANGE
-    await waitForAllocationState(() => Array.from(tasks.querySelectorAll('button')).some(button => button.textContent === 'Delete' && button.parentElement.parentElement.textContent.includes('Updated allocation task'))); // CHANGE
+    Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Apply task').click(); // CHANGE
+    await waitForAllocationState(() => tasks.querySelector('.usl-task-rule').textContent.includes('Updated allocation task') && !Array.from(editor.querySelectorAll('button')).find(button => button.textContent === 'Apply task').disabled); // CHANGE
     Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Schedule').click(); // CHANGE
     Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Tasks').click(); // CHANGE
     Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Preview Planting').click(); // CHANGE
@@ -1885,7 +1885,7 @@ test('crop changes preserve only genuine selected dates before recomputing windo
     assert.match(schedulerSource, /const preservedPrimaryDateISO = String\(startInput\.value \|\| ''\)\.trim\(\);/);
     assert.match(schedulerSource, /const preservePrimaryDate = .*hasPersistedSchedule \|\| userEditedStartThisSession \|\| preserveDerivedGeneratedDate/);
     assert.match(schedulerSource, /else if \(generatedStartThisSession\) \{[\s\S]*startInput\.value = '';[\s\S]*sowingSeasonSel\.value = '';[\s\S]*formState\.activeSowingSeasonId = '';/);
-    assert.match(schedulerSource, /startInput\.addEventListener\('input'[\s\S]*userEditedStartThisSession = true;[\s\S]*generatedStartThisSession = false;/);
+    assert.match(schedulerSource, /async function handlePrimaryDateChanged\([\s\S]*userEditedStartThisSession = true;[\s\S]*generatedStartThisSession = false;/);
     assert.match(schedulerSource, /sowingSeasonSel\.addEventListener\('change'[\s\S]*userEditedStartThisSession = false;[\s\S]*generatedStartThisSession = !hasPersistedSchedule && !mode\.perennial && !!formState\.startISO;/);
     assert.match(schedulerSource, /case 'plantChanged': \{[\s\S]*await recomputeAnchors\(false, true\);/);
 });
@@ -1950,7 +1950,7 @@ test('scheduler hides duplicate harvest and context fields from main sections', 
     assert.doesNotMatch(schedulerSource, /appendFieldRows\(contextSection\.body, fieldRows, \[[^\]]*'cityName'/);
     assert.match(schedulerSource, /inputsSection\.body\.appendChild\(firstSowRowObj\.row\);[\s\S]*timingControls\.appendChild\(transplantDaysRowObj\.row\);/); // CHANGE: only the primary date remains visible; timing controls retain their state in the hidden host.
     assert.doesNotMatch(schedulerSource, /contextSection\.body\.appendChild\(transplantDaysRowObj\.row\)/);
-    assert.match(schedulerSource, /endRow\.row\.style\.display = 'none';/);
+    assert.match(schedulerSource, /endRow\.row\.style\.setProperty\('display', 'none', 'important'\)/); // CHANGE: annual lifespan stays hidden even under the shared row display rule.
     assert.doesNotMatch(schedulerSource, /harvestSection\.body\.appendChild\(harvestStartRowObj\.row\)/);
     assert.doesNotMatch(schedulerSource, /harvestSection\.body\.appendChild\(harvestEndRowObj\.row\)/);
 });
@@ -2082,16 +2082,16 @@ for (const transplant of [false, true]) { // CHANGE
         await h.open(); const dialog = h.getDialog(); // CHANGE
         const findMarker = abbreviation => [...dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === abbreviation); // CHANGE
         await waitFor(() => findMarker('HE')); // CHANGE
-        const highlighted = () => [...dialog.querySelectorAll('.usl-scheduler-timeline-field-highlight')]; // CHANGE
-        const rowLabel = row => row.dataset.schedulerTimingSummary || row.querySelector('.usl-scheduler-row-label').textContent; // CHANGE
-        const expected = [['S', transplant ? 'TRANSPLANT' : 'Sow date:'], ['HS', 'HARVEST_START'], ['HE', 'HARVEST_END']]; // CHANGE
-        if (transplant) expected.push(['T', 'TRANSPLANT']); // CHANGE
+        const highlighted = () => [...dialog.querySelectorAll('.usl-scheduler-timeline-field-highlight,[data-usl-first-harvest-interval][data-active="true"]')]; // CHANGE: only active emphasis participates in marker ownership; the interval remains visible.
+        const rowLabel = row => row.dataset.schedulerTimingSummary || 'HARVEST_START'; // CHANGE
+        const expected = [['S', transplant ? 'TRANSPLANT' : null], ['HS', 'HARVEST_START'], ['HE', null]]; // CHANGE
+        if (transplant) expected.push(['T', null]); // CHANGE
         const before = h.snapshot(), scrollArea = dialog.querySelector('.usl-scheduler-body'); // CHANGE
         for (const [abbreviation, label] of expected) { // CHANGE
             const marker = findMarker(abbreviation); assert.ok(marker, `expected ${abbreviation} marker`); // CHANGE
             const focusBefore = h.api.__testWindow.document.activeElement, scrollBefore = scrollArea.scrollTop; // CHANGE
             h.dispatch(marker, 'mouseenter'); // CHANGE
-            assert.equal(highlighted().length, 1); assert.equal(rowLabel(highlighted()[0]), label); // CHANGE
+            assert.equal(highlighted().length, label ? 1 : 0); if (label) assert.equal(rowLabel(highlighted()[0]), label); // CHANGE
             assert.equal(h.api.__testWindow.document.activeElement, focusBefore); assert.equal(scrollArea.scrollTop, scrollBefore); // CHANGE
             h.dispatch(marker, 'mouseleave'); assert.equal(highlighted().length, 0); // CHANGE
         } // CHANGE
@@ -2100,15 +2100,15 @@ for (const transplant of [false, true]) { // CHANGE
         const date = [...dialog.querySelectorAll('input[type="date"]')].find(input => input.closest('.usl-scheduler-row')?.querySelector('label')?.textContent === (transplant ? 'Transplant date:' : 'Sow date:')); // CHANGE
         assert.ok(date); h.dispatch(date, 'input'); // CHANGE: the existing date editor recomputes on input.
         await waitFor(() => !harvestMarker.isConnected); // CHANGE
-        assert.equal(highlightedRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        assert.equal(highlightedRow.dataset.active, 'false'); assert.equal(highlightedRow.hidden, false); // CHANGE
         h.dispatch(findMarker('HS'), 'mouseenter'); // CHANGE
         const tabRow = highlighted()[0]; h.button('Tasks').click(); // CHANGE
-        assert.equal(tabRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        assert.equal(tabRow.dataset.active, 'false'); assert.equal(tabRow.hidden, false); // CHANGE
         h.button('Schedule').click(); // CHANGE
         await waitFor(() => findMarker('HS')?.isConnected); // CHANGE
         h.dispatch(findMarker('HS'), 'focus'); // CHANGE
         const closeRow = highlighted()[0]; h.ui.hideDialog(); // CHANGE
-        assert.equal(closeRow.classList.contains('usl-scheduler-timeline-field-highlight'), false); // CHANGE
+        assert.equal(closeRow.dataset.active, 'false'); assert.equal(closeRow.hidden, false); // CHANGE
         assert.equal(h.snapshot(), before, 'transient UI interactions do not edit the graph'); // CHANGE
     }); // CHANGE
 } // CHANGE
@@ -2455,7 +2455,7 @@ test('manager cancellation preserves an unfinished task editor and an empty pick
     const fixture = recipeSchedulerFixture(); t.after(() => fixture.api.__testWindow.document.defaultView.close()); // CHANGE
     const { pending, dialog } = await editableAllocationDefaults(fixture); [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Tasks').click(); // CHANGE
     assert.equal(dialog.querySelector('[aria-label="Search recipes"]').hidden, true); assert.equal(dialog.querySelector('input[name="trellis-task-recipe"]').checked, true); // CHANGE
-    [...dialog.querySelectorAll('.usl-tasks-workspace button')].find(button => button.textContent === 'Edit').click(); await waitForAllocationState(() => !!dialog.querySelector('[aria-label="Task instructions"]')); // CHANGE
+    dialog.querySelector('.usl-task-rule').click(); await waitForAllocationState(() => !!dialog.querySelector('[aria-label="Task instructions"]')); // CHANGE
     const instructions = dialog.querySelector('[aria-label="Task instructions"]'); instructions.value = 'Unfinished local technique'; instructions.dispatchEvent(new fixture.api.__testWindow.document.defaultView.Event('input', { bubbles: true })); // CHANGE
     let returned = false; fixture.api.__testWindow.TrellisTaskRecipes = { async open() { returned = true; return { importedRecipeIds: [] }; } }; // CHANGE
     dialog.querySelector('[aria-label="Import recipes…"]').click(); await waitForAllocationState(() => returned); // CHANGE

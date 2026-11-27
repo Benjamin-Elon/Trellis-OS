@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, signRecord, verifyRecord, safeId, makeId, inspectDiagram, withDiagramInspectionCache } from './trellis-share-protocol.js'; // NEW
 import { applyChanges, diffObjects, objects, authorityFor, invitationPolicyAction, rosterChangeAllowed, HOLD_MS, HANDOFF_MS, REQUEST_GRACE_MS, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
-import { validatePermissionChanges } from './trellis-permission-policy.js'; // NEW
+import { validatePermissionChanges, permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
 import { validateProjectNameChange } from './trellis-project-naming.js'; // NEW
 import { analyzeDocument, prioritizeAnalysis } from './trellis-analysis-worker.js'; // NEW: bounded verification keeps cold reconstruction off the main thread.
 import { readBounded, parseJson } from './trellis-input-policy.js'; // NEW: large signed envelopes are parsed by the verification worker.
@@ -68,7 +68,8 @@ export function validateCurrentEdit(state, proposal, context = { at: proposal.at
     if (!Array.isArray(proposal.targets) || !proposal.targets.length || proposal.targets.some(key => !state.holds.some(hold => hold.key === key && sameActor(hold, proposal) && proposal.claimIds?.includes(hold.claimId)) || !bootstrap && authorityFor(state.xml, key, proposal.userId, context) < 1)) throw new Error('The editing hold expired or another editor has priority.'); // NEW
     if (diffObjects(state.xml, proposed).targets.some(key => !proposal.targets.includes(key))) throw new Error('The group edit did not acquire every dependent object.'); // NEW
     const decision = validatePermissionChanges(state.xml, proposed, proposal.userId, proposal.at, { legacyInventoryAuthority: context.legacyInventoryAuthority === true }); // CHANGE: historical verification retains the accepted authority rules. // NEW
-    if (!decision.allowed) throw new Error(decision.reason); // NEW
+    if (!decision.allowed) throw new Error(decision.reason);
+    if (proposal.personalProfileProtocol !== undefined && (proposal.personalProfileProtocol !== 1 || !permissions.selfProfilePublication(permissionSnapshot(inspectDiagram(state.xml)), permissionSnapshot(inspectDiagram(proposed)), proposal.userId, proposal.at))) throw new Error('Invalid shared personal-profile publication.'); // NEW // NEW
     validateProjectNameChange(state.xml, proposed, proposal.userId); // NEW
     const before = inspectDiagram(state.xml).store, after = inspectDiagram(proposed).store; // NEW
     if (canonical(before) !== canonical(after) && !rosterChangeAllowed(before, after, proposal.userId, state.xml, proposal.at)) throw new Error('The roster change is not an authorized invitation or account action.'); // NEW
@@ -141,7 +142,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
             else delete attribution[key]; // NEW: resident attribution is bounded by current objects, never lifetime deletions.
             if (index.has(key)) objectVersions[key] = { version: (state.sequence || 0) + 1, hash: index.get(key).hash }; // NEW
         } // NEW
-        state = { ...state, xml, ...(proposal.ownerInventoryProtocol === 1 && /(?:trellis_seeds_json|equipment_inventory_json)=/.test(xml) ? { ownerInventoryProtocol: 1 } : {}), attribution, objectVersions, lastEditId: proposal.id }; // CHANGE
+        state = { ...state, xml, ...(proposal.personalProfileProtocol === 1 ? { personalProfileProtocol: 1 } : {}), ...(proposal.ownerInventoryProtocol === 1 && /(?:trellis_seeds_json|equipment_inventory_json)=/.test(xml) ? { ownerInventoryProtocol: 1 } : {}), attribution, objectVersions, lastEditId: proposal.id }; // CHANGE
     } else throw new Error('Unsupported protocol 5 transaction.'); // CHANGE
     return expireState(state, proposal.at, context); // CHANGE: policy revocation ends holds at the accepted policy change, never at a later observer's clock.
 } // NEW
@@ -169,7 +170,7 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     const value = saved.state, hash = candidate => typeof candidate === 'string' && /^[a-f0-9]{64}$/.test(candidate); // NEW
     if (saved.kind !== 'checkpoint' || saved.deviceId !== canvas.coordinatorDeviceId || value?.sequence !== incoming.checkpointSequence || value.epoch !== incoming.epoch || value.snapshotHash !== genesisHash || !hash(value.headHash) || !Number.isSafeInteger(saved.membershipVersion) || saved.membershipVersion < 0 || !Array.isArray(saved.members) || new Set(saved.members.map(member => member?.deviceId)).size !== saved.members.length) throw new Error('Invalid checkpoint position or membership.'); // NEW
     if (value.sequence === incoming.sequence && value.headHash !== incoming.hash) throw new Error('Invalid checkpoint head hash.'); // NEW
-    if (['ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
+    if (['personalProfileProtocol', 'ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
     validateMemberMessageState(value); // CHANGE
     if (value.exchangeArchiveRoot !== undefined && (value.exchangeProtocol !== 1 || !hash(value.exchangeArchiveRoot))) throw new Error('Invalid encrypted Exchange archive root.'); // NEW
     if (value.sequence === 0 && digest(value.xml) !== genesisHash) throw new Error('Invalid checkpoint initial content.'); // NEW

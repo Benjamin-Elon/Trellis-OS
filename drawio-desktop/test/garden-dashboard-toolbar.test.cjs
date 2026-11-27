@@ -98,10 +98,10 @@ function dashboardContextHarness() {
         "getStyleSafe", "isModule", "isGardenModule", "isTaskModule", "isTeamModule", "isRoadmapModule",
         "getCellAttr", "getDescendants", "findGardenModuleAncestor", "findTaskModuleAncestor",
         "findTeamModuleAncestor", "findRoadmapModuleAncestor", "cellId", "plainTextLabel", "gardenLabel",
-        "gardenCity", "allModelCells", "collectGardenModules", "linkIdSet", "linkedGardenModulesForCompanion",
+        "allModelCells", "collectGardenModules", "linkIdSet", "linkedGardenModulesForCompanion",
         "resolvedGardenCandidatesForCell", "selectedCellsForDashboard", "uniqueGardenList", "sortGardensForPicker",
         "resolveDashboardToolbarContext", "selectedGardenModuleForToolbar", "getSelectedWorkspaceForCell",
-        "getActiveWorkspaceForSelection", "groupedGardensForPicker", "dashboardDiagramIsOpen",
+        "getActiveWorkspaceForSelection", "matchingGardensForPicker", "dashboardDiagramIsOpen",
         "refreshViewportToolbarForSelection", "trellisUsersApi", "selectedCellsForShare", "shareSelectionState",
         "resolveGardenDataExportModule", "exportGardenData", "getToolbarYear", "getModuleCurrentYear", // NEW
         "getAttrYear", "isValidYear", "toInt", "buildDashboardCsvSingleTable", "csvEscape" // NEW
@@ -319,36 +319,20 @@ test("default activation preserves selection, viewport, and selection-based shar
     assert.equal(renders.at(-1), null, "No toolbar without an open diagram");
 }); // NEW
 
-test("picker matches every word across name and city and retains sorted city groups", () => {
-    const { context } = dashboardContextHarness();
-    const kitchen = dashboardCell("kitchen", { garden_module: "1", label: "<b>Kitchen Garden</b>", city_name: "Seattle" });
-    const roof = dashboardCell("roof", { garden_module: "1", label: "Rooftop", city_name: "Seattle" });
-    const boston = dashboardCell("boston", { garden_module: "1", label: "Kitchen North", city_id: "Boston" });
-    const cityless = dashboardCell("cityless", { garden_module: "1", label: "Kitchen Orchard" });
-    const newYork = dashboardCell("new-york", { garden_module: "1", label: "Kitchen East", city_name: "New York", city_id: "ignored-id" });
-    const gardens = [roof, cityless, newYork, kitchen, boston];
-    const matches = query => Array.from(context.groupedGardensForPicker(gardens, query), group =>
-        Array.from(group.gardens, cell => cell.id)).flat();
-    for (const [query, expected] of [
-        ["Seattle", ["kitchen", "roof"]], ["roof", ["roof"]],
-        ["seattle kitchen", ["kitchen"]], ["kitchen seattle", ["kitchen"]],
-        ["  SEAttLE\t  KITchen\n", ["kitchen"]], ["sea kit", ["kitchen"]],
-        ["kitchen", ["boston", "new-york", "kitchen", "cityless"]],
-        ["Boston north", ["boston"]], ["york kitchen new", ["new-york"]],
-        ["orchard", ["cityless"]], ["unknown kitchen", []],
-        ["Seattle Boston", []], ["ignored-id", []], ["No city", []],
-        ["", ["boston", "new-york", "kitchen", "roof", "cityless"]],
-        [" \t\n ", ["boston", "new-york", "kitchen", "roof", "cityless"]]
-    ]) assert.deepEqual(matches(query), expected, "Query: " + JSON.stringify(query));
-    const groups = Array.from(context.groupedGardensForPicker(gardens, ""), group => ({
-        city: group.city, ids: Array.from(group.gardens, cell => cell.id)
-    }));
-    assert.deepEqual(groups, [
-        { city: "Boston", ids: ["boston"] }, { city: "New York", ids: ["new-york"] },
-        { city: "Seattle", ids: ["kitchen", "roof"] }, { city: "No city", ids: ["cityless"] }
-    ]);
-    assert.equal(context.groupedGardensForPicker([], "Seattle").length, 0);
-}); // NEW
+test("picker searches garden names only, sorts alphabetically and retains duplicate names", () => { // CHANGE
+    const { context } = dashboardContextHarness(); // CHANGE
+    const kitchen = dashboardCell("kitchen", { garden_module: "1", label: "<b>Kitchen Garden</b>", city_name: "Seattle" }); // CHANGE
+    const duplicate = dashboardCell("duplicate", { garden_module: "1", label: "Kitchen Garden", city_name: "Boston" }); // CHANGE
+    const north = dashboardCell("north", { garden_module: "1", label: "Kitchen North", city_name: "Seattle" }); // CHANGE
+    const roof = dashboardCell("roof", { garden_module: "1", label: "Rooftop", city_name: "Seattle" }); // CHANGE
+    const gardens = [roof, north, kitchen, duplicate]; // CHANGE
+    const matches = query => Array.from(context.matchingGardensForPicker(gardens, query), cell => cell.id); // CHANGE
+    assert.deepEqual(matches(""), ["kitchen", "duplicate", "north", "roof"]); // CHANGE
+    assert.deepEqual(matches("  GARden  kitCHen "), ["kitchen", "duplicate"]); // CHANGE
+    assert.deepEqual(matches("north kit"), ["north"]); // CHANGE
+    assert.deepEqual(matches("Seattle"), []); assert.deepEqual(matches("Boston"), []); // CHANGE
+    assert.equal(context.matchingGardensForPicker([], "garden").length, 0); // CHANGE
+}); // CHANGE
 
 test("garden dashboard toolbar is mounted to the graph viewport and sized from the viewport", () => {
     const text = viewportToolbarSource();
@@ -438,9 +422,9 @@ test("garden dashboard toolbar exposes share only for eligible selected scopes",
     assert.match(text, /function shareSelectionState\(\)/);
     assert.match(text, /users\.getEligibleShareScopes\(cells\)/); // CHANGE
     assert.match(text, /setButtonDisabled\(entry\.shareBtn, !shareState\.ok, shareState\.ok \? "Invite someone to selected areas" : shareState\.reason\);/); // CHANGE
-    assert.match(text, /function openEnableUsersForShareDialog\(\)/);
-    assert.match(text, /Create the first admin before inviting people to selected areas\./); // CHANGE
-    assert.match(text, /setTimeout\(openShareGardenCanvasDialog, 0\);/);
+    assert.match(text, /function openProjectSetupForShare\(\)/); // CHANGE: native project setup owns initial membership.
+    assert.match(text, /window\.TrellisGardenHome\?\.showProjects\(ui\)/); // CHANGE
+    assert.match(text, /Your Trellis identity needs active project membership before sharing\./); // CHANGE
     assert.match(text, /Syncthing sharing is unavailable in this Trellis build\./);
 });
 
@@ -663,10 +647,10 @@ test("garden dashboard blank state keeps controls visible and exposes searchable
     assert.match(text, /entry\.workspaceWrap\.style\.display = "none";/);
     assert.match(text, /const gardenPickerWrap = document\.createElement\("div"\);/);
     assert.match(text, /gardenPickerWrap\.className = "trellis-garden-dashboard-picker";/);
-    assert.match(text, /const gardenPickerBtn = createToolbarButton\("", "Select a garden or city", "open"\);/); // CHANGE
+    assert.match(text, /const gardenPickerBtn = createToolbarButton\("", "Select a garden", "open"\);/); // CHANGE
     assert.match(text, /const search = document\.createElement\("input"\);[\s\S]*search\.type = "search";[\s\S]*search\.className = "trellis-garden-dashboard-garden-search";/);
-    assert.match(text, /search\.placeholder = "Search gardens or cities";/); // CHANGE
-    assert.match(text, /search\.setAttribute\("aria-label", "Search gardens or cities"\);/); // NEW
+    assert.match(text, /search\.placeholder = "Search gardens";/); // CHANGE
+    assert.match(text, /search\.setAttribute\("aria-label", "Search gardens"\);/); // NEW
 });
 
 test("garden dashboard waits for an opened diagram before rendering toolbar", () => {
@@ -680,13 +664,12 @@ test("garden dashboard waits for an opened diagram before rendering toolbar", ()
     assert.match(fullSource, /ui\.editor\.addListener\("fileLoaded", handleDashboardDiagramOpened\);/);
 });
 
-test("garden dashboard picker searches names and cities while preserving city grouping", () => { // CHANGE
-    const text = viewportToolbarSource();
-    assert.match(text, /function groupedGardensForPicker\(gardens, searchText\)/);
-    assert.match(text, /const city = gardenCity\(garden\) \|\| GARDEN_PICKER_NO_CITY;/);
-    assert.match(text, /if \(left === GARDEN_PICKER_NO_CITY && right !== GARDEN_PICKER_NO_CITY\) return 1;/);
-    assert.match(text, /gardenLabel\(left\)\.localeCompare\(gardenLabel\(right\)\)/);
-});
+test("garden dashboard picker has no city controls or grouping", () => { // CHANGE
+    const text = viewportToolbarSource(); // CHANGE
+    assert.match(text, /function matchingGardensForPicker\(gardens, searchText\)/); // CHANGE
+    assert.doesNotMatch(text, /trellis-garden-dashboard-city-select|trellis-garden-dashboard-picker-city|clusters\.getCity\(/); // CHANGE
+    assert.match(text, /gardenLabel\(left\)\.localeCompare\(gardenLabel\(right\)\)/); // CHANGE
+}); // CHANGE
 
 test("garden dashboard picker selection and no-garden create path select and zoom gardens", () => {
     const text = viewportToolbarSource();
@@ -1007,7 +990,7 @@ test("garden dashboard messages button calls users API for active module and pro
     assert.match(text, /messagesBtn\.addEventListener\("click", function \(\) \{ openToolbarMessagesDialog\(activeToolbarModule\); \}\);/);
     assert.match(text, /users\.openMessagesDialog\(\{ scopeCell: moduleCell \}\);/);
     assert.match(source(), /window\.addEventListener\("trellisUsersStoreChanged", scheduleViewportToolbarRefresh\);/);
-    assert.match(text, /users\.showAuthDialog\(\{ blocking: false, message: users\.isEnabled && users\.isEnabled\(\) \? "Log in to review access messages\." : "Enable users before reviewing access messages\." \}\);/);
+    assert.match(text, /users\.showAccessUnavailable\(\);/); // CHANGE: identity-bound project access replaces legacy username authentication.
     assert.match(text, /entry\.messagesBtn\.textContent = messagesButtonLabel\(moduleCell\);/);
 });
 

@@ -561,6 +561,28 @@ test('transplant-date display windows project sowing windows by lead days', () =
     assert.match(projected.label, /^Spring \(Apr 10-May 11\)$/);
 });
 
+test('first-harvest intervals retain full UTC durations while clipping geometry to the timeline', () => { // CHANGE
+    const interval = (sow, harvest, year = 2026) => hooks.buildLifecycleTimelineViewModel({ // CHANGE
+        seasonStartYear: year, startISO: sow || '', // CHANGE
+        scheduleResult: { schedule: sow ? [new Date(sow)] : [], timelines: [{ harvestStart: harvest ? new Date(harvest) : null }] } // CHANGE
+    }).firstHarvestInterval; // CHANGE
+    const normal = interval('2026-04-01', '2026-05-01'); // CHANGE
+    assert.equal(normal.days, 30); assert.equal(normal.clippedStart, false); assert.equal(normal.clippedEnd, false); // CHANGE
+    assert.ok(Math.abs(normal.leftPercent - 90 / 364 * 100) < 1e-8); assert.ok(Math.abs(normal.widthPercent - 30 / 364 * 100) < 1e-8); // CHANGE
+    const start = interval('2025-12-20', '2026-01-10'); // CHANGE
+    assert.equal(start.days, 21); assert.equal(start.leftPercent, 0); assert.equal(start.clippedStart, true); // CHANGE
+    const end = interval('2026-12-15', '2027-01-10'); // CHANGE
+    assert.equal(end.days, 26); assert.equal(end.clippedEnd, true); assert.equal(end.leftPercent + end.widthPercent, 100); // CHANGE
+    const both = interval('2025-12-20', '2027-01-10'); // CHANGE
+    assert.equal(both.leftPercent, 0); assert.equal(both.widthPercent, 100); assert.equal(both.clippedStart && both.clippedEnd, true); // CHANGE
+    const same = interval('2026-12-31', '2026-12-31'); // CHANGE
+    assert.equal(same.days, 0); assert.equal(same.leftPercent, 100); assert.equal(same.widthPercent, 0); // CHANGE
+    assert.equal(interval('2028-02-28', '2028-03-01', 2028).days, 2); // CHANGE
+    for (const [sow, harvest] of [[null, '2026-05-01'], ['2026-04-01', null], ['2026-05-01', '2026-04-01'], ['2025-12-01', '2025-12-20'], ['2027-01-01', '2027-02-01']]) { // CHANGE
+        assert.equal(interval(sow, harvest), null); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
 test('lifecycle timeline shows annual direct sow and harvest milestones', () => {
     const plant = makePlant();
     const result = hooks.computeScheduleResult(makeInputs({ plant }));
@@ -2721,7 +2743,7 @@ test('task rule anchor order rejects starts after end or cutoff anchors', async 
 
 test('task editor placement and visibility rules stay wired', () => {
     const source = fs.readFileSync(schedulerPath, 'utf8');
-    assert.match(source, /const editBtn = mxUtils\.button\("Edit",\s*\(\) => openTaskEditor\(rule,\s*originalIndex,\s*wrap\)\)/);
+    assert.match(source, /const editBtn = mxUtils\.button\("Edit",\s*\(\) => openTaskEditor\(rule,\s*originalIndex,\s*wrap,\s*\{ reveal: true \}\)\)/); // CHANGE: the current editor action also reveals its focused rule.
     assert.match(source, /function placeTaskEditorAfter\(anchorEl\)[\s\S]*anchorEl\.parentNode\.insertBefore\(taskEditorDiv,\s*anchorEl\.nextSibling\)/);
     assert.match(source, /function setTaskEditorRowVisible\(rowEl,\s*visible\)[\s\S]*rowEl\.style\.setProperty\("display",\s*visible \? "flex" : "none",\s*"important"\)/);
     assert.match(source, /setTaskEditorRowVisible\(durationRow,\s*endMode === "fixed_days"\)/);
@@ -3970,7 +3992,7 @@ test('task manager installs planning mode header controls and selected-card DOM 
     assert.match(source, /if \(isBoardCell\(cell\)\).*return cell/);
     assert.match(source, /const board = findBoardAncestor\(cell\)/);
     assert.match(source, /function restoreBoardSelectionIfNeeded\(board\)/);
-    assert.match(source, /function toggleBoardPlanningView\(\)/);
+    assert.match(source, /function selectBoardPlanningView\(mode\)/); // CHANGE: explicit Full/Week segments retain the same board-view command.
     assert.match(source, /modeLabel\.textContent = mode === 'WEEK' \? 'Mode: Week' : 'Mode: Full'/);
     assert.match(source, /segment\.dataset\.taskBoardView = mode/); // CHANGE: task-board views use explicit joined segments.
     assert.match(source, /prev\.style\.display = mode === 'WEEK' \? '' : 'none'/);

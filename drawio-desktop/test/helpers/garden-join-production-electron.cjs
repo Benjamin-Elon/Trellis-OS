@@ -13,9 +13,12 @@ if (path.dirname(profile) !== os.tmpdir() || !path.basename(profile).startsWith(
 for (const name of ['app-data', 'documents', 'session']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
 try { fs.unlinkSync(path.join(profile, 'driver-command.json')); } catch (error) { if (error.code !== 'ENOENT') throw error; } // NEW: restarting must not replay the previous process's quit command.
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('documents', path.join(profile, 'documents')); app.setPath('sessionData', path.join(profile, 'session')); // NEW
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); app.commandLine.appendSwitch('no-sandbox'); // CHANGE: match the existing restricted-environment Electron fixtures; production settings are unchanged.
+app.disableHardwareAcceleration(); // CHANGE: use Chromium's normal isolated GPU process, matching the other production native fixtures.
 let window, lastCommand = 0, queue = Promise.resolve(), nativePort; // CHANGE
 const stage = text => fs.appendFileSync(path.join(profile, 'driver-stage.log'), new Date().toISOString() + ' ' + text + '\n'); // CHANGE
+const nativeFetch = globalThis.fetch; let failedRequests = 0; // CHANGE
+// Preserve native failure context without recording REST credentials, queries, or payloads. // CHANGE
+globalThis.fetch = async function(url, options) { const started = Date.now(); try { return await nativeFetch.apply(this, arguments); } catch(error) { if (++failedRequests <= 32) stage('Native request failed: ' + JSON.stringify({method:options?.method || 'GET',endpoint:new URL(url).pathname,elapsedMs:Date.now()-started,error:error.name})); throw error; } }; // CHANGE
 function logRegistrations() { const root = path.join(app.getPath('userData'), 'trellis-identities'); for (const id of fs.existsSync(root) ? fs.readdirSync(root) : []) { const file = path.join(root, id, 'transport/canvases.json'); if (fs.existsSync(file)) { const records = JSON.parse(fs.readFileSync(file, 'utf8')); stage('Registrations: ' + JSON.stringify(records.map(({ shareId, diagramId, folderId, folderPath, diagramPath, filename, protocolVersion, pending, members }) => ({ shareId, diagramId, folderId, folderPath, diagramPath, filename, protocolVersion, pending, memberCount: members?.length })))); } } } // NEW: diagnostics omit invitations, credentials, and signing keys.
 const nativeLog = require('electron-log'); nativeLog.hooks.push(message => { if (message.data?.[0] === 'Trellis peer:') stage('Peer timing: ' + JSON.stringify(message.data[1])); return message; }); // CHANGE: retain bounded production timing diagnostics with this fixture.
 const quit = app.quit.bind(app); app.quit = () => { stage('Quit requested: ' + new Error().stack); return quit(); }; // NEW
@@ -41,8 +44,14 @@ async function nativeTransport(peer) { // NEW
     for (const port of [...new Set(candidates)]) { // NEW
         try { // NEW
             const base = 'http://127.0.0.1:' + port + '/rest/', response = await fetch(base + 'config', { headers, signal: AbortSignal.timeout(1000) }); if (!response.ok) continue; const config = await response.json(); // NEW
-            if (peer) { const device = config.devices.find(device => device.deviceID === peer.deviceId); if (device) { device.addresses = [peer.address]; await fetch(base + 'config', { method: 'PUT', headers, body: JSON.stringify(config), signal: AbortSignal.timeout(3000) }); } } // NEW
-            const status = await (await fetch(base + 'system/status', { headers })).json(), address = config.options.listenAddresses.find(address => address.startsWith('tcp://')); // NEW
+            if (peer) { // CHANGE: fixture discovery cannot replace a concurrent production folder configuration.
+                const device = config.devices.find(device => device.deviceID === peer.deviceId); // CHANGE
+                if (device && (device.addresses?.length !== 1 || device.addresses[0] !== peer.address)) { // CHANGE: avoid reapplying an unchanged loopback address on every readiness observation.
+                    const updated = await fetch(base + 'config/devices/' + encodeURIComponent(peer.deviceId), { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ addresses: [peer.address] }), signal: AbortSignal.timeout(3000) }); // CHANGE: the documented scoped endpoint merges only the supplied device fields.
+                    if (!updated.ok) throw new Error('Fixture peer-address update failed (' + updated.status + ').'); // CHANGE
+                } // CHANGE
+            } // CHANGE
+            const status = await (await fetch(base + 'system/status', { headers, signal: AbortSignal.timeout(1000) })).json(), address = config.options.listenAddresses.find(address => address.startsWith('tcp://')); // CHANGE: every fixture REST observation has a bound.
             return { deviceId: status.myID, address: address.replace('0.0.0.0', '127.0.0.1') }; // NEW
         } catch (_) {} // NEW
     } // NEW

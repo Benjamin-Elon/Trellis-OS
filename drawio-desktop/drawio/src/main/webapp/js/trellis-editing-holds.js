@@ -274,7 +274,7 @@
                 freeze: reason => freeze(targetsOf(entry), reason), // CHANGE: failed compensation uses the existing recoverable frozen surface.
                 acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry), complete: () => finish(entry), // CHANGE
                 transition: operation => transition(entry, operation, true), // CHANGE
-                touch() { if (!active() || entry.restoringRecovery) return; if (entry.recovery) removeRecovery(entry.recovery.key); inputRevision++; entry.changed = true; acquire().catch(error => options.status(error.message)); }, // CHANGE: manually editing a fresh form chooses its entries over a retained draft.
+                touch() { if (!active() || entry.restoringRecovery) return; if (entry.recovery) removeRecovery(entry.recovery.key); inputRevision++; entry.changed = true; acquire().catch(error => { if (entry.changed || entry.editing || dirty(entry)) options.status(error.message); }); }, // CHANGE: a completed clean generation retires background touch failures; dirty or active edits still report them.
                 dispose(release = false) { // CHANGE: close child surfaces before releasing their owner.
                     if (!registered()) return; // CHANGE
                     for (const child of childFirst([...entries].filter(candidate => ancestors(candidate).includes(entry)))) { if (!entries.has(child)) continue; child.handle.dispose(release); child.discard?.(); } // CHANGE

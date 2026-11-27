@@ -1375,3 +1375,32 @@ test('a save rejected during confirmed loss completes its own rollback without j
     const saving = new Promise((resolve, reject) => h.current.save(false, resolve, reject)).then(() => { saved = true; }); await lossUntil(() => !!finishSave); h.expire(); await settle(); finishSave(); await lossUntil(() => saved); await saving; await settle(); // CHANGE
     assert.equal(h.calls.filter(call => call.activity?.kind === 'release').length, 1); assert.equal(h.current.isModified(), false); // CHANGE
 }); // CHANGE
+
+test('guided completion verifies invitation proof before waiting for member-only editing availability', async t => { // CHANGE
+    let info, linked = false; // CHANGE
+    const h = harness(t, { explicitRefresh: true, configure(value) { info = value.info; info.editingAvailability = { available: false, reason: 'Verified project membership is required for this operation.' }; value.users.getCurrentUser = () => linked ? { id: 'alice' } : null; } }); // CHANGE
+    h.state.editingAvailability = info.editingAvailability; await settle(); h.calls.length = 0; // CHANGE
+    h.users.finishIdentityJoin = async () => { linked = true; info.editingAvailability = h.state.editingAvailability = { available: true }; h.setXml('verified invited account'); h.current.modified = true; return { ok: true, user: { id: 'alice' } }; }; // CHANGE
+    assert.equal((await h.sharing.finishIdentityJoin({ identityId: 'portable' })).ok, true); // CHANGE
+    assert.equal(linked, true); const commands = h.calls.filter(call => ['claim', 'save'].includes(call.collaboration?.kind)).map(call => call.collaboration); // CHANGE
+    assert.deepEqual(commands.map(command => command.kind), ['claim', 'save']); assert.equal(commands[0].usersPolicyAction, true); assert.equal(h.current.modified, false); // CHANGE
+}); // CHANGE
+
+test('guided completion claims the verified account before member editing becomes available', async t => { // CHANGE
+    let info, linked = false, nativeActor = ''; // CHANGE
+    const h = harness(t, { explicitRefresh: true, configure(value) { info = value.info; info.editingAvailability = { available: false, reason: 'Account claim is still pending' }; value.users.getCurrentUser = () => linked ? { id: 'alice' } : null; } }); // CHANGE
+    h.state.editingAvailability = info.editingAvailability; await settle(); h.calls.length = 0; // CHANGE
+    const setContext = h.bridge.setContext, content = h.bridge.collaborationAction; // CHANGE
+    h.bridge.setContext = async context => { nativeActor = context.userId; return setContext(context); }; // CHANGE
+    h.bridge.activityAction = async input => { h.calls.push({ activity: input }); return { ok: true, collaboration: h.state }; }; // CHANGE
+    h.bridge.collaborationAction = async input => { // CHANGE
+        if (input.kind === 'claim' && input.usersPolicyAction) { // CHANGE
+            assert.equal(linked, true); assert.equal(nativeActor, 'alice'); assert.equal(input.xml, 'verified invited account'); assert.ok(input.baseXml); // CHANGE
+            info.editingAvailability = h.state.editingAvailability = { available: true }; // CHANGE: the native policy claim establishes this prerequisite.
+        } // CHANGE
+        return content(input); // CHANGE
+    }; // CHANGE
+    h.users.finishIdentityJoin = async () => { linked = true; h.setXml('verified invited account'); h.current.modified = true; return { ok: true, user: { id: 'alice' } }; }; // CHANGE
+    assert.equal((await h.sharing.finishIdentityJoin({ identityId: 'portable' })).ok, true); // CHANGE
+    assert.equal(h.current.modified, false); assert.ok(h.calls.some(call => call.collaboration?.kind === 'claim' && call.collaboration.usersPolicyAction)); // CHANGE
+}); // CHANGE

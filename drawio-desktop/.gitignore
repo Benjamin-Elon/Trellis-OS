@@ -15,3 +15,24 @@ __pycache__/
 /vendor/syncthing/
 # NEW: isolated production smoke profiles and screenshots are local artifacts.
 /.test-artifacts/
+
+# CHANGE: Local test caches, profiles, and debugging artifacts stay outside Git.
+/.cache/
+
+# CHANGE: Keep the sixteen audited test reports local.
+/.inventories-regressions.txt
+/.inventory-current-results.txt
+/.inventory-fast-results.txt
+/.inventory-final-core.txt
+/.inventory-grants-results.txt
+/.inventory-package-validation.txt
+/.inventory-results.txt
+/.inventory-startup-current.txt
+/.inventory-startup-results.txt
+/.inventory-validation.txt
+/.roadmap-focused-test.log
+/.roadmap-manager-test.log
+/.roadmap-modules-test.log
+/.seed-accounting-results.txt
+/.seed-effects-results.txt
+/.year-planner-results.txt

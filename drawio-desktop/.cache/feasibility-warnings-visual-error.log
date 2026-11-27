@@ -1,5 +1,0 @@
-AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-
-false !== true
-
-    at C:\Users\user\Desktop\Trellis for Drawio\drawio-desktop\.cache\feasibility-warnings-visual.cjs:52:20

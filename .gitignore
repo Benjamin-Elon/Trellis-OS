@@ -3,3 +3,7 @@
 
 # CHANGE: Keep downloaded playlist media and generated transcripts local.
 /drawio-desktop/youtube_playlist/
+
+# CHANGE: Validation checkouts and generated artwork remain local.
+/.test-validation/
+/output/

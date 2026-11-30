@@ -5,66 +5,18 @@
     const performanceRanges = Object.freeze({ perPlanting: [0, 1000], total: [0, Number.MAX_SAFE_INTEGER], expandedGroups: [1, 10] }); // NEW
     const performanceSessions = new Map(), performanceControllers = new WeakMap(); // NEW
     const performancePrefix = 'trellis.performance.v1:'; // NEW
-    /** One local preference bucket per portable identity; legacy accounts remain isolated by project. */ // NEW
-    function installPerformance(ui) { // NEW
-        if (performanceControllers.has(ui)) return performanceControllers.get(ui); // NEW
-        const graph = ui.editor.graph, listeners = new Set(); // NEW
-        let portableIdentity = ui.__trellisGardenHome?.session?.identityId || null, generation = 0, disposed = false; // NEW
-        let ready = !root.trellisIdentity?.getSession, identity = '', current; // NEW
-        function userIdentity() { // NEW
-            const users = graph.__trellisUsers || root.Trellis?.users, user = users?.getCurrentUser?.(); // NEW
-            if (portableIdentity || user?.portableIdentityId) return 'identity:' + (portableIdentity || user.portableIdentityId); // NEW
-            if (!user) return 'signed-out'; // NEW
-            const documentId = users?.getDiagramKey?.({ create: false }) || graph.getDefaultParent?.()?.getAttribute?.('trellis_users_diagram_id') || ui.getCurrentFile?.()?.fileObject?.path || 'session'; // NEW
-            return JSON.stringify(['legacy', documentId, user.id]); // NEW
-        } // NEW
-        /** Corrupt fields fall back individually; a failed write retains the working session values. */ // NEW
-        function read(identityKey) { // NEW
-            if (performanceSessions.has(identityKey)) return performanceSessions.get(identityKey); // NEW
-            const state = { values: { ...performanceDefaults }, warning: '' }; // NEW
-            try { // NEW
-                const saved = JSON.parse(root.localStorage.getItem(performancePrefix + identityKey) || '{}'); // NEW
-                for (const [key, [min, max]] of Object.entries(performanceRanges)) { // NEW
-                    const value = saved?.[key]; if (Number.isSafeInteger(value) && value >= min && value <= max) state.values[key] = value; // NEW
-                } // NEW
-            } catch (error) { state.warning = 'Performance preferences could not be read: ' + error.message; } // NEW
-            performanceSessions.set(identityKey, state); return state; // NEW
-        } // NEW
-        function publish() { if (!disposed) for (const listener of listeners) listener(api.get()); } // NEW
-        function switchIdentity() { identity = userIdentity(); current = read(identity); publish(); } // NEW
-        const api = { // NEW
-            get() { if (identity !== userIdentity()) { identity = userIdentity(); current = read(identity); } return { ...current.values, ready, warning: current.warning }; }, // NEW
-            set(patch) { // NEW
-                api.get(); if (!ready) throw new Error('Wait for your user preferences to load.'); // NEW
-                for (const [key, value] of Object.entries(patch)) { // NEW
-                    const range = performanceRanges[key]; // NEW
-                    if (!range || !Number.isSafeInteger(value) || value < range[0] || value > range[1]) throw new Error('Enter a whole number from ' + (range?.[0] ?? 0) + ' to ' + (range?.[1] ?? 0) + '.'); // NEW
-                } // NEW
-                current.values = { ...current.values, ...patch }; // NEW
-                try { root.localStorage.setItem(performancePrefix + identity, JSON.stringify(current.values)); current.warning = ''; } // NEW
-                catch (error) { current.warning = 'Performance preferences apply for this session but could not be saved: ' + error.message; } // NEW
-                publish(); return api.get(); // NEW
-            }, // NEW
-            subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } // NEW
-        }; // NEW
-        performanceControllers.set(ui, api); identity = userIdentity(); current = read(identity); // NEW
-        function onStorage(event) { // NEW
-            if (event.key != null && !event.key.startsWith(performancePrefix)) return; // NEW
-            const changedIdentity = event.key?.slice(performancePrefix.length); // NEW
-            if (changedIdentity) performanceSessions.delete(changedIdentity); else performanceSessions.clear(); // NEW
-            current = read(identity); publish(); // NEW
-        } // NEW
-        function onUserChange() { switchIdentity(); } // NEW
-        root.addEventListener('storage', onStorage); root.addEventListener('trellisUsersSessionChanged', onUserChange); // NEW
-        ui.editor.addListener?.('fileLoaded', onUserChange); // NEW
-        const unsubscribe = root.trellisIdentity?.onStatus?.(value => { generation++; portableIdentity = value.session?.identityId || null; ready = true; switchIdentity(); }); // NEW
-        if (root.trellisIdentity?.getSession) { // NEW
-            const version = generation; // NEW
-            root.trellisIdentity.getSession().then(session => { if (!disposed && generation === version) { portableIdentity = session?.identityId || null; ready = true; switchIdentity(); } }).catch(() => { if (!disposed && generation === version) { ready = true; switchIdentity(); } }); // NEW
-        } // NEW
-        graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { disposed = true; unsubscribe?.(); listeners.clear(); root.removeEventListener('storage', onStorage); root.removeEventListener('trellisUsersSessionChanged', onUserChange); ui.editor.removeListener?.(onUserChange); performanceControllers.delete(ui); }); // NEW
-        return api; // NEW
-    } // NEW
+    /** Performance limits reuse authenticated, field-addressed device preferences. */ // CHANGE
+    function installPerformance(ui) { // CHANGE
+        if (performanceControllers.has(ui)) return performanceControllers.get(ui); const prefs=root.TrellisPreferences.install(ui), listeners=new Set(); // CHANGE
+        const bucket=() => prefs.bucket('performance', [], {global:true}); // CHANGE
+        const api={ // CHANGE
+            get() { const current=bucket(), result={ ...performanceDefaults }; for (const [field,[min,max]] of Object.entries(performanceRanges)) { const value=current.read(field,result[field]); if (Number.isSafeInteger(value) && value>=min && value<=max) result[field]=value; } return {...result,ready:prefs.context().ready,warning:current.warning}; }, // CHANGE
+            set(patch) { for (const [field,value] of Object.entries(patch)) { const range=performanceRanges[field]; if (!range || !Number.isSafeInteger(value) || value<range[0] || value>range[1]) throw new Error('Enter a whole number from '+(range?.[0] ?? 0)+' to '+(range?.[1] ?? 0)+'.'); } bucket().patch(patch); return api.get(); }, // CHANGE
+            subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } // CHANGE
+        }; // CHANGE
+        const unsubscribe=prefs.subscribe(reason => { if (reason.identity || reason.reset || reason.storage != null || reason.changed?.includes('\"performance\"')) for (const listener of listeners) listener(api.get()); }); // CHANGE
+        ui.editor.graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { unsubscribe(); listeners.clear(); performanceControllers.delete(ui); }); performanceControllers.set(ui,api); return api; // CHANGE
+    } // CHANGE
     root.TrellisPerformance = Object.freeze({ install: installPerformance, defaults: performanceDefaults }); // NEW
     function element(tag, text, parent) { const node = document.createElement(tag); if (text) node.textContent = text; parent?.append(node); return node; } // NEW
     function button(label, action, variant = 'open') { // NEW
@@ -88,7 +40,16 @@
             const refresh = () => { input.checked = !!get(); input.disabled = !available; }; refresh(); controls.push(refresh); // NEW
             input.addEventListener('change', () => { set(input.checked); refresh(); }); return input; // NEW
         } // NEW
-        checkbox(section('preferences', 'Appearance'), 'Night mode', () => theme?.getNightMode(), value => theme.setNightMode(value), !!theme); // NEW
+        const appearance = section('preferences', 'Appearance'); // NEW
+        checkbox(appearance, 'Night mode', () => theme?.getNightMode(), value => theme.setNightMode(value), !!theme); // CHANGE
+        const fixedShell = element('p', 'Editor layout and language are application-wide. Personal theme and language choices are unavailable for now.', appearance); fixedShell.className = 'trellis-settings-note'; // NEW
+        for (const [label, value] of [['Editor layout', 'Trellis'], ['Language', 'System language']]) { const row = element('label', label + ' ', appearance), control = element('select', null, row); element('option', value, control); control.disabled = true; control.setAttribute('aria-label', label); } // NEW
+        if (root.TrellisPreferences.mountEditorPreferenceStatus) { // CHANGE
+            cleanups.push(root.TrellisPreferences.mountEditorPreferenceStatus(ui, element('div', null, appearance))); // CHANGE: the banner and Settings share explanations, ownership guards, Retry, and Discard.
+        } // NEW
+        // CHANGE: Display units is mounted with Garden controls, above Your layout defaults.
+        const resetSection=section('preferences','Reset your device preferences'), resetStatus=element('p',null,resetSection); resetStatus.setAttribute('role','status'); // NEW
+        resetSection.append(button('Reset your preferences', async () => { try { const owner=root.TrellisPreferences.global().context(), session=await root.trellisIdentity?.getSession?.(); if (session) await root.trellisIdentity.devicePreferences({...session,reset:true}); root.TrellisPreferences.resetCurrent(owner); root.TrellisPreferences.applyEditorPreferences?.(ui); resetStatus.textContent='Your device preferences were reset and applied.'; } catch(error) { resetStatus.textContent=error.message; } },'danger')); // CHANGE
         const help = section('preferences', 'Help'); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'preferences-switches': help }); // NEW
         checkbox(help, 'Show contextual help', () => quickstart?.getShowHelp(), value => quickstart.setShowHelp(value), !!quickstart); // NEW

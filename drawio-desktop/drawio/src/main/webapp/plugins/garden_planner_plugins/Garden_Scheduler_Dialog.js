@@ -2632,23 +2632,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return normalized === 'all' || CROP_LIFECYCLE_ORDER.indexOf(normalized) >= 0 ? normalized : 'all';
     }
 
-    function readPersistedCropLifecycleFilter() {
-        try {
-            const storage = typeof window !== 'undefined' ? window.localStorage : null;
-            return normalizeCropLifecycleFilter(storage && storage.getItem(CROP_LIFECYCLE_FILTER_STORAGE_KEY));
-        } catch (_) {
-            return 'all';
-        }
-    }
+    function readPersistedCropLifecycleFilter() { return normalizeCropLifecycleFilter(window.TrellisPreferences.install(ui).bucket('scheduler', [], { global: true }).read('lifecycle', 'all')); } // CHANGE
 
-    function persistCropLifecycleFilter(value) {
-        const normalized = normalizeCropLifecycleFilter(value);
-        try {
-            const storage = typeof window !== 'undefined' ? window.localStorage : null;
-            if (storage) storage.setItem(CROP_LIFECYCLE_FILTER_STORAGE_KEY, normalized);
-        } catch (_) { }
-        return normalized;
-    }
+    function persistCropLifecycleFilter(value) { const normalized = normalizeCropLifecycleFilter(value); window.TrellisPreferences.install(ui).bucket('scheduler', [], { global: true }).patch({ lifecycle: normalized }); return normalized; } // CHANGE
 
     function buildLifecycleFilterControl(initialValue = null) {
         const sel = document.createElement('select');
@@ -2668,6 +2654,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         });
         sel.value = normalizeCropLifecycleFilter(initialValue || readPersistedCropLifecycleFilter());
         sel.addEventListener('change', () => { persistCropLifecycleFilter(sel.value); });
+        const reference=new WeakRef(sel), preferences=window.TrellisPreferences.install(ui); const unsubscribe=preferences.subscribe(reason => { const control=reference.deref(); if (!control) { unsubscribe(); return; } if (!reason.identity && reason.storage == null && !reason.changed?.includes('\"scheduler\"')) return; const value=readPersistedCropLifecycleFilter(); if (control.value!==value) { control.value=value; control.dispatchEvent(new Event('change')); } }); // NEW
         setTooltip(sel, 'Filter crop choices by lifecycle. This preference is shared by Scheduler and Set Plant.');
         return sel;
     }
@@ -8725,6 +8712,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 return { row, categories, stages }; // NEW
             } // NEW
             cropDataEditor = window.TrellisCropData.installEditor({ // NEW
+                ui, // NEW: key setup preserves this editor and its reviewed generation results.
                 container: div, form: leftCol, context: referenceScope, saveButton: saveBtn, showError: showErrorInline, // NEW
                 clearError() { errorBar.textContent = ''; errorBar.style.display = 'none'; }, // NEW
                 button: (label, handler, kind) => { const control = mxUtils.button(label, () => Promise.resolve().then(handler).catch(error => showErrorInline(error.message))); applySharedButtonStyle(control, kind); return control; }, // NEW

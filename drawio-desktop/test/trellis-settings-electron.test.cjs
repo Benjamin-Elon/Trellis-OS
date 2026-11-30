@@ -5,4 +5,5 @@ test('tabbed Settings fits the desktop viewport and validates hidden fields in C
     const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/trellis-settings-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 100000 }); // CHANGE
     const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
     assert.match(result.stdout, /TABBED_SETTINGS:passed/); // CHANGE
+    assert.match(result.stdout, /FIRST_SAVE_FEEDBACK:passed/); // NEW: distinguish controlled native UI coverage from real synchronization/production timing qualification.
 }); // NEW

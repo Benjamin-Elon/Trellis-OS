@@ -27,19 +27,20 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.equal(await run(`loadingSamples.some(sample=>sample.stage==='validate'&&sample.max===2&&sample.value!==null)`), true); // NEW
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // NEW
     assert.equal(fs.existsSync(recovery), true); fs.unlinkSync(recovery); // NEW: Ignore leaves the disposable recovery data intact.
-    await run(`loadingObserver.disconnect();smokeUi.editor.graph.__trellisQuickstart?.close();void 0;`); // NEW
+    await run(`loadingObserver.disconnect();smokeUi.editor.graph.__trellisQuickstart?.close();Promise.resolve(smokeUi.fileLoaded(null,true)).then(()=>true)`); // CHANGE: retire the disposable ordinary document before starting the independent managed-garden phase.
+    assert.equal(await run(`smokeUi.getCurrentFile()===null`), true); // CHANGE: incidental ordinary-document edits must not leave a discard prompt blocking the next opening.
     const session = await run('trellisIdentity.getSession()'); assert.ok(session?.identityId); // CHANGE: reuse the shared host's real licensed session.
     // CHANGE: the real IPC session above establishes identity; an unopened library has no hydrated account panel.
     const project = await run(`trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Managed loading garden'})`); // NEW
     await run(`window.loadingCards=new Set();window.downloadSeen=false;window.downloadObserver=new MutationObserver(()=>{const card=document.querySelector('.trellis-garden-loading');if(card){loadingCards.add(card);if(card.querySelector('[data-open-stage=download][data-state=active]'))downloadSeen=true;}});downloadObserver.observe(document.body,{subtree:true,childList:true});window.loadingResult=null;TrellisGardenHome.openPath(smokeUi,null,{download:${JSON.stringify(project.entry.diagramId)}}).then(value=>loadingResult=value,error=>loadingResult=String(error));void 0;`); // NEW
     await until(() => run(`!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-save]')`), 'required starter settings after loading'); // CHANGE: native settings preparation uses the host's existing production-readiness bound, within its unchanged overall work deadline.
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // CHANGE
-    await run(`(()=>{const form=smokeUi.dialog.container,units=form.querySelector('[data-trellis-quickstart=settings-units]'),search=form.querySelector('.trellis-city-popup input');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));form.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+    await run(`(()=>{const form=smokeUi.dialog.container,search=form.querySelector('.trellis-city-popup input');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();form.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE: display units now use their immediate personal control and are not required for the first save.
     await until(() => run(`loadingResult!==null`), 'managed garden access and starter readiness'); // CHANGE: native saving and access verification are production work, not a short keyboard-feedback check.
     assert.equal(await run('loadingResult'), true); // NEW
     assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-garden-loading')`), true); // NEW
     assert.equal(await run(`Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length`), 1); // NEW
-    assert.equal(await run(`downloadObserver.disconnect();downloadSeen&&loadingCards.size===1`), true); // NEW
+    assert.equal(await run(`downloadObserver.disconnect();downloadSeen&&loadingCards.size===2`), true); // CHANGE: opening hands off to Settings before a separate first-save cover.
     // NEW: hold the frozen preload bridge's real IPC response while reopening a verified member's saved garden.
     await run(`smokeUi.editor.graph.__trellisQuickstart?.close();Promise.resolve(smokeUi.fileLoaded(null,true)).then(()=>true)`); // NEW
     const { ipcMain: accessIpc } = require('electron'), [accessHandler] = accessIpc.listeners('rendererReq'), accessReplies = []; // NEW
@@ -103,10 +104,10 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     window.webContents.focus(); for (const keyCode of ' Native') window.webContents.sendInputEvent({ type: 'char', keyCode }); // NEW
     await wait(`document.querySelector('[data-trellis-quickstart=settings-name]').value.endsWith(' Native')`, 'native typing after creation'); // NEW
     fs.writeFileSync(path.join(output, 'garden-creation-settings.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
-    await run(`(()=>{const form=smokeUi.dialog.container,units=form.querySelector('[data-trellis-quickstart=settings-units]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));form.querySelector('[data-trellis-quickstart=settings-save]').click()})();void 0;`); // NEW
+    await run(`smokeUi.dialog.container.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;`); // CHANGE
     await wait(`!smokeUi.getCurrentFile().__trellisStarterSetup&&!smokeUi.__trellisGardenHome.creating`, 'created starter saved'); // NEW
     await run(`creationObserver.disconnect();void 0;`); // NEW
-    assert.equal(await run(`creationCards.size===1&&Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length===1`), true); // NEW
+    assert.equal(await run(`creationCards.size===2&&Object.values(smokeUi.editor.graph.model.cells).filter(cell=>cell.getAttribute?.('garden_module')==='1').length===1`), true); // CHANGE: the first save gets its own cover without duplicating the starter garden.
     } finally { ipcMain.removeListener('rendererReq', intercept); ipcMain.on('rendererReq', handler); } // NEW
     fs.writeFileSync(path.join(output, 'garden-loading-checks.json'), JSON.stringify({ ok: true, keyboardCancellation: true, measuredPages: true, recoveryPrompt: true, continuousDownload: true, managedReadiness: true, opaqueCreation: true, creationNativeInput: true })); // CHANGE
 }; // NEW

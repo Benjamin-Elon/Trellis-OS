@@ -25,6 +25,7 @@ export function verifyGardenEvidence(record, anchor) { // NEW
     if (p.privateAuthority !== undefined && p.privateAuthority !== true) throw new Error('Unsupported private garden authority evidence.'); // NEW
     const { coordinatorPublicKey: key, membershipVersion: version, members } = verifyProjectAuthority(p.coordination, anchor); // CHANGE: live directory authority requires the current epoch contract.
     if (!version || descriptor.membershipVersion !== version || descriptor.coordinatorPublicKey !== key || !verifyRecord(record, key)) throw new Error('Garden evidence is not signed by its coordinator.'); // NEW
+    if (p.journal !== undefined && (p.journal.journalProtocol !== 1 || p.journal.journalPublishedRoot !== null && !/^[a-f0-9]{64}$/.test(p.journal.journalPublishedRoot) || !Number.isSafeInteger(p.journal.journalPublishedCount) || p.journal.journalPublishedCount < 0 || Object.keys(p.journal).some(key => !['journalProtocol', 'journalPublishedRoot', 'journalPublishedCount'].includes(key)))) throw new Error('Invalid public journal reference.'); // NEW
     if (p.projectImages != null && canonical(images.display(p.projectImages)) !== canonical(p.projectImages)) throw new Error('Invalid public project images.'); // NEW: originals and unknown fields cannot enter discovery evidence.
     const identities = new Set(); // NEW
     if (p.userCount !== undefined && (!Number.isSafeInteger(p.userCount) || p.userCount < p.members.length)) throw new Error('Invalid garden member count.'); // NEW

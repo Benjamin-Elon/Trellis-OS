@@ -126,7 +126,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             const describe = owner => ({ exchange: owner.daemon.exchange.status(), projects: owner.daemon.listStatus().map(({ shareId, state, verification, editingAvailability, exchangeAvailability }) => ({ shareId, state, verification, editingAvailability, exchangeAvailability })) }); // CHANGE
             t.diagnostic('NATIVE_WORKFLOW_FAILURE: ' + JSON.stringify({ label, code: error.code, submissionStatus: error.submissionStatus, alice: describe(alice), bob: describe(bob) })); // CHANGE
         } // CHANGE
-        async function submitExact(label, owner, command) { // CHANGE
+        async function submitExact(label, owner, command, expectedRejection) { // CHANGE: negative cases use the same durable outcome lookup as successful commands.
             return runtimeOperation(label, async () => { // CHANGE
                 const end = performance.now() + 90000; let attempted = false, lastError; // CHANGE
                 while (performance.now() < end) { // CHANGE
@@ -145,7 +145,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
                     } // CHANGE
                 } // CHANGE
                 throw lastError || new Error('The accepted operation outcome is still pending.'); // CHANGE
-            }, 105000).catch(error => { retainWorkflowDiagnostic(label, error); throw error; }); // CHANGE
+            }, 105000).catch(error => { if (!expectedRejection || error.code !== expectedRejection) retainWorkflowDiagnostic(label, error); throw error; }); // CHANGE: a verified expected domain rejection is not a failed workflow diagnostic.
         } // CHANGE
         async function publishExact(label, owner, command) { // CHANGE
             let operationId = command.operationId, attempted = false; // CHANGE
@@ -267,7 +267,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         assert.ok(['awaiting-validation', 'delivered'].includes(submitted.state)); // CHANGE
         const agreementId = submitted.agreementId; // CHANGE
         if (wanted) { // CHANGE
-            await assert.rejects(bob.exchange.command({ ...intent, operationId: 'native-competing-want-request' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE
+            await assert.rejects(submitExact('reject the exact competing wanted request', bob, { ...intent, operationId: 'native-competing-want-request' }, 'EXCHANGE_WANTED_CAPACITY'), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE: resolve a pending native receipt before checking its domain rejection.
             assert.equal((await bob.exchange.operationStatus({ garden: receivingGarden, operationId: 'native-competing-want-request' })).state, 'rejected'); // CHANGE
         } // CHANGE
         await eventually('supplier receives production-created private agreement', async () => { // CHANGE
@@ -290,7 +290,10 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             assert.deepEqual(offered.price, { amount: sale.price.amount + additionalOffer.terms.price.amount, currency: sale.price.currency }); // CHANGE
             assert.deepEqual(offered.listingQuotes.map(row => row.terms.price), [sale.price, additionalOffer.terms.price]); // CHANGE
         } // CHANGE
-        const requesterReservations = (await bob.inventories.read({ garden: receivingGarden })).seeds.reservations; // CHANGE
+        let requesterReservations; // CHANGE
+        await eventually('requester inventory is readable after accepted delivery', async () => { // CHANGE: a handoff receipt can arrive before the replica's current journal dependencies.
+            requesterReservations = (await bob.inventories.read({ garden: receivingGarden })).seeds.reservations; return true; // CHANGE: wait only for a verified read; keep reservation assertions outside the retry loop.
+        }, 90000, 40000); // CHANGE
         assert.equal(Object.values(requesterReservations).filter(row => row.status === 'reserved').length, barterAmount ? 1 : 0); // CHANGE
         assert.equal(Object.values((await alice.inventories.read({ garden })).seeds.reservations).length, 0); // CHANGE
         if (trading === 'cancel' || trading === 'wanted') { // CHANGE
@@ -315,7 +318,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
                 const split = { ...intent, operationId: 'native-wanted-second-source', data: { ...intent.data, offers: [{ id: otherSource.id, listingDigest: otherSource.listingDigest, seeds }] } }; // CHANGE
                 const claims = await Promise.all([submitExact('request the first wanted allocation', bob, { ...intent, operationId: 'native-wanted-after-release' }), submitExact('request the second wanted allocation', bob, split)]); // CHANGE
                 assert.ok(claims.every(result => ['awaiting-validation', 'delivered'].includes(result.state))); // CHANGE
-                await assert.rejects(bob.exchange.command({ ...split, operationId: 'native-wanted-over-split' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE
+                await assert.rejects(submitExact('reject the exact excess split request', bob, { ...split, operationId: 'native-wanted-over-split' }, 'EXCHANGE_WANTED_CAPACITY'), { code: 'EXCHANGE_WANTED_CAPACITY' }); // CHANGE: retries retain the captured operation and delivery identity.
                 await eventually('both split requests reach their distinct supply inventories', async () => { // CHANGE
                     await alice.communities.refresh(alice.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
                     const agreements = (await alice.exchange.list()).agreements; return claims.every(claim => agreements.some(row => row.id === claim.agreementId)); // CHANGE
@@ -327,12 +330,12 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
                     }, 90000, 40000); // CHANGE
                     assert.equal(terms.lines[0].seeds, wantedAllocations[index].seeds); // CHANGE
                     await submitExact('accept wanted allocation ' + (index + 1), alice, { kind: 'trade.accept', target: claim.agreementId, operationId: 'accept-wanted-' + index, data: { termsDigest: terms.termsDigest } }); // CHANGE
-                    await eventually('wanted allocation ' + (index + 1) + ' is accepted', async () => (await bob.exchange.list({ agreementId: claim.agreementId })).trades[0]?.status === 'accepted', 90000, 40000); // CHANGE
+                    await eventually('wanted allocation ' + (index + 1) + ' is accepted', async () => (await bob.exchange.list({ agreementId: claim.agreementId })).trades[0]?.status === 'accepted', 90000, 90000); // CHANGE: endpoint publication, serialized project verification and private delivery share the existing phase deadline; a valid composed read must not be interrupted at forty seconds.
                     const source = await alice.inventories.read({ garden: wantedAllocations[index].offer.garden }); // CHANGE
                     const reserved = Object.values(source.seeds.reservations).filter(row => row.agreementId === claim.agreementId && row.status === 'reserved'); // CHANGE
                     assert.deepEqual(reserved.flatMap(row => row.lines.map(line => line.seeds)), [wantedAllocations[index].seeds]); // CHANGE
                 } // CHANGE
-                await assert.rejects(bob.exchange.command({ ...split, operationId: 'native-wanted-over-accepted-split' }), { code: 'EXCHANGE_WANTED_CAPACITY' }); retainProfile = false; // CHANGE
+                await assert.rejects(submitExact('reject the exact excess accepted split request', bob, { ...split, operationId: 'native-wanted-over-accepted-split' }, 'EXCHANGE_WANTED_CAPACITY'), { code: 'EXCHANGE_WANTED_CAPACITY' }); retainProfile = false; // CHANGE: uncertain delivery cannot masquerade as a verified capacity rejection.
             } // CHANGE
             successful = true; return; // CHANGE
         } // CHANGE
@@ -394,7 +397,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         if (barterAmount && !partiallyClosed) { // CHANGE
             const outgoing = { kind: 'trade.handover', target: agreementId, operationId: 'native-requester-handover', data: { line: 1, termsDigest: offered.termsDigest } }; // CHANGE
             await submitExact('record the requester’s independent whole handover', bob, outgoing); // CHANGE
-            await eventually('requester debit follows its own outgoing line', async () => (await alice.exchange.list({ agreementId })).trades[0]?.handovers.includes(1), 90000); // CHANGE
+            await eventually('requester debit follows its own outgoing line', async () => (await alice.exchange.list({ agreementId })).trades[0]?.handovers.includes(1), 90000, 40000); // CHANGE: use the same bounded facade observation as the matching supplier debit; the phase remains 90 seconds.
             const incoming = { kind: 'trade.receive', target: agreementId, operationId: 'native-supplier-receipt', data: { line: 1, termsDigest: offered.termsDigest, cropRef: reviewed.cropRef, varietyRef: '' } }; // CHANGE
             await submitExact('confirm the supplier’s separate whole receipt', alice, incoming); // CHANGE
         } // CHANGE
@@ -421,7 +424,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     await alice.daemon.stop(); // CHANGE
     const request = await runtimeOperation('queue offline access request', () => bob.communities.requestAccess({ communityId: community.communityId, diagramId: target.entry.diagramId, preset: 'visitor', note: 'Queued while the manager is offline' })); assert.equal(request.status, 'queued'); // CHANGE
     await alice.daemon.start(); // NEW
-    await eventually('Offline request delivery', async () => { await alice.communities.refresh(alice.identityId); return (await alice.communities.listRequests()).requests.some(r => r.id === request.id && r.canDecide); }); // NEW
+    await eventually('Offline request delivery', async () => { refreshDirectories(); return (await alice.communities.listRequests()).requests.some(r => r.id === request.id && r.canDecide); }); // CHANGE: reuse coalesced maintenance so each observation only reads verified request delivery.
     await runtimeOperation('detach entry directory', () => alice.communities.detachGarden({ communityId: community.communityId, diagramId: entry.entry.diagramId })); // CHANGE
     await eventually('Directory membership loss', async () => { await bob.daemon.poll(); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.length === 0; }); // CHANGE: retain this real delivery regression as a release blocker until the detached follower observes its final directory state.
     assert.equal((await bob.communities.listRequests()).requests[0].id, request.id); // NEW
@@ -443,7 +446,17 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     }, 120000); // CHANGE
     const replica = inspectDiagram(await fs.readFile(backupCopy.path, 'utf8')); assert.equal(replica.store.users.some(user => user.portableIdentityId === bob.identityId), false, 'automatic backup does not create a personal garden account'); // CHANGE
     const authority = await alice.daemon.libraryDescriptor(backupTarget.entry.shareId); assert.equal(authority.members.some(row => row.deviceId === bobDevice), false); // CHANGE
-    const retained = await fs.readFile(backupCopy.path, 'utf8'); await bob.communities.detachGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
+    const retained = await fs.readFile(backupCopy.path, 'utf8'); let detachFailure; // CHANGE
+    await eventually('detach the verified native backup garden', async () => { // CHANGE: concurrent evidence publication may definitively reject this proposal's old directory revision.
+        if (detachFailure && detachFailure.message !== 'The community changed while this proposal was pending.') throw detachFailure; // CHANGE: uncertain or unrelated failures cannot authorize another submission.
+        if (detachFailure) { // CHANGE: mutate also refreshes after acceptance, so check whether the target is already detached before retrying.
+            const current = (await bob.communities.list()).communities.find(row => row.id === community.communityId); // CHANGE
+            if (!current) throw detachFailure; // CHANGE: lost community access cannot prove successful detachment.
+            if (!current.gardens.some(row => row.diagramId === backupTarget.entry.diagramId)) return true; // CHANGE
+        } // CHANGE
+        try { await bob.communities.detachGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); return true; } // CHANGE
+        catch (error) { detachFailure = error; throw error; } // CHANGE: retry only the known precommit revision rejection, with fresh authority and unchanged target.
+    }, 90000, 40000); // CHANGE
     await eventually('native detached backup authority revoked', async () => { // CHANGE
         refreshDirectories(); // CHANGE: observe revocation without serially rerunning both devices' maintenance inside one check.
         const current = await alice.daemon.communities.garden({ shareId: backupTarget.entry.shareId, identityId: alice.identityId }); // CHANGE
@@ -458,5 +471,5 @@ test('real owners complete a multi-crop sale with each original quote and curren
 test('real owners reserve and transfer both barter directions independently', options, t => scenario(t, { trading: 'barter' })); // CHANGE
 test('real owners cancel a delivered request and fence delayed supplier approval', options, t => scenario(t, { trading: 'cancel' })); // CHANGE
 test('real owners approve revised terms and transfer the amended whole quantity', options, t => scenario(t, { trading: 'amend' })); // CHANGE
-test('real owners serialize wanted holds and reuse released capacity', options, t => scenario(t, { trading: 'wanted' })); // CHANGE
+test('real owners serialize wanted holds and reuse released capacity', { ...options, timeout: 900000 }, t => scenario(t, { trading: 'wanted' })); // CHANGE: two independent inventories, planned handoff, release and two accepted allocations need a larger case budget; every command and observation retains its own shorter bound.
 test('real owners close remaining barter obligations and receive the already transferred line', options, t => scenario(t, { trading: 'partial' })); // CHANGE

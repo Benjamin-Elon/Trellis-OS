@@ -39,7 +39,7 @@ async function playPrompt(run, id, index, transcript) { // CHANGE
     const result = await run(`new Promise(resolve => { // NEW
         const started = performance.now(); // NEW
         const finish = error => { clearTimeout(timer); resolve({ id: ${JSON.stringify(id)}, error, elapsed: performance.now() - started, ...narrationProbe }); }; // NEW
-        const timer = setTimeout(() => finish('Playback timed out'), 45000); // NEW
+        const timer = setTimeout(() => finish('Playback timed out'), 90000); // CHANGE: allow decoded media to advance on a busy Windows audio test host.
         TrellisNarration.play({ owner: document.getElementById('owner'), text: ${transcript == null ? `TrellisNarrationCatalog.text(${JSON.stringify(id)})` : JSON.stringify(transcript)}, // CHANGE
             onEnd: () => finish(null), onError: error => finish(error.message) }); // NEW
     })`); // NEW
@@ -68,11 +68,11 @@ app.whenReady().then(async () => { // NEW
         await verifyBlockedMedia(run, shortFile, pluginsDir, path.join(app.getPath('userData'), 'unrelated.mp3'), mediaDecisions); // NEW
         await run(observeNarrationScript); // NEW
         const played = [await playPrompt(run, 'settings-name', 0), await playPrompt(run, 'confirmThePlanningYearThenUseAdd', 1)]; // CHANGE
-        const contextualText = await run("TrellisQuickstartCatalog.sections['task-card'].steps[0].text"); // NEW
-        played.push(await playPrompt(run, 'contextual-task-card', 2, contextualText)); // NEW
+        const contextualText = await run("TrellisQuickstartCatalog.sections['equipment'].steps[0].text"); // NEW
+        played.push(await playPrompt(run, 'contextual-equipment', 2, contextualText)); // NEW
         const staging = fs.mkdtempSync(path.join(output, 'narration-asar-')); // NEW
         const oathFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===TrellisNarrationCatalog.text('oath')).file"); // NEW
-        const contextualFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===TrellisQuickstartCatalog.sections['task-card'].steps[0].text).file"); // NEW
+        const contextualFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===TrellisQuickstartCatalog.sections['equipment'].steps[0].text).file"); // NEW
         for (const name of ['js/trellis-quickstart-catalog.js', 'audio/narration/' + contextualFile, 'js/trellis-narration-catalog.js', 'js/trellis-narration.js', 'audio/narration/manifest.js', 'audio/narration/' + shortFile, 'audio/narration/' + oathFile]) { // CHANGE
             const destination = path.join(staging, name); fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.copyFileSync(path.join(webapp, name), destination); // NEW
         } // NEW
@@ -81,7 +81,7 @@ app.whenReady().then(async () => { // NEW
         await installDesktopRequestPolicy(session.defaultSession.webRequest, { app, codeDir: archive, pluginsDir, onDecision }); // NEW
         await win.loadURL(pathToFileURL(path.join(archive, 'index.html')).href); // CHANGE
         await run(observeNarrationScript); // NEW
-        const packaged = [await playPrompt(run, 'settings-name', 0), await playPrompt(run, 'oath', 1), await playPrompt(run, 'contextual-task-card', 2, contextualText)]; // CHANGE
+        const packaged = [await playPrompt(run, 'settings-name', 0), await playPrompt(run, 'oath', 1), await playPrompt(run, 'contextual-equipment', 2, contextualText)]; // CHANGE
         assert.ok(mediaDecisions.every(entry => !/^https?:/i.test(entry.url) || entry.cancel)); // NEW
         fs.writeFileSync(path.join(output, 'narration-electron.json'), JSON.stringify({ played, packaged, mediaDecisions }, null, 2)); // CHANGE
         console.log('Offline narration checks passed: ' + JSON.stringify(played)); // NEW

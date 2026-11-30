@@ -3,7 +3,7 @@
  *
  * Features
  * - Right-click menu: Show/Hide ChangeMap, Show/Hide CreateMap
- * - Overlay UI (top-right of graph):
+ * - Format / History sidebar tabs (floating History fallback without a docked Format panel): // CHANGE
  *   - Mode: ChangeMap / CreateMap
  *   - Scope: Diagram / Selection / Subtree (single selected root)
  *   - Time slice: last N (minutes/hours/days); out-of-range cells are de-emphasized
@@ -1574,8 +1574,9 @@ Draw.loadPlugin(function (ui) {
   // -------------------- UI overlay --------------------
 
   let panel = null;
-  let historyToolbarButton = null; // CHANGE: retain the toolbar button so its active state can track the panel
   let storageButton = null, historyStorageSummary = null, historyStorageDetails = null; // NEW
+  let storagePopover = null, storageDiagramValue = null, storageHistoryValue = null, storageNote = null, storageWarning = null; // NEW
+  let storagePopoverPinned = false, storageHovering = false, storageCloseTimer = null; // NEW
 
   function formatStorageBytes(value) { // NEW
     if (!Number.isFinite(value)) return 'unavailable';
@@ -1584,7 +1585,7 @@ Draw.loadPlugin(function (ui) {
     return (value / (1024 * 1024)).toFixed(1) + ' MiB';
   }
 
-  /** Small toolbar readout; expensive filesystem accounting stays in expanded details. */ // NEW
+  /** Compact menu-row readout; the labelled popover shares the existing saved-file statistics. */ // CHANGE
   function refreshStorageDisplay() {
     const stats = graph.__ccHistoryStorage, current = ui.getCurrentFile && ui.getCurrentFile();
     const saved = current && current.fileObject && current.fileObject.path;
@@ -1592,9 +1593,12 @@ Draw.loadPlugin(function (ui) {
     const history = stats ? formatStorageBytes(stats.historyBytes) : historyStore.warning ? 'error' : 'starting…'; // CHANGE: distinguish initialization from an actual storage failure.
     const label = 'Diagram ' + diagram + ' · History ' + history;
     if (storageButton) {
-      storageButton.textContent = window.innerWidth && window.innerWidth < 900 ? 'D ' + diagram + ' · H ' + history : label;
-      storageButton.setAttribute('aria-label', label + '. Open document history.');
-      storageButton.title = label + (current && current.isModified && current.isModified() ? '\nDiagram size is the last saved file; there are unsaved changes.' : '\nDiagram size is the last saved file.') + '\nHistory includes stored records and reconstruction anchors.' + (historyStore.warning ? '\n' + historyStore.warning : ''); // CHANGE: expose the actual failing subsystem and cause.
+      storageButton.textContent = diagram + ' / ' + history; // CHANGE
+      storageButton.setAttribute('aria-label', label + '. Show storage details.'); // CHANGE
+      storageDiagramValue.textContent = diagram; storageHistoryValue.textContent = history; // NEW
+      storageNote.textContent = (saved ? 'Diagram size reflects the last saved file.' : 'This diagram has not been saved.') + (current?.isModified?.() ? ' There are unsaved changes.' : '') + ' History includes stored records and reconstruction anchors.'; // NEW
+      storageWarning.textContent = historyStore.warning || ''; storageWarning.hidden = !historyStore.warning; // NEW
+      layoutStorageButton(); // NEW
     }
     if (historyStorageSummary) historyStorageSummary.textContent = stats ? stats.revisionCount + ' revisions · ' + history + ' / ' + formatStorageBytes(stats.budgetBytes) + (stats.overBudget ? ' · Protected revisions exceed the soft budget.' : '') + (stats.reclamationPending ? ' · Disk reclamation pending.' : '') : 'Storage figures unavailable.';
     if (historyStorageDetails) {
@@ -1619,19 +1623,113 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  function installStorageButton() { // NEW
-    const host = ui.toolbarContainer || ui.menubarContainer || ui.container;
-    if (!host || storageButton) return;
-    storageButton = document.createElement('button'); storageButton.type = 'button';
-    storageButton.className = 'geButton trellis-history-storage-button';
-    storageButton.style.cssText = 'margin:2px 4px;padding:3px 8px;cursor:pointer;white-space:nowrap;max-width:36vw;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;'; // CHANGE
-    applyChangeMapButtonStyle(storageButton, 'open', { compact: true }); // CHANGE: storage statistics opens the History panel.
-    storageButton.addEventListener('click', () => { showPanel(); historyStore.refreshStatistics(); });
-    const user = host.querySelector('.trellis-users-login-button');
-    host.insertBefore(storageButton, user ? user.nextSibling : historyToolbarButton);
-    window.addEventListener('resize', refreshStorageDisplay);
-    installStorageFileHooks(); refreshStorageDisplay();
-  }
+  /** Dismiss without re-opening on restored focus; the next hover, focus, or click can explain again. */ // NEW
+  function closeStoragePopover(restoreFocus = false) { // NEW
+    if (!storagePopover) return; // NEW
+    clearTimeout(storageCloseTimer); storagePopoverPinned = false; storageHovering = false; // NEW
+    const focusInside = storagePopover.contains(document.activeElement); // NEW
+    if (restoreFocus && focusInside) storageButton.focus(); // NEW
+    storagePopover.hidden = true; storageButton.setAttribute('aria-expanded', 'false'); // NEW
+  } // NEW
+
+  /** Keep the floating card inside the viewport, including after live statistics or window changes. */ // NEW
+  function positionStoragePopover() { // NEW
+    if (!storagePopover || storagePopover.hidden) return; // NEW
+    const anchor = storageButton.getBoundingClientRect(), card = storagePopover.getBoundingClientRect(); // NEW
+    const width = document.documentElement.clientWidth || window.innerWidth, height = document.documentElement.clientHeight || window.innerHeight; // NEW
+    storagePopover.style.left = Math.max(8, Math.min(anchor.right - card.width, width - card.width - 8)) + 'px'; // NEW
+    storagePopover.style.top = Math.max(8, Math.min(anchor.bottom + 4, height - card.height - 8)) + 'px'; // NEW
+  } // NEW
+
+  /** Menus and status messages take priority: measure natural widths instead of squeezing or wrapping them. */ // NEW
+  function layoutStorageButton() { // NEW
+    if (!storageButton) return; // NEW
+    const host = storageButton.parentNode; storageButton.hidden = false; // NEW
+    const style = window.getComputedStyle(host), padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0); // NEW
+    const occupied = Array.from(host.children).filter(child => child !== storageButton && child !== storagePopover).reduce((width, child) => width + Math.max(child.scrollWidth, child.getBoundingClientRect().width), 0); // NEW
+    const minimum = storageButton.scrollWidth + 24; // NEW
+    storageButton.hidden = host.clientWidth > 0 && host.clientWidth - padding - occupied < minimum; // NEW
+    if (storageButton.hidden || !host.getClientRects().length) closeStoragePopover(); // NEW
+    else positionStoragePopover(); // NEW
+  } // NEW
+
+  /** Local styles keep this status control independent of the shared blue action-button treatment. */ // NEW
+  function installStorageStyles() { // NEW
+    const style = document.createElement('style'); // NEW
+    style.textContent = [ // NEW
+      '.trellis-history-storage-button{flex:0 0 auto;margin:0 14px 0 auto;padding:4px 2px;border:0;border-radius:2px;background:transparent;box-shadow:none;color:light-dark(#62676e,#b9c6c3);font:11px Arial,sans-serif;font-weight:400;white-space:nowrap;cursor:pointer}', // NEW
+      '.trellis-history-storage-button:hover{color:light-dark(#30343b,#edf3f1);text-decoration:underline}', // NEW
+      '.trellis-history-storage-button:focus-visible,.trellis-history-storage-link:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px}', // NEW
+      '.trellis-history-storage-button[hidden],.trellis-history-storage-popover[hidden]{display:none!important}', // NEW
+      '.trellis-history-storage-popover{position:fixed;z-index:10010;box-sizing:border-box;width:272px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;white-space:normal;overflow-wrap:anywhere;padding:14px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;background:var(--trellis-surface-base,light-dark(#fff,#2a3335));color:var(--trellis-surface-ink,light-dark(#30343b,#edf3f1));box-shadow:0 4px 14px rgba(0,0,0,.18);font:12px/1.5 Arial,sans-serif}', // NEW
+      '.trellis-history-storage-popover h3{margin:0 0 8px;font-size:13px}', // NEW
+      '.trellis-history-storage-row{display:flex;justify-content:space-between;gap:16px}', // NEW
+      '.trellis-history-storage-note{margin:10px 0;color:var(--trellis-surface-muted,light-dark(#62676e,#b9c6c3))}', // NEW
+      '.trellis-history-storage-warning{color:var(--trellis-warning,light-dark(#854d0e,#fde68a));overflow-wrap:anywhere}', // NEW
+      '.trellis-history-storage-footer{margin-top:10px;padding-top:8px;border-top:1px solid var(--trellis-surface-border,#d1d5db)}', // NEW
+      '.trellis-history-storage-link{border:0;padding:0;background:transparent;color:var(--trellis-blue,light-dark(#1d4ed8,#93c5fd));font:inherit;cursor:pointer;text-decoration:underline}' // NEW
+    ].join('\n'); document.head.appendChild(style); // NEW
+  } // NEW
+
+  /** Build labelled, live-updated details; opening History remains an explicit action inside the card. */ // NEW
+  function createStoragePopover() { // NEW
+    storagePopover = document.createElement('div'); storagePopover.className = 'trellis-surfaces trellis-history-storage-popover'; // NEW
+    storagePopover.id = 'trellis-history-storage-popover'; storagePopover.hidden = true; // NEW
+    storagePopover.setAttribute('role', 'dialog'); storagePopover.setAttribute('aria-label', 'Storage'); // NEW
+    storageButton.setAttribute('aria-controls', storagePopover.id); // NEW
+    const heading = document.createElement('h3'); heading.textContent = 'Storage'; storagePopover.appendChild(heading); // NEW
+    [storageDiagramValue, storageHistoryValue] = ['Diagram', 'History'].map(label => { // NEW
+      const row = document.createElement('div'), name = document.createElement('span'), value = document.createElement('span'); // NEW
+      row.className = 'trellis-history-storage-row'; name.textContent = label; row.append(name, value); storagePopover.appendChild(row); return value; // NEW
+    }); // NEW
+    storageNote = document.createElement('p'); storageNote.className = 'trellis-history-storage-note'; storagePopover.appendChild(storageNote); // NEW
+    storageWarning = document.createElement('p'); storageWarning.className = 'trellis-history-storage-warning'; storagePopover.appendChild(storageWarning); // NEW
+    const footer = document.createElement('div'), link = document.createElement('button'); footer.className = 'trellis-history-storage-footer'; // NEW
+    link.type = 'button'; link.className = 'trellis-history-storage-link'; link.textContent = 'View history'; // NEW
+    link.addEventListener('click', () => { closeStoragePopover(true); showPanel(); historyStore.refreshStatistics(); }); // NEW
+    footer.appendChild(link); storagePopover.appendChild(footer); // NEW
+  } // NEW
+
+  /** Install only in the actual menu row; a missing/hidden menubar must not move status onto drawing tools. */ // NEW
+  function installStorageButton() { // CHANGE
+    const host = ui.menubar?.container || ui.menubarContainer?.querySelector('.geMenubar'); // CHANGE
+    if (!host || storageButton) return; // CHANGE
+    installStorageStyles(); // NEW
+    storageButton = document.createElement('button'); storageButton.type = 'button'; // CHANGE
+    storageButton.className = 'trellis-history-storage-button'; // CHANGE
+    storageButton.setAttribute('aria-haspopup', 'dialog'); storageButton.setAttribute('aria-expanded', 'false'); // NEW
+    createStoragePopover(); // NEW
+    host.append(storageButton, storagePopover); // NEW: fixed positioning escapes the row while DOM order puts the History link next in keyboard navigation.
+    function open() { // NEW
+      clearTimeout(storageCloseTimer); if (storageButton.hidden) return; // NEW
+      storagePopover.hidden = false; storageButton.setAttribute('aria-expanded', 'true'); positionStoragePopover(); // NEW
+    } // NEW
+    function leave() { // NEW
+      clearTimeout(storageCloseTimer); storageCloseTimer = setTimeout(() => { // NEW
+        if (!storagePopoverPinned && !storageHovering && document.activeElement !== storageButton && !storagePopover.contains(document.activeElement)) closeStoragePopover(); // NEW
+      }, 150); // NEW
+    } // NEW
+    [storageButton, storagePopover].forEach(surface => { // NEW
+      surface.addEventListener('mouseenter', () => { storageHovering = true; open(); }); // NEW
+      surface.addEventListener('mouseleave', () => { storageHovering = false; leave(); }); // NEW
+      surface.addEventListener('focusin', open); surface.addEventListener('focusout', leave); // NEW
+    }); // NEW
+    storageButton.addEventListener('click', event => { // NEW
+      event.stopPropagation(); if (storagePopoverPinned) closeStoragePopover(); else { storagePopoverPinned = true; open(); } // NEW
+    }); // NEW
+    document.addEventListener('pointerdown', event => { // NEW
+      if (!storageButton.contains(event.target) && !storagePopover.contains(event.target)) closeStoragePopover(); // NEW
+    }, true); // NEW
+    document.addEventListener('keydown', event => { // NEW
+      if (event.key === 'Escape' && !storagePopover.hidden) { event.preventDefault(); event.stopPropagation(); closeStoragePopover(true); } // NEW
+    }, true); // NEW
+    window.addEventListener('resize', layoutStorageButton); document.addEventListener('scroll', positionStoragePopover, true); // NEW
+    if (window.ResizeObserver) { // NEW
+      const observer = new window.ResizeObserver(layoutStorageButton); observer.observe(host); // NEW
+      Array.from(host.children).filter(child => child !== storageButton && child !== storagePopover).forEach(child => observer.observe(child)); // NEW
+    } // NEW
+    installStorageFileHooks(); refreshStorageDisplay(); // CHANGE
+  } // CHANGE
   let modeSelect = null;
   let scopeSelect = null;
   let windowValueInput = null;
@@ -1651,8 +1749,7 @@ Draw.loadPlugin(function (ui) {
   let compareBtn = null;
   let restoreBtn = null;
   let checkpointBtn = null;
-  let formatPanelState = null;
-  let nativeFormatState = null;
+  let rightSidebar = null; // CHANGE: one owner for docked Format and History layout.
 
   graph.__ccPanelVisible = false;
 
@@ -1663,7 +1760,6 @@ Draw.loadPlugin(function (ui) {
     if (!panel) return;
     panel.style.width = '100%';
     panel.style.height = '100%';
-    if (formatPanelState) refreshChangeMapSidebarLayout();
   }
 
   function clamp(n, a, b) {
@@ -1673,6 +1769,7 @@ Draw.loadPlugin(function (ui) {
   }
 
   function readAndStorePanelSize() {
+    if (rightSidebar) return; // CHANGE: the shared resize handle owns docked widths.
     if (!panel) return;
     // getBoundingClientRect is reliable even with box sizing
     const r = panel.getBoundingClientRect();
@@ -1693,72 +1790,155 @@ Draw.loadPlugin(function (ui) {
     return true;
   }
 
-  function suspendNativeFormatRefresh() {
-    if (nativeFormatState) return;
-    const nativeFormat = ui && ui.format && !ui.formatWindow ? ui.format : null;
-    if (!nativeFormat) return;
-    nativeFormatState = {
-      format: nativeFormat,
-      refresh: nativeFormat.refresh,
-      immediateRefresh: nativeFormat.immediateRefresh,
-      clear: nativeFormat.clear
-    };
-    if (typeof nativeFormat.refresh === 'function') nativeFormat.refresh = function () { };
-    if (typeof nativeFormat.immediateRefresh === 'function') nativeFormat.immediateRefresh = function () { };
-    if (typeof nativeFormat.clear === 'function') nativeFormat.clear = function () { };
-  }
-
-  function restoreNativeFormatRefresh() {
-    if (!nativeFormatState) return null;
-    const state = nativeFormatState;
-    nativeFormatState = null;
-    state.format.refresh = state.refresh;
-    state.format.immediateRefresh = state.immediateRefresh;
-    state.format.clear = state.clear;
-    return state.format;
-  }
-
-  function refreshChangeMapSidebarLayout() {
-    const container = formatPanelState && formatPanelState.container;
-    if (!container) return;
-    const width = clamp(graph.__ccPanelW || 340, 320, Math.max(320, (window.innerWidth || 1200) - 40));
-    graph.__ccPanelW = width;
-    if (typeof ui.formatWidth !== 'undefined') ui.formatWidth = width;
-    if (typeof ui.refresh === 'function') ui.refresh(true);
-    container.style.width = String(width) + 'px';
-    if (graph && typeof graph.sizeDidChange === 'function') graph.sizeDidChange();
-    fireFormatWidthChanged();
-  }
-
-  function restoreFormatPanel() {
-    if (!formatPanelState) return;
-    const state = formatPanelState;
-    formatPanelState = null;
-    const nativeFormat = restoreNativeFormatRefresh();
-    if (panel && panel.parentNode === state.container) panel.parentNode.removeChild(panel);
-    while (state.container.firstChild) state.container.removeChild(state.container.firstChild);
-    state.container.appendChild(state.fragment);
-    if (typeof ui.formatWidth !== 'undefined') ui.formatWidth = state.formatWidth;
-    state.container.style.cssText = state.cssText;
-    if (typeof ui.refresh === 'function') ui.refresh(true);
-    if (graph && typeof graph.sizeDidChange === 'function') graph.sizeDidChange();
-    if (!fireFormatWidthChanged() && nativeFormat && typeof nativeFormat.refresh === 'function') nativeFormat.refresh();
-  }
+  /** Keep native Format rendering inside its own root, outside persistent sidebar navigation. */ // NEW
+  function installRightSidebar() { // NEW
+    if (!ui.formatContainer || !ui.format || ui.formatWindow || ui.__trellisRightSidebar) return; // NEW
+    const container = ui.formatContainer, nativeFormat = ui.format; // NEW
+    const prefs = window.TrellisPreferences?.install(ui); // NEW
+    const bucket = () => prefs?.bucket('right-sidebar', [], { global: true, windowLocal: true }); // NEW
+    const initialWidth = ui.formatWidth > 0 ? ui.formatWidth : 240; // NEW
+    let firstRestore = true; // NEW: seed a pre-existing native width only for the initial owner.
+    const legacyWidth = () => prefs ? prefs.bucket('editor', [], { global: true }).read('formatWidth', firstRestore ? initialWidth : 240) : initialWidth; // NEW
+    let state, owner = '', lastLegacyWidth, lastPreferenceWidth, layoutRevision = 0, disposed = false, drag = null; // NEW
+    const formatHost = makeEl('div', { position: 'relative', flex: '1', minHeight: '0', overflow: 'auto' }); // NEW
+    const historyHost = makeEl('div', { position: 'relative', flex: '1', minHeight: '0', overflow: 'auto' }); // NEW
+    const tabs = makeEl('div', { display: 'flex', flexShrink: '0', borderBottom: '1px solid #c7c7cc' }); // NEW
+    tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Right sidebar'); // NEW
+    while (container.firstChild) formatHost.appendChild(container.firstChild); // NEW
+    nativeFormat.container = formatHost; // NEW: refresh and clear keep their original implementations.
+    container.classList.add('trellis-right-sidebar'); // NEW
+    if (!document.getElementById('trellis-sidebar-focus-style')) { // NEW
+      const style = document.createElement('style'); style.id = 'trellis-sidebar-focus-style'; // NEW
+      style.textContent = '.trellis-right-sidebar [role="tab"]:focus-visible,.trellis-right-sidebar [role="separator"]:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:-2px}'; // NEW
+      document.head.appendChild(style); // NEW
+    } // NEW
+    Object.assign(container.style, { display: 'flex', flexDirection: 'column', overflow: 'hidden' }); // NEW
+    container.append(tabs, formatHost, historyHost); // NEW
+    const hosts = { format: formatHost, history: historyHost }, buttons = {}; // NEW
+    for (const name of ['format', 'history']) { // NEW
+      const button = makeEl('button', { flex: '1', padding: '8px', border: '0', cursor: 'pointer', font: '12px Arial,sans-serif' }); // NEW
+      button.type = 'button'; button.textContent = name === 'format' ? 'Format' : 'History'; // NEW
+      button.id = 'trellis-sidebar-tab-' + name; button.setAttribute('role', 'tab'); // NEW
+      hosts[name].id = 'trellis-sidebar-panel-' + name; hosts[name].setAttribute('role', 'tabpanel'); // NEW
+      hosts[name].setAttribute('aria-labelledby', button.id); button.setAttribute('aria-controls', hosts[name].id); // NEW
+      button.addEventListener('click', () => select(name)); // NEW
+      button.addEventListener('keydown', event => { // NEW
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; // NEW
+        event.preventDefault(); const next = event.key === 'Home' ? 'format' : event.key === 'End' ? 'history' : name === 'format' ? 'history' : 'format'; // NEW
+        select(next); buttons[next].focus(); // NEW
+      }); // NEW
+      tabs.appendChild(button); buttons[name] = button; // NEW
+    } // NEW
+    const handle = makeEl('div', { position: 'absolute', left: '0', top: '0', bottom: '0', width: '5px', cursor: 'col-resize', zIndex: '2', touchAction: 'none' }); // NEW
+    handle.setAttribute('role', 'separator'); handle.setAttribute('aria-label', 'Resize sidebar'); // NEW
+    handle.setAttribute('aria-orientation', 'vertical'); handle.tabIndex = 0; container.appendChild(handle); // NEW
+    handle.addEventListener('keydown', event => { // NEW
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return; // NEW
+      event.preventDefault(); resize(state.widths[state.activeTab] + (event.key === 'ArrowLeft' ? 10 : -10)); // NEW
+    }); // NEW
+    /** Layout never changes the document or camera, including native asynchronous size observers. */ // NEW
+    function layout() { // NEW
+      if (disposed) return; // NEW
+      const revision = ++layoutRevision, view = graph.view, canvas = ui.diagramContainer || graph.container; // NEW
+      const camera = { scale: view?.scale, x: view?.translate?.x, y: view?.translate?.y, left: canvas.scrollLeft, top: canvas.scrollTop }; // NEW
+      const getPadding = graph.getPagePadding, padding = getPadding?.call(graph); // NEW
+      if (padding && view?.translate) { const page = graph.getPageSize?.(); if (page) { padding.x = view.translate.x + (view.x0 || 0) * page.width; padding.y = view.translate.y + (view.y0 || 0) * page.height; } } // NEW
+      const visibleHistory = state.open && state.activeTab === 'history'; // NEW
+      if (!visibleHistory && graph.__ccPanelVisible) clearHistoryCompareOverlays(); // NEW
+      graph.__ccPanelVisible = visibleHistory; // NEW
+      if (state.activeTab === 'history' && !panel) createPanel(); // NEW
+      if (panel) panel.style.display = visibleHistory ? 'flex' : 'none'; // NEW
+      for (const name of ['format', 'history']) { // NEW
+        const active = state.activeTab === name; hosts[name].style.display = active ? 'block' : 'none'; // NEW
+        buttons[name].setAttribute('aria-selected', String(active)); buttons[name].tabIndex = active ? 0 : -1; // NEW
+        buttons[name].style.background = active ? 'light-dark(#eff6ff,#263d58)' : 'transparent'; buttons[name].style.color = active ? 'light-dark(#1d4ed8,#93c5fd)' : 'inherit'; // NEW
+      } // NEW
+      const available = Math.max(0, (ui.container?.clientWidth || window.innerWidth || 1200) - (ui.hsplitPosition || 0) - (ui.hsplit?.clientWidth || 0) - 40); // NEW
+      ui.formatWidth = state.open ? Math.min(state.widths[state.activeTab], available) : 0; // NEW
+      lastLegacyWidth = ui.formatWidth; // NEW: native settings notifications are projections, not new user resizes.
+      handle.setAttribute('aria-valuemin', String(Math.min(state.activeTab === 'history' ? 320 : 240, available))); // NEW
+      handle.setAttribute('aria-valuemax', String(available)); handle.setAttribute('aria-valuenow', String(ui.formatWidth)); // NEW
+      function restoreCamera() { // NEW
+        if (disposed || revision !== layoutRevision || graph.isMouseDown || graph.isEditing?.()) return; // NEW
+        if (view?.translate && Number.isFinite(camera.scale) && (view.scale !== camera.scale || view.translate.x !== camera.x || view.translate.y !== camera.y)) { // NEW
+          const translating = graph.autoTranslate; graph.autoTranslate = true; // NEW
+          try { view.scaleAndTranslate?.(camera.scale, camera.x, camera.y); } finally { graph.autoTranslate = translating; } // NEW
+        } // NEW
+        canvas.scrollLeft = camera.left; canvas.scrollTop = camera.top; // NEW
+      } // NEW
+      try { // NEW
+        if (padding) graph.getPagePadding = () => padding; // NEW
+        ui.refresh?.(true); container.style.width = ui.formatWidth + 'px'; fireFormatWidthChanged(); // NEW
+        if (state.open && state.activeTab === 'format') nativeFormat.refresh(); // NEW
+        restoreCamera(); // NEW
+      } finally { if (padding) graph.getPagePadding = getPadding; } // NEW
+      window.requestAnimationFrame?.(() => window.requestAnimationFrame?.(() => { // NEW
+        if (disposed || revision !== layoutRevision || graph.isMouseDown || graph.isEditing?.()) return; // NEW: stale frames must not replace a newer page-padding provider.
+        if (padding) graph.getPagePadding = () => padding; // NEW
+        try { restoreCamera(); } finally { if (padding) graph.getPagePadding = getPadding; } // NEW
+      })); // NEW
+    } // NEW
+    function save() { // NEW
+      try { bucket()?.patch({ layout: state }); } catch (_) { /* Unavailable storage or retired owners retain only this window's state. */ } // NEW
+    } // NEW
+    function select(name, open = true) { // NEW
+      state.activeTab = name; state.open = open; layout(); save(); // NEW
+      if (name === 'history') { syncPanelFromState(); updateNavUI(); updateHistoryUI(); } // NEW
+    } // NEW
+    function setVisible(visible) { state.open = !!visible; layout(); save(); } // NEW
+    function resize(width) { // NEW
+      state.widths[state.activeTab] = clamp(width, state.activeTab === 'history' ? 320 : 240, 4000); layout(); save(); // NEW
+    } // NEW
+    /** Account/session ownership is captured by TrellisPreferences; old callbacks cannot save as a new person. */ // NEW
+    function restore() { // NEW
+      const context = prefs?.context(); owner = JSON.stringify([context?.actor, context?.generation, context?.ready]); // NEW
+      const saved = bucket()?.read('layout', null), width = Number(legacyWidth()); // NEW
+      lastPreferenceWidth = width; // NEW: a restored legacy width must not overwrite the saved selected view.
+      firstRestore = false; // NEW
+      state = { activeTab: saved?.activeTab === 'history' ? 'history' : 'format', open: typeof saved?.open === 'boolean' ? saved.open : true, // NEW
+        widths: { format: clamp(saved?.widths?.format ?? (width > 0 ? width : 240), 240, 4000), history: clamp(saved?.widths?.history ?? 340, 320, 4000) } }; // NEW
+      layout(); // NEW: restoration is a read and never rewrites saved desired widths.
+    } // NEW
+    function applyFormatWidth(width) { // NEW
+      const value = Number(width); if (!Number.isFinite(value) || value < 0) return; // NEW
+      if (value === lastLegacyWidth) { lastPreferenceWidth = value; if (ui.formatWidth !== value) layout(); return; } // NEW
+      if (value === lastPreferenceWidth) { layout(); return; } // NEW: saved tab layout takes precedence over legacy startup width.
+      lastPreferenceWidth = value; // NEW
+      if (value > 0) state.widths[state.activeTab] = clamp(value, state.activeTab === 'history' ? 320 : 240, 4000); // NEW
+      state.open = value > 0; layout(); save(); // NEW
+    } // NEW
+    const unsubscribe = prefs?.subscribe(reason => { // NEW
+      const context = prefs.context(), nextOwner = JSON.stringify([context.actor, context.generation, context.ready]); // NEW
+      if (reason.reset || reason.identity && nextOwner !== owner) { drag = null; clearHistoryCompareOverlays(); restore(); } // NEW
+    }); // NEW
+    const down = event => { if (event.button != null && event.button !== 0) return; drag = { x: mxEvent.getClientX(event), width: ui.formatWidth, owner }; mxEvent.consume(event); }; // NEW
+    const move = event => { if (drag && drag.owner === owner) { state.widths[state.activeTab] = clamp(drag.width + drag.x - mxEvent.getClientX(event), state.activeTab === 'history' ? 320 : 240, 4000); layout(); mxEvent.consume(event); } }; // NEW
+    const up = event => { if (drag) { move(event); drag = null; save(); } }; // NEW
+    if (mxEvent.addGestureListeners) { mxEvent.addGestureListeners(handle, down); mxEvent.addGestureListeners(document, null, move, up); } // NEW
+    const onResize = () => layout(); window.addEventListener('resize', onResize); // NEW
+    const cancelCameraRestore = () => { ++layoutRevision; }, viewport = ui.diagramContainer || graph.container; // NEW
+    for (const event of ['wheel', 'pointerdown', 'keydown']) viewport.addEventListener(event, cancelCameraRestore, { passive: true }); // NEW: deferred layout cannot undo new canvas input.
+    const originalToggle = ui.toggleFormatPanel; // NEW
+    ui.toggleFormatPanel = function (visible) { setVisible(visible == null ? !state.open : visible); }; // NEW
+    const action = ui.actions?.get?.('format'); if (action) action.label = 'Sidebar'; // NEW
+    rightSidebar = ui.__trellisRightSidebar = { select, setVisible, resize, restore, applyFormatWidth, historyHost, state: () => JSON.parse(JSON.stringify(state)) }; // NEW
+    const destroy = () => { // NEW
+      disposed = true; ++layoutRevision; unsubscribe?.(); window.removeEventListener('resize', onResize); // NEW
+      for (const event of ['wheel', 'pointerdown', 'keydown']) viewport.removeEventListener(event, cancelCameraRestore); // NEW
+      if (mxEvent.removeGestureListeners) mxEvent.removeGestureListeners(document, null, move, up); // NEW
+      ui.toggleFormatPanel = originalToggle; // NEW
+    }; // NEW
+    graph.addListener?.(mxEvent.DESTROY || 'destroy', destroy); // NEW
+    restore(); // NEW
+  } // NEW
 
 
   function isPanelVisible() {
     return !!(panel && panel.style.display !== 'none' && graph.__ccPanelVisible);
   }
 
-  function updateHistoryToolbarButton() {
-    if (!historyToolbarButton) return;
-    const active = isPanelVisible();
-    historyToolbarButton.title = active ? 'Hide ChangeMap History' : 'Show ChangeMap History'; // CHANGE: align title with current panel state
-    applyChangeMapButtonStyle(historyToolbarButton, 'open', { compact: true, active: active }); // CHANGE: reuse shared light-blue active open-button styling
-    historyToolbarButton.setAttribute('aria-pressed', active ? 'true' : 'false'); // CHANGE: expose panel state to assistive tech
-  }
-
   function showPanel() {
+    if (rightSidebar) { rightSidebar.select('history'); return; } // CHANGE: every opener selects the shared History tab.
     createPanel();
     if (!panel) return;
     attachPanel();
@@ -1767,20 +1947,17 @@ Draw.loadPlugin(function (ui) {
     syncPanelFromState();
     updateNavUI();
     updateHistoryUI();
-    updateHistoryToolbarButton(); // CHANGE: opening the panel activates the history button
   }
 
   function hidePanel() {
+    if (rightSidebar) { const state = rightSidebar.state(); if (state.activeTab === 'history') rightSidebar.select('format', state.open); return; } // CHANGE
     if (!panel) return;
     panel.style.display = 'none';
     graph.__ccPanelVisible = false;
     clearHistoryCompareOverlays();
-    restoreFormatPanel();
-    updateHistoryToolbarButton(); // CHANGE: closing the panel clears the history button active state
   }
 
   function turnOffChangeMapForFileBoundary() {
-    const shouldRestorePanel = !!(panel && (graph.__ccPanelVisible || formatPanelState));
     if (graph.__ccApplyTimer) { clearTimeout(graph.__ccApplyTimer); graph.__ccApplyTimer = null; }
     graph.__ccApplyToken++;
     graph.__ccApplyQueued = false;
@@ -1788,9 +1965,9 @@ Draw.loadPlugin(function (ui) {
     graph.__ccFiltered = [];
     graph.__ccNavIndex = 0;
     if (graph.__ccMode !== MODE_NONE) clearMap();
-    if (shouldRestorePanel) hidePanel();
-    else clearHistoryCompareOverlays();
-    graph.__ccPanelVisible = false;
+    clearHistoryCompareOverlays(); // CHANGE: document reset preserves personal sidebar layout.
+    if (!rightSidebar) hidePanel(); // CHANGE: retain the floating fallback's document-boundary behavior.
+    if (panel) panel.scrollTop = 0; // NEW: scroll belongs to the retired document.
     if (modeSelect) modeSelect.value = MODE_NONE;
     updateNavUI();
     updateHistoryUI();
@@ -1822,7 +1999,7 @@ Draw.loadPlugin(function (ui) {
       display: 'flex',              // ← ADD HERE
       flexDirection: 'column',      // ← ADD HERE
       gap: '6px',
-      resize: 'horizontal',
+      resize: rightSidebar ? 'none' : 'horizontal', // CHANGE: one docked resize handle for both views.
       overflow: 'auto',
       boxSizing: 'border-box',
       minHeight: '200px',                                                  // NEW (recommended)
@@ -1964,7 +2141,6 @@ Draw.loadPlugin(function (ui) {
 
     attachPanel();
     panel.style.display = graph.__ccPanelVisible ? '' : 'none';
-    updateHistoryToolbarButton(); // CHANGE: keep the toolbar button synced when the panel is first created
 
     applyPanelSize();
 
@@ -2019,24 +2195,7 @@ Draw.loadPlugin(function (ui) {
 
   function attachPanel() {
     if (!graph.container || !panel) return;
-    const formatContainer = ui && ui.formatContainer && !ui.formatWindow ? ui.formatContainer : null;
-    if (formatContainer) {
-      if (panel.parentNode === formatContainer && formatPanelState) { refreshChangeMapSidebarLayout(); return; }
-      if (!formatPanelState) {
-        const fragment = document.createDocumentFragment();
-        while (formatContainer.firstChild) fragment.appendChild(formatContainer.firstChild);
-        formatPanelState = { container: formatContainer, fragment, cssText: formatContainer.style.cssText, formatWidth: ui.formatWidth };
-      }
-      suspendNativeFormatRefresh();
-      if (panel.parentNode && panel.parentNode !== formatContainer) panel.parentNode.removeChild(panel);
-      panel.style.position = 'relative';
-      panel.style.top = '';
-      panel.style.right = '';
-      panel.style.zIndex = '';
-      formatContainer.appendChild(panel);
-      refreshChangeMapSidebarLayout();
-      return;
-    }
+    if (rightSidebar) { rightSidebar.historyHost.appendChild(panel); return; } // CHANGE: History cannot remove native Format content.
     const parent = graph.container.parentNode || graph.container;
     if (parent && parent.style && (!parent.style.position || parent.style.position === 'static')) parent.style.position = 'relative';
     panel.style.position = 'absolute';
@@ -2472,9 +2631,12 @@ Draw.loadPlugin(function (ui) {
       updateHistoryUI();
       return false;
     }
+    const accessReview = await window.Trellis?.users?.reviewTeamMembershipRestore?.(xml); // CHANGE: history replaces the model outside native Undo/Redo, so review membership before any restore effects.
+    if (!sameDocument() || accessReview && !accessReview.allowed) return false; // CHANGE
     const captured = await historyRecorder.captureBeforeRestore(); // CHANGE
     if (!sameDocument()) return false; // NEW
     if (!captured) { addRestoreAuditWarning(audit, 'preRestoreFailed', 'The current state could not be saved; restore was cancelled.'); audit.completedAt = nowMs(); graph.__ccHistoryWarning = audit.warnings[0].message; updateHistoryUI(); return false; } // NEW
+    if (accessReview?.isCurrent && !accessReview.isCurrent()) { addRestoreAuditWarning(audit, 'membershipChanged', 'Team access changed before restoration. Review the revision again.'); audit.completedAt = nowMs(); graph.__ccHistoryWarning = audit.warnings[0].message; updateHistoryUI(); return false; } // CHANGE
     graph.__ccHistoryRestoring = true;
     fireHistoryLifecycleEvent(HISTORY_EVENT_BEFORE_RESTORE, { revision: rev, audit });
     try {
@@ -2835,7 +2997,7 @@ Draw.loadPlugin(function (ui) {
     if (!ui || !ui.actions || typeof ui.actions.addAction !== 'function') return;
     if (ui.__trellisChangeMapHistoryActionInstalled) return;
     ui.__trellisChangeMapHistoryActionInstalled = true;
-    ui.actions.addAction('trellisChangeMapHistory', function () { togglePanel(); });
+    ui.actions.addAction('trellisChangeMapHistory', showPanel); // CHANGE: menu entries directly open History.
     const menus = ui.menus;
     if (menus && typeof menus.get === 'function' && typeof menus.addMenuItems === 'function') {
       const viewMenu = menus.get('view') || menus.get('extras');
@@ -2850,30 +3012,13 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  function installHistoryToolbarButton() {
-    if (ui.__trellisChangeMapHistoryButtonInstalled || typeof document === 'undefined') return;
-    const host = ui.toolbarContainer || ui.menubarContainer || ui.container || (graph.container && graph.container.parentNode);
-    if (!host || typeof host.appendChild !== 'function') return;
-    ui.__trellisChangeMapHistoryButtonInstalled = true;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'geButton trellis-changemap-history-button';
-    button.title = 'ChangeMap History';
-    button.textContent = 'History';
-    button.style.cssText = 'margin:2px 4px;padding:3px 8px;cursor:pointer;';
-    applyChangeMapButtonStyle(button, 'open', { compact: true });
-    button.addEventListener('click', function () { togglePanel(); });
-    host.appendChild(button);
-    historyToolbarButton = button; // CHANGE: allow active styling updates after show/hide
-    updateHistoryToolbarButton(); // CHANGE: initialize active state if the panel was already open
-  }
-
   function installDiagramBoundaryReset() {
     const editor = ui && ui.editor;
     if (!editor || typeof editor.addListener !== 'function') return;
     if (ui.__trellisChangeMapFileBoundaryResetInstalled) return;
     ui.__trellisChangeMapFileBoundaryResetInstalled = true;
     editor.addListener('fileLoaded', function () {
+      closeStoragePopover(); // NEW: transient storage UI belongs to the previous document.
       turnOffChangeMapForFileBoundary();
       if (graph.__ccHistoryRestoring) return; // NEW
       historyRecorder.resetForDocument(); graph.__ccDiagramHistoryId = null; graph.__ccHistoryRevisions = []; graph.__ccHistoryOffset = 0; // CHANGE
@@ -2908,16 +3053,16 @@ Draw.loadPlugin(function (ui) {
 
     if (!shouldShowCcMapContext(cell)) return;
 
-    const panelLabel = isPanelVisible() ? 'Hide ChangeMap History' : 'Show ChangeMap History';
+    const panelLabel = 'Show ChangeMap History'; // CHANGE: existing links are direct tab openers.
     menu.addItem(panelLabel, null, function () {
-      togglePanel();
+      showPanel(); // CHANGE
     });
     }
   });
 
   installHistoryPublicApi();
   installHistoryAction();
-  installHistoryToolbarButton();
+  installRightSidebar(); // CHANGE: tabs replace the dedicated History toolbar button.
   installStorageButton(); // NEW
   installDiagramBoundaryReset();
   let historyActor = (graph.__trellisUsers || window.Trellis?.users)?.getCurrentUser?.()?.id || ''; // NEW

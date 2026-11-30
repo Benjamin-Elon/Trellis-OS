@@ -1,0 +1,91 @@
+/* Journal dialogs extend the library's parchment palette without restyling existing surfaces. */ /* NEW */
+.trellis-journal-unread-dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:#2563eb;margin-right:8px;vertical-align:middle} /* NEW */
+.trellis-journal-trigger,.trellis-community-journal-cover{position:relative} /* NEW */
+.trellis-journal-trigger>.trellis-journal-unread-dot,.trellis-community-journal-cover>.trellis-journal-unread-dot{position:absolute;right:10px;top:10px;margin:0;box-shadow:0 0 0 3px #fffdf9} /* NEW */
+.trellis-journal-updates-heading{display:flex;align-items:center;justify-content:space-between;gap:12px} /* NEW */
+.trellis-journal-cover-action:has(.trellis-journal-unread-dot){justify-content:flex-start} /* NEW */
+.trellis-journal,.trellis-journal-lightbox{box-sizing:border-box;color:#342f2a;background:#faf7f0;border:1px solid #cbbfae;border-radius:14px;font:15px/1.5 Arial,sans-serif;box-shadow:0 16px 64px #221a1933} /* NEW */
+.trellis-journal{width:min(1160px,94vw);height:min(940px,92vh);max-width:94vw;max-height:92vh;padding:0;overflow:hidden} /* NEW */
+.trellis-journal[open]{display:flex;flex-direction:column} /* NEW */
+.trellis-journal::backdrop,.trellis-journal-lightbox::backdrop{background:#342c2466} /* NEW */
+.trellis-journal *{box-sizing:border-box} /* NEW */
+.trellis-journal-header{display:flex;align-items:center;justify-content:space-between;padding:20px 26px 12px;gap:16px;flex:none} /* NEW */
+.trellis-journal-header small{font-size:12px;color:#6c6257;font-weight:600;letter-spacing:.06em} /* NEW */
+.trellis-journal h2{font-size:28px;line-height:1.2;margin:3px 0 8px} /* NEW */
+.trellis-journal h3{font-size:22px;line-height:1.3;margin:12px 0} /* NEW */
+.trellis-journal h4{font-size:20px;line-height:1.35;margin:0 0 5px} /* NEW */
+.trellis-journal p{margin:7px 0 12px} /* NEW */
+.trellis-journal button,.trellis-journal-lightbox button{font:inherit;color:#0955a0;background:#fffdf9;border:1px solid #9d8d7b;border-radius:6px;padding:6px 12px;cursor:pointer;min-height:34px} /* NEW */
+.trellis-journal button:hover,.trellis-journal-lightbox button:hover{background:#edf4fb} /* NEW */
+.trellis-journal button:focus-visible,.trellis-journal input:focus-visible,.trellis-journal [contenteditable]:focus-visible{outline:2px solid #2768bd;outline-offset:3px} /* NEW */
+.trellis-journal button:disabled{opacity:.55;cursor:wait} /* NEW */
+.trellis-journal .trellis-journal-primary{color:white;background:#095aa9;border-color:#095aa9} /* NEW */
+.trellis-journal-header>button{font-size:25px;color:#342f2a;background:transparent;border-color:transparent;min-width:40px} /* NEW */
+.trellis-journal-body{padding:0 26px 22px;overflow:auto;min-height:0;flex:1;overscroll-behavior:contain} /* NEW */
+.trellis-journal-footer{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 26px;border-top:1px solid #d8cdbc;flex:none;background:#faf7f0;flex-wrap:wrap} /* NEW */
+.trellis-journal-footer>span{margin-right:auto;color:#6c6257;font-size:13px} /* NEW */
+.trellis-journal-status{padding:0 26px;margin:0!important;color:#635741;flex:none;white-space:pre-wrap} /* NEW */
+.trellis-journal-status:not(:empty){padding-bottom:12px} /* NEW */
+.trellis-journal-status.is-error{color:#963719} /* NEW */
+.trellis-journal-tools{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:6px 0 18px} /* NEW */
+.trellis-journal-badge{display:inline-block;background:#e2ebd0;color:#3c542d;border-radius:5px;font-size:13px;padding:4px 9px} /* NEW */
+.trellis-journal-tabs{display:flex;gap:8px;flex-basis:100%;border-bottom:1px solid #d8cdbc;padding-top:8px} /* NEW */
+.trellis-journal-tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:#51483e;padding:7px 14px} /* NEW */
+.trellis-journal-tabs button[aria-pressed=true]{border-bottom-color:#2768bd;font-weight:bold} /* NEW */
+.trellis-journal-cover{width:100%;height:240px;object-fit:cover;border-radius:9px;display:block;margin:0 0 18px} /* NEW */
+.trellis-journal-cover.trellis-journal-photo{height:auto} /* NEW */
+.trellis-journal-cover img{height:240px!important;object-fit:cover} /* NEW */
+.trellis-journal-introduction{border-bottom:1px solid #d8cdbc;padding:0 0 18px;margin-bottom:18px} /* NEW */
+.trellis-journal-muted{font-size:13px;color:#766b60} /* NEW */
+.trellis-journal-post{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,42%);border:1px solid #d8cdbc;background:#fffdf9;border-radius:9px;padding:14px;margin:12px 0;gap:18px} /* NEW */
+.trellis-journal-post>div>button{margin:6px 7px 0 0} /* NEW */
+.trellis-journal-photo{margin:0;min-width:0} /* NEW */
+.trellis-journal-photo>button{display:block;width:100%;padding:0;border:0;overflow:hidden;background:#eee7db;min-height:80px;color:#635741} /* NEW */
+.trellis-journal-photo img{display:block;width:100%;height:190px;object-fit:cover;border-radius:6px} /* NEW */
+.trellis-journal-photo figcaption{padding:5px 2px;font-size:13px;color:#766b60} /* NEW */
+.trellis-journal-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:20px} /* NEW */
+.trellis-journal-gallery img{height:auto;max-height:480px;object-fit:contain} /* NEW */
+.trellis-journal-rich{overflow-wrap:anywhere} /* NEW */
+.trellis-journal-rich img,.trellis-journal-rich iframe{display:none} /* NEW */
+.trellis-journal-lightbox{max-width:94vw;max-height:94vh;padding:20px} /* NEW */
+.trellis-journal-lightbox>button{display:block;margin:0 0 12px auto} /* NEW */
+.trellis-journal-lightbox>img{display:block;max-width:86vw;max-height:72vh;object-fit:contain;margin:auto} /* NEW */
+.trellis-journal-composer{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;margin-top:15px} /* NEW */
+.trellis-journal-field{display:flex;flex-direction:column;gap:5px;margin:12px 0;font-weight:600} /* NEW */
+.trellis-journal input{font:inherit;border:1px solid #bbad9b;background:#fffefa;border-radius:5px;padding:8px;width:100%;color:#342f2a;font-weight:normal} /* NEW */
+.trellis-journal-text-editor{min-height:110px;max-height:300px;overflow:auto;border:1px solid #bbad9b;border-top:0;border-radius:0 0 5px 5px;background:#fffefa;padding:12px;font-weight:normal} /* NEW */
+.trellis-journal-formatting{display:flex;flex-wrap:wrap;border:1px solid #bbad9b;border-radius:5px 5px 0 0;background:#eee7db;padding:3px;gap:4px} /* NEW */
+.trellis-journal-formatting button{padding:4px 9px;border-color:transparent;color:#342f2a} /* NEW */
+.trellis-journal-draft-details{border:1px solid #d8cdbc;border-radius:8px;background:#f7f2e8;padding:16px;height:fit-content} /* NEW */
+.trellis-journal-draft-details h3{font-size:19px;margin:0 0 15px} /* NEW */
+.trellis-journal-draft-details p{font-size:13px;margin:5px 0 17px} /* NEW */
+.trellis-journal-notice{padding:12px;background:#e5edf7;border-radius:6px} /* NEW */
+.trellis-journal-edit-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px} /* NEW */
+.trellis-journal-edit-photo{background:#fffdf9;border:1px solid #d8cdbc;border-radius:7px;overflow:hidden;padding:7px;min-width:0} /* NEW */
+.trellis-journal-edit-photo>img{display:block;width:100%;height:135px;object-fit:cover;border-radius:4px} /* NEW */
+.trellis-journal-edit-photo .trellis-journal-field{font-size:12px;margin:7px 0} /* NEW */
+.trellis-journal-edit-photo input{font-size:12px;padding:5px} /* NEW */
+.trellis-journal-photo-tools{display:flex;flex-wrap:wrap;gap:3px;margin:5px 0} /* NEW */
+.trellis-journal-photo-tools button{font-size:10px;min-height:26px;padding:3px 5px} /* NEW */
+.trellis-journal-empty{padding:25px 0;color:#766b60} /* NEW */
+.trellis-journal-conflict{border:1px solid #b47732;background:#fff2dc;padding:16px;border-radius:7px;margin-bottom:16px} /* NEW */
+.trellis-journal-image-manager .trellis-project-preview{display:flex!important;gap:24px;flex-wrap:wrap} /* NEW */
+.trellis-journal-image-manager .trellis-project-image-host{display:block!important;position:relative} /* NEW */
+.trellis-journal-trigger{cursor:pointer;flex-direction:column;justify-content:flex-end!important} /* NEW */
+.trellis-journal-cover-action{display:flex;position:relative;z-index:1;width:100%;justify-content:space-between;align-items:center;font-size:12px;padding:5px 9px;border-top:1px solid #d8cdbc;background:#faf7f0;color:#4e463e} /* NEW */
+.trellis-project-image-thumbnail .trellis-journal-cover-action{display:none} /* NEW */
+.trellis-project-image-thumbnail .trellis-journal-thumbnail-hint{position:absolute;right:-2px;bottom:-2px;z-index:3;width:18px;min-width:18px;height:18px;min-height:18px;padding:0;border:1px solid #9d8d7b;border-radius:4px;background:#fffdf9;color:#0955a0;font:13px/16px Arial;cursor:pointer} /* NEW */
+.trellis-community-journal-cover{max-width:280px;padding:0!important;overflow:hidden;border:1px solid #d8cdbc;border-radius:7px;margin-bottom:14px;cursor:pointer} /* NEW */
+.trellis-community-journal-cover img{display:block;width:100%;height:150px;object-fit:cover} /* NEW */
+.trellis-journal-image-manager{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start} /* NEW */
+.trellis-journal-image-manager .trellis-project-image-host{display:block!important;position:relative;min-width:180px} /* NEW */
+.trellis-journal-image-manager .trellis-project-image-full{width:min(560px,100%)} /* NEW */
+.trellis-journal-image-manager .trellis-project-image-thumbnail{width:180px} /* NEW */
+.trellis-journal-image-manager .trellis-avatar-editor{flex-basis:100%;width:100%;max-width:100%} /* NEW */
+.trellis-journal-composer-heading{display:flex;gap:15px;align-items:center;flex-wrap:wrap;margin:0 0 8px} /* NEW */
+.trellis-journal-composer-heading h3{margin:0} /* NEW */
+.trellis-journal-composer-heading .trellis-journal-badge{margin-left:auto} /* NEW */
+.trellis-journal-image-manager .trellis-library-project-management{width:100%;min-width:0} /* NEW */
+.trellis-journal-image-manager{max-width:100%;overflow-x:clip} /* NEW */
+@media(max-width:760px){.trellis-journal{width:98vw;height:96vh;max-width:98vw;max-height:96vh}.trellis-journal-header{padding:15px}.trellis-journal-body{padding:0 15px 15px}.trellis-journal-footer{padding:12px 15px}.trellis-journal-composer{grid-template-columns:1fr}.trellis-journal-draft-details{order:-1}.trellis-journal-post{grid-template-columns:1fr}.trellis-journal-gallery{grid-template-columns:1fr}.trellis-journal-edit-photos{grid-template-columns:repeat(2,minmax(0,1fr))}.trellis-journal-cover,.trellis-journal-cover img{height:180px!important}} /* NEW */
+

@@ -34,7 +34,7 @@ app.whenReady().then(async () => { // CHANGE
     let fixture; // CHANGE
     try { // CHANGE
         const { createSchedulerOverlapFixture, waitFor } = require('./scheduler-overlap-fixture.cjs'); // CHANGE
-        const uiSource = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // CHANGE
+        const uiSource = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
         const surfaceCSS = uiSource.slice(uiSource.indexOf('function ensureSurfaceStyles')).match(/style.textContent = `([\s\S]*?)`;/)[1]; // CHANGE
         const results = []; // CHANGE
         for (const scenario of ['green', 'yellow', 'mixed', 'narrow']) { // CHANGE
@@ -92,3 +92,5 @@ app.whenReady().then(async () => { // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } // CHANGE
     finally { fixture?.close(); win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

@@ -138,6 +138,7 @@ function loadSettings(options = {}) {
     context.mxGraphView.prototype.defaultGridColor = "#d0d0d0";
     context.mxGraphView.prototype.defaultDarkGridColor = "#6e6e6e";
 
+    context.window.localStorage=localStorage; vm.runInNewContext(readProjectFile('drawio/src/main/webapp/js/trellis-personal-preferences.js'),context); // NEW
     vm.runInNewContext(readProjectFile(settingsPath), context, { filename: settingsPath });
     return { mxSettings: context.mxSettings, localStorage };
 }
@@ -210,8 +211,8 @@ test("old editor autosave transition no longer forces Trellis autosave off", () 
     });
 
     assert.equal(mxSettings.getAutosave(), true);
-    assert.equal(localStorage.getItem(".trellisStartupDefaults.v1"), "1");
-    assert.equal(JSON.parse(localStorage.getItem(".drawio-config")).autosave, true);
+    assert.equal(localStorage.getItem(".trellisStartupDefaults.v1"), null); // CHANGE: retired autosave preferences are not adopted.
+    assert.equal(JSON.parse(localStorage.getItem(".drawio-config")).autosave, false); // CHANGE: opening performs no legacy preference writes.
 });
 
 test("Trellis splash is not suppressed by stored false Electron preference", () => {

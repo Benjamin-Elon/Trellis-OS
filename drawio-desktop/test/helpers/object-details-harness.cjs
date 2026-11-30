@@ -9,11 +9,13 @@ module.exports = function harness(t, options = {}) { // CHANGE
     w.HTMLCanvasElement.prototype.getContext = () => ({ fillStyle: '#000000', fillRect() {}, getImageData: () => ({ data: [0, 0, 0, 255] }) }); // NEW
     w.HTMLCanvasElement.prototype.toDataURL = () => ''; w.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 24 }); // NEW
     w.HTMLElement.prototype.scrollIntoView = function () {}; w.document.execCommand = () => false; // NEW
-    w.eval(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8')); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW: controller fixtures use the same reversible save boundary as production. // NEW
     const graph = new w.Graph(w.document.getElementById('graph')), editor = new w.mxEventSource(), undo = new w.mxUndoManager(); // NEW
     editor.graph = graph; editor.undoManager = undo; graph.model.addListener(w.mxEvent.UNDO, (_sender, event) => undo.undoableEditHappened(event.getProperty('edit'))); // NEW
-    const ui = { editor, isSelectionAllowed: options.isSelectionAllowed || w.EditorUi.prototype.isSelectionAllowed, actions: { get: () => null }, menus: { get: () => null }, currentPage: { getId: () => 'page-a' }, getFileData: () => w.mxUtils.getXml(new w.mxCodec().encode(graph.model)) }; // CHANGE: exercise the host selection hook rather than omitting it.
-    const policy = { currentUser: 'user-a', editable: true, enabled: true, owner: 'owner', admin: false, diagram: 'diagram-a', isEnabled() { return this.enabled; }, getCurrentUser() { return this.currentUser ? { id: this.currentUser, name: this.currentUser, admin: this.admin } : null; }, getAccessSummary() { return { ownerUserId: this.owner }; }, getDiagramKey() { return this.diagram; }, canEditCell() { return this.editable; } }; // CHANGE
+    const ui = { editor, isSelectionAllowed: options.isSelectionAllowed || w.EditorUi.prototype.isSelectionAllowed, actions: { get: () => null }, menus: { get: () => null }, currentPage: { getId: () => 'page-a' }, getXmlFileData: () => new w.mxCodec().encode(graph.model), getFileData: () => w.mxUtils.getXml(ui.getXmlFileData()) }; // CHANGE: exercise the host selection hook rather than omitting it.
+    const policy = { currentUser: 'user-a', editable: true, enabled: true, owner: 'owner', admin: false, diagram: 'diagram-a', isEnabled() { return this.enabled; }, getCurrentUser() { return this.currentUser ? { id: this.currentUser, portableIdentityId: this.currentUser, name: this.currentUser, admin: this.admin } : null; }, getAccessSummary() { return { ownerUserId: this.owner }; }, getDiagramKey() { return this.diagram; }, canEditCell() { return this.editable; } }; // CHANGE
     w.Trellis = { users: policy }; w.Draw = { loadPlugin: fn => fn(ui) }; // NEW
     const resizeObservers = []; // NEW
     if (options.observePanelResizes) w.ResizeObserver = class { // NEW: explicitly deliver notifications, including callbacks queued before disconnect.

@@ -19,9 +19,9 @@ function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
     const h = loadPlantTilerMxGraph(), w = h.window, model = h.graph.getModel(), errors = [], dialogs = []; // CHANGE
     h.graph.removeCells([h.moduleCell], true); // CHANGE: every garden in this native fixture is initialized through the reference API.
     const service = createReferenceDatabaseService({ Database: Sqlite, readDefaults: () => new Sqlite(database, { readonly: true }) });
-    const user = { id: 'owner', admin: false }, policy = { attrs: { owner: 'trellis_owner_user_id' }, isEnabled: () => true, isAdmin: () => user.admin, getCurrentUser: () => user, effectiveCapabilitiesForCell: () => user.id === 'viewer' ? [] : ['create_plantings'], getDiagramKey: () => 'diagram', canManagePlanting: () => true, canCreatePlanting: () => true }; // CHANGE
+    const user = { id: 'owner', portableIdentityId:'owner-identity', admin: false }, policy = { attrs: { owner: 'trellis_owner_user_id' }, isEnabled: () => true, isAdmin: () => user.admin, getCurrentUser: () => user, effectiveCapabilitiesForCell: () => user.id === 'viewer' ? [] : ['create_plantings'], getDiagramKey: () => 'diagram', canManagePlanting: () => true, canCreatePlanting: () => true }; // CHANGE
     Object.assign(h.ui, fileHandlers); // CHANGE: file-boundary fixtures install the same wrappers as the application.
-    h.graph.__trellisUsers = policy; w.Trellis = { users: policy };
+    h.graph.__trellisUsers = policy; w.Trellis = { users: policy }; h.ui.currentPage={getId:() => 'page',root:model.root}; h.ui.pages=[h.ui.currentPage]; // CHANGE
     if (storage) w.TrellisReferenceDrafts = storage; // NEW
     w.dbBridge = { resolvePath() { throw new Error('Unexpected local database access.'); }, open() { throw new Error('Unexpected local database access.'); } };
     w.trellisReferenceDatabase = { request: async (method, payload) => { // CHANGE
@@ -45,6 +45,8 @@ function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
     t.after(() => { service.closeOwner(1); h.close(); });
     return { ...h, w, model, user, api, C, errors, dialogs, load, attrs, garden, initialize };
 }
+/** Display-unit fixtures use the same immediate preference as User Preferences. */ // NEW
+function displayUnits(h) { return { get value() {return h.w.TrellisPreferences.units(h.ui);}, set value(units) {h.w.TrellisPreferences.install(h.ui).bucket('display',[],{global:true}).patch({units});}, dispatchEvent() {} }; } // NEW
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 
 test('city generation stages editable weather, saves atomically during setup and retains snapshots on update', async t => { // NEW
@@ -66,7 +68,7 @@ test('city generation stages editable weather, saves atomically during setup and
     const id = Number(field(editor, 'City ID:').value); button(editor, 'Save City').click(); await until(() => !!L.readCatalog(h.ui)); // NEW
     await until(() => !button(editor, 'Save City').disabled); const catalog = h.C.project(L.readCatalog(h.ui)); assert.equal(catalog.tables.Cities.find(row => row.city_id === id).gdd_annual, 1444); assert.equal(catalog.tables.CityWeatherMonthly.filter(row => row.city_id === id).length, 36); assert.equal(catalog.tables.CityWeatherDaily.length, 0); assert.equal(L.read(h.ui), null); // CHANGE
     assert.ok(Object.values(L.readCatalog(h.ui).revisions).some(rev => rev.provenance.source === 'city-generator')); button(editor, 'Close').click(); // NEW
-    const source = settings.querySelector('[data-trellis-quickstart=settings-source]'), units = settings.querySelector('[data-trellis-quickstart=settings-units]'); units.value = 'imperial'; source.dispatchEvent(new h.w.Event('change')); await until(() => units.value === ''); units.value = 'metric'; units.dispatchEvent(new h.w.Event('change')); // NEW
+    const source = settings.querySelector('[data-trellis-quickstart=settings-source]'); h.w.TrellisPreferences.install(h.ui).bucket('display',[],{global:true}).patch({units:'imperial'}); source.dispatchEvent(new h.w.Event('change')); await tick(); assert.equal(h.w.TrellisPreferences.units(h.ui),'imperial'); h.w.TrellisPreferences.install(h.ui).bucket('display',[],{global:true}).patch({units:'metric'}); // CHANGE: templates cannot reset personal display units. // NEW
     h.undoManager.clear(); settings.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !settings.isConnected); // NEW
     const firstLocation = L.read(h.ui), crop = { calculationLocation: JSON.parse(JSON.stringify(firstLocation)) }; assert.equal(firstLocation.city.city_id, id); assert.equal(h.C.project(firstLocation.references).tables.CityWeatherMonthly.length, 36); // NEW
     h.undoManager.undo(); assert.equal(L.read(h.ui), null); h.undoManager.redo(); assert.equal(L.read(h.ui).city.city_id, id); // NEW
@@ -90,7 +92,7 @@ test('city comparisons preserve production frost-date and monthly temperature fo
             return { city: { gdd_annual: 1843, last_spring_frost_p50_doy: 117, first_fall_frost_p50_doy: 330, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [[`avg_monthly_low_c${i + 1}`, -9.5 + i], [`avg_monthly_high_c${i + 1}`, 12.5 + i]]).flat()) }, monthly: [], forecast: [], warnings: [], provenance: { history: { startYear: 2023, endYear: 2025 }, fetchedAt: '2026-11-25T00:00:00Z' } }; // NEW
         } }; // NEW
         await h.graph.__trellisSettings.open({ tab: 'project', garden }); const settings = h.dialogs.at(-1).panel; // NEW
-        settings.querySelector('[data-trellis-quickstart=settings-units]').value = units; // NEW
+        h.w.TrellisPreferences.install(h.ui).bucket('display',[],{global:true}).patch({units}); // CHANGE // NEW
         [...settings.querySelectorAll('button')].find(node => node.textContent === 'Edit city data...').click(); await until(() => h.dialogs.length === 2); // NEW
         const editor = h.dialogs.at(-1).panel, field = label => [...editor.querySelectorAll('label')].find(node => node.textContent === label).parentElement.querySelector('input'); // NEW
         field('Spring frost p50:').value = '04-20'; const monthTitle = [...editor.children].find(node => node.textContent === `Monthly normals (${units === 'imperial' ? 'F' : 'C'})`), grid = monthTitle.nextElementSibling; // NEW
@@ -198,8 +200,8 @@ test('project city manager saves a new record independently and setup preserves 
     [...manager.querySelectorAll('button')].find(button => button.textContent === 'Close').click(); // CHANGE
     assert.equal(h.dialogs.length, 1, manager.textContent); // CHANGE
     assert.equal(picker.value, nextId); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(h.api.getDraft(target), undefined); // CHANGE
-    const source = panel.querySelector('[data-trellis-quickstart="settings-source"]'), units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; source.dispatchEvent(new h.w.Event('change')); // CHANGE
-    await until(() => units.value === ''); assert.equal(picker.value, nextId); // CHANGE
+    const source = panel.querySelector('[data-trellis-quickstart="settings-source"]'), units = displayUnits(h); units.value = 'imperial'; source.dispatchEvent(new h.w.Event('change')); // CHANGE
+    await tick(); assert.equal(units.value,'imperial'); // CHANGE assert.equal(picker.value, nextId); // CHANGE
     units.value = 'metric'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
     h.undoManager.clear(); // CHANGE
     panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); // CHANGE
@@ -654,11 +656,11 @@ test('creation dropdown copies reviewed settings and an empty garden through the
     await until(() => h.dialogs.some(dialog => dialog.panel.textContent.includes('Start from:')));
     const panel = h.dialogs.at(-1).panel, select = [...panel.querySelectorAll('select')].find(select => [...select.options].some(option => option.textContent === 'Settings source'));
     assert.ok(select); select.value = [...select.options].find(option => option.textContent === 'Settings source').value; select.dispatchEvent(new h.w.Event('change'));
-    await until(() => panel.querySelector('[data-trellis-quickstart=settings-bed-width]')?.value === '1.2'); // CHANGE: wait for garden template defaults.
+    await tick(); assert.equal(panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value,'1'); // CHANGE: wait for garden template defaults.
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); await tick();
     assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id') ?? null, null); assert.equal(target.getAttribute('city_name') ?? null, null); // CHANGE
     assert.equal(JSON.stringify(h.w.TrellisProjectLocation.read(h.ui)), projectCity); // CHANGE: templates cannot replace the shared project location.
-    assert.equal(target.getAttribute('default_bed_width_cm'), '120'); assert.equal(target.getAttribute('plant_circle_max_per_planting') ?? null, null); assert.equal(h.model.getChildCount(target), 0);
+    assert.equal(target.getAttribute('default_bed_width_cm') ?? null,null); assert.equal(h.w.TrellisPreferences.gardenDefaults(h.ui,target).default_bed_width_cm,100); assert.equal(target.getAttribute('plant_circle_max_per_planting') ?? null, null); assert.equal(h.model.getChildCount(target), 0);
     assert.equal(target.geometry.width, 360); assert.equal(target.geometry.height, 720); // CHANGE: source geometry is ignored in favor of the metric preset.
 });
 
@@ -677,10 +679,9 @@ for (const units of ['metric', 'imperial']) test(`first settings save uses the f
     assert.equal(field('width'), null); assert.equal(field('length'), null); // CHANGE
     assert.ok(field('bed-width')); assert.ok(field('bed-length')); // CHANGE
     field('city').value = String(h.C.project((await h.api.initialize(target)).store).tables.Cities[0].city_id); // CHANGE: project location requires an explicit choice.
-    field('save').click(); await tick(); // CHANGE
-    assert.match(panel.textContent, /Units are required/); // CHANGE
+    assert.equal(h.w.TrellisPreferences.units(h.ui),'metric'); // CHANGE: fresh personal defaults require no shared units choice.
     assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
-    for (const nextUnits of [units === 'metric' ? 'imperial' : 'metric', units]) { field('units').value = nextUnits; field('units').dispatchEvent(new h.w.Event('change')); } // CHANGE
+    for (const nextUnits of [units === 'metric' ? 'imperial' : 'metric', units]) { displayUnits(h).value=nextUnits; } // CHANGE
     const bedWidth = field('bed-width').value; field('bed-width').value = '0'; field('save').click(); await tick(); // CHANGE
     assert.match(panel.textContent, /Default bed width and length must be positive/); assert.equal(target.geometry.width, before.width); // CHANGE
     field('bed-width').value = bedWidth; h.undoManager.clear(); // CHANGE
@@ -696,14 +697,14 @@ for (const units of ['metric', 'imperial']) test(`first settings save uses the f
     assert.equal(h.undoManager.history.length, 1); h.undoManager.undo(); // CHANGE
     assert.equal(target.getAttribute('trellis_reference_pending'), '1'); assert.equal(target.value.hasAttribute('unit_system'), false); // CHANGE
     assert.equal(target.geometry.width, before.width); assert.equal(target.geometry.height, before.height); // CHANGE
-    h.undoManager.redo(); assert.equal(target.getAttribute('unit_system'), units); assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); // CHANGE
+    h.undoManager.redo(); assert.equal(target.getAttribute('unit_system') ?? null,null); assert.equal(h.w.TrellisPreferences.units(h.ui),units); assert.ok(Math.abs(target.geometry.width - expected[0]) < 1e-8); // CHANGE
 }); // CHANGE
 
 test('cancelling first setup leaves the garden geometry and pending initialization intact', async t => { // CHANGE
     const h = settingsFixture(t), target = h.garden('cancel-size'), before = target.geometry; // CHANGE
     h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
     await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
-    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = displayUnits(h); // CHANGE
     units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // CHANGE
     assert.equal(target.geometry, before); assert.equal(target.getAttribute('trellis_reference_pending'), '1'); // CHANGE
@@ -716,10 +717,10 @@ test('editing initialized settings preserves exact geometry when units change', 
     await until(() => [...h.w.document.querySelectorAll('button')].some(button => button.textContent === 'Edit Garden Settings')); // CHANGE
     [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Edit Garden Settings').click(); // CHANGE
     await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
-    const panel = h.dialogs.at(-1).panel, units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); // CHANGE
+    const panel = h.dialogs.at(-1).panel, units = displayUnits(h); // CHANGE
     assert.equal(panel.querySelector('[data-trellis-quickstart="settings-width"]'), null); // CHANGE
     units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); // CHANGE
-    await until(() => !panel.isConnected); assert.equal(target.geometry, geometry); assert.equal(target.getAttribute('unit_system'), 'imperial'); // CHANGE
+    await until(() => !panel.isConnected); assert.equal(target.geometry, geometry); assert.equal(target.getAttribute('unit_system') ?? null,null); assert.equal(h.w.TrellisPreferences.units(h.ui),'imperial'); // CHANGE
 }); // CHANGE
 
 test('template creation without source geometry uses the final selected unit preset', async t => { // CHANGE
@@ -732,7 +733,7 @@ test('template creation without source geometry uses the final selected unit pre
     const panel = h.dialogs.at(-1).panel, select = panel.querySelector('[data-trellis-quickstart="settings-source"]'); // CHANGE
     select.value = select.options[1].value; select.dispatchEvent(new h.w.Event('change')); // CHANGE
     await until(() => panel.querySelector('[data-trellis-quickstart="settings-bed-width"]').value === '1.2'); // CHANGE
-    const units = panel.querySelector('[data-trellis-quickstart="settings-units"]'); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
+    const units = displayUnits(h); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
     panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); await until(() => !panel.isConnected); // CHANGE
     assert.ok(Math.abs(target.geometry.width - 329.184) < 1e-8); assert.ok(Math.abs(target.geometry.height - 658.368) < 1e-8); // CHANGE
     assert.equal(target.getAttribute('city_id') ?? null, null); assert.equal(target.getAttribute('city_name') ?? null, null); assert.equal(target.getAttribute('plant_circle_max_per_planting') ?? null, null); // CHANGE
@@ -1003,3 +1004,27 @@ test('conflicting reference previews never enable acceptance', async t => { // C
     const buttons = [...box.querySelectorAll('button')]; buttons.find(button => button.textContent === 'Preview selected changes').click(); await until(() => box.textContent.includes('Choose a value for each overlapping field')); // CHANGE
     assert.equal(buttons.find(button => button.textContent === 'Accept preview').disabled, true); host.remove(); // CHANGE
 }); // CHANGE
+
+/** Option 3 commits personal layout drafts without an authored edit, even when the project is read-only. */ // NEW
+test('personal garden defaults support Cancel, exact unit conversions and read-only OK without claims', async t => { // NEW
+    const h=settingsFixture(t), garden=h.garden('personal-drafts'), city=await h.initialize(garden); h.w.TrellisProjectLocation.write(h.ui,h.w.TrellisProjectLocation.capture(city.city_id,h.api.read(garden))); h.ui.getCurrentFile=() => ({isEditable:() => false}); h.graph.__trellisUsers.canEditCell=() => false; // NEW
+    const xml=() => h.w.mxUtils.getXml(h.ui.getXmlFileData()), before=xml(), claims=[]; h.w.Trellis.sharing={registerObjectForm(spec) {return {commit:options => {claims.push(spec.targets());return spec.save(options);},dispose(){},complete(){}};}}; h.undoManager.clear(); let changes=0; h.model.addListener(h.w.mxEvent.CHANGE,() => changes++); // NEW
+    await h.graph.__trellisSettings.open({tab:'garden',garden}); let panel=h.dialogs.at(-1).panel; panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value='2.4'; [...panel.querySelectorAll('button')].find(button => button.textContent==='Cancel').click(); assert.equal(h.w.TrellisPreferences.gardenDefaults(h.ui,garden).default_bed_width_cm,100); // NEW
+    await h.graph.__trellisSettings.open({tab:'garden',garden}); panel=h.dialogs.at(-1).panel; panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value='2.4'; displayUnits(h).value='imperial'; displayUnits(h).value='metric'; displayUnits(h).value='imperial'; panel.querySelector('[data-trellis-quickstart=settings-save]').click(); await until(() => !panel.isConnected); // NEW
+    assert.equal(h.w.TrellisPreferences.gardenDefaults(h.ui,garden).default_bed_width_cm,240); assert.equal(xml(),before); assert.equal(changes,0); assert.equal(h.undoManager.canUndo(),false); assert.equal(claims.length,1); assert.equal(claims[0].length,0); // NEW
+}); // NEW
+
+test('Garden partial success retains the failed personal draft and retry never repeats the shared edit', async t => { // NEW
+    const h=settingsFixture(t), garden=h.garden('partial-drafts'), city=await h.initialize(garden); h.w.TrellisProjectLocation.write(h.ui,h.w.TrellisProjectLocation.capture(city.city_id,h.api.read(garden))); await h.graph.__trellisSettings.open({tab:'garden',garden}); const panel=h.dialogs.at(-1).panel, name=[...panel.querySelectorAll('label')].find(label => label.textContent==='Garden name:').parentElement.querySelector('input'); name.value='Saved shared name'; panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value='2.4'; // NEW
+    const bucket=h.w.TrellisPreferences.install(h.ui).bucket('garden-creation',[garden.id],{cell:garden}), original=h.w.Storage.prototype.setItem; h.w.Storage.prototype.setItem=function(key,value) { if (key===bucket.key('default_bed_width_cm')) throw new Error('Injected preference quota'); return original.call(this,key,value); }; h.undoManager.clear(); const save=panel.querySelector('[data-trellis-quickstart=settings-save]'); save.click(); await until(() => /Shared garden changes saved/.test(panel.textContent)); // NEW
+    assert.equal(garden.getAttribute('garden_name'),'Saved shared name'); assert.equal(h.undoManager.history.length,1); assert.equal(panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value,'2.4'); assert.equal(bucket.read('default_bed_width_cm',100),100); h.w.Storage.prototype.setItem=original; save.click(); await until(() => !panel.isConnected); assert.equal(h.undoManager.history.length,1); assert.equal(bucket.read('default_bed_width_cm',100),240); // NEW
+}); // NEW
+
+/** A failed shared transaction must not repeat already durable personal preferences. */ // NEW
+test('Garden shared failure saves personal defaults and retry only applies shared settings', async t => { // NEW
+    const h=settingsFixture(t), garden=h.garden('shared-failure'), city=await h.initialize(garden); h.w.TrellisProjectLocation.write(h.ui,h.w.TrellisProjectLocation.capture(city.city_id,h.api.read(garden))); await h.graph.__trellisSettings.open({tab:'garden',garden}); const panel=h.dialogs.at(-1).panel; // NEW
+    [...panel.querySelectorAll('label')].find(label => label.textContent==='Garden name:').parentElement.querySelector('input').value='Retry shared name'; panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value='2.4'; // NEW
+    const context=h.graph.__trellisEditContext, original=context.apply, storage=h.w.Storage.prototype, setItem=storage.setItem; let writes=0; storage.setItem=function(key,value) { if (key.includes('garden-creation')) writes++; return setItem.call(this,key,value); }; // NEW
+    context.apply=() => {throw new Error('Injected shared failure');}; const save=panel.querySelector('[data-trellis-quickstart=settings-save]'); save.click(); await until(() => /Your layout defaults saved/.test(panel.textContent)); assert.equal(garden.getAttribute('garden_name'),'shared-failure'); assert.equal(h.w.TrellisPreferences.gardenDefaults(h.ui,garden).default_bed_width_cm,240); const savedWrites=writes; // NEW
+    context.apply=original; save.click(); await until(() => !panel.isConnected); assert.equal(garden.getAttribute('garden_name'),'Retry shared name'); assert.equal(writes,savedWrites); storage.setItem=setItem; // NEW
+}); // NEW

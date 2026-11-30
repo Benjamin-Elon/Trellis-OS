@@ -729,7 +729,7 @@ Draw.loadPlugin(function (ui) {
             return true;
         }
 
-        if (getAttr(target, 'year_hidden') === '1') return false; // NEW: respect each board's displayed year
+        if (window.TrellisPreferences?.gardenView(ui).isYearHidden(target)) return false; // NEW: respect each board's displayed year
         if (repeatLinkVisibility && repeatLinkVisibility.has(String(target.id))) { // NEW
             return repeatLinkVisibility.get(String(target.id)); // NEW: chosen repeats bypass the per-column policy
         } // NEW
@@ -835,14 +835,11 @@ Draw.loadPlugin(function (ui) {
     // -------------------- View-only Link Overlay Manager --------------------               (replaces previous block)
     // Pure DOM-based overlays using mxPolyline + mxText; no model changes, no undo impact. 
     const linkVisibilityPreferences = new Map(); // NEW: one device-local preference per user, independent of diagram/page.
-    function linkVisibilityPreferenceKey() { // NEW
-        const user = window.Trellis?.users?.getCurrentUser?.(); // NEW
-        return 'trellis.showLinks.v1:' + JSON.stringify(user?.id ? 'user:' + user.id : 'anonymous'); // NEW
-    } // NEW
+    function linkVisibilityPreferenceKey() { return window.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).key('links'); } // CHANGE // NEW
     function getShowLinks() { // NEW
         const key = linkVisibilityPreferenceKey(); // NEW
         if (!linkVisibilityPreferences.has(key)) { // NEW
-            let enabled = true; try { enabled = JSON.parse(window.localStorage.getItem(key) || 'true') !== false; } catch (_) { /* Optional or corrupt storage keeps links visible by default. */ } // NEW
+            let enabled = true; try { enabled = window.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).read('links', true) !== false; } catch (_) { /* Optional or corrupt storage keeps links visible by default. */ } // NEW
             linkVisibilityPreferences.set(key, enabled); // NEW
         } // NEW
         return linkVisibilityPreferences.get(key); // NEW
@@ -850,7 +847,7 @@ Draw.loadPlugin(function (ui) {
     /** Only redraw existing view records; visibility changes must never invoke link pruning or model edits. */ // NEW
     function setShowLinks(enabled) { // NEW
         const key = linkVisibilityPreferenceKey(), value = !!enabled; // NEW
-        linkVisibilityPreferences.set(key, value); try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* Keep this session usable if persistence fails. */ } // NEW
+        linkVisibilityPreferences.set(key, value); try { window.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).patch({ links: value }); } catch (_) { /* Keep this session usable if persistence fails. */ } // NEW
         linkOverlays.refreshAll(); // NEW
     } // NEW
     const linkOverlays = (function () {
@@ -1194,7 +1191,7 @@ Draw.loadPlugin(function (ui) {
 
     function revealKanbanCardForNavigation(card) {
         if (!isKanbanCard(card)) return;
-        if (getAttr(card, 'year_hidden') === '1') return; // CHANGE: hidden repeats can be revealed using Task Manager commands
+        if (window.TrellisPreferences?.gardenView(ui).isYearHidden(card)) return; // CHANGE: hidden repeats can be revealed using Task Manager commands
         const taskManager = graph.__trellisTaskManager; // NEW: resolve after both plugins have initialized
         if (taskManager && typeof taskManager.revealLinkedTaskOccurrence === 'function' && taskManager.revealLinkedTaskOccurrence(card)) { // NEW
             dispatchYearFilterChangedForTaskOverlay(card, null); // NEW
@@ -2459,6 +2456,7 @@ Draw.loadPlugin(function (ui) {
     });
 
     window.addEventListener('yearFilterChanged', requestCurrentHighlightRefresh); // NEW: year filtering can change without an undoable model edit
+    window.TrellisPreferences.install(ui).subscribe(() => { linkVisibilityPreferences.clear(); linkOverlays.refreshAll(); }); // NEW
     window.addEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); // NEW: restore this user's connector preference without altering highlights or links.
     window.addEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW: Users can finish initializing after this plugin.
     function reloadLinkVisibilityPreference(event) { // NEW

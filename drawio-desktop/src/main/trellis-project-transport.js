@@ -39,7 +39,7 @@ export function createProjectTransport(context) { // NEW
         return !!p && p.version === PROJECT_LIFECYCLE_VERSION && p.shareId === canvas.shareId && p.diagramId === canvas.diagramId && p.deviceId === member.deviceId && (!fresh || Math.abs(now() - p.at) < 30000) && verifyRecord(record, member.publicKey); // CHANGE
     } // NEW
     async function projectActions(input) { // NEW
-        await initialize(); const canvas = known(input.shareId); // NEW
+        await initialize(input); const canvas = known(input.shareId); // CHANGE
         if (!canvas || canvas.localRemoved || !await fs.stat(canvas.diagramPath).then(s => s.isFile()).catch(() => false)) return { available: false, canDelete: false, canLeave: false, successors: [] }; // NEW
         const snapshot = await collaborationStore(canvas).snapshot(), state = inspectDiagram(snapshot.xml); // CHANGE: membership queries need verified state, not projection writes or presentation metadata.
         const user = linked(state, input.userId, input.identityId), users = activeUsers(state); // CHANGE: current authorization is still checked on every query.
@@ -72,7 +72,7 @@ export function createProjectTransport(context) { // NEW
     } // NEW
     /** Retain before purge, including when an offline device first receives a purge marker. */ // NEW
     async function applyProjectLifecycle(input) { // NEW
-        await initialize(); const canvas = known(input.shareId); // NEW
+        await initialize(input); const canvas = known(input.shareId); // CHANGE
         if (!canvas) return { ok: true, reason: input.operation === 'trashed' ? 'Files unavailable on this device. Invitation cancellation will apply when a project copy is reachable.' : '' }; // NEW
         context.validateManaged(canvas); // NEW
         const target = retained(canvas), receiptPath = path.join(profile, 'project-trash-journals', safeId(input.recordId) + '.json'); // NEW
@@ -124,7 +124,14 @@ export function createProjectTransport(context) { // NEW
                 await fs.rm(canvas.folderPath, { recursive: true, force: true }); await fs.rm(target, { recursive: true, force: true }); // NEW
             } else { // NEW
                 if (await fs.stat(canvas.folderPath).then(() => true).catch(() => false)) await moveRetained(canvas.folderPath, target, receiptPath); // NEW
-                if (input.operation === 'purged') await fs.rm(target, { recursive: true, force: true }); // NEW
+                if (input.operation === 'purged') { // CHANGE: purge removes device-local content copies as well as the retained project folder.
+                    await fs.rm(target, { recursive: true, force: true }); // NEW
+                    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches', 'reconciliation-reviews', 'reconciliation-cursors-v2', 'seed-request-outcomes', 'accepted-positions', 'coordinator-positions', 'coordinator-handoffs']) { // NEW
+                        const parent = path.resolve(profile, namespace), owned = path.resolve(parent, safeId(canvas.shareId)); // NEW
+                        if (path.dirname(owned) !== parent) throw new Error('Project purge path is outside owned storage.'); // NEW
+                        await fs.rm(owned, { recursive: true, force: true }); // NEW
+                    } // NEW
+                } // NEW
             } // NEW
             canvas.retirementComplete = input.operation; canvas.retirementReason = !present && input.operation === 'trashed' ? 'Files unavailable on this device. Waiting for a paired device with a retained copy.' : ''; await persist(); // NEW
             emit(); return { ok: true, reason: canvas.retirementReason }; // NEW
@@ -138,7 +145,7 @@ export function createProjectTransport(context) { // NEW
     } // NEW
     async function leaveProject(input) { // NEW
         if (!(context.capabilities || SYNC_PROTOCOL.capabilities).handoff) throw Object.assign(new Error('Coordinator handoff is disabled.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW: legacy membership transfer cannot strand a v4 successor without an epoch/head.
-        await initialize(); const canvas = known(input.shareId); // NEW
+        await initialize(input); const canvas = known(input.shareId); // CHANGE
         if (!canvas) throw new Error('Download this project before leaving.'); // NEW
         if (canvas.departureRequestId) { // NEW
             const request = await readOptional(path.join(area(canvas), 'departures', canvas.departureRequestId + '.json')); // NEW

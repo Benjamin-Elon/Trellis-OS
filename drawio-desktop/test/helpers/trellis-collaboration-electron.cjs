@@ -16,7 +16,7 @@ app.whenReady().then(async () => { // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer:', event.message); }); // NEW
     try { // NEW
         await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#edf3e8;font-family:Arial"><div style="padding:18px;background:white;border-bottom:1px solid #ccc">Community garden · Trellis</div><div id="graph" tabindex="0" style="position:relative;height:720px"><div style="position:absolute;left:50px;top:50px;width:240px;height:160px;background:#d9e9c5;border:1px solid #54823b;padding:10px">Planting A</div></div></body>')); // NEW
-        const cleanup = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
+        const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-sync-contract.js'), 'utf8'));
         for (const name of ['trellis-reference-core.js', 'trellis-object-transactions.js']) await win.webContents.executeJavaScript(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js', name), 'utf8')); // CHANGE: install the real compact-transaction dependencies in each renderer global. // NEW: use the production protocol contract.
         const plugin = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Syncthing.js'), 'utf8'); // NEW
@@ -204,3 +204,5 @@ app.whenReady().then(async () => { // NEW
         console.log(JSON.stringify({ ok: true, nativeTyping: typed, realGraph: modelResult, screenshots: output })); win.destroy(); app.exit(0); // NEW
     } catch (err) { console.error(err); win.destroy(); app.exit(1); } // NEW
 }); // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

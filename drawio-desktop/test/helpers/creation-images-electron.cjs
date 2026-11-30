@@ -14,7 +14,7 @@ app.whenReady().then(async () => { // NEW
     const run = code => window.webContents.executeJavaScript(code); // NEW
     await run(`document.head.append(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/styles/trellis-splash.css'), 'utf8'))}+ 'body{margin:0;background:#edf0e9;font:14px Arial}.geDialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;width:920px;height:760px;box-sizing:border-box;border:1px solid #b9c2b0}.geBtn{font:14px Arial;padding:7px 12px}'})); // NEW
         window.Draw={loadPlugin(){}};void 0;`); // NEW
-    await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';void 0;'); // NEW
+    await run((fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')) + ';void 0;'); // NEW
     await run(` // NEW
         const session={identityId:'alice',username:'Benny'}, city={cityId:'langley',name:'Langley',region:'British Columbia',country:'Canada',latitude:49,longitude:-122}; // NEW
         const people=(keys,online)=>({userCount:keys.length,memberKeys:keys,onlineMemberKeys:online,onlineCount:online.length,membershipComplete:true,presenceComplete:true}); // NEW
@@ -75,3 +75,5 @@ app.whenReady().then(async () => { // NEW
     console.log('CREATION_IMAGE_RENDER_OK', output); // NEW
     clearTimeout(deadline); window.destroy(); app.exit(0); // NEW
 }).catch(error => { console.error(error); clearTimeout(deadline); app.exit(1); }); // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

@@ -31,7 +31,7 @@ app.whenReady().then(async () => { // NEW
         const host = path.join(profile, 'host.html');
         fs.writeFileSync(host, '<!doctype html><body style="margin:0;background:#fafafa"><div id="graph" style="position:absolute;inset:0"></div></body>');
         await win.loadFile(host); await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;');
-        for (const file of ['mxgraph/mxClient.js', 'js/trellis-edit-context.js', 'js/trellis-object-attribution.js', 'js/trellis-permission-core.js']) await run(fs.readFileSync(path.join(webapp, file), 'utf8') + '\n;void 0;'); // CHANGE
+        for (const file of ['js/trellis-personal-preferences.js', 'mxgraph/mxClient.js', 'js/trellis-edit-context.js', 'js/trellis-object-attribution.js', 'js/trellis-permission-core.js']) await run(fs.readFileSync(path.join(webapp, file), 'utf8') + '\n;void 0;'); // CHANGE
         await run(`
             window.graph = new mxGraph(document.getElementById('graph')); graph.isSpecialColor=()=>false;
             graph.convertValueToString=cell=>cell.getAttribute?.('label')||'';
@@ -109,7 +109,7 @@ app.whenReady().then(async () => { // NEW
             await run(finish === 'reset' ? 'handler.reset();handler.destroy();void 0;' : 'handler.mouseUp(graph,resizeEvent);handler.destroy();void 0;'); await settle(); // NEW
             const restored = await run('snapshot()'); assertStack(restored, 'planting'); assert.equal(restored.xml, before.xml); // NEW
         } // NEW
-        const cleanup = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
+        const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await run(cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))); // NEW
         await run('Trellis.ui.installOverlayVisibility(graph).begin("stack-test");graph.view.setTranslate(20,10);void 0;'); // NEW
         assert.equal(await run('getComputedStyle(document.querySelector("[data-trellis-attribution-layer]")).display'), 'none'); // NEW: suppression hides the owning layer, retaining each child's inline display.
@@ -147,3 +147,5 @@ app.whenReady().then(async () => { // NEW
         console.log('Native object attribution checks passed'); win.destroy(); app.exit(0);
     } catch (error) { console.error(error); win.destroy(); app.exit(1); }
 });
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

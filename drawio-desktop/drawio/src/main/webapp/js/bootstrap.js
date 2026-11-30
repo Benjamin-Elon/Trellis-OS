@@ -357,6 +357,7 @@ else
         
         function loadAppJS()
         {
+            window.TrellisPreferences.bootstrap().then(function() { // NEW: identity settles before inherited Init.js executes.
             mxscript('js/app.min.js', function()
             {
                 installTrellisBranding(); // Trellis change: override the production bundle before App.main runs.
@@ -392,6 +393,7 @@ else
                     }
                 });
             });
+            }); // NEW
         };
         
         if (!supportedDomain || mxIsElectron || navigator.onLine)

@@ -1,6 +1,7 @@
 /** Fixture discovery must not overwrite production configuration published during its REST read. */ // CHANGE
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); // CHANGE
 const fixturePath = path.join(__dirname, 'helpers/garden-join-production-electron.cjs'); // CHANGE
+const os = require('node:os'); // CHANGE
 
 test('join discovery preserves concurrent folder updates and skips unchanged peer addresses', async () => { // CHANGE
     const source = fs.readFileSync(fixturePath, 'utf8'), begin = source.indexOf('async function nativeTransport(peer)'), end = source.indexOf('\nasync function run()', begin); // CHANGE
@@ -26,4 +27,21 @@ test('join discovery preserves concurrent folder updates and skips unchanged pee
     assert.deepEqual(config.devices[0], { deviceID: 'peer', addresses: [peer.address], name: 'Keep device settings' }); // CHANGE
     await transport(peer); assert.equal(changes, 1, 'An unchanged address must not issue another configuration write.'); // CHANGE
     assert.ok(requests.every(request => request.bounded), 'Every native REST observation must terminate.'); // CHANGE
+}); // CHANGE
+
+for (const [name, diagnostics, failed] of [ // CHANGE
+    ['join cleanup rejects an unconfirmed owned daemon exit and preserves its profile', 'A Trellis-owned Syncthing process did not exit after forced termination.', true], // CHANGE
+    ['join cleanup removes its validated profile after clean app and daemon exit', '', false] // CHANGE
+]) test(name, async () => { // CHANGE
+    const source = fs.readFileSync(path.join(__dirname, 'trellis-garden-join-electron.test.cjs'), 'utf8'), marker = source.indexOf('t.after(async () => {'), begin = marker + 't.after('.length, end = source.indexOf('\n    });', begin); // CHANGE
+    assert.ok(marker >= 0 && end > begin, 'Exercise the actual native join cleanup hook.'); // CHANGE
+    const profile = path.join(os.tmpdir(), 'trellis-garden-join-electron-cleanup-fixture'), removed = [], notes = []; let stopped = 0; // CHANGE
+    const cleanup = vm.runInNewContext('(() => { let disposing = false; return ' + source.slice(begin, end + 6) + '; })()', { // CHANGE
+        profiles: [profile], clients: [{ stop: async () => { stopped++; } }], project: path.join(os.tmpdir(), 'fixture-project'), assert, path, os, process: { env: {} }, AggregateError, // CHANGE
+        t: { diagnostic: note => notes.push(note) }, fs: { mkdir: async () => {}, copyFile: async () => {}, readFile: async () => diagnostics, rm: async target => removed.push(target) } // CHANGE
+    }); // CHANGE: filesystem stubs verify preservation without touching an actual profile.
+    if (failed) await assert.rejects(cleanup(), error => error.name === 'AggregateError' && error.errors.some(item => /daemon.*shutdown|shutdown.*daemon/i.test(item.message))); // CHANGE
+    else await cleanup(); // CHANGE
+    assert.equal(stopped, 1); assert.deepEqual(removed, failed ? [] : [profile]); // CHANGE
+    if (failed) assert.ok(notes.some(note => note.includes('Preserved join profile'))); // CHANGE
 }); // CHANGE

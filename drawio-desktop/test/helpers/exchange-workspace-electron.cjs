@@ -11,6 +11,7 @@ app.whenReady().then(async () => { // NEW
     try { // NEW
         fs.mkdirSync(output, { recursive: true }); const html = path.join(profile, 'fixture.html'); fs.writeFileSync(html, '<!doctype html><meta charset="utf-8"><body><button id="entry">Exchange</button><textarea id="underlying">Unsaved plan draft</textarea>'); await win.loadFile(html); // NEW
         await run('(' + installExchangeWorkspaceFixture.toString() + ')(window);window.Draw={loadPlugin(){}};window.button=text=>[...document.querySelectorAll("button")].find(node=>node.textContent===text);window.tab=text=>[...document.querySelectorAll("[role=tab]")].find(node=>node.textContent===text);window.field=text=>[...document.querySelectorAll("label")].find(node=>node.querySelector("span")?.textContent===text)?.querySelector("input,select,textarea");void 0;'); // NEW
+        await run(fs.readFileSync(path.join(plugins,'../../js/trellis-personal-preferences.js'),'utf8')); // NEW
         for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8')); // NEW
         await run("TrellisInventories.openExchange();"); await settle(); // NEW
         assert.equal(await run("Math.round(document.querySelector('[role=dialog]').getBoundingClientRect().width)===innerWidth"), true); // NEW

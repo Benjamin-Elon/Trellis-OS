@@ -20,7 +20,7 @@ const applyStart = scheduler.indexOf('        function applyLifecycleTimelineMar
 const applyFunction = scheduler.slice(applyStart, scheduler.indexOf('        function renderLifecycleTimelineTrack(', applyStart)); // CHANGE
 const tooltipStart = scheduler.indexOf('    function attachLifecycleTimelineMarkerTooltip('); // CHANGE
 const tooltipFunction = scheduler.slice(tooltipStart, scheduler.indexOf('    function buildLifecycleTimelineMilestone(', tooltipStart)); // CHANGE
-const cleanup = fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8'), quote = String.fromCharCode(96); // CHANGE
+const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8')), quote = String.fromCharCode(96); // CHANGE
 const surfaceCSS = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')).split('style.textContent = ' + quote)[1].split(quote + ';')[0]; // CHANGE
 
 /** Reflect form properties that HTML serialization normally omits. */ // CHANGE
@@ -176,3 +176,5 @@ app.whenReady().then(async () => { // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } // CHANGE
     finally { fixtures.forEach(f => f.close()); win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

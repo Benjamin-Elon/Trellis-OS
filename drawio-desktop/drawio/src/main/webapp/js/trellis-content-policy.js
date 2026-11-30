@@ -505,29 +505,40 @@
     return template.innerHTML; // NEW
   } // NEW
   const rejectionCodes = new Set(['CONTENT_BLOCKED', 'IMAGE_REJECTED', 'INVALID_XML', 'INVALID_IMAGE', 'IMAGE_LIMIT', 'INPUT_LIMIT', 'DEPTH_LIMIT', 'ASSET_UNAVAILABLE', 'REQUEST_BLOCKED', 'IMAGE_LOAD_FAILED']), rejections = new Set(); // NEW: fixed vocabulary bounds diagnostics and excludes source data.
-  let warned = false, noticeGeneration = 0; // NEW
+  let noticeScheduled = false, noticeDismissed = false, noticeGeneration = 0, contentNotice = null; // CHANGE: one updating notice belongs to the current document until dismissed.
   function resetDocument() { // NEW
-    warned = false; // NEW
+    noticeScheduled = false; noticeDismissed = false; contentNotice = null; // CHANGE
     rejections.clear(); // NEW
     noticeGeneration++; // NEW
     assetBase = null; assetContextResolved = false; missingManagedImage = false; // NEW
     for (const notice of root.document?.querySelectorAll('[data-trellis-content-notice]') || []) notice.remove(); // NEW
   } // NEW
+  /** Summarize bounded diagnostic categories without displaying source URLs or image payloads. */ // CHANGE
+  function contentNoticeText() { // CHANGE
+    const unavailable = code => code === 'IMAGE_LOAD_FAILED' || code === 'ASSET_UNAVAILABLE', codes = Array.from(rejections), messages = []; // CHANGE
+    if (codes.some(unavailable)) messages.push('Some images are unavailable or could not be loaded. Try importing them again.'); // CHANGE
+    if (codes.some(code => !unavailable(code))) messages.push('Remote or unsupported content was blocked. Import remote images as local garden assets to display them.'); // CHANGE
+    return messages.join(' '); // CHANGE
+  } // CHANGE
   function blocked(code = 'CONTENT_BLOCKED') { // NEW
-    const reason = rejectionCodes.has(code) ? code : 'CONTENT_BLOCKED'; rejections.add(reason); // NEW
-    if (warned || !root.document) return; // NEW
-    warned = true; // NEW
+    const reason = rejectionCodes.has(code) ? code : 'CONTENT_BLOCKED', alreadyReported = rejections.has(reason); rejections.add(reason); // CHANGE
+    if (noticeScheduled || noticeDismissed || !root.document || contentNotice && alreadyReported) return; // CHANGE: repeated draws of the same rejected image must not repeatedly announce the notice.
+    noticeScheduled = true; // CHANGE
     const generation = noticeGeneration; // NEW
     root.setTimeout(() => { // NEW
-      if (!root.document.body || generation !== noticeGeneration) return; // NEW
-      const notice = root.document.createElement('div'); // NEW
-      notice.dataset.trellisContentNotice = '1'; // NEW
-      notice.dataset.trellisContentReason = reason; // NEW
-      notice.setAttribute('role', 'status'); // NEW
-      notice.textContent = 'Remote or unsafe content was blocked. Import images as local garden assets to display them.'; // NEW
-      notice.style.cssText = 'position:fixed;bottom:8px;left:8px;max-width:440px;padding:8px;background:#fff3cd;color:#332600;border:1px solid #927000;z-index:10000;font:12px Arial'; // NEW
-      notice.onclick = () => notice.remove(); // NEW
-      root.document.body.appendChild(notice); // NEW
+      if (generation !== noticeGeneration) return; // CHANGE: stale callbacks cannot alter a newly opened document's pending notice.
+      noticeScheduled = false; // CHANGE
+      if (!root.document.body || noticeDismissed) return; // CHANGE
+      if (!contentNotice) { // CHANGE
+        contentNotice = root.document.createElement('div'); // CHANGE
+        contentNotice.dataset.trellisContentNotice = '1'; // CHANGE
+        contentNotice.dataset.trellisContentReason = reason; // CHANGE: retain the first diagnostic code for existing consumers.
+        contentNotice.setAttribute('role', 'status'); // CHANGE
+        contentNotice.style.cssText = 'position:fixed;bottom:8px;left:8px;max-width:440px;padding:8px;background:#fff3cd;color:#332600;border:1px solid #927000;z-index:10000;font:12px Arial'; // CHANGE
+        contentNotice.onclick = () => { noticeDismissed = true; contentNotice.remove(); contentNotice = null; }; // CHANGE
+        root.document.body.appendChild(contentNotice); // CHANGE
+      } // CHANGE
+      contentNotice.textContent = contentNoticeText(); // CHANGE: include failures accumulated both before and after notice creation.
     }, 0); // NEW
   } // NEW
   /** Keep host loading animation outside SVG; document SVG animation stays disabled. */ // NEW

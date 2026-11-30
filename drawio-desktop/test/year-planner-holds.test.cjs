@@ -9,11 +9,11 @@ function fixture(t) { // NEW
 } // NEW
 test('year planner registers one garden target, views without claiming, and requests access on a real edit', async t => { // NEW
     const f = fixture(t), { h } = f, plan = h.api.PlanSchema.createEmptyPlan(2026); plan.crops.push(makePlanCrop()); h.api.PlanRepository.savePlanForYear(h.moduleCell, 2026, plan); // NEW
-    await h.openModal(2026); assert.equal(f.calls.length, 0); assert.deepEqual(Array.from(f.editor().targets), ['["","module"]']); // NEW
+    await h.openModal(2026); assert.equal(f.calls.length, 0); assert.deepEqual(Array.from(f.editor().targets), ['["fixture-page","module"]']); // NEW
     const field = h.document.querySelector('[data-year-plan-field="kgPerPlant"]'); assert.ok(field); h.setControlValue(field, 2); await h.settle(120); // NEW
     assert.ok(f.calls.includes('touch')); assert.equal(f.editor().capture().plan.crops[0].kgPerPlant, 2); // NEW
     const year = h.document.querySelector('[data-trellis-quickstart="plan-year"]'); h.setControlValue(year, 2027, 'change'); await h.settle(120); // NEW
-    assert.equal(f.editor().capture().year, 2027); assert.deepEqual(Array.from(f.editor().targets), ['["","module"]']); assert.equal(f.calls.includes('release'), false); // NEW
+    assert.equal(f.editor().capture().year, 2027); assert.deepEqual(Array.from(f.editor().targets), ['["fixture-page","module"]']); assert.equal(f.calls.includes('release'), false); // NEW
 }); // NEW
 test('frozen planner stays mounted but Save and Close cannot persist its old draft', async t => { // CHANGE
     const f = fixture(t), session = await f.h.openModal(2026); session.plan.selfSufficiency.adults = 5; const element = f.editor().element(); f.editor().freeze('Access changed'); // CHANGE

@@ -48,6 +48,24 @@ test('a locked Trash move retries the actual source, rechecks membership and rep
     await assert.rejects(fs.access(canvas.diagramPath), { code: 'ENOENT' }); assert.equal((await transport.applyProjectLifecycle(input)).reason, ''); // CHANGE
 }); // CHANGE
 
+test('permanent deletion removes project recovery caches and preserves other projects and the lifecycle journal', async t => { // NEW
+    const f = await fixture(t), canvas = { shareId: 'purged-share', filename: 'Garden.drawio', folderPath: f.source, diagramPath: path.join(f.source, 'Garden.drawio') }; // NEW
+    const roster = JSON.stringify({ usersEnabled: true, users: [{ id: 'owner', admin: true, portableIdentityId: 'identity' }], invites: [] }).replaceAll('"', '&quot;'); // NEW
+    await fs.mkdir(f.source); await fs.writeFile(canvas.diagramPath, '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + roster + '"><mxCell parent="0"/></object></root></mxGraphModel>'); // NEW
+    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches']) { // NEW
+        await fs.mkdir(path.join(f.root, namespace, canvas.shareId), { recursive: true }); await fs.writeFile(path.join(f.root, namespace, canvas.shareId, 'private.json'), 'project data'); // NEW
+        await fs.mkdir(path.join(f.root, namespace, 'other'), { recursive: true }); await fs.writeFile(path.join(f.root, namespace, 'other', 'keep.json'), 'other project'); // NEW
+    } // NEW
+    const journal = { refresh: async () => {}, runExclusive: operation => operation() }; // NEW
+    const transport = createProjectTransport({ initialize: async () => {}, registry: () => [canvas], profile: f.root, now: Date.now, validateManaged() {}, persist: async () => {}, detach: async () => {}, emit() {}, collaborationStore: () => journal }); // NEW
+    await transport.applyProjectLifecycle({ shareId: canvas.shareId, userId: 'owner', identityId: 'identity', operation: 'purged', recordId: 'purge-record' }); // NEW
+    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches']) { // NEW
+        await assert.rejects(fs.access(path.join(f.root, namespace, canvas.shareId)), { code: 'ENOENT' }); // NEW
+        assert.equal(await fs.readFile(path.join(f.root, namespace, 'other', 'keep.json'), 'utf8'), 'other project'); // NEW
+    } // NEW
+    assert.equal(canvas.retirementComplete, 'purged'); await fs.access(path.join(f.root, 'project-trash-journals', 'purge-record.json')); // NEW
+}); // NEW
+
 test('a move retains the full folder and resumes after a completed rename without its final journal write', async t => { // NEW
     const f = await fixture(t); await fs.mkdir(f.source); await fs.writeFile(path.join(f.source, 'Garden.drawio'), 'diagram'); await fs.mkdir(path.join(f.source, 'assets')); await fs.writeFile(path.join(f.source, 'assets', 'image.png'), 'asset'); // NEW
     await moveRetained(f.source, f.destination, f.journal); // NEW

@@ -36,6 +36,133 @@ function transact(before, after, actor) { // NEW
     return transactCurrent(before, [claim, edit], 2000); // NEW
 } // NEW
 
+/** Realistic companion facts exercise physical garden identity independently of stored role hints. */ // CHANGE
+function membershipFixture(options = {}) { // CHANGE
+    const original = permissionSnapshot(inspectDiagram(fixture())), facts = Object.values(original.cells).filter(cell => !['team', 'role'].includes(cell.id)).map(cell => ({ ...cell })); // CHANGE
+    const make = (id, parent, attributes, style = '') => ({ key: key(id), id, pageId: '', parent: key(parent), attributes, style, vertex: true }); // CHANGE
+    const garden = facts.find(cell => cell.id === 'garden'), human = [grant('coordinator', 'coordinator'), ...(options.individual ? [grant('visitor', options.individual)] : [])]; // CHANGE
+    garden.attributes = { ...garden.attributes, trellis_team_module_id: 'people', trellis_access_grants_json: JSON.stringify([...human, { subjectType: 'team', teamId: 'a', preset: options.source || 'visitor' }, { subjectType: 'team', teamId: 'b', preset: options.target || 'coordinator' }]) }; // CHANGE
+    facts.push(make('people', '1', { team_module: '1', trellis_garden_module_id: 'garden', trellis_owner_user_id: 'owner', trellis_access_grants_json: JSON.stringify(human) }), make('a', 'people', { trellis_team_section: '1', trellis_team_id: 'a', label: 'Propagation' }), make('b', 'people', { trellis_team_section: '1', trellis_team_id: 'b', label: 'Harvest' }), make('role', 'a', { trellis_role_user_id: 'visitor', trellis_role_garden_module_id: 'garden', trellis_role_team_module_id: 'people' }, 'role_card=1;')); // CHANGE
+    if (options.external) facts.push(make('external', '1', { module: '1', label: 'South Garden board', trellis_owner_user_id: 'other', trellis_access_grants_json: JSON.stringify([{ subjectType: 'team', teamId: 'b', preset: 'gardener' }, ...(options.externalManager ? [grant('owner', 'coordinator')] : [])]) })); // CHANGE
+    const before = C.snapshot({ store, cells: facts }), next = Object.values(before.cells).map(cell => cell.id === 'role' ? { ...cell, parent: key('b') } : cell); // CHANGE
+    return { before, after: C.snapshot({ store, cells: next }) }; // CHANGE
+} // CHANGE
+function alterMembership(state, transform) { return C.snapshot({ store: state.store, cells: transform(Object.values(state.cells)) }); } // CHANGE
+function membershipXml(state) { // CHANGE
+    return '<mxGraphModel><root>' + Object.values(state.cells).map(cell => { // CHANGE
+        const attrs = { ...cell.attributes, ...(cell.id === '1' ? { trellis_users_json: JSON.stringify(state.store) } : {}) }; delete attrs.id; // CHANGE
+        return '<object id="' + cell.id + '" ' + Object.entries(attrs).map(([name, value]) => name + '="' + escaped(String(value)) + '"').join(' ') + '><mxCell ' + (cell.parent ? 'parent="' + state.cells[cell.parent].id + '" ' : '') + (cell.vertex ? 'vertex="1" ' : '') + 'style="' + escaped(cell.style) + '"/></object>'; // CHANGE
+    }).join('') + '</root></mxGraphModel>'; // CHANGE
+} // CHANGE
+
+test('team transfers require garden-wide access management, including unchanged-access transfers', () => { // CHANGE
+    for (const options of [{}, { individual: 'coordinator' }]) { // CHANGE
+        const { before, after } = membershipFixture(options); // CHANGE
+        for (const actor of ['admin', 'owner', 'coordinator']) assert.equal(C.validateTransition(before, after, actor, 1000).allowed, true, actor); // CHANGE
+        for (const actor of ['gardener', 'visitor', 'other', 'disabled']) assert.equal(C.validateTransition(before, after, actor, 1000).allowed, actor === 'visitor' && options.individual === 'coordinator', actor); // CHANGE
+        const report = C.analyzeMembershipTransition(before, after, 'owner', 1000); // CHANGE
+        assert.equal(report.memberships.length, 1); assert.equal(report.accessChanges.length > 0, !options.individual); // CHANGE
+    } // CHANGE
+    const { before, after } = membershipFixture(), contentOnly = alterMembership(before, cells => cells.map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([{ userId: 'gardener', capabilities: ['manage_scope_content'] }]) } } : cell)); // CHANGE
+    assert.equal(C.analyzeMembershipTransition(before, after, 'gardener', 1000, { policy: contentOnly }).allowed, false); // CHANGE
+}); // CHANGE
+
+test('team membership cannot grant or revoke access outside the mover’s prior authority', () => { // CHANGE
+    for (const externalManager of [false, true]) { // CHANGE
+        const { before, after } = membershipFixture({ external: true, externalManager }); // CHANGE
+        for (const [from, to] of [[before, after], [after, before]]) { // CHANGE
+            const report = C.analyzeMembershipTransition(from, to, 'owner', 1000); // CHANGE
+            assert.equal(report.allowed, externalManager); if (!externalManager) assert.match(report.reason, /South Garden board/); // CHANGE
+            assert.equal(C.validateTransition(from, to, 'owner', 1000).allowed, externalManager); // CHANGE
+            assert.equal(C.validateTransition(from, to, 'admin', 1000).allowed, true); // CHANGE
+        } // CHANGE
+    } // CHANGE
+    const { before, after } = membershipFixture(), elevated = alterMembership(after, cells => cells.map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([grant('visitor', 'coordinator')]) } } : cell)); // CHANGE
+    assert.equal(C.validateTransition(before, elevated, 'visitor', 1000).allowed, false); // CHANGE
+}); // CHANGE
+
+test('membership previews distinguish Visitor and None and account for secondary and individual grants', () => { // CHANGE
+    const { before } = membershipFixture({ source: 'visitor', target: 'visitor' }); // CHANGE
+    const noTeamGrant = alterMembership(before, cells => cells.map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([{ subjectType: 'team', teamId: 'a', preset: 'visitor' }]) } } : cell)); // CHANGE
+    const left = alterMembership(noTeamGrant, cells => cells.map(cell => cell.id === 'role' ? { ...cell, parent: key('b') } : cell)); // CHANGE
+    const delta = C.analyzeMembershipTransition(noTeamGrant, left, 'owner', 1000).accessChanges.find(change => change.key === key('garden')); // CHANGE
+    assert.equal(delta.before.label, 'Visitor'); assert.equal(delta.after.label, 'None'); assert.deepEqual(delta.before.capabilities, delta.after.capabilities); // CHANGE
+    const linked = alterMembership(noTeamGrant, cells => cells.map(cell => ['a', 'role'].includes(cell.id) ? { ...cell, attributes: { ...cell.attributes, linkedTo: cell.id === 'a' ? 'role' : 'a' } } : cell)); // CHANGE
+    const retained = alterMembership(linked, cells => cells.map(cell => cell.id === 'role' ? { ...cell, parent: key('b') } : cell)); // CHANGE
+    assert.deepEqual(C.analyzeMembershipTransition(linked, retained, 'owner', 1000).accessChanges, []); // CHANGE
+    const { before: start } = membershipFixture(); // CHANGE
+    const secondary = alterMembership(start, cells => cells.map(cell => ['b', 'role'].includes(cell.id) ? { ...cell, attributes: { ...cell.attributes, linkedTo: cell.id === 'b' ? 'role' : 'b' } } : cell)); // CHANGE
+    assert.equal(C.analyzeMembershipTransition(start, secondary, 'owner', 1000).accessChanges.some(change => change.after.label === 'Coordinator'), true); // CHANGE
+    assert.equal(C.validateTransition(start, secondary, 'visitor', 1000).allowed, false); // CHANGE
+}); // CHANGE
+
+test('one role card per user and garden includes archives and cannot be bypassed with metadata changes', () => { // CHANGE
+    const { before, after } = membershipFixture(), role = before.cells[key('role')]; // CHANGE
+    for (const archive of [false, true]) { // CHANGE
+        const duplicate = alterMembership(before, cells => [...cells, { ...role, key: key('duplicate'), id: 'duplicate', parent: key('b'), attributes: archive ? { ...role.attributes, trellis_role_user_id: '', trellis_role_archived_user_id: 'visitor', trellis_role_inactive: '1' } : role.attributes }]); // CHANGE
+        assert.match(C.validateTransition(before, duplicate, 'admin', 1000).reason, /one role card/); // CHANGE
+    } // CHANGE
+    for (const attributes of [{ trellis_role_garden_module_id: 'foreign' }, { trellis_role_team_module_id: 'foreign' }]) { // CHANGE
+        const forged = alterMembership(after, cells => cells.map(cell => cell.id === 'role' ? { ...cell, attributes: { ...cell.attributes, ...attributes } } : cell)); // CHANGE
+        assert.match(C.validateTransition(before, forged, 'admin', 1000).reason, /does not match/); // CHANGE
+    } // CHANGE
+    const archived = alterMembership(before, cells => cells.map(cell => cell.id === 'role' ? { ...cell, attributes: { ...cell.attributes, trellis_role_user_id: '', trellis_role_archived_user_id: 'visitor', trellis_role_inactive: '1' } } : cell)); // CHANGE
+    assert.equal(C.validateTransition(before, archived, 'owner', 1000).allowed, true); assert.equal(C.validateTransition(archived, before, 'owner', 1000).allowed, true); // CHANGE
+    const deleted = alterMembership(before, cells => cells.filter(cell => cell.id !== 'role')); // CHANGE
+    assert.equal(C.validateTransition(before, deleted, 'owner', 1000).allowed, true); assert.equal(C.validateTransition(before, deleted, 'visitor', 1000).allowed, false); // CHANGE
+}); // CHANGE
+
+test('standalone teams require an admin and membership policy agrees across browser, XML and signed transactions', t => { // CHANGE
+    const { before, after } = membershipFixture(), standalone = state => alterMembership(state, cells => cells.map(cell => ['role', 'people'].includes(cell.id) ? { ...cell, attributes: Object.fromEntries(Object.entries(cell.attributes).filter(([name]) => !['trellis_garden_module_id', 'trellis_role_garden_module_id'].includes(name))) } : cell)); // CHANGE
+    for (const actor of ['owner', 'coordinator', 'visitor']) assert.equal(C.analyzeMembershipTransition(standalone(before), standalone(after), actor, 1000).allowed, false); // CHANGE
+    assert.equal(C.analyzeMembershipTransition(standalone(before), standalone(after), 'admin', 1000).allowed, true); // CHANGE
+    const dom = new JSDOM('', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); dom.window.eval(fs.readFileSync(new URL('../drawio/src/main/webapp/js/trellis-permission-core.js', import.meta.url), 'utf8')); // CHANGE
+    const browser = dom.window.TrellisPermissionCore, input = JSON.stringify([before, after]); // CHANGE
+    for (const actor of ['owner', 'coordinator', 'visitor', 'admin']) { // CHANGE
+        assert.equal(JSON.stringify(browser.analyzeMembershipTransition(before, after, actor, 1000)), JSON.stringify(C.analyzeMembershipTransition(before, after, actor, 1000))); // CHANGE
+        const from = membershipXml(before), to = membershipXml(after), allowed = actor !== 'visitor'; // CHANGE
+        const result = validatePermissionChanges(from, to, actor, 1000); assert.equal(result.allowed, allowed, actor + ': ' + result.reason); assert.equal(transact(from, to, actor).accepted.includes('edit'), allowed); // CHANGE
+    } // CHANGE
+    assert.equal(JSON.stringify([before, after]), input); // CHANGE
+}); // CHANGE
+
+test('automatic Unassigned cards and team renames do not invent effective access changes', () => { // CHANGE
+    const { before } = membershipFixture(), role = before.cells[key('role')]; // CHANGE
+    const unassigned = alterMembership(before, cells => cells.filter(cell => cell.id !== 'role').map(cell => cell.id === 'a' ? { ...cell, attributes: { ...cell.attributes, trellis_team_unassigned: '1' } } : cell)); // CHANGE
+    const joined = alterMembership(unassigned, cells => [...cells, role]); // CHANGE
+    assert.deepEqual(C.analyzeMembershipTransition(unassigned, joined, 'owner', 1000).accessChanges, []); // CHANGE
+    const renamed = alterMembership(before, cells => cells.map(cell => cell.id === 'a' ? { ...cell, attributes: { ...cell.attributes, label: 'Renamed team' } } : cell)); // CHANGE
+    assert.deepEqual(C.analyzeMembershipTransition(before, renamed, 'gardener', 1000).memberships, []); // CHANGE
+    const secondGarden = { ...before.cells[key('garden')], key: key('garden-two'), id: 'garden-two', attributes: { garden_module: '1', trellis_owner_user_id: 'admin', trellis_team_module_id: 'people-two' } }; // CHANGE
+    const secondTeam = { ...before.cells[key('people')], key: key('people-two'), id: 'people-two', attributes: { team_module: '1', trellis_garden_module_id: 'garden-two', trellis_owner_user_id: 'admin' } }; // CHANGE
+    const secondRole = { ...role, key: key('role-two'), id: 'role-two', parent: key('people-two'), attributes: { trellis_role_user_id: 'visitor', trellis_role_garden_module_id: 'garden-two', trellis_role_team_module_id: 'people-two' } }; // CHANGE
+    const multiple = alterMembership(before, cells => [...cells, secondGarden, secondTeam, secondRole]); // CHANGE
+    const result = C.validateTransition(before, multiple, 'admin', 1000); assert.equal(result.allowed, true, result.reason); // CHANGE
+}); // CHANGE
+
+test('current accepted grants and concurrent cards participate even when the canvas is stale', () => { // CHANGE
+    const { before, after } = membershipFixture(), external = membershipFixture({ external: true }).before; // CHANGE
+    const externalReport = C.analyzeMembershipTransition(before, after, 'owner', 1000, { policy: external }); // CHANGE
+    assert.equal(externalReport.allowed, false); assert.match(externalReport.reason, /South Garden board/); // CHANGE
+    const individual = membershipFixture({ individual: 'coordinator' }).before; // CHANGE
+    assert.deepEqual(C.analyzeMembershipTransition(before, after, 'owner', 1000, { policy: individual }).accessChanges, []); // CHANGE
+    const empty = alterMembership(before, cells => cells.filter(cell => cell.id !== 'role')), role = before.cells[key('role')]; // CHANGE
+    const accepted = alterMembership(empty, cells => [...cells, { ...role, id: 'peer-role', key: key('peer-role') }]); // CHANGE
+    const duplicate = C.analyzeMembershipTransition(empty, before, 'admin', 1000, { policy: accepted }); // CHANGE
+    assert.equal(duplicate.allowed, false); assert.match(duplicate.reason, /one role card/); // CHANGE
+}); // CHANGE
+
+test('pending role associations use garden management authority without authorizing role scope grants', () => { // CHANGE
+    const { before } = membershipFixture(), empty = alterMembership(before, cells => cells.filter(cell => cell.id !== 'role')); // CHANGE
+    for (const actor of ['owner', 'coordinator', 'admin']) { // CHANGE
+        assert.equal(C.authorizePendingCreation(empty, before, actor, 'manageTeamMembership', key('role'), 1000).allowed, true); // CHANGE
+        assert.equal(C.validateTransition(empty, before, actor, 1000).allowed, true); // CHANGE
+    } // CHANGE
+    assert.equal(C.authorizePendingCreation(empty, before, 'gardener', 'manageTeamMembership', key('role'), 1000).allowed, false); // CHANGE
+    const forged = alterMembership(before, cells => cells.map(cell => cell.id === 'role' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([grant('visitor', 'coordinator')]) } } : cell)); // CHANGE
+    assert.equal(C.validateTransition(empty, forged, 'owner', 1000).allowed, false); // CHANGE
+}); // CHANGE
+
 test('invitation role ceiling is the intersection of the sender’s selected areas', () => { // CHANGE
     const snapshot = permissionSnapshot(inspectDiagram(fixture())); // CHANGE
     const second = { ...snapshot.cells[key('garden')], key: key('second'), id: 'second', attributes: { garden_module: '1', trellis_owner_user_id: 'other', trellis_access_grants_json: JSON.stringify([grant('owner', 'gardener')]) } }; // CHANGE

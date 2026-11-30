@@ -104,6 +104,7 @@
             const textarea = document.createElement('textarea'); textarea.rows = 10; textarea.setAttribute('aria-label', 'Task instructions'); textarea.style.cssText = 'box-sizing:border-box;width:100%;min-height:160px;resize:vertical;font:13px/1.5 Arial,sans-serif;'; label.appendChild(textarea);
             const status = document.createElement('div'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); root.appendChild(status);
             const provenanceNode = document.createElement('div'); root.appendChild(provenanceNode);
+            const instructionNote = document.createElement('p'); instructionNote.textContent = 'Editing creates instructions for this task. Reset to inherited instructions restores its source text; recipe changes apply to future use. Instructions do not change task dates.'; root.appendChild(instructionNote); // NEW: explain inheritance beside the editor instead of in a separate guide.
             provenanceNode.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
             const contextNotice = document.createElement('div'); contextNotice.setAttribute('role', 'status'); root.appendChild(contextNotice);
             const references = document.createElement('div'); root.appendChild(references);

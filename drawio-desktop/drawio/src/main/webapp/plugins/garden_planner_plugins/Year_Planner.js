@@ -278,9 +278,7 @@ Draw.loadPlugin(function (ui) {
             return String(moduleCell && (moduleCell.getId ? moduleCell.getId() : moduleCell.id) || "");
         }
 
-        function storageKey(moduleCell, year) {
-            return `${STORAGE_PREFIX}:${moduleCellId(moduleCell)}:${Number(year) || ""}`;
-        }
+        function storageKey(moduleCell, year) { return window.TrellisPreferences.install(ui).bucket('year-planner', [moduleCellId(moduleCell), year], { cell: moduleCell, windowLocal: true }).key('view'); } // CHANGE
 
         function normalizeIdList(value) {
             return Array.isArray(value)
@@ -319,14 +317,15 @@ Draw.loadPlugin(function (ui) {
         }
 
         function load(moduleCell, year) {
-            const store = storage();
-            if (!store) return normalize(null);
-            try { return normalize(JSON.parse(store.getItem(storageKey(moduleCell, year)) || "{}")); } catch (_) { return normalize(null); }
-        }
+            const bucket = window.TrellisPreferences.install(ui).bucket('year-planner', [moduleCellId(moduleCell), year], { cell: moduleCell, windowLocal: true }); // CHANGE
+            const value=normalize(null); // CHANGE
+            value.activeSectionTab=bucket.read('activeSectionTab',value.activeSectionTab); // CHANGE
+            for (const field of bucket.fields()) { let parts; try { parts=JSON.parse(field); } catch (_) { continue; } if (!Array.isArray(parts) || parts.some(part => typeof part!=='string' || ['__proto__','prototype','constructor'].includes(part))) continue; const saved=bucket.read(field,false); if (parts[0]==='top' && parts[1] in value.top && typeof saved==='boolean') value.top[parts[1]]=saved; else if (['collapsedDemandChannelIds','collapsedDemandLineIds','collapsedSelfSufficiencyLineIds'].includes(parts[0]) && typeof parts[1]==='string' && saved===true) value[parts[0]].push(parts[1]); else if (parts[0]==='pickerTreeExpanded' && parts.length===3 && saved===true) (value.pickerTreeExpanded[parts[1]] ||= []).push(parts[2]); } // NEW
+            return normalize(value); // CHANGE
+        } // CHANGE
 
         function save(moduleCell, year, state) {
-            const store = storage();
-            if (!store || !state) return;
+            if (!state) return; // CHANGE: blocked storage still supports an independent session view.
             const record = normalize({
                 activeSectionTab: state.activeSectionTab, // CHANGE: navigation preferences never enter saved plan JSON.
                 top: {
@@ -341,7 +340,15 @@ Draw.loadPlugin(function (ui) {
                 collapsedSelfSufficiencyLineIds: Array.from(state.collapsedSelfSufficiencyLineIds || []),
                 pickerTreeExpanded: state.pickerTreeExpanded || {} // CHANGE
             });
-            try { store.setItem(storageKey(moduleCell, year), JSON.stringify(record)); } catch (_) { }
+            const bucket = window.TrellisPreferences.install(ui).bucket('year-planner', [moduleCellId(moduleCell), year], { cell: moduleCell, windowLocal: true }); // CHANGE
+            const previous=load(moduleCell,year), changed={}; // CHANGE
+            if (previous.activeSectionTab!==record.activeSectionTab) changed.activeSectionTab=record.activeSectionTab; // CHANGE
+            for (const [field,value] of Object.entries(record.top)) if (previous.top[field]!==value) changed[JSON.stringify(['top',field])]=value; // NEW
+            function patchSet(subject,before,after) { const first=new Set(before || []), next=new Set(after || []); for (const id of new Set([...first,...next])) if (first.has(id)!==next.has(id)) changed[JSON.stringify([...subject,id])]=next.has(id); } // NEW
+            for (const field of ['collapsedDemandChannelIds','collapsedDemandLineIds','collapsedSelfSufficiencyLineIds']) patchSet([field],previous[field],record[field]); // NEW
+            for (const field of new Set([...Object.keys(previous.pickerTreeExpanded),...Object.keys(record.pickerTreeExpanded)])) patchSet(['pickerTreeExpanded',field],previous.pickerTreeExpanded[field],record.pickerTreeExpanded[field]); // NEW
+            if (Object.keys(changed).length) bucket.patch(changed); // CHANGE
+
         }
 
         return { load, save, storageKey };

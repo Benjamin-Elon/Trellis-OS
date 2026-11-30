@@ -212,6 +212,111 @@ test("tidy menu still suppresses Trellis tooltips without suppressing regular ce
     assert.equal(graph.getTooltipForCell(new TestCell()), "tooltip");
 });
 
+test('role-card tooltips cover all descendants and follow model reparenting', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const role = new TestCell(), field = new TestCell(), label = new TestCell(), imageRow = new TestCell(), avatar = new TestCell(), status = new TestCell(); // CHANGE
+    role.getStyle = () => 'shape=label;role_card=1;role_card_version=2'; // CHANGE
+    const parents = new Map([[field, role], [label, role], [imageRow, role], [avatar, imageRow], [status, role]]); // CHANGE
+    h.graph.getModel = () => ({ getParent: cell => parents.get(cell) || null }); // CHANGE
+    for (const cell of [role, field, label, imageRow, avatar, status]) assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    parents.delete(field); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(field), 'tooltip'); // CHANGE
+}); // CHANGE
+
+test('role-card tooltips recognize cell fallbacks without matching unrelated flags', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const role = new TestCell({ role_card: '1' }), child = new TestCell(), nested = new TestCell(); // CHANGE
+    child.parent = role; nested.getParent = () => child; // CHANGE
+    for (const cell of [role, child, nested]) assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    for (const style of ['role_card=1', 'role_card=1;html=1', 'html=1;role_card=1']) { // CHANGE
+        const cell = new TestCell(); cell.style = style; // CHANGE
+        assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    } // CHANGE
+    for (const style of ['', 'role_card=0;', 'role_card=10;', 'other_role_card=1;', 'role_card_version=1;', 'swimlane;']) { // CHANGE
+        const cell = new TestCell(); cell.style = style; // CHANGE
+        assert.equal(h.graph.getTooltipForCell(cell), 'tooltip'); // CHANGE
+    } // CHANGE
+    assert.equal(h.graph.getTooltipForCell(new TestCell({ role_name: '1' })), 'tooltip'); // CHANGE: detached fields retain host behavior.
+    assert.equal(h.graph.getTooltipForCell(null), 'tooltip'); // CHANGE
+}); // CHANGE
+
+test('role-card suppression preserves context menus and unrelated roadmap tooltips', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const role = new TestCell(), field = new TestCell(), roadmap = new TestCell(); // CHANGE
+    role.style = 'role_card=1;'; field.parent = role; // CHANGE
+    const delegated = []; // CHANGE
+    h.graph.__trellisRoadmapManager = { // CHANGE
+        isRoadmapCell: cell => cell === roadmap || cell === field, // CHANGE
+        getTooltipForCell(cell) { delegated.push(cell); return 'Roadmap details'; } // CHANGE
+    }; // CHANGE
+    assert.equal(h.graph.getTooltipForCell(field), ''); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(roadmap), 'Roadmap details'); // CHANGE
+    assert.deepEqual(delegated, [roadmap]); // CHANGE
+    for (const cell of [role, field]) { // CHANGE
+        const menu = new TestMenu(h.document); seedStandardRows(menu); // CHANGE
+        h.contributor.addItems(menu, cell, null); // CHANGE
+        assert.equal(menu.getTopLevelLabels().includes('Standard editor actions'), false); // CHANGE
+        assert.equal(menu.getTopLevelLabels().includes('Copy / Paste'), true); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('team-section tooltips cover descendants and follow model reparenting', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const team = new TestCell(), section = new TestCell(), child = new TestCell(), nested = new TestCell(), ordinary = new TestCell(); // CHANGE
+    team.attributes.set('team_module', '1'); // CHANGE
+    section.getStyle = () => 'rounded=1;trellis_team_section=1;html=1'; // CHANGE
+    const parents = new Map([[section, team], [child, section], [nested, child], [ordinary, team]]); // CHANGE
+    h.graph.getModel = () => ({ getParent: cell => parents.get(cell) || null }); // CHANGE
+    for (const cell of [section, child, nested]) assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(ordinary), 'tooltip'); // CHANGE
+    parents.set(child, team); // CHANGE
+    for (const cell of [child, nested]) assert.equal(h.graph.getTooltipForCell(cell), 'tooltip'); // CHANGE
+    parents.set(child, section); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(nested), ''); // CHANGE
+    child.attributes.set('role_card', '1'); parents.set(child, team); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(nested), ''); // CHANGE: role-card suppression remains independent of team ancestry.
+}); // CHANGE
+
+test('team-section tooltips recognize exact markers and cell-parent fallbacks', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const section = new TestCell({ trellis_team_section: '1' }), child = new TestCell(), nested = new TestCell(); // CHANGE
+    child.parent = section; nested.getParent = () => child; // CHANGE
+    for (const cell of [section, child, nested]) assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    for (const flags of [{ trellis_team_unassigned: '1' }, { trellis_team_archived: '1' }]) { // CHANGE
+        assert.equal(h.graph.getTooltipForCell(new TestCell({ trellis_team_section: '1', ...flags })), ''); // CHANGE
+    } // CHANGE
+    for (const style of ['trellis_team_section=1', 'trellis_team_section=1;html=1', 'html=1;trellis_team_section=1']) { // CHANGE
+        const cell = new TestCell(); cell.style = style; // CHANGE
+        assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    } // CHANGE
+    for (const style of ['', 'trellis_team_section=0;', 'trellis_team_section=10;', 'other_trellis_team_section=1;', 'trellis_team_section_version=1;']) { // CHANGE
+        const cell = new TestCell(); cell.style = style; // CHANGE
+        assert.equal(h.graph.getTooltipForCell(cell), 'tooltip'); // CHANGE
+    } // CHANGE
+    for (const value of ['0', '10']) assert.equal(h.graph.getTooltipForCell(new TestCell({ trellis_team_section: value })), 'tooltip'); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(null), 'tooltip'); // CHANGE
+}); // CHANGE
+
+test('team-section suppression preserves context menus and unrelated roadmap tooltips', t => { // CHANGE
+    const h = loadTidyContributor(); t.after(() => h.window.close()); // CHANGE
+    const section = new TestCell({ trellis_team_section: '1' }), child = new TestCell(), roadmap = new TestCell(); // CHANGE
+    child.parent = section; // CHANGE
+    const delegated = []; // CHANGE
+    h.graph.__trellisRoadmapManager = { // CHANGE
+        isRoadmapCell: cell => cell === roadmap || cell === section || cell === child, // CHANGE
+        getTooltipForCell(cell) { delegated.push(cell); return 'Roadmap details'; } // CHANGE
+    }; // CHANGE
+    for (const cell of [section, child]) assert.equal(h.graph.getTooltipForCell(cell), ''); // CHANGE
+    assert.equal(h.graph.getTooltipForCell(roadmap), 'Roadmap details'); // CHANGE
+    assert.deepEqual(delegated, [roadmap]); // CHANGE
+    for (const cell of [section, child]) { // CHANGE
+        const menu = new TestMenu(h.document); seedStandardRows(menu); // CHANGE
+        h.contributor.addItems(menu, cell, null); // CHANGE
+        assert.equal(menu.getTopLevelLabels().includes('Standard editor actions'), false); // CHANGE
+        assert.equal(menu.getTopLevelLabels().includes('Copy / Paste'), true); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
 test('context actions retain disabled explanations and reject stale activation without empty groups', t => { // CHANGE
     const h = loadTidyContributor([new TestCell()]); t.after(() => h.window.close()); // CHANGE
     let enabled = false, calls = 0; const action = { label: 'Cut', visible: true, isEnabled: () => enabled, funct() { calls++; } }; // CHANGE

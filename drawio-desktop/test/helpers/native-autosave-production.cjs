@@ -17,7 +17,7 @@ module.exports = async function verifyNativeAutosave(run) { // NEW
             }); // NEW
             const value = target.value.cloneNode(true); value.setAttribute('label', 'Native autosave timer'); graph.model.setValue(target, value); // NEW
             const elapsedMs = await completion; await Trellis.sharing.whenHistoryPublished(); // NEW
-            if (scheduledDelayMs !== 20000 || elapsedMs < 20000 || !automatic || file.isModified()) throw Error('Native timer evidence did not preserve scheduling, automatic execution and completion.'); // NEW
+            if (scheduledDelayMs !== 20000 || elapsedMs < 20000 || !automatic || file.isModified()) throw Error('Native timer evidence did not preserve scheduling, automatic execution and completion: ' + JSON.stringify({ scheduledDelayMs, elapsedMs, automatic, modified: file.isModified() })); // CHANGE: retain the exact failed timer boundary before distinguishing scheduling, stale completion and save-state races.
             return { scheduledDelayMs, elapsedMs, automatic, nativeCompleted: true, modified: file.isModified() }; // NEW
         } finally { clearTimeout(timer); file.autosave = originalAutosave; file.autosaveCompleted = originalCompleted; window.TrellisSyncTiming = originalTiming; } // NEW
     })()`); // NEW

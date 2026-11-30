@@ -1164,6 +1164,7 @@ async function previewSession({ selectBed = true, sharedButtons = false, cropFie
     const api = loadAllocatePlugin();
     if (sharedButtons) { // CHANGE: load the production contract into the existing controller harness.
         api.__document.getElementById = id => api.__root.children.find(node => node.id === id) || null; // CHANGE
+        vm.runInNewContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), '../../js/trellis-personal-preferences.js'), 'utf8'), { window: api.__window, document: api.__document }); // CHANGE: current shared-theme bootstrap consumes the real personal preference runtime before creating controls.
         const sharedSource = fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_UI_Cleanup.js'), 'utf8'); // CHANGE
         vm.runInNewContext(sharedSource.slice(0, sharedSource.indexOf('Draw.loadPlugin')), { window: api.__window, document: api.__document }); // CHANGE
     } // CHANGE

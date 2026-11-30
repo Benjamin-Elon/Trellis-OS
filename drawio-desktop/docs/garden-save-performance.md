@@ -85,3 +85,33 @@ $env:TRELLIS_SYNCTHING_RUNTIME_TEST='1'
 node --test --test-name-pattern='peers exchange object records' test/trellis-syncthing-runtime.test.mjs
 Remove-Item Env:TRELLIS_SYNCTHING_RUNTIME_TEST
 ```
+
+## Initial-save feedback and current first-capture diagnostic <!-- NEW -->
+
+Initial Settings now paints the existing project loading screen before submitting its first document save. **Saving your garden project…** covers document persistence; **Finishing project setup…** covers the subsequent library update. The screen keeps the form mounted, offers a slow notice after ten seconds, and has no preparation timeout or cancel action. Failures return to the existing Settings error/Retry path. Successful document persistence is retained when only library completion needs retrying. Ordinary Settings saves are unchanged. <!-- NEW -->
+
+The optional `window.TrellisGardenCreationTiming` observer adds `first-save:start`, `first-save:paint`, `first-save:document`, `first-save:setup`, and `first-save:total`. Each attempt has one `requestId` linked to the original creation through `parentRequestId`; completed spans include `durationMs`, outcome, and whether document saving was skipped. Events contain no document, path, credential or user payload. With `TRELLIS_CREATION_DIAGNOSTICS=1`, native `GARDEN_SAVE_TIMING` records expose the existing backend phase/operation timings and a timestamp. The serial production fixture correlates those timestamps with its renderer attempt; backend operation IDs are local to a store and must not be treated as globally unique. <!-- NEW -->
+
+The fresh component diagnostic completed one first capture in each mode on a 2,177,207-byte diagram with no prior content edits. These are individual observations, not distributions or release qualification. <!-- NEW -->
+
+| Mode | Benchmark completion, including history and UI frames | Renderer save completion | Backend save action | Nested validation | <!-- NEW -->
+| --- | ---: | ---: | ---: | ---: | <!-- NEW -->
+| Local file | 120 ms | — | — | — | <!-- NEW -->
+| Private managed garden | 5,811 ms | 5,157 ms | 3,574 ms | 1,299 ms | <!-- NEW -->
+| Shared managed garden | 6,056 ms | 4,534 ms | 3,669 ms | 1,145 ms | <!-- NEW -->
+
+Backend save queue wait was below 1 ms in both managed cases. Accepted-state reads inside those actions totaled about 44/46 ms, durable acceptance 82/93 ms, and document materialization 78/71 ms. Signature/history archive auditing reported zero covered historical reads and zero archive scans. History completion was separately observed at 637/1,494 ms; the benchmark explicitly waits for that asynchronous publication, whereas initial Settings proceeds from its save callback into library completion. Parent spans contain child spans and must not be added. <!-- NEW -->
+
+The dominant measured span is the managed backend save action; validation is its largest individually measured child. The next targeted investigation should split the remaining action time around object differencing, permission reconstruction, reference resolution, and response/view construction. These samples do not support blaming historical replay, editing-access waits, or slow projection writes as the dominant cause. They also do not establish which unmeasured child dominates. No performance optimization was included in the feedback change. <!-- NEW -->
+
+This component fixture uses production graph, desktop save, managed sharing service, SQLite history and signed acceptance, with transport disabled. Its shared case has a configured synthetic peer, not a live second device. Its fixed note-heavy diagram does not reproduce the full initial reference catalog, Settings preparation, first-save library update or real synchronization. The full production creation check was attempted separately: a sandboxed run could not launch the renderer; an unrestricted disposable-profile run reached native project creation but stalled at `folder-configuration:waiting` and aborted before Settings. Its owned transport also reported a shutdown timeout before forced termination. Consequently there is no end-to-end initial private/shared timing qualification or measured library-update duration from that run. <!-- NEW -->
+
+Raw successful component results are `.test-artifacts/first-save/component-final.json` and its `.log`. Earlier diagnostic attempts are retained separately: the full benchmark reached an unrelated invitation roster rejection after completing its saves; an initial first-save-only attempt exposed a fixture assertion that still expected autosaves. Neither is counted as the final passing diagnostic. The production creation failure is retained in `.test-artifacts/first-save/native.log` and `backend-timings.json`. <!-- NEW -->
+
+Verification passed 279 focused Home/Settings/startup-default checks, followed by nine overlapping targeted initial-save checks including the additional configured-pending slow-completion case. The final native Settings regression passed against actual Home, Settings, reference database and Chromium, with controlled file/library completion and no daemon. It verifies visible indeterminate progress, focus/inertness, both stage messages, restored form/error/Retry, and skipping a successful document save during a library retry. Its snapshots are `.test-artifacts/tabbed-settings/first-save-native-saving.png` and `first-save-native-finishing.png`; the final log is `.test-artifacts/first-save-settings-native.tap`. Initial fixture attempts improperly inherited initialized references and a legacy project declaration from preceding tests; those fixture states were separated before the passing run. Controlled UI evidence is not a production transport timing result. <!-- NEW -->
+
+```powershell
+node --test test/trellis-settings-electron.test.cjs
+node --test test/trellis-first-save-electron.test.cjs
+node_modules/.bin/electron.cmd test/helpers/garden-save-performance-electron.cjs --fresh --smoke --first-save
+```

@@ -429,7 +429,7 @@ mxStencilRegistry.allowEval = false;
 		electron.registerMsgListener('isModified', async request => { // NEW
 			const payload = typeof request === 'object' && request ? request : { uniqueId: request }; // NEW: preserve existing logout and legacy checks.
 			if (payload.phase === 'cancel') { release(); return; } // NEW
-			const reply = { uniqueId: payload.uniqueId, isModified: false, draftPath: null }; // NEW
+			const reply = { uniqueId: payload.uniqueId, isModified: false, draftPath: null }; // CHANGE: preserve the ordinary document-modification handshake.
 			try { // NEW
 				if (payload.phase === 'save') { // CHANGE
                     if (!matches(payload.snapshotId)) throw new Error('The garden changed. Review its changes before closing.'); // CHANGE
@@ -493,7 +493,8 @@ mxStencilRegistry.allowEval = false;
 		{
 			if (editorUi.getCurrentFile() != null)
 			{
-				var lastDir = localStorage.getItem('.lastImpDir');
+				var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
+				var lastDir = localStorage.getItem(window.TrellisPreferences.pathKey('.lastImpDir'));
 				
 				var paths = await requestSync({
 					action: 'showOpenDialog',
@@ -504,7 +505,8 @@ mxStencilRegistry.allowEval = false;
 		        if (paths !== undefined && paths[0] != null)
 		        {
 		        	var path = paths[0];
-		        	localStorage.setItem('.lastImpDir', await requestSync({action: 'dirname', path: path}));
+				var trellisChosenDirectory = await requestSync({action: 'dirname', path: path}); // CHANGE
+				localStorage.setItem(window.TrellisPreferences.pathKey('.lastImpDir', trellisPathOwner), trellisChosenDirectory); // CHANGE
 		        	var asImage = /\.png$/i.test(path) || /\.gif$/i.test(path) || /\.jpe?g$/i.test(path);
 		        	var encoding = (asImage || /\.pdf$/i.test(path) || /\.vsdx$/i.test(path) || /\.vssx$/i.test(path)) ?
 		        		'base64' : 'utf-8';
@@ -880,7 +882,8 @@ mxStencilRegistry.allowEval = false;
 							return;
 						}
 						
-						var lastDir = localStorage.getItem('.lastPluginDir');
+						var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
+						var lastDir = localStorage.getItem(window.TrellisPreferences.pathKey('.lastPluginDir'));
 						
 						var paths = await requestSync({
 							action: 'showOpenDialog',
@@ -901,7 +904,7 @@ mxStencilRegistry.allowEval = false;
 									filePath: paths[0]
 								});
 
-								localStorage.setItem('.lastPluginDir', ret.selDir);
+								localStorage.setItem(window.TrellisPreferences.pathKey('.lastPluginDir', trellisPathOwner), ret.selDir);
 								callback(ret.pluginName);
 								editorUi.hideDialog();
 							}
@@ -1255,7 +1258,8 @@ mxStencilRegistry.allowEval = false;
 	// Uses local picker
 	App.prototype.chooseFileEntry = async function(fn)
 	{
-		var lastDir = localStorage.getItem('.lastOpenDir');
+		var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
+		var lastDir = localStorage.getItem(window.TrellisPreferences.pathKey('.lastOpenDir'));
 		
 		var paths = await requestSync({
 			action: 'showOpenDialog',
@@ -1270,7 +1274,8 @@ mxStencilRegistry.allowEval = false;
 	           
         if (paths !== undefined && paths[0] != null)
         {
-        	localStorage.setItem('.lastOpenDir', await requestSync({action: 'dirname', path: paths[0]}));
+				var trellisChosenDirectory = await requestSync({action: 'dirname', path: paths[0]}); // CHANGE
+				localStorage.setItem(window.TrellisPreferences.pathKey('.lastOpenDir', trellisPathOwner), trellisChosenDirectory); // CHANGE
 
 			this.readGraphFile(fn, mxUtils.bind(this, function(err)
 			{
@@ -1779,7 +1784,8 @@ mxStencilRegistry.allowEval = false;
 			{
 				if (this.fileObject == null)
 				{
-					var lastDir = localStorage.getItem('.lastSaveDir');
+					var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
+					var lastDir = localStorage.getItem(window.TrellisPreferences.pathKey('.lastSaveDir'));
 					var name = this.ui.normalizeFilename(this.getTitle(),
 						this.constructor == LocalLibrary ? 'xml' : null);
 					var ext = null;
@@ -1802,7 +1808,8 @@ mxStencilRegistry.allowEval = false;
 
 					if (path != null)
 					{
-						localStorage.setItem('.lastSaveDir', await requestSync({action: 'dirname', path: path}));
+				var trellisChosenDirectory = await requestSync({action: 'dirname', path: path}); // CHANGE
+				localStorage.setItem(window.TrellisPreferences.pathKey('.lastSaveDir', trellisPathOwner), trellisChosenDirectory); // CHANGE
 						this.fileObject = new Object();
 						this.fileObject.path = path;
 						this.fileObject.name = path.replace(/^.*[\\\/]/, '');
@@ -1877,9 +1884,10 @@ mxStencilRegistry.allowEval = false;
 			if (this.ui.getCurrentFile && this.ui.getCurrentFile() !== this) throw new Error('The diagram changed before Save As could begin.'); // NEW: readiness belongs to the initiating file.
 			const portableCopy = this.ui.editor.graph.__trellisProjectFormat === 2 || window.Trellis?.sharing?.getInfo?.()?.managed === true; // CHANGE
 			const capturedXml = portableCopy ? await window.Trellis.sharing.portableXml(this.ui.getFileData()) : null; // NEW: capture a complete revision before opening the destination dialog.
+			var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
 			var lastDir = (this.fileObject != null && this.fileObject.path != null) ?
 				await requestSync({action: 'dirname', path: this.fileObject.path}) :
-				localStorage.getItem('.lastSaveDir');
+				localStorage.getItem(window.TrellisPreferences.pathKey('.lastSaveDir'));
 			var name = this.ui.normalizeFilename(this.getTitle(),
 				this.constructor == LocalLibrary ? 'xml' : null);
 			var ext = null;
@@ -1910,7 +1918,8 @@ mxStencilRegistry.allowEval = false;
 					await requestSync({ action: 'writeFile', path, data: capturedXml, enc: 'utf-8' }); // NEW
 					if (typeof success === 'function') success({ portableCopy: true }); return; // NEW: exporting a copy neither accepts conflicts nor marks the project saved.
 				} // NEW
-				localStorage.setItem('.lastSaveDir', await requestSync({action: 'dirname', path: path}));
+				var trellisChosenDirectory = await requestSync({action: 'dirname', path: path}); // CHANGE
+				localStorage.setItem(window.TrellisPreferences.pathKey('.lastSaveDir', trellisPathOwner), trellisChosenDirectory); // CHANGE
 				this.fileObject = new Object();
 				this.fileObject.path = path;
 				this.fileObject.name = path.replace(/^.*[\\\/]/, '');
@@ -2158,10 +2167,10 @@ mxStencilRegistry.allowEval = false;
 		}
 	};
 	
-	App.prototype.toggleSpellCheck = function()
-	{
-		electron.sendMessage('toggleSpellCheck');
-	};
+	App.prototype.toggleSpellCheck = async function() // CHANGE
+    { // CHANGE
+        try { const session=await window.trellisIdentity.getSession(); if (!session) return; const current=await window.trellisIdentity.devicePreferences(session); const saved=await window.trellisIdentity.devicePreferences({...session,patch:{spellcheck:current.spellcheck !== true}}); const active=await window.trellisIdentity.getSession(); if (active?.identityId!==session.identityId || active?.generation!==session.generation) throw new Error('The active identity changed. Reopen preferences.'); urlParams.enableSpellCheck=saved.spellcheck ? '1' : '0'; } catch(error) { this.handleError(error); } // CHANGE
+    }; // CHANGE
 
 	App.prototype.toggleStoreBkp = function()
 	{
@@ -2389,7 +2398,8 @@ mxStencilRegistry.allowEval = false;
 	{
 		if (format === 'xml' && this.editor.graph.__trellisProjectFormat === 2) { try { data = await window.Trellis.sharing.portableXml(base64Encoded ? new TextDecoder().decode(Uint8Array.from(atob(data), value => value.charCodeAt(0))) : data); base64Encoded = false; } catch (error) { this.handleError(error); return; } } // CHANGE: materialize one captured revision before opening the export destination dialog.
 		var resume = (this.spinner != null && this.spinner.pause != null) ? this.spinner.pause() : function() {};
-		var lastDir = localStorage.getItem('.lastExpDir');
+		var trellisPathOwner=window.TrellisPreferences.global().context(); // NEW: capture before the asynchronous picker.
+		var lastDir = localStorage.getItem(window.TrellisPreferences.pathKey('.lastExpDir'));
 		
 		// Spinner.stop is asynchronous so we must invoke save dialog asynchronously
 		// to give the spinner some time to stop spinning
@@ -2453,7 +2463,8 @@ mxStencilRegistry.allowEval = false;
 
 	        if (path != null)
 	        {
-	        	localStorage.setItem('.lastExpDir', await requestSync({action: 'dirname', path: path}));
+				var trellisChosenDirectory = await requestSync({action: 'dirname', path: path}); // CHANGE
+				localStorage.setItem(window.TrellisPreferences.pathKey('.lastExpDir', trellisPathOwner), trellisChosenDirectory); // CHANGE
 
 	        	if (data == null || data.length == 0)
 				{

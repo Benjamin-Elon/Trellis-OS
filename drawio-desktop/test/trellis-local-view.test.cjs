@@ -19,6 +19,35 @@ function setup(t) {
     return { ...h, current, install: () => w.TrellisLocalView.install(ui) };
 }
 
+test('automatic scopes use native patches while retaining unrelated drafts, selection and undo', async t => { // NEW
+    const { graph, ui, w, undo, current } = setup(t); // NEW
+    const a = graph.insertVertex(null, 'a', 'A1', 10, 10, 40, 40), b = graph.insertVertex(null, 'b', 'B0', 100, 10, 40, 40); // NEW
+    undo.clear(); graph.model.setValue(a, 'A2'); graph.setSelectionCell(a); current.setModified(true); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-incoming-changes.js'), 'utf8')); // NEW
+    const key = id => JSON.stringify(['page-a', id]), group = { id: 'automatic-b', keys: [key('b')], targets: [key('b')], objects: [{ key: key('b'), label: 'B1', operation: 'modified' }], authors: ['Bob'], manual: false, pendingView: true }; // NEW
+    let blocked = ['*'], fail = true, acknowledged = false; const statuses = []; // NEW
+    const incoming = w.TrellisIncomingChanges.create(ui, { status: message => statuses.push(message), settle: async () => {}, blockedTargets: () => blocked, freeze: () => () => {}, applying: operation => operation(), observe() {}, adopt() {}, coordinate: async input => { // NEW
+        if (input.kind === 'review') return { token: 'automatic', groups: [group] }; // NEW
+        if (input.kind === 'prepare-refresh') { assert.deepEqual([...input.blockedTargets], [key('a')]); return { changes: [{ key: key('b'), xml: '<mxCell id="b" value="B1" vertex="1" parent="1"><mxGeometry x="100" y="10" width="40" height="40" as="geometry"/></mxCell>' }], skipped: [], receipt: 'automatic-receipt' }; } // NEW
+        if (input.kind === 'ack-refresh') { if (fail) throw Error('Lost automatic checkpoint'); acknowledged = true; return { ok: true, xml: ui.getFileData(), groups: [] }; } // NEW
+        throw Error(input.kind); // NEW
+    } }); // NEW
+    t.after(() => incoming.reset()); incoming.setGroups([group]); await incoming.updateAutomatically(); assert.equal(b.value, 'B0'); // NEW
+    assert.equal(w.document.querySelector('[data-incoming-toolbar]').hidden, true); assert.equal(w.document.querySelectorAll('[data-incoming-object]').length, 0); // NEW
+    blocked = [key('a')]; await incoming.updateAutomatically(); assert.equal(b.value, 'B0'); assert.equal(acknowledged, false); assert.match(statuses.at(-1), /Lost automatic checkpoint/); // NEW
+    fail = false; await incoming.updateAutomatically(); assert.equal(b.value, 'B1'); assert.equal(a.value, 'A2'); assert.equal(graph.getSelectionCell(), a); assert.equal(current.isModified(), true); // NEW
+    undo.undo(); assert.equal(a.value, 'A1'); assert.equal(b.value, 'B1'); // NEW
+}); // NEW
+
+test('manual scopes never auto-apply and a fresh policy can stop an already queued automatic group', async t => { // NEW
+    const { graph, ui, w } = setup(t); graph.insertVertex(null, 'b', 'B0', 10, 10, 40, 40); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-incoming-changes.js'), 'utf8')); // NEW
+    const key = JSON.stringify(['page-a', 'b']), group = { id: 'b', keys: [key], targets: [key], objects: [{ key, label: 'B1', operation: 'modified' }], authors: ['Bob'], manual: true, pendingView: true }; // NEW
+    let reads = 0; const incoming = w.TrellisIncomingChanges.create(ui, { status() {}, blockedTargets: () => [], coordinate: async input => { assert.equal(input.kind, 'review'); reads++; return { groups: [{ ...group, manual: true }], token: 'changed-policy' }; } }); // NEW
+    t.after(() => incoming.reset()); incoming.setGroups([group]); await incoming.updateAutomatically(); assert.equal(reads, 0); // NEW
+    incoming.setGroups([{ ...group, manual: false }]); await incoming.updateAutomatically(); assert.equal(reads, 1); assert.equal(graph.model.getCell('b').value, 'B0'); // NEW
+}); // NEW
+
 test('folding does not change authored XML, native undo, dirty state, or nested edit transactions', t => {
     const { graph, ui, w, undo, install } = setup(t);
     const parent = graph.insertVertex(null, 'group', 'Group', 10, 10, 300, 200, 'collapsible=1;');

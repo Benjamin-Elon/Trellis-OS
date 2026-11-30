@@ -2042,7 +2042,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function resolveModuleUnitSystem(moduleCell) {
-        return normalizeUnitSystem(moduleCell && moduleCell.getAttribute ? moduleCell.getAttribute("unit_system") : "");
+        return window.TrellisPreferences?.units(ui) || 'metric';
     }
 
     function rowSpacingDisplayUnit(moduleCell) {
@@ -5594,18 +5594,9 @@ Draw.loadPlugin(function (ui) {
         try { const parsed = JSON.parse(storage.getItem(BOM_DIALOG_COMPACT_STORAGE_KEY) || "{}"); return parsed && typeof parsed === "object" ? parsed : {}; } catch (_) { return {}; } // NEW
     } // NEW
 
-    function bomDialogCompactView(moduleCell) { // NEW
-        const state = bomDialogCompactState(); // NEW
-        return state[bomDialogCompactPreferenceKey(moduleCell)] === true; // NEW
-    } // NEW
+    function bomDialogCompactView(moduleCell) { return window.TrellisPreferences.install(ui).bucket('irrigation-bom', [getCellId(moduleCell)], { cell: moduleCell, windowLocal: true }).read('compact', false) === true; } // CHANGE // NEW
 
-    function setBomDialogCompactView(moduleCell, compact) { // NEW
-        const storage = catalogManagerStorage(); // NEW
-        if (!storage) return; // NEW
-        const state = bomDialogCompactState(); // NEW
-        state[bomDialogCompactPreferenceKey(moduleCell)] = compact === true; // NEW
-        try { storage.setItem(BOM_DIALOG_COMPACT_STORAGE_KEY, JSON.stringify(state)); } catch (_) {} // NEW
-    } // NEW
+    function setBomDialogCompactView(moduleCell, compact) { window.TrellisPreferences.install(ui).bucket('irrigation-bom', [getCellId(moduleCell)], { cell: moduleCell, windowLocal: true }).patch({ compact: compact === true }); } // CHANGE // NEW
 
     function bomDialogSize(state) { // NEW
         return state && state.compactView ? BOM_DIALOG_COMPACT_SIZE : BOM_DIALOG_FULL_SIZE; // NEW
@@ -6242,18 +6233,9 @@ Draw.loadPlugin(function (ui) {
         try { const parsed = JSON.parse(storage.getItem(CATALOG_MANAGER_COMPACT_STORAGE_KEY) || "{}"); return parsed && typeof parsed === "object" ? parsed : {}; } catch (_) { return {}; } // NEW
     } // NEW
 
-    function catalogManagerCompactView(moduleCell) { // NEW
-        const state = catalogManagerCompactState(); // NEW
-        return state[catalogManagerCompactPreferenceKey(moduleCell)] === true; // NEW
-    } // NEW
+    function catalogManagerCompactView(moduleCell) { return window.TrellisPreferences.install(ui).bucket('irrigation-catalog', [getCellId(moduleCell)], { cell: moduleCell, windowLocal: true }).read('compact', false) === true; } // CHANGE // NEW
 
-    function setCatalogManagerCompactView(moduleCell, compact) { // NEW
-        const storage = catalogManagerStorage(); // NEW
-        if (!storage) return; // NEW
-        const state = catalogManagerCompactState(); // NEW
-        state[catalogManagerCompactPreferenceKey(moduleCell)] = compact === true; // NEW
-        try { storage.setItem(CATALOG_MANAGER_COMPACT_STORAGE_KEY, JSON.stringify(state)); } catch (_) {} // NEW
-    } // NEW
+    function setCatalogManagerCompactView(moduleCell, compact) { window.TrellisPreferences.install(ui).bucket('irrigation-catalog', [getCellId(moduleCell)], { cell: moduleCell, windowLocal: true }).patch({ compact: compact === true }); } // CHANGE // NEW
 
     function catalogManagerDialogSize(state) { // NEW
         return state && state.compactView ? CATALOG_MANAGER_COMPACT_SIZE : CATALOG_MANAGER_FULL_SIZE; // NEW
@@ -9302,18 +9284,9 @@ Draw.loadPlugin(function (ui) {
         } catch (_) { return {}; }
     }
 
-    function connectionComboboxCategoryCollapsed(key, defaultCollapsed) {
-        const state = connectionComboboxCollapsedState();
-        return Object.prototype.hasOwnProperty.call(state, key) ? state[key] === true : !!defaultCollapsed;
-    }
+    function connectionComboboxCategoryCollapsed(key, defaultCollapsed) { return window.TrellisPreferences.install(ui).bucket('irrigation-categories', [], { global: true }).read(key, !!defaultCollapsed) === true; } // CHANGE
 
-    function connectionComboboxSetCategoryCollapsed(key, collapsed) {
-        const storage = connectionComboboxStorage();
-        if (!storage) return;
-        const state = connectionComboboxCollapsedState();
-        state[key] = collapsed === true;
-        try { storage.setItem(CONNECTION_COMBOBOX_COLLAPSED_STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
-    }
+    function connectionComboboxSetCategoryCollapsed(key, collapsed) { window.TrellisPreferences.install(ui).bucket('irrigation-categories', [], { global: true }).patch({ [key]: collapsed === true }); } // CHANGE
 
     function connectionComboboxStorage() {
         try {

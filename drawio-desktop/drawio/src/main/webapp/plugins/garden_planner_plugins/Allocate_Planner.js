@@ -1205,7 +1205,7 @@ Draw.loadPlugin(function (ui) {
     function applyScheduleModel(state) {
         if (!state) return;
         const scanning = state.scheduleProgress?.phase !== "complete"; // CHANGE
-        const retainChoice = state.awaitingBedSelection || scanning && state.refreshingDefaults; // CHANGE: a completed background scan cannot erase the crop/week retained after history dismissed its preview; a deliberate bed choice resumes validation.
+        const retainChoice = state.awaitingBedSelection || scanning && (state.refreshingDefaults || !!state.selectedCropId); // CHANGE: a partial replacement schedule cannot invalidate an explicit crop/week choice resumed after history.
         if (!retainChoice) chooseFirstActionWeek(state); // CHANGE
         state.opportunityModel = buildSowWeekOpportunityModel(state, state.weekIndex);
         if (!retainChoice && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE
@@ -1558,7 +1558,7 @@ Draw.loadPlugin(function (ui) {
             state.actionSchedule = emptyActionSchedule();
             state.scheduleProgress = createScheduleProgress(state.scheduleRows.length ? "scanning demand" : "complete", state.scheduleRows.length);
             state.opportunityModel = buildSowWeekOpportunityModel(state, state.weekIndex);
-            if (!state.awaitingBedSelection && !state.refreshingDefaults && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE: validate retained choices when the full scan finishes.
+            if (state.scheduleProgress.phase === 'complete' && !state.awaitingBedSelection && !state.refreshingDefaults && state.selectedCropId && !opportunityContainsCrop(state.opportunityModel, state.selectedCropId)) state.selectedCropId = ""; // CHANGE: loadState starts with an empty schedule; only completed results can invalidate the retained crop.
             state.noticeMessage = state.awaitingBedSelection ? "Choose a bed to preview another planting." : ""; // CHANGE
             state.yearPlanActionAvailable = !(state.plan.crops || []).length || state.coverage.totals.targetKg <= EPS || state.coverage.totals.shortKg <= EPS; // CHANGE: distinguish plan navigation eligibility from unrelated errors.
             if (!(state.plan.crops || []).length) state.message = "No crops in the Year Plan."; // CHANGE: explain the missing prerequisite directly.

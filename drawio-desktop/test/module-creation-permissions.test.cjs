@@ -46,13 +46,13 @@ test('task badge rendering keeps new caches out of XML and preserves legacy cell
     const h = await fixture(t), graph = h.graph, model = graph.getModel(); // CHANGE
     const create = id => { const value = h.w.mxUtils.createXmlDocument().createElement('object'); for (const [key, text] of Object.entries({ kanban_card: '1', title: id, workflow_state: 'TODO' })) value.setAttribute(key, text); return graph.insertVertex(graph.getDefaultParent(), id, value, 20, 30, 160, 60); }; // CHANGE
     const fresh = create('fresh-badge'), legacy = create('legacy-badge'); // CHANGE
-    Object.defineProperty(legacy, '__trellisTaskBadgeSignature', { value: 'Saved legacy data', writable: true, configurable: true, enumerable: true }); legacy.value.setAttribute('__trellisTaskBadgeSignature', 'Authored custom data'); // CHANGE
+    Object.defineProperty(legacy, '__trellisTaskBadgeSignature', { value: 'Saved legacy data', writable: true, configurable: true, enumerable: true }); graph.__trellisLocalView.apply(() => legacy.value.setAttribute('__trellisTaskBadgeSignature', 'Authored custom data')); // CHANGE: accepted fixture data enters the authored boundary. // CHANGE
     for (const card of [fresh, legacy]) assert.equal(h.w.Trellis.taskCommands.commitCardPatch(card, { card_note: 'New note' }, { reflow: false }), true); // CHANGE
     const document = h.w.mxUtils.parseXml(h.ui.getFileData()), objects = Array.from(document.getElementsByTagName('object')), object = id => objects.find(node => node.getAttribute('id') === id); // CHANGE
     assert.equal(object(fresh.id).getElementsByTagName('mxCell')[0].hasAttribute('__trellisTaskBadgeSignature'), false, 'new rendering caches must stay outside native XML'); // CHANGE
     assert.equal(object(legacy.id).getElementsByTagName('mxCell')[0].getAttribute('__trellisTaskBadgeSignature'), 'Saved legacy data', 'rendering must not rewrite older serialized properties'); // CHANGE
     const restored = new h.w.mxCodec(document).decode(document.documentElement).getCell(legacy.id); // CHANGE
-    assert.equal(restored.value.getAttribute('__trellisTaskBadgeSignature'), 'Authored custom data'); assert.ok(legacy.value.getAttribute('label').includes('New note')); // CHANGE
+    assert.equal(restored.value.getAttribute('__trellisTaskBadgeSignature'), 'Authored custom data'); assert.ok(object(legacy.id).getAttribute('label').includes('New note')); // CHANGE: rendered labels are derived; authored card values need not contain presentation. // CHANGE
 }); // CHANGE
 
 test('all module factories retain admin authorization across pending edits and an older save response', async t => { // CHANGE

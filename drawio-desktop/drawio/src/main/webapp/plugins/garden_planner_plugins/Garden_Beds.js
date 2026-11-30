@@ -485,12 +485,12 @@ Draw.loadPlugin(function (ui) {
         return value + " " + (units === "imperial" ? "in" : "cm");
     }
 
-    function buildGeneratedBedLabel(profile, bedCell) {
+    function buildGeneratedBedLabel(profile, bedCell, units = resolveUnitSystem(bedCell)) { // CHANGE
         const normalized = normalizeProfile(profile, { keepExistingDate: true, allowPreset: true });
         const parts = [];
         if (normalized.bedType !== "unknown") {
             let prefix = valueLabel(normalized.bedType);
-            const height = formatBedHeight(normalized.bedHeightCm, resolveUnitSystem(bedCell));
+            const height = formatBedHeight(normalized.bedHeightCm, units);
             if (height) prefix += " (" + height + ")";
             parts.push(prefix);
         }
@@ -511,7 +511,7 @@ Draw.loadPlugin(function (ui) {
         const attrs = buildMirrorAttrs(normalized);
         Object.assign(attrs, buildIdentityMirrorAttrs(normalized));
         attrs[ATTRS.BED_JSON] = JSON.stringify(normalized);
-        if (shouldWriteGeneratedLabel(bedCell, source, normalized, options)) attrs.label = buildGeneratedBedLabel(normalized, bedCell);
+        if (shouldWriteGeneratedLabel(bedCell, source, normalized, options)) attrs.label = buildGeneratedBedLabel(normalized, bedCell, "metric"); // CHANGE: authored labels never depend on personal display units.
         setCellAttrs(bedCell, attrs);
         refreshSelectedBedOverlaysSoon();
         return normalized;
@@ -531,7 +531,7 @@ Draw.loadPlugin(function (ui) {
         });
         if (keepIdentity) {
             Object.assign(attrs, buildIdentityMirrorAttrs(identityOnly));
-            attrs.label = buildGeneratedBedLabel(identityOnly, bedCell);
+            attrs.label = buildGeneratedBedLabel(identityOnly, bedCell, "metric"); // CHANGE
         }
         setCellAttrs(bedCell, attrs);
         refreshSelectedBedOverlaysSoon();
@@ -648,7 +648,7 @@ Draw.loadPlugin(function (ui) {
 
     function resolveUnitSystem(cell) {
         const moduleCell = findGardenModuleAncestor(cell);
-        return String(moduleCell && moduleCell.getAttribute ? moduleCell.getAttribute("unit_system") : "").trim() === "imperial" ? "imperial" : "metric";
+        return window.TrellisPreferences?.units(ui) || 'metric';
     }
 
     function cToDisplayTemp(c, units) {
@@ -1199,22 +1199,24 @@ Draw.loadPlugin(function (ui) {
         for (let i = 0; i < count; i++) visitModelCells(model.getChildAt(cell, i), visitor);
     }
 
-    function syncGeneratedBedLabels() {
-        if (syncGeneratedBedLabels.running || !model.getRoot) return;
-        const updates = [];
-        visitModelCells(model.getRoot(), function (cell) {
-            if (!isGardenBed(cell)) return;
-            const profile = readBedConditions(cell);
-            if (!cellHasIdentityAttrs(cell) && !profileHasMeaningfulIdentity(profile)) return;
-            const nextLabel = buildGeneratedBedLabel(profile, cell);
-            if (getBedName(cell) !== nextLabel) updates.push({ cell: cell, label: nextLabel });
-        });
-        if (!updates.length) return;
-        syncGeneratedBedLabels.running = true;
-        model.beginUpdate && model.beginUpdate();
-        try { updates.forEach(function (entry) { setCellAttrs(entry.cell, { label: entry.label }); }); }
-        finally { if (model.endUpdate) model.endUpdate(); syncGeneratedBedLabels.running = false; }
-    }
+    /** Refresh derived labels without editing values, history, attribution or collaboration. */ // CHANGE
+    function syncGeneratedBedLabels() { // CHANGE
+        if (!model.getRoot) return; // CHANGE
+        visitModelCells(model.getRoot(), cell => { if (isGardenBed(cell)) graph.refresh?.(cell); }); // CHANGE
+    } // CHANGE
+    const convertLabel=graph.convertValueToString; // NEW
+    graph.convertValueToString=function (cell) { // NEW
+        if (isGardenBed(cell)) { const profile=readBedConditions(cell); if (cellHasIdentityAttrs(cell) || profileHasMeaningfulIdentity(profile)) return buildGeneratedBedLabel(profile,cell); } // NEW
+        return convertLabel ? convertLabel.apply(this,arguments) : cell?.getAttribute?.('label') || ''; // NEW
+    }; // NEW
+    const exportVariables=graph.getExportVariables; // NEW
+    graph.getExportVariables=function () { // NEW
+        const labels={}; if (model.getRoot) visitModelCells(model.getRoot(),cell => { if (isGardenBed(cell)) labels[String(cell.id)]=graph.convertValueToString(cell); }); // NEW
+        const page=window.TrellisPreferences.install(ui).context().pageId; // NEW
+        return {...(exportVariables?.apply(this,arguments)||{}),__trellisBedLabels:{[page]:labels}}; // NEW
+    }; // NEW
+    const unsubscribeUnits=window.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity || 'storage' in reason || reason.changed?.includes('"display"')) {syncGeneratedBedLabels(); refreshSelectedBedOverlaysSoon();} }); // NEW
+    graph.addListener?.(mxEvent.DESTROY,() => unsubscribeUnits?.()); // NEW
 
     /** Read live mode state so replacement and reopening cannot retain a compact overlay. */ // CHANGE
     function isAllocationModeActiveForBedOverlay() { // CHANGE

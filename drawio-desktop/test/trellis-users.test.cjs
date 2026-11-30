@@ -892,13 +892,14 @@ test('identity-bound administrator controls retain suspension and last-administr
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); const alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', false).user; // CHANGE
     assert.equal(users.setUserAdmin(alice.id, false).ok, false); assert.equal(users.setUserDisabled(alice.id, true).ok, false); // CHANGE
     assert.equal(users.setUserDisabled(bob.id, true).ok, true); assert.equal(identityFixture.signIn(users, 'Bob').ok, false); // CHANGE
-    identityFixture.signIn(users, 'Alice'); assert.equal(users.setUserDisabled(bob.id, false).ok, true); assert.equal(users.setUserAdmin(bob.id, true).ok, true); // CHANGE
+    identityFixture.signIn(users, 'Alice'); assert.equal(users.setUserDisabled(bob.id, false).ok, false); // CHANGE: retained access must be reviewed before a suspended member can return.
+    const review = users.getReactivationReview(bob.id); assert.ok(review); assert.equal(users.setUserDisabled(bob.id, false, review).ok, true); assert.equal(users.setUserAdmin(bob.id, true).ok, true); // CHANGE: exercise the current reviewed reactivation contract while retaining administrator guards.
     assert.equal(users.setUserAdmin(alice.id, false).ok, true); assert.equal(identityFixture.signIn(users, 'Bob').ok, true); // CHANGE
 }); // CHANGE
 
 test('access administration exposes membership controls without PIN or project logout controls', () => { // CHANGE
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); identityFixture.addMember(users, 'Bob', false); // CHANGE
-    h.actions.trellisUsers.funct(); assert.ok(buttonByText(h.document, 'Disable')); assert.ok(buttonByText(h.document, 'Admin')); // CHANGE
+    h.actions.trellisUsers.funct(); assert.ok(buttonByText(h.document, 'Suspend')); assert.ok(buttonByText(h.document, 'Admin')); // CHANGE: match the current membership action without weakening the credential-free controls check.
     assert.equal(h.document.querySelector('input[type=password]'), null); assert.equal(buttonByText(h.document, 'PIN'), undefined); assert.equal(buttonByText(h.document, 'Logout'), undefined); // CHANGE
 }); // CHANGE
 
@@ -2201,6 +2202,26 @@ test("garden grant creates a garden-scoped role card and links it to garden task
     assert.match(role.getAttribute("linkedTo") || "", new RegExp(board.id));
 });
 
+test('linking rejects another active or archived card in the physical garden and can restore the existing card', () => { // CHANGE
+    const h = loadUsersPlugin(); installGardenRoleModuleApi(h); const users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
+    const bob = identityFixture.addMember(users, 'Bob', false).user; users.setScopeGrant(h.module, { userId: bob.id, preset: 'gardener' }); // CHANGE
+    const existing = users._test.getUserGardenRoleCard(bob.id, h.module).cell, team = existing.parent, other = h.graph.__trellisModules.createRoleCard(team, 200, 100); // CHANGE
+    assert.equal(users.setUserRoleCard(bob.id, other).ok, false); assert.equal(existing.getAttribute(users.attrs.roleUser), bob.id); // CHANGE
+    users.removeScopeGrant(h.module, bob.id); assert.equal(users.setUserRoleCard(bob.id, other).ok, false); // CHANGE
+    assert.equal(users.setUserRoleCard(bob.id, existing).ok, true); assert.equal(existing.getAttribute(users.attrs.roleUser), bob.id); assert.equal(existing.getAttribute(users.attrs.roleArchivedUser), null); assert.equal(existing.getAttribute(users.attrs.roleInactive), null); // CHANGE
+}); // CHANGE
+
+test('garden managers can edit role memberships without receiving ownership-transfer controls', () => { // CHANGE
+    const h = loadUsersPlugin(); installGardenRoleModuleApi(h); const users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // CHANGE
+    h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); users.stampCreatedOwner(h.module); // CHANGE
+    const bob = identityFixture.addMember(users, 'Bob', false).user; users.setScopeGrant(h.module, { userId: bob.id, preset: 'coordinator' }); // CHANGE
+    const role = users._test.getUserGardenRoleCard(bob.id, h.module).cell; users.clearSession(); identityFixture.signIn(users, 'Bob'); h.graph.setSelectionCell(role); // CHANGE
+    const summary = users.getAccessSummary(role); assert.equal(summary.canManageTeamMembership, true); assert.equal(summary.canTransferOwnership, false); // CHANGE
+    users.openManageAccess(); const select = [...h.document.querySelectorAll('select')].find(select => [...select.options].some(option => option.textContent === 'No linked user')); // CHANGE
+    assert.ok(select); assert.equal(select.disabled, false); // CHANGE
+}); // CHANGE
+
 test("user can have separate active role cards in multiple gardens", () => {
     const harness = loadUsersPlugin();
     installGardenRoleModuleApi(harness);
@@ -2637,6 +2658,11 @@ test('a proven guided account survives pending native policy until saved, but re
     assert.equal((await users.finishIdentityJoin(input)).ok, true); users.revalidateCurrentSession(); assert.equal(users.getCurrentUser().id, input.userId); assert.equal(users.isAdmin(), false); // NEW
     const raw = () => JSON.parse(h.layer.getAttribute('trellis_users_json')), credential = JSON.stringify(raw().users.find(user => user.id === input.userId)); // NEW
     assert.equal((await users.finishIdentityJoin(input)).ok, true); assert.equal(JSON.stringify(raw().users.find(user => user.id === input.userId)), credential); // NEW
+    h.layer.setAttribute('trellis_users_json', JSON.stringify(policy)); // CHANGE: native rollback can remove the draft while its proven provisional login remains active.
+    assert.equal(users.getCurrentUser().id, input.userId); assert.equal(raw().users.some(user => user.id === input.userId), false); // CHANGE
+    assert.equal((await users.finishIdentityJoin(input)).ok, true); // CHANGE: retry must reconstruct the actual invitation transition, not only return its cached login.
+    assert.equal(raw().users.filter(user => user.id === input.userId && user.portableIdentityId === input.identityId).length, 1); // CHANGE
+    assert.equal(raw().invites.find(entry => entry.id === invite.invite.id).status, 'accepted'); // CHANGE
     policy.invites[0].status = 'revoked'; users.revalidateCurrentSession(); assert.equal(users.getCurrentUser(), null); // NEW
 }); // NEW
 

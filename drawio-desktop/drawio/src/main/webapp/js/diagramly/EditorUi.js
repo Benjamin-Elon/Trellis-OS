@@ -3671,14 +3671,14 @@
 	 * @param {number} dx X-coordinate of the translation.
 	 * @param {number} dy Y-coordinate of the translation.
 	 */
-	EditorUi.prototype.loadLibrary = function(file, expand)
+	EditorUi.prototype.loadLibrary = function(file, expand, options) // CHANGE
 	{
 		var doc = mxUtils.parseXml(file.getData());
 		
 		if (doc.documentElement.nodeName == 'mxlibrary')
 		{
 			var images = JSON.parse(mxUtils.getTextContent(doc.documentElement));
-			this.libraryLoaded(file, images, doc.documentElement.getAttribute('title'), expand);
+			this.libraryLoaded(file, images, doc.documentElement.getAttribute('title'), expand, options); // CHANGE
 		}
 		else
 		{
@@ -3764,14 +3764,14 @@
 	 * @param {number} dx X-coordinate of the translation.
 	 * @param {number} dy Y-coordinate of the translation.
 	 */
-	EditorUi.prototype.libraryLoaded = function(file, images, optionalTitle, expand)
+	EditorUi.prototype.libraryLoaded = function(file, images, optionalTitle, expand, options) // CHANGE
 	{
 		if (this.sidebar == null)
 		{
 			return;
 		}
 
-		if (file.constructor != LocalLibrary)
+		if (file.constructor != LocalLibrary && options?.persist !== false) // CHANGE: restoration leaves desired library choices and ordering untouched.
 		{
 			mxSettings.addCustomLibrary(file.getHash());
 		}
@@ -12580,6 +12580,7 @@
 	 */
 	EditorUi.prototype.setCurrentTheme = function(value, quiet)
 	{
+		if (window.TrellisPreferences?.editorPolicy?.ui === 'shell') { this.editor.setStatus('The editor layout is application-wide. Personal theme switching is unavailable.'); return; } // NEW
 		mxSettings.setUi(value);
 		quiet = this.doSetCurrentTheme(value) || quiet;
 
@@ -13522,6 +13523,7 @@
 	 */
 	EditorUi.prototype.setAndPersistLanguage = function(value)
 	{
+		if (window.TrellisPreferences?.editorPolicy?.language === 'shell') { this.editor.setStatus('Trellis uses the system language. Personal language switching is unavailable.'); return; } // NEW
 		if (this.spinner.spin(document.body, mxResources.get('working')))
 		{
 			mxSettings.setLanguage(value);
@@ -17702,16 +17704,12 @@
 					this.editor.graph.model.addListener(mxEvent.CHANGE, changeListener);
 
 					// Some options trigger autosave
-					this.editor.graph.addListener('gridSizeChanged', changeListener);
 					this.editor.graph.addListener('shadowVisibleChanged', changeListener);
 					this.addListener('pageFormatChanged', changeListener);
 					this.addListener('pageScaleChanged', changeListener);
 					this.addListener('backgroundColorChanged', changeListener);
 					this.addListener('backgroundImageChanged', changeListener);
-					this.addListener('foldingEnabledChanged', changeListener);
 					this.addListener('mathEnabledChanged', changeListener);
-					this.addListener('gridEnabledChanged', changeListener);
-					this.addListener('guidesEnabledChanged', changeListener);
 					this.addListener('pageViewChanged', changeListener);
 				}
 				

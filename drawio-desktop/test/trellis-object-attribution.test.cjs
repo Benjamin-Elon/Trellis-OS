@@ -25,6 +25,7 @@ function fixture(t, legacyGarden = false) { // CHANGE
     load('js/trellis-permission-core.js'); // NEW: mirror the production dependency order.
     if (legacyGarden) { const node = w.mxUtils.createXmlDocument().createElement('object'); node.setAttribute('garden_module', '1'); node.setAttribute('label', 'legacy-garden'); graph.insertVertex(graph.getDefaultParent(), 'legacy-garden', node, 30, 30, 100, 60); } // CHANGE: load a genuine unowned baseline before enabling the permission observer.
     load('plugins/garden_planner_plugins/Trellis_Users.js'); identityFixture.register(w.Trellis.users, w, graph); // CHANGE
+    load('js/trellis-personal-preferences.js'); // NEW: native session callbacks exist before preference bootstrap.
     const users = w.Trellis.users; assert.equal(identityFixture.seedProject(users, 'Alice').ok, true);
     load('plugins/garden_planner_plugins/Created_Change_Map.js');
     model.addListener(w.mxEvent.UNDO, (_sender, event) => undo.undoableEditHappened(event.getProperty('edit')));

@@ -35,7 +35,7 @@
     }
 
     /** Mount generation beside the existing city form. A result is staged until the editor's Save action. */
-    function installEditor({ container, before, context, fields, read, fill, existingId, button, showError, clearError = () => {} }) { // CHANGE
+    function installEditor({ ui, container, before, context, fields, read, fill, existingId, button, showError, clearError = () => {} }) { // CHANGE: the optional editor UI provides the existing API-key dialog.
         const bridge = root.trellisCityData;
         if (!bridge || !context) return null;
         const document = container.ownerDocument, panel = document.createElement('section');
@@ -48,7 +48,7 @@
         for (const value of [3, 5, 10]) { const option = document.createElement('option'); option.value = value; option.textContent = value; years.appendChild(option); } yearsLabel.appendChild(years); controls.appendChild(yearsLabel);
         const matches = document.createElement('select'); matches.setAttribute('aria-label', 'Matching city locations'); matches.style.maxWidth = '100%'; matches.hidden = true;
         const status = document.createElement('p'); status.setAttribute('role', 'status'); status.style.whiteSpace = 'pre-line';
-        let pending = null, selected = null, busy = false, requestId = null, version = 0, disposed = false, applying = false, stale = false, identitySession; // CHANGE
+        let pending = null, selected = null, busy = false, requestId = null, version = 0, disposed = false, applying = false, stale = false, identitySession, keyNotice = null; // CHANGE
         const schemaReady = ['CityWeatherMonthly', 'CityWeatherForecastDaily'].every(table => context.store.schema[table]?.columns.some(column => column.name === (table === 'CityWeatherMonthly' ? 'weather_month' : 'forecast_date'))); // NEW
         if (!schemaReady) help.textContent = 'This catalog lacks current weather tables. City data can still be edited manually; generation requires a current catalog.'; // NEW
         const originalTitles = new Map(Object.values(fields).map(field => [field, field.title]));
@@ -149,7 +149,7 @@
         for (const key of geographyFields) fields[key].addEventListener('input', invalidate);
         years.addEventListener('change', () => { cancel(); pending = null; clearHighlights(); status.textContent = 'History period changed. Generate again to refresh weather records.'; });
         const unsubscribe = bridge.onProgress(value => { if (!disposed && value.requestId === requestId) status.textContent = value.message; });
-        const profileChanged = () => { if (disposed || stale) return; cancel(); pending = null; stale = true; status.textContent = 'Profile or editing authority changed. Reopen City Manager.'; enable(); }; // CHANGE
+        const profileChanged = () => { if (disposed || stale) return; cancel(); pending = null; stale = true; keyNotice?.dispose(); status.textContent = 'Profile or editing authority changed. Reopen City Manager.'; enable(); }; // CHANGE
         const sessionKey = session => session ? JSON.stringify([session.identityId, session.generation]) : null; // NEW
         function checkSession(session) { if (disposed) return; const key = sessionKey(session); if (key === null || identitySession !== undefined && key !== identitySession) profileChanged(); identitySession = key; } // NEW
         const offIdentity = root.trellisIdentity?.onStatus?.(value => checkSession(value.session)), offLock = root.trellisIdentity?.onLocked?.(profileChanged); // CHANGE: routine transport status hints do not invalidate the same login.
@@ -158,8 +158,9 @@
         const api = {
             load() { if (applying) return; cancel(); pending = null; clearHighlights(); selected = existingId() == null ? null : location(); matches.hidden = true; status.textContent = ''; enable(); },
             async save(row, saveCity) { guard(); if (busy) throw new Error('Wait for generation or cancel it before saving.'); const saved = await (pending ? saveGenerated(context, row, pending, saveCity) : saveCity()); clearHighlights(); return saved; }, // CHANGE: failed saves retain comparisons for review.
-            dispose() { disposed = true; cancel(); clearHighlights(); root.clearInterval(timer); unsubscribe?.(); offIdentity?.(); offLock?.(); for (const key of geographyFields) fields[key].removeEventListener('input', invalidate); } // CHANGE: release comparison listeners and restore the original form.
+            dispose() { disposed = true; keyNotice?.dispose(); cancel(); clearHighlights(); root.clearInterval(timer); unsubscribe?.(); offIdentity?.(); offLock?.(); for (const key of geographyFields) fields[key].removeEventListener('input', invalidate); } // CHANGE: release key notices and comparisons with their editor scope.
         };
+        keyNotice = ui?.actions?.get?.('trellisApiKeys') && ui.__trellisApiKeysUI?.installNotice({ container: panel, kind: 'city', isActive: () => { guard(); return true; }, onChange: enable, focusTarget: () => generate.disabled ? find : generate }); // NEW: city weather remains usable while optional labels lack a key.
         enable(); return api;
     }
     root.TrellisCityData = Object.freeze({ saveGenerated, installEditor });

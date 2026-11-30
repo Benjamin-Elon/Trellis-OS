@@ -407,6 +407,17 @@ Draw.loadPlugin(function (ui) {
         cleanSeparators(menu);
     }
 
+    /** Recognizes role-card and team-section subtrees without changing context-menu classification. */ // CHANGE
+    function isTooltipSuppressedSubtree(cell) { // CHANGE
+        const model = graph.getModel ? graph.getModel() : null; // CHANGE
+        for (let current = cell; current; ) { // CHANGE
+            const style = typeof current.getStyle === 'function' ? current.getStyle() : current.style; // CHANGE
+            if (getCellAttribute(current, 'role_card') === '1' || getCellAttribute(current, 'trellis_team_section') === '1' || /(?:^|;)(?:role_card|trellis_team_section)=1(?:;|$)/.test(style || '')) return true; // CHANGE
+            current = model && typeof model.getParent === 'function' ? model.getParent(current) : (typeof current.getParent === 'function' ? current.getParent() : current.parent); // CHANGE
+        } // CHANGE
+        return false; // CHANGE
+    } // CHANGE
+
     /**
      * Prevents Trellis metadata attributes from showing as editor hover tooltips.
      */
@@ -418,6 +429,7 @@ Draw.loadPlugin(function (ui) {
 
         const oldGetTooltipForCell = graph.getTooltipForCell;
         graph.getTooltipForCell = function (cell) {
+            if (isTooltipSuppressedSubtree(cell)) return ''; // CHANGE: suppress role-card and team-section descendants before tooltip delegation.
             const roadmap = graph.__trellisRoadmapManager; // NEW
             if (roadmap && roadmap.isRoadmapCell(cell)) return roadmap.getTooltipForCell(cell) || ''; // NEW
             if (isTrellisCell(cell) || getCellAttribute(cell, 'irrigation_endpoint') === '1') { // CHANGE: suppress endpoint metadata tooltips without changing context-menu classification.

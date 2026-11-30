@@ -1102,12 +1102,8 @@ Actions.prototype.init = function()
 	
 	action = this.addAction('collapseExpand', function()
 	{
-		var change = new ChangePageSetup(ui);
-		change.ignoreColor = true;
-		change.ignoreImage = true;
-		change.foldingEnabled = !graph.foldingEnabled;
-		
-		graph.model.execute(change);
+		graph.foldingEnabled = !graph.foldingEnabled; graph.refresh(); ui.fireEvent(new mxEventObject('foldingEnabledChanged')); // CHANGE: showing fold controls is personal.
+
 	});
 	action.setToggleAction(true);
 	action.setSelectedCallback(function() { return graph.foldingEnabled; });

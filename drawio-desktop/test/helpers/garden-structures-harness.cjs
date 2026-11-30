@@ -40,7 +40,7 @@ function runtimeScripts() { // NEW
     const planner = read('plugins/garden_planner_plugins/Year_Planner.js'); // NEW
     const modes = planner.slice(planner.indexOf('    function installTrellisInteractionModeController()'), planner.indexOf('    // -------------------- SessionController')); // NEW
     const cleanup = read('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
-    return [read('js/deflate/pako.min.js'), 'window.Graph=mxGraph;\n' + methods, source.slice(rendererStart, source.indexOf('\n})();', rendererStart)), modes, cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))]; // NEW
+    return [read('js/trellis-personal-preferences.js'), read('js/deflate/pako.min.js'), 'window.Graph=mxGraph;\n' + methods, source.slice(rendererStart, source.indexOf('\n})();', rendererStart)), modes, cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))]; // CHANGE: shared-theme setup loads its production preference dependency before mounting controls.
 } // NEW
 
 function fixture(t, options = {}) { // NEW

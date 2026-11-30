@@ -1,24 +1,82 @@
-# Quickstart topic audit <!-- NEW -->
+# Contextual Quickstart content contract <!-- CHANGE -->
 
-The audit retains the seven help categories and both journeys, reviews all 52 original section definitions against their native owners and semantic controls, and adds five topics: `manual-succession`, `planting-overlay`, `project-settings`, `preferences`, and `profile`. Registration/target checks cover the whole catalog; behavioral checks focus on the changed workflows and their native dependencies. <!-- NEW -->
+Quickstart serves people new to Trellis who understand basic gardening. A standalone guide must explain a non-obvious decision, dependency, consequence or difficult workflow. Button-label paraphrases, generic reminders to review/save, descriptions of Quickstart's own behavior and tutorial-credit instructions do not meet that threshold. <!-- CHANGE -->
 
-- Garden setup: `garden`, `settings`, `layout`, `structures`, `irrigation`, `irrigation-source`, `irrigation-bed`. Dashboard/Planting Group, Structures and Irrigation remain authoritative. Settings prose now separates shared project climate, garden defaults and canvas dimensions. Native irrigation validation and optional completion remain unchanged. <!-- NEW -->
-- Planning: `plan`, `crop-picker`, `package-picker`, `allocation`, `scheduler`, `succession`. Year Planner, Allocate, Scheduler and Bed Succession retain native save/preview boundaries. Scheduler guidance now separates crop/method, timing, tasks, Preview and Save; Occupancy explains selection-relative visibility. The creator's annual example supports the required turnover lesson. <!-- NEW -->
-- Modules and tasks: `team`, `tasks`, `task-guide`, `recipes`, `roadmap`, `module`, `task-card`. Their native module/task/recipe owners retain the documented controls and permissions. The two recipe transcripts previously missing recordings are included in narration generation. Task Guide remains distinct from Quickstart. <!-- NEW -->
-- Tools: `equipment`, `references`, `details`, `view`, `history`, `api-keys`, `updates`, `database`. Existing owners retain domain validation and save/recovery boundaries. Quickstart annotates semantic controls without reading credentials, submitting forms or operating restore/update tools. <!-- NEW -->
-- Projects and access: `projects`, `accounts`, `access`, `people`, `community`, `sync`, `access-request`, `messages`, `share-delivery`, `sync-device`. Projects explains optional images, saving or canceling active crops, and reviewed personal details before creation. Community guidance also covers its required home city and optional new-garden image. Existing Account, Users and Syncthing owners retain their authority checks. Messages also binds the current Member hub inbox/conversations; expanded keyboard containment includes its owned guide. Project/profile/preferences topics cover the newer account entry points. <!-- CHANGE -->
-- Business: `exchange-overview`, `csa-overview`, `activity`, `inventory`, `exchange`, `csa`, `seed-listing`, `csa-publication`. Inventories/Exchange remains the native owner; contextual topics retain their existing authority boundaries, public/private field distinctions, accepted/pending outcomes and physical-handover requirements. <!-- NEW -->
-- Management: `management`, `manage-access`, `manage-community`. Accepted project/community/private-owner facts remain authoritative. Management notices and guidance retain independent revocation and partial-read handling; project rank does not confer business ownership. <!-- NEW -->
-- Invitee orientation: `orientation`, `view-plan`, `view-plantings`. These continue sharing their garden/plan/allocation definitions while retaining the invitee journey's verified join and explicit orientation acknowledgements. <!-- NEW -->
+The browser exposes **31 task guides and the Management navigation hub**, reduced from 57 standalone entries. Seven categories remain. Native workflows retain editing, validation, permissions and save boundaries. <!-- CHANGE -->
 
-The new succession stage reuses native Add Turnover and saved relationship/geometry facts. Existing valid pairs count toward creation, including successors crossing a year boundary. The required viewing evidence remains separate from saved domain facts and from contextual review. Full journey completion requires every available overlay view and both Occupancy row selections for that pair. <!-- NEW -->
+## Retained guides <!-- CHANGE -->
 
-The audit found a native provenance issue during integration: scheduler siblings inherited their source's year-plan allocation metadata. Sibling creation now removes inherited `allocation_*` fields before applying explicit caller attributes, and the guide rejects turnovers as allocation sources. <!-- NEW -->
+Each row defines the task and the uncertainty its guidance must resolve. Stable identifiers remain when the task survives. <!-- CHANGE -->
 
-Validation distinguishes controller fixtures, actual mxGraph/scheduler/overlay/Occupancy integration, native Chromium interaction, narration asset checks and the production smoke. The initial production smoke failed during renderer launch, before guide assertions. The initial twelve scheduler-summary failures targeted the retired inline summary; updated assertions exercise the current bed-condition dropdown and its explicit unknown values. <!-- NEW -->
+| Identifier | User task | Uncertainty resolved |
+|---|---|---|
+| `settings` | Configure garden and project | Shared city, future bed defaults, existing geometry and separate city-save boundaries. |
+| `layout` | Arrange a garden | Selecting the right garden, applying defaults to new beds and treating companion modules as a cluster. |
+| `irrigation` | Connect a bed to a source | Configuration dependencies and connection warnings versus optional hydraulic analysis. |
+| `irrigation-source` | Configure water supply | Compatible connector/size, available flow/pressure and connected-source locks. |
+| `irrigation-bed` | Configure irrigated rows | Orientation, spacing, inlet/row parts and immediate field-save behavior. |
+| `plan` | Save a year plan | Garden/year scope, growing assumptions, packages, dated demand and Plan Check. |
+| `allocation` | Create a planting from demand | Saved positive demand, required defaults, available space and preview versus commit. |
+| `scheduler` | Save a planting schedule | Method/recipe compatibility, dates/capacity, generated tasks and preview versus save. |
+| `succession` | Inspect occupancy | Selection-relative visibility and navigation without changing dates. |
+| `manual-succession` | Create a successor | Annual/date prerequisites, shared footprint and possible next-year timing. |
+| `planting-overlay` | Inspect and adjust a planting | Task views, spacing drafts and turnover eligibility. |
+| `recipes` | Reuse a task schedule | Compatibility, imported dependencies and snapshots retained by existing plantings. |
+| `team` | Link roles and teams | Responsibility labels versus effective direct, inherited and team permissions. |
+| `tasks` | Manage linked and recurring work | Date-filter visibility, generated fields and occurrence versus series consequences. |
+| `equipment` | Define planning tools | Capabilities and planning assumptions versus owned stock and advisory suggestions. |
+| `references` | Change garden definitions | Reference identity, import dependencies and draft versus accepted definitions. |
+| `accounts` | Approve another computer | Active identity, pairing approval and separate project/synchronization status. |
+| `access` | Join an invited project | Sender/project identity, pending approval and confirmed access before opening. |
+| `people` | Share project areas | Recipient/device distinction, editing scope versus confidentiality and delivery versus approval. |
+| `community` | Share a garden with a community | Admission review and community membership versus project access. |
+| `sync` | Diagnose missing remote work | Local save, approved computers, pending operations and peer/coordinator recovery. |
+| `messages` | Communicate and review requests | Project/community audience, shared/private participants, uncertain edits and workflow-specific review. |
+| `exchange-overview` | Request seeds | Public terms, accepted quantities, agreement next actions and actual handover. Title: Request seeds. |
+| `csa-overview` | Subscribe and collect | Pickup arrangements, pending enrollment and participant versus producer controls. |
+| `inventory` | Update owner stock | Owner workspace, stock units, protected/reserved quantities and confirmed saves. |
+| `exchange` | Manage owner trades | Owner authority, public offers, accepted terms, physical handover and pending operations. |
+| `csa` | Manage a season | Saved plans, dated capacity, non-reserving pending requests and specific pickups. |
+| `seed-listing` | Publish a seed offer | Source stock, public/private details, whole quantities, currency and pending publication. |
+| `csa-publication` | Publish a season | Saved dated capacity, timezone/windows, share multipliers, prices and final commitments. |
+| `management` | Navigate responsibilities | Project/community rank, area access and business ownership remain distinct. Navigation hub. |
+| `manage-access` | Change effective access | Direct/inherited/team grants, pending requests and administration versus ownership. |
+| `manage-community` | Administer a community | Directory/admissions versus permissions within gardens and effects of detachment. |
 
-The broader controller/native-owner/narration run passed 421 checks. The final controller/succession/Occupancy/overlap/asset set passed 235 checks, including five native succession checks, and the selected Chromium interaction and narration set passed all eight checks. These sets overlap. Native succession checks cover committed scheduler transactions, conditional Cards, both Occupancy selections, unchanged XML/undo state during viewing, delete/undo/redo, cancelled and failed saves with retry, stale controls and keyboard focus. <!-- NEW -->
+## Removed and consolidated entries <!-- CHANGE -->
 
-Narration generation retains earlier recordings and supplies all 311 current exact transcripts. The final full decode check passed for all 443 bundled MP3s, including the missing recipe recordings and the new or revised guidance. <!-- NEW -->
+Remove standalone Crop selection (`crop-picker`), User Preferences (`preferences`), Personal profile (`profile`), Details and comments (`details`), View options (`view`), API keys (`api-keys`), Updates (`updates`), Local database tools (`database`), Edit task card (`task-card`), Task instructions (`task-guide`), Request access (`access-request`) and Modules and organization (`module`). Garden projects (`projects`), History and changes (`history`), Structures (`structures`) and Roadmaps (`roadmap`) are also retired. Equipment planning remains available. Retired topics receive neither browser entries nor question-mark launchers. <!-- CHANGE -->
 
-The final production smoke passed all Quickstart assertions, exited with code 0 and reported zero owned children remaining. Its fixture now authenticates through the current startup gate, completes native profile/settings setup, waits for the canvas companion after closing the planner and selects the current highlighted bed control. The original renderer-launch restriction required running Electron outside the process-restricted sandbox. Earlier transport startup/shutdown timeouts were separate from guide behavior; the final run had neither. Production checks retain invitee orientation, narrow layouts, native companions, draft retention, reopening and suppression; dedicated native integration covers the succession actions themselves. <!-- NEW -->
+| Former entry | Destination |
+|---|---|
+| Garden overview (`garden`) | Layout; planning-year scope beside the year control. |
+| Project settings (`project-settings`) | Settings; city consequences remain beside city controls. |
+| Exchange activity (`activity`) | Participant and owner agreement workflows. |
+| Crop packages (`package-picker`) | Year planning package guidance. |
+| Invitee orientation (`orientation`, `view-plan`, `view-plantings`) | Existing view-only journey prompts, with no copied authoring groups. |
+| Invitation delivery (`share-delivery`) | People and sharing. |
+| Add another computer (`sync-device`) | Accounts and devices; recovery stays in Sync. |
+
+Preferences already explains immediate saving and personal reference city; profile already explains propagation and retries; database restore and API keys already explain consequences inline. Task editing now explains date shifting, instruction editing explains inheritance, comments explain shared content versus private drafts, and access requests explain pending approval beside their controls. Module deletion retains its existing cluster explanation. <!-- CHANGE -->
+
+## Integration and compatibility <!-- CHANGE -->
+
+`standalone` defaults to true. Only `crop-picker`, `package-picker`, `share-delivery` and `sync-device` remain as non-standalone definitions, supporting automatic ownership within an active parent guide. Browser presentation, explicit/automatic launchers and direct named opens require standalone eligibility. Invalid or internal named requests leave the current interaction unchanged. The Projects library has no Help button. Help/Extras → Quickstart is offered only with an open project, rechecked when the menu opens. Unnamed no-project requests also preserve the current interaction; retained named contextual guides remain available without a project. Retired workflow owners retain finish-or-close instructions without a Guide this workflow action. <!-- CHANGE -->
+
+Native ownership markers remain valid even for retired topics: they preserve nested-form boundaries and prevent unrelated fallback launchers. Reused hosts retire stale launchers, and rebuilt supported headers receive exactly one current accessible launcher. Context changes retain existing recovery/focus behavior. <!-- CHANGE -->
+
+Creator/invitee stage identifiers, ordering, completion evidence and acknowledgements are unchanged. Contextual review cannot grant journey credit. Obsolete contextual records are ignored; retained groups use existing recovery to an applicable group. No storage migration or preference reset is introduced. <!-- CHANGE -->
+
+Displayed/spoken text uses the existing exact-text catalogs. Normal narration generation reuses identical recordings, adds missing recordings and retains historical assets. No audio cleanup or voice change is part of this work. <!-- CHANGE -->
+
+## Validation <!-- CHANGE -->
+
+Controller regressions cover absent launchers/browser entries, rejected opens preserving focus and browser state, reused panels, all four internal child handoffs, participant help without owner permissions, obsolete contextual progress and journey-only invitee stages. Existing owner/draft, authority, narration, companion and succession checks remain applicable. <!-- CHANGE -->
+
+Native Electron checks exercise pointer/keyboard interaction, desktop/narrow screenshots, nested ownership, dismissal and retained graph/draft state. Automated narration checks verify exact-text coverage, decoding and playback; listening review remains necessary for pronunciation and naturalness before release. <!-- CHANGE -->
+
+The preceding pruning pass passed all 136 combined Quickstart/controller and native-succession checks, 56 inline-editor owner checks and all eight Electron scenarios across the final runs and focused reruns. The broader owner/narration run passed 696 of 697 checks initially; its task-tools dropdown assertion passed isolated reruns both with and without the added inline note. Desktop and narrow screenshots were visually reviewed. <!-- NEW -->
+
+Narration generation added 135 recordings while retaining historical assets. That pass’s asset check reused all 254 then-current exact transcripts and decoded all 578 bundled MP3s; loose and ASAR playback plus native guide playback/fallback passed. <!-- NEW -->
+
+The further four-guide removal passed 139 Quickstart controller checks, all 260 Projects library checks and six native Electron companion scenarios. Desktop and narrow help-browser screenshots were reviewed. Coverage checks found recordings for all 242 remaining exact transcripts; all 578 historical recordings were retained without generating new audio. <!-- NEW -->

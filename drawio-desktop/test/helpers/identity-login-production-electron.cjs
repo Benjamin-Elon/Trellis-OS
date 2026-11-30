@@ -19,7 +19,8 @@ for (const name of ['app-data/draw.io', 'documents', 'session']) fs.mkdirSync(pa
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('userData', path.join(profile, 'app-data', 'draw.io')); app.setPath('documents', path.join(profile, 'documents')); app.setPath('sessionData', path.join(profile, 'session')); // CHANGE: initialize every process against the same explicit disposable profile before creating a session.
 app.disableHardwareAcceleration(); // CHANGE: production hidden windows retain Chromium's separate GPU process, matching the bounded Home fixture.
 let window, stage = 'starting'; // NEW
-app.on('browser-window-created', (_event, created) => { if (!window || window.isDestroyed()) window = created; created.hide(); created.webContents.setBackgroundThrottling(false); created.webContents.on('did-fail-load', (_event, code, message) => console.error('Login test load failed:', code, message)); created.webContents.on('console-message', event => { if (event.level === 'error') console.error('Login test renderer:', event.message); }); }); // CHANGE: transient reference-loading windows must not replace the editor under test.
+let documentLoads = 0; // NEW
+app.on('browser-window-created', (_event, created) => { if (!window || window.isDestroyed()) window = created; created.hide(); created.webContents.setBackgroundThrottling(false); created.webContents.on('did-finish-load', () => { if (created === window && ++documentLoads > 1) void created.webContents.executeJavaScript('Draw.loadPlugin(ui=>{window.loginTestUi=ui});void 0').catch(() => {}); }); /* CHANGE: retain a bounded observer if a generic document load occurs. */ created.webContents.on('did-fail-load', (_event, code, message) => console.error('Login test load failed:', code, message)); created.webContents.on('console-message', event => { if (event.level === 'error') console.error('Login test renderer:', event.message); }); }); // CHANGE: transient reference-loading windows must not replace the editor under test.
 process.on('unhandledRejection', error => { console.error('Login test unhandled error:', error); quitFixture(1); }); // CHANGE
 const timeout = setTimeout(() => { console.error('Identity login production smoke timed out: ' + phase + ' / ' + stage + ' / ' + window?.webContents.getURL()); quitFixture(1); }, 180000); // CHANGE
 const stopFile = path.join(profile, phase + '.quit'); // NEW: parent and child share this validated disposable profile.
@@ -33,11 +34,11 @@ async function until(expression, label, milliseconds = 90000) { // CHANGE
     fs.writeFileSync(path.join(output, 'stage.json'), JSON.stringify({ phase, stage })); // NEW: retain bounded diagnostics without document content or credentials.
     const deadline = Date.now() + milliseconds; // CHANGE
     while (Date.now() < deadline) { // NEW
-        const result = window && await window.webContents.executeJavaScript(expression).catch(() => false); // NEW
+        let pollTimer; const result = window && await Promise.race([window.webContents.executeJavaScript(expression).catch(() => false), new Promise(resolve => { pollTimer = setTimeout(() => resolve(false), 2000); })]).finally(() => clearTimeout(pollTimer)); // CHANGE: a poll queued in a retired renderer may never settle; continue observing the replacement within the same readiness deadline.
         if (result) return result; // NEW
         await new Promise(resolve => setTimeout(resolve, 200)); // NEW
     } // NEW
-    console.error('Login UI state:', await window.webContents.executeJavaScript("({gate:document.querySelector('.trellis-identity-gate')?.textContent,gateVersion:loginTestUi.__trellisIdentityGate?.version,busy:loginTestUi.__trellisIdentityGate?.busy,session:loginTestUi.__trellisIdentityGate?.session,mode:loginTestUi.__trellisGardenHome.mode,currentFile:!!loginTestUi.getCurrentFile(),opening:document.querySelector('.trellis-garden-loading')?.textContent,openingError:window.loginSampleError,sharing:window.Trellis?.sharing?.getInfo?.(),dialogTypes:loginTestUi.dialogs?.map(dialog=>dialog.container?.firstChild?.className)})")); // CHANGE
+    console.error('Login UI state:', await window.webContents.executeJavaScript("({gate:document.querySelector('.trellis-identity-gate')?.textContent,gateVersion:window.loginTestUi?.__trellisIdentityGate?.version,busy:window.loginTestUi?.__trellisIdentityGate?.busy,session:!!window.loginTestUi?.__trellisIdentityGate?.session,mode:window.loginTestUi?.__trellisGardenHome.mode,currentFile:!!window.loginTestUi?.getCurrentFile(),opening:document.querySelector('.trellis-garden-loading')?.textContent,openingError:window.loginSampleError,dialogTypes:window.loginTestUi?.dialogs?.map(dialog=>dialog.container?.firstChild?.className)})")); // CHANGE: summarize readiness without identity data, even when the observer is awaiting replacement.
     console.error('Login backend readiness:', await window.webContents.executeJavaScript("Promise.race([trellisIdentity.getStartupState().then(value=>({session:!!value.session,licenseStatus:value.licenseStatus}),error=>({error:error.message})),new Promise(resolve=>setTimeout(()=>resolve({pending:true}),2000))])")); // CHANGE: distinguish renderer navigation from a blocked startup request without logging credentials.
     throw new Error('Timed out waiting for ' + label); // NEW
 } // NEW
@@ -69,6 +70,7 @@ async function run() { // CHANGE
     } // NEW
     /** Verify the real anchored account panel against both host layouts and effective display scaling. */ // CHANGE
     async function captureAccounts() { // CHANGE
+        if (process.env.TRELLIS_LOGIN_FUNCTIONAL_ONLY === '1') { console.log('LOGIN_CHECK: account visual matrix skipped; authentication/document checks remain enabled'); return; } // NEW: isolate startup/logout regressions while separately reporting account-layout failures.
         await until('!loginTestUi.spinner?.active&&!loginTestUi.__trellisCheckingDrafts&&!window.__trellisClosing&&!loginTestUi.__trellisGardenOpening', 'startup discovery settled before account captures'); // CHANGE: the first visible Home may still be replaced by startup recovery discovery.
         const maximized = window.isMaximized(), minimum = window.getMinimumSize(), resizable = window.isResizable(); window.unmaximize(); window.setMinimumSize(240, 320); window.setResizable(true); // CHANGE: production window constraints must not silently turn every narrow capture into a desktop frame.
         for (const host of ['home', 'library']) { // CHANGE
@@ -104,8 +106,8 @@ async function run() { // CHANGE
     async function openSample() { // CHANGE
         await until('!loginTestUi.spinner?.active&&!loginTestUi.__trellisCheckingDrafts&&!window.__trellisClosing&&!loginTestUi.__trellisGardenOpening', 'startup discovery settled'); // NEW: a visible Home can precede completion of its existing asynchronous startup discovery.
         stage = 'opening sample garden'; fs.writeFileSync(path.join(output, 'stage.json'), JSON.stringify({ phase, stage })); // NEW
-        await window.webContents.executeJavaScript('void(window.loginSampleOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}).catch(error=>{window.loginSampleError=error.message}));'); // CHANGE
-        await until('loginTestUi.getCurrentFile()?.fileObject?.path===' + JSON.stringify(gardenPath) + '&&!loginTestUi.__trellisOpenOperation', 'sample garden opened', 30000); // CHANGE
+        await window.webContents.executeJavaScript('window.loginSampleSettled=false;window.loginSampleError=null;void(window.loginSampleOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}).catch(error=>{window.loginSampleError=error.message}).finally(()=>{window.loginSampleSettled=true}));'); // CHANGE: path assignment precedes initialization; observe the actual native opening promise.
+        await until('window.loginSampleSettled&&!window.loginSampleError&&loginTestUi.getCurrentFile()?.fileObject?.path===' + JSON.stringify(gardenPath) + '&&!loginTestUi.__trellisOpenOperation&&!loginTestUi.__trellisGardenOpening&&!loginTestUi.openingFile', 'sample garden opened', 30000); // CHANGE: draft/logout edits start only after initialization, within the same opening deadline.
         await window.webContents.executeJavaScript('void(loginTestUi.getCurrentFile().isAutosave=()=>false)'); await until('!loginTestUi.getCurrentFile().savingFile&&!loginTestUi.getCurrentFile().__trellisLocalSavePending', 'sample save idle'); // NEW: isolate the explicit logout choice from automatic saving of this fixture.
     } // CHANGE
     if (phase === 'create') { // CHANGE
@@ -132,8 +134,8 @@ async function run() { // CHANGE
         await window.webContents.executeJavaScript('document.querySelector(".trellis-identity-gate .trellis-city-tree button").click()'); await captureMatrix('create-identity'); // CHANGE
         assert.equal(await window.webContents.executeJavaScript('document.querySelector(".trellis-identity-gate input[type=checkbox]").checked'), true); // CHANGE
         await window.webContents.executeJavaScript('document.querySelector(".trellis-identity-gate form").requestSubmit()'); // CHANGE
-        await until('!!document.querySelector("[data-profile-field=aboutMe]")', 'optional personal profile'); // NEW
-        await window.webContents.executeJavaScript('document.querySelector("[data-profile-field=displayName]").value="Garden Test";document.querySelector("[data-profile-field=aboutMe]").value="I grow food and teach.";document.querySelector("[data-profile-field=phone]").value="555-0100"'); await captureMatrix('personal-profile'); // NEW
+        await until('!!document.querySelector("[data-profile-field=aboutMe]")', 'required personal profile'); // CHANGE
+        await window.webContents.executeJavaScript('document.querySelector("[data-profile-name=nickname]").click();document.querySelector("[data-profile-field=displayName]").value="Garden Test";document.querySelector("[data-profile-field=aboutMe]").value="I grow food and teach.";document.querySelector("[data-profile-field=phone]").value="555-0100"'); await captureMatrix('personal-profile'); // CHANGE
         await window.webContents.executeJavaScript('[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Save profile").click()'); // NEW
         await until('!document.querySelector(".trellis-identity-gate")&&TrellisIdentityGate.isReady(loginTestUi)', 'completed licensed identity'); // CHANGE
         const identity = await window.webContents.executeJavaScript('trellisIdentity.getSession()'); // CHANGE
@@ -160,7 +162,7 @@ async function run() { // CHANGE
         await window.webContents.executeJavaScript('void(window.loginRequestedOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}));'); // CHANGE
         assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await capture('login-existing-restart', 480, 820); // CHANGE
         await window.webContents.executeJavaScript('document.querySelector(".trellis-identity-gate input[type=password]").value="isolated-login-test-password";document.querySelector(".trellis-identity-gate form").requestSubmit()'); // CHANGE
-        await until('loginTestUi.getCurrentFile()?.fileObject?.path===' + JSON.stringify(gardenPath) + '&&!loginTestUi.__trellisOpenOperation', 'requested file resumes after login'); assert.equal(await window.webContents.executeJavaScript('window.loginRequestedOpen'), true); // CHANGE
+        await until('window.loginTestUi?.getCurrentFile()?.fileObject?.path===' + JSON.stringify(gardenPath) + '&&!loginTestUi.__trellisOpenOperation', 'requested file resumes after login'); assert.equal(documentLoads, 1); assert.equal(await window.webContents.executeJavaScript('window.loginRequestedOpen'), true); // CHANGE: preferences never replace the renderer or retire its pending opening promise.
         assert.equal(await window.webContents.executeJavaScript('!!document.querySelector(".trellis-identity-gate")'), false); // CHANGE
     } // CHANGE
     fs.writeFileSync(path.join(output, phase + '.json'), JSON.stringify({ ok: true, phase, osProtectedStorage: true, mandatoryLogin: true, identityLicense: true }, null, 2)); console.log(JSON.stringify({ ok: true, phase, output })); // CHANGE

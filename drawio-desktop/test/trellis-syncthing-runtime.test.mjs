@@ -1,3 +1,4 @@
+import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
 import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 // NEW: Opt-in smoke test using the actual pinned binary, isolated from the user's profile.
 import test from 'node:test';
@@ -118,7 +119,7 @@ test('mixed profiles disable preconfigured legacy folders and retain local files
     first.setContext(1, { diagramId: 'mixed-diagram', userId: 'admin' }); const current = await first.setupCanvas(1, { diagramId: 'mixed-diagram', xml }); await first.stop(); // CHANGE
     const folderPath = path.join(documents, 'Trellis', 'Shared Canvases', 'old-garden'), old = { shareId: 'old-garden', diagramId: 'mixed-diagram', protocolVersion: 1, folderId: 'trellis-old-garden', folderPath, filename: 'Old.drawio', diagramPath: path.join(folderPath, 'Old.drawio'), label: 'Retained old garden' }; // CHANGE
     await fs.mkdir(folderPath, { recursive: true }); await fs.writeFile(old.diagramPath, xml); // CHANGE
-    const registryFile = path.join(directory, 'canvases.json'), saved = JSON.parse(await fs.readFile(registryFile, 'utf8')); saved.push(old); await fs.writeFile(registryFile, JSON.stringify(saved)); // CHANGE
+    const registryFile = path.join(directory, 'canvases.json'), saved = await readRegistrations(registryFile); saved.push(old); await fs.writeFile(registryFile, JSON.stringify(saved)); // CHANGE
     const configFile = path.join(directory, 'syncthing', 'config.xml'), config = parseXml(await fs.readFile(configFile, 'utf8')); // CHANGE
     const oldFolder = Array.from(config.getElementsByTagName('folder')).find(node => node.getAttribute('id') === current.folderId).cloneNode(true); // CHANGE
     oldFolder.setAttribute('id', old.folderId); oldFolder.setAttribute('path', old.folderPath); oldFolder.setAttribute('paused', 'false'); config.documentElement.appendChild(oldFolder); // CHANGE
@@ -130,13 +131,13 @@ test('mixed profiles disable preconfigured legacy folders and retain local files
     await reopened.setPaused({ paused: true }); await reopened.setPaused({ paused: false }); await eventually(noOldFolder, 30000); // CHANGE
     await reopened.stop(); await reopened.start(); await eventually(noOldFolder, 30000); // CHANGE
     assert.ok(launches.filter(args => args[0] === 'serve').every(args => args.includes('--paused'))); // CHANGE
-    assert.equal(await fs.readFile(old.diagramPath, 'utf8'), xml); assert.deepEqual(JSON.parse(await fs.readFile(registryFile, 'utf8')).find(canvas => canvas.shareId === old.shareId), old); // CHANGE
+    assert.equal(await fs.readFile(old.diagramPath, 'utf8'), xml); assert.deepEqual((await readRegistrations(registryFile)).find(canvas => canvas.shareId === old.shareId), old); // CHANGE
 }); // CHANGE
 
 test('native peers preserve independent signed saves while the coordinator is offline and accept them after takeover', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 180000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-collaboration-mesh-')); // NEW
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(); // NEW
-    const services = ['coordinator', 'alice', 'bob'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // NEW
+    const services = ['coordinator', 'alice', 'bob'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('MESH_LIFECYCLE: ' + JSON.stringify({ peer: name, ...entry })), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // CHANGE: retain per-peer exit phases without altering lifecycle semantics.
     t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
     const [a, b, c] = services; for (const service of services) await service.start(); // NEW
     const users = ['admin', 'alice', 'bob'].map(id => ({ id, name: id, email: id + '@example.org', admin: true })); // NEW

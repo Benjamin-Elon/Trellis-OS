@@ -21,6 +21,13 @@ function fixture(t, initial = { session: null, licenseStatus: 'required', licens
     return { w, ui, calls, find, gate: w.TrellisIdentityGate, setState(value) { state = value; }, setFile(value) { current = value; }, notify: value => listener(value), wizard: () => wizard }; // NEW
 } // NEW
 
+test('identity loss cancels the previous opening while the next login still resolves startup', async t => { // NEW
+    const f = fixture(t, { session: alice, licenseStatus: 'accepted', license }); let release; f.w.TrellisPreferences = { prepareSession: () => new Promise(resolve => { release = resolve; }) }; // NEW
+    let resumed = 0; const oldOpening = f.gate.openRequested(f.ui, { path: '/old.drawio' }, () => { resumed++; }); await tick(); // NEW
+    f.setState({ session: null, licenseStatus: 'required', license: null }); await f.notify({ session: null, reason: 'logout' }); f.w.TrellisPreferences.prepareSession = async () => ({ state: 'ready' }); release({ state: 'ready' }); // NEW
+    f.w.document.querySelector('input[type=password]').value = 'sample'; f.w.document.querySelector('form').requestSubmit(); assert.equal(await oldOpening, false); assert.equal(resumed, 0); // NEW
+}); // NEW
+
 test('loading spans credential checks, identity discovery and visuals without exposing a partial form', async t => { // NEW
     const f = fixture(t); let credentials, identities, visuals; // NEW
     f.w.trellisIdentity.getStartupState = () => new Promise(resolve => { credentials = resolve; }); // NEW
@@ -152,14 +159,27 @@ test('JSON picker preserves its default shape and optionally includes the displa
 }); // NEW
 
 
-for (const choice of ['save', 'skip', 'retry']) test('optional profile after committed identity creation: ' + choice, async t => { // NEW
-    const f = fixture(t); let saves = 0; // NEW
+for (const choice of ['save', 'name-only', 'quit', 'retry']) test('required profile after committed identity creation: ' + choice, async t => { // CHANGE
+    const f = fixture(t); let saves = 0, profile = null; const create = f.w.trellisIdentity.create; f.w.trellisIdentity.create = async input => { const result = await create(input); f.setState({ session: alice, licenseStatus: 'accepted', license, profileRequired: true }); return result; }; // CHANGE
     for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // NEW
-    f.w.trellisIdentity.getProfile = async () => ({ profile: null }); f.w.trellisIdentity.saveProfile = async input => { saves++; if (choice === 'retry' && saves === 1) throw new Error('Profile disk unavailable'); assert.equal(input.identityId, 'alice'); assert.equal(input.profile.aboutMe, 'I grow food.'); return { profile: input.profile }; }; // NEW
+    f.w.trellisIdentity.getProfile = async () => ({ profile }); f.w.trellisIdentity.saveProfile = async input => { saves++; if (choice === 'retry' && saves === 1) throw new Error('Profile disk unavailable'); assert.equal(input.identityId, 'alice'); assert.equal(input.profile.aboutMe, choice === 'name-only' ? '' : 'I grow food.'); assert.equal(input.profile.displayName, 'Alice'); profile = input.profile; f.setState({ session: alice, licenseStatus: 'accepted', license, profileRequired: false }); return { profile }; }; // CHANGE
     const ready = f.gate.ensure(f.ui); await tick(); f.find('Create identity').click(); await f.wizard().onComplete(license); await tick(); // NEW
     const form = f.w.document.querySelector('form'); form.querySelector('[aria-label=Username]').value = 'Alice'; form.querySelector('[aria-label=Password]').value = form.querySelector('[aria-label="Confirm password"]').value = 'secret'; // NEW
     const picker = form.querySelector('.trellis-city-picker'); picker.open = true; await tick(); const search = picker.querySelector('input'); search.value = 'Test home'; search.dispatchEvent(new f.w.Event('input')); picker.querySelector('.trellis-city-tree button').click(); form.requestSubmit(); await tick(); // NEW
     assert.ok(f.find('Save profile')); assert.equal(f.gate.isReady(f.ui), false); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); // NEW
-    if (choice === 'skip') f.find('Skip').click(); else { f.w.document.querySelector('[data-profile-field=aboutMe]').value = 'I grow food.'; f.find('Save profile').click(); await tick(); if (choice === 'retry') { assert.match(f.w.document.body.textContent, /Profile disk unavailable/); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'I grow food.'); f.find('Save profile').click(); } } // NEW
-    await ready; assert.equal(f.gate.isReady(f.ui), true); assert.equal(saves, choice === 'skip' ? 0 : choice === 'retry' ? 2 : 1); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); // NEW
+    assert.equal(f.find('Skip'), undefined); assert.equal(f.w.document.querySelector('[data-profile-field=displayName]').readOnly, true); // NEW
+    if (choice === 'quit') { f.find('Quit Trellis').click(); assert.equal(f.calls.at(-1)[1].action, 'exit'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(saves, 0); return; } // CHANGE
+    if (choice !== 'name-only') f.w.document.querySelector('[data-profile-field=aboutMe]').value = 'I grow food.'; f.find('Save profile').click(); await tick(); if (choice === 'retry') { assert.match(f.w.document.body.textContent, /Profile disk unavailable/); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'I grow food.'); f.find('Save profile').click(); } // CHANGE
+    await ready; assert.equal(f.gate.isReady(f.ui), true); assert.equal(saves, choice === 'retry' ? 2 : 1); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); // CHANGE
+}); // NEW
+
+test('restored unfinished setup blocks startup and preserves nickname and crop drafts after save failure', async t => { // NEW
+    const f = fixture(t, { session: alice, licenseStatus: 'accepted', license, profileRequired: true }); for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // NEW
+    let dispose = 0; f.w.TrellisSplashEnhancements = { decorateOuterDialog() {}, readAvatarRecord: () => null, createAvatarControl(document) { const wrap = document.createElement('div'), control = document.createElement('button'); control.className = 'trellis-avatar-control'; wrap.append(control); return wrap; }, finishAvatarEditing(control) { dispose++; control.trellisAvatarEdit = null; } }; // CHANGE
+    f.w.trellisIdentity.getProfile = async () => ({ profile: null }); f.w.trellisIdentity.saveProfile = async () => { throw Error('Disk unavailable'); }; void f.gate.ensure(f.ui); await tick(); // NEW
+    assert.equal(f.w.document.querySelector('[data-onboarding-screen]').dataset.onboardingScreen, 'profile'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(f.calls.includes('home'), false); assert.equal(f.calls.filter(call => call[0] === 'create').length, 0); // NEW
+    f.w.document.querySelector('[data-profile-name=nickname]').click(); const name = f.w.document.querySelector('[data-profile-field=displayName]'); f.find('Save profile').click(); assert.match(f.w.document.body.textContent, /Enter a display name/); name.value = 'Garden friend'; // NEW
+    const photo = f.w.document.querySelector('.trellis-avatar-control'); photo.trellisAvatarEdit = { unsaved: true }; f.find('Save profile').click(); assert.match(f.w.document.body.textContent, /Save or cancel the photo crop/); assert.ok(photo.trellisAvatarEdit); photo.trellisAvatarEdit = null; // NEW
+    f.find('Save profile').click(); await tick(); assert.match(f.w.document.body.textContent, /Disk unavailable/); assert.equal(name.value, 'Garden friend'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(dispose, 0); // NEW
+    photo.trellisAvatarEdit = { unsaved: true }; f.setState({ session: null, licenseStatus: 'required', license: null }); await f.gate.statusChanged(f.ui, { session: null, reason: 'logout' }); await tick(); assert.equal(dispose, 1); assert.equal(photo.trellisAvatarEdit, null); assert.equal(name.isConnected, false); // CHANGE: invoke the gate directly because this legacy fixture keeps only one transport listener.
 }); // NEW

@@ -5,13 +5,14 @@ const path = require('node:path'); // NEW
 const test = require('node:test'); // NEW
 const { JSDOM } = require('jsdom'); // NEW
 const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
-const prefix = 'trellis.dialogNightMode.v1:'; // NEW
+const preferenceKey = actor => 'trellis.personal.v1:'+JSON.stringify([actor,'appearance'])+':'+JSON.stringify('night'); // CHANGE // NEW
 
 function fixture(t, saved = {}, initialUser = null) { // NEW
     const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://trellis.test/', runScripts: 'outside-only' }), w = dom.window; // NEW
     t.after(() => w.close()); let user = initialUser; // NEW
-    for (const [key, value] of Object.entries(saved)) w.localStorage.setItem(prefix + key, value); // NEW
-    w.Trellis = { users: { getCurrentUser: () => user && { id: user } } }; w.Draw = { loadPlugin() {} }; // NEW
+    for (const [key, value] of Object.entries(saved)) w.localStorage.setItem(key, value); // NEW
+    w.Trellis = { users: { getCurrentUser: () => user && { id: 'project-member', portableIdentityId: user } } }; w.Draw = { loadPlugin() {} }; // NEW
+    w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(source); // NEW
     return { w, api: w.Trellis.ui.dialogTheme, mode: () => w.document.documentElement.dataset.trellisDialogTheme, switchUser(value) { user = value; w.dispatchEvent(new w.CustomEvent('trellisUsersSessionChanged')); } }; // NEW
 } // NEW
@@ -22,19 +23,19 @@ test('Parchment is the default regardless of the editor or operating system sche
     assert.equal(f.w.localStorage.length, 0, 'reading defaults must not persist anything'); // NEW
 }); // NEW
 
-test('users and signed-out use retain independent choices across restarts', t => { // NEW
+test('portable users retain choices across restarts while signed-out choices stay in session', t => { // NEW
     const f = fixture(t); f.api.setNightMode(true); f.switchUser('alice'); assert.equal(f.mode(), 'parchment'); // NEW
     f.api.setNightMode(true); f.switchUser('bob'); assert.equal(f.mode(), 'parchment'); f.api.setNightMode(false); // NEW
     f.switchUser('alice'); assert.equal(f.mode(), 'midnight'); f.switchUser(null); assert.equal(f.mode(), 'midnight'); // NEW
-    const saved = {}; for (let i = 0; i < f.w.localStorage.length; i++) { const key = f.w.localStorage.key(i); saved[key.slice(prefix.length)] = f.w.localStorage.getItem(key); } // NEW
+    const saved = {}; for (let i = 0; i < f.w.localStorage.length; i++) { const key = f.w.localStorage.key(i); saved[key] = f.w.localStorage.getItem(key); } // NEW
     const restarted = fixture(t, saved, 'alice'); assert.equal(restarted.mode(), 'midnight'); restarted.switchUser('bob'); assert.equal(restarted.mode(), 'parchment'); // NEW
 }); // NEW
 
 test('late user readiness and malformed preferences use the right scope', t => { // NEW
-    const f = fixture(t, { 'user:alice': '1', 'user:bob': 'invalid', shared: 'true' }); // NEW
+    const f = fixture(t, { [preferenceKey('alice')]: 'true', [preferenceKey('bob')]: 'invalid', 'trellis.dialogNightMode.v1:shared': 'true' }); // NEW
     assert.equal(f.mode(), 'parchment'); f.switchUser('alice'); assert.equal(f.mode(), 'midnight'); // NEW
     f.switchUser('bob'); assert.equal(f.mode(), 'parchment'); // NEW
-    f.w.Trellis.users = { getCurrentUser: () => ({ id: 'alice' }) }; f.w.dispatchEvent(new f.w.CustomEvent('trellisGardenToolsReady')); assert.equal(f.mode(), 'midnight'); // NEW
+    f.w.Trellis.users = { getCurrentUser: () => ({ id: 'other-project-member', portableIdentityId:'alice' }) }; f.w.dispatchEvent(new f.w.CustomEvent('trellisGardenToolsReady')); assert.equal(f.mode(), 'midnight'); // NEW
     f.w.Trellis.users = { getCurrentUser: () => null }; f.w.dispatchEvent(new f.w.CustomEvent('trellisUsersStoreChanged')); assert.equal(f.mode(), 'parchment'); // NEW
 }); // NEW
 
@@ -47,8 +48,8 @@ test('unavailable storage retains independent in-memory preferences', t => { // 
 
 test('storage events update the active user without leaking another user preference', t => { // NEW
     const f = fixture(t, {}, 'alice'); // NEW
-    f.w.localStorage.setItem(prefix + 'user:alice', '1'); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: prefix + 'user:alice' })); assert.equal(f.mode(), 'midnight'); // NEW
-    f.w.localStorage.setItem(prefix + 'user:bob', '0'); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: prefix + 'user:bob' })); assert.equal(f.mode(), 'midnight'); // NEW
+    f.w.localStorage.setItem(preferenceKey('alice'), 'true'); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: preferenceKey('alice') })); assert.equal(f.mode(), 'midnight'); // NEW
+    f.w.localStorage.setItem(preferenceKey('bob'), 'false'); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: preferenceKey('bob') })); assert.equal(f.mode(), 'midnight'); // NEW
     f.w.localStorage.clear(); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: null })); assert.equal(f.mode(), 'parchment'); // NEW
 }); // NEW
 

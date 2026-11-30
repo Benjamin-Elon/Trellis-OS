@@ -78,8 +78,9 @@ function createDbBridge() {
 }
 
 function loadPlugin(options = {}) {
-    const dom = new JSDOM("<!doctype html><body><div id='toolbar'><button class='trellis-users-login-button'>User</button></div><div id='host'><div id='format'><div id='native-format'>Format</div></div><div id='graph'></div></div></body>", { url: "https://app.test/" });
+    const dom = new JSDOM("<!doctype html><body><div id='menubar' class='geMenubar'><button>Open</button><button>Edit</button><button>View</button></div><div id='toolbar'><button class='trellis-users-login-button'>User</button></div><div id='host'><div id='format'><div id='native-format'>Format</div></div><div id='graph'></div></div></body>", { url: "https://app.test/" }); // CHANGE: model separate menu and tool rows.
     const document = dom.window.document;
+    document.getElementById('menubar').getClientRects = () => [{ width: 900 }]; // NEW: JSDOM has no layout engine.
     const root = new TestCell("root");
     const layer = appendChild(root, makeXmlCell(document, "layer", { label: "Layer" }));
     const cell = appendChild(layer, makeXmlCell(document, "cell-a", { label: "A" }));
@@ -110,6 +111,7 @@ function loadPlugin(options = {}) {
     const formatContainer = document.getElementById("format");
     const firedEvents = [];
     const nativeFormat = {
+        container: formatContainer, // NEW: mirror the native renderer's mutable content root.
         refreshCalls: 0,
         clearCalls: 0,
         refresh() {
@@ -117,11 +119,11 @@ function loadPlugin(options = {}) {
             this.clear();
             const div = document.createElement("div");
             div.id = "native-format";
-            div.textContent = "Format";
-            formatContainer.appendChild(div);
+            div.textContent = 'Format ' + (graph.selected?.[0]?.id || 'diagram'); // CHANGE: expose the current selection after a refresh.
+            this.container.appendChild(div); // CHANGE
         },
         immediateRefresh() { this.refresh(); },
-        clear() { this.clearCalls += 1; formatContainer.textContent = ""; }
+        clear() { this.clearCalls += 1; this.container.textContent = ''; } // CHANGE
     };
     const editor = {
         graph,
@@ -131,12 +133,13 @@ function loadPlugin(options = {}) {
     const ui = {
         editor,
         toolbarContainer: document.getElementById("toolbar"), // NEW
+        menubar: options.noMenubar ? null : { container: document.getElementById('menubar') }, // NEW
         getCurrentFile() { return options.file || null; }, // NEW
-        actions: { addAction(id, fn) { actions[id] = { funct: fn }; } },
+        actions: { addAction(id, fn) { actions[id] = { funct: fn }; }, get(id) { return actions[id]; } }, // CHANGE
         menus: { get() { return null; }, addMenuItems() {} },
         formatContainer,
         format: nativeFormat,
-        formatWidth: 0,
+        formatWidth: options.formatWidth ?? 0, // CHANGE: cover positive native widths during first installation.
         refresh(sizeDidChange) { ui.refreshed = sizeDidChange; },
         fireEvent(evt) {
             const name = evt && evt.name ? evt.name : evt;
@@ -150,7 +153,9 @@ function loadPlugin(options = {}) {
         setTimeout: options.instantTimers ? fn => { fn(); return 1; } : setTimeout,
         clearTimeout,
         Draw: { loadPlugin(callback) { callback(ui); } },
-        mxEvent: { CHANGE: "change", CELLS_ADDED: "cellsAdded", PASTE: "paste", SCALE: "scale" },
+        mxEvent: { CHANGE: 'change', CELLS_ADDED: 'cellsAdded', PASTE: 'paste', SCALE: 'scale', getClientX: event => event.clientX, consume(event) { event.preventDefault(); event.stopPropagation(); }, // CHANGE
+            addGestureListeners(node, down, move, up) { for (const [name, fn] of [['mousedown', down], ['mousemove', move], ['mouseup', up]]) if (fn) node.addEventListener(name, fn); }, // NEW
+            removeGestureListeners(node, down, move, up) { for (const [name, fn] of [['mousedown', down], ['mousemove', move], ['mouseup', up]]) if (fn) node.removeEventListener(name, fn); } }, // NEW
         mxEventObject: function mxEventObject(name) { this.name = name; },
         mxUtils: { createXmlDocument() { return document.implementation.createDocument("", "", null); }, parseXml(xml) { return new dom.window.DOMParser().parseFromString(xml, "text/xml"); }, getXml(node) { return new dom.window.XMLSerializer().serializeToString(node); } },
         requestAnimationFrame(fn) { fn(); }
@@ -158,8 +163,17 @@ function loadPlugin(options = {}) {
     context.window.trellisHistory = dbBridge; // CHANGE
     context.window.confirm = () => true;
     if (options.users) context.window.Trellis = { users: options.users };
+    let session = { identityId: 'sidebar-alice', generation: 1 }, receiveSession; // NEW
+    context.window.trellisIdentity = { startupSession: session, getSession: async () => session, onStatus(fn) { receiveSession = fn; } }; // NEW
+    for (const [key, value] of options.storage || []) dom.window.localStorage.setItem(key, value); // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
+    if (options.storageFails) dom.window.Storage.prototype.setItem = () => { throw Error('Storage full'); }; // NEW
+    if (options.floating) ui.formatWindow = {}; // NEW
+    actions.format = { funct: () => ui.toggleFormatPanel() }; // NEW: exercise the same route as the toolbar and shortcut.
     vm.runInNewContext(fs.readFileSync(pluginPath, "utf8"), context, { filename: pluginPath });
-    return { context, document, graph, model, cell, layer, dbBridge, actions, restoredXml: () => restoredXml, setSerialized(xml) { serialized = xml; }, ui, formatContainer, firedEvents, fireEditorEvent(name) { (editorListeners.get(name) || []).forEach(fn => fn(editor, { name })); } };
+    return { context, document, graph, model, cell, layer, dbBridge, actions, restoredXml: () => restoredXml, setSerialized(xml) { serialized = xml; }, ui, formatContainer, firedEvents, fireEditorEvent(name) { (editorListeners.get(name) || []).forEach(fn => fn(editor, { name })); }, // CHANGE
+        signIn(identityId) { session = { identityId, generation: session.generation + 1 }; receiveSession({ session }); }, // NEW
+        stored() { return Array.from({ length: dom.window.localStorage.length }, (_, i) => { const key = dom.window.localStorage.key(i); return [key, dom.window.localStorage.getItem(key)]; }); } }; // NEW
 }
 
 async function settle(ms = 0) {
@@ -168,14 +182,55 @@ async function settle(ms = 0) {
     await Promise.resolve();
 }
 
-test('storage button follows the user menu, opens history, and exposes accessible compact labels', async () => { // NEW
-    const harness = loadPlugin(); await settle();
-    const user = harness.document.querySelector('.trellis-users-login-button'), button = user.nextElementSibling;
-    assert.ok(button.classList.contains('trellis-history-storage-button')); assert.match(button.textContent, /Diagram unsaved.*History/);
-    assert.match(button.getAttribute('aria-label'), /Open document history/); button.click(); await settle();
+test('compact storage readout lives in the menu row and opens History only through its popover', async () => { // CHANGE
+    const harness = loadPlugin(); assert.match(harness.document.querySelector('.trellis-history-storage-button').textContent, /^unsaved \/ starting/); await settle(); // CHANGE: loading remains explicit before statistics arrive.
+    const button = harness.document.querySelector('.trellis-history-storage-button'), popover = harness.document.getElementById(button.getAttribute('aria-controls')); // CHANGE
+    assert.equal(button.parentNode, harness.ui.menubar.container); assert.equal(harness.ui.toolbarContainer.contains(button), false); // CHANGE
+    assert.match(button.textContent, /^unsaved \/ /); assert.match(button.getAttribute('aria-label'), /Diagram unsaved.*History.*Show storage details/); // CHANGE
+    assert.equal(button.hasAttribute('title'), false); assert.equal(popover.hidden, true); button.click(); await settle(); // CHANGE
+    assert.equal(popover.hidden, false); assert.equal(button.getAttribute('aria-expanded'), 'true'); // NEW
+    assert.deepEqual(Array.from(popover.querySelectorAll('.trellis-history-storage-row'), row => row.firstChild.textContent), ['Diagram', 'History']); // NEW
+    assert.equal(harness.document.querySelector('.trellis-history-storage-details'), null); // NEW: opening the explanation must not open History.
+    popover.querySelector('.trellis-history-storage-link').click(); await settle(); // NEW
+    assert.equal(popover.hidden, true); // NEW
     assert.match(harness.document.body.textContent, /Storage details/);
     harness.context.window.innerWidth = 700; harness.context.window.dispatchEvent(new harness.context.window.Event('resize'));
-    assert.match(button.textContent, /^D unsaved.*H /); assert.match(button.getAttribute('aria-label'), /Diagram unsaved/);
+    assert.match(button.textContent, /^unsaved \/ /); assert.match(button.getAttribute('aria-label'), /Diagram unsaved/); // CHANGE
+    harness.dbBridge.service.close(); harness.context.window.close(); // NEW
+}); // CHANGE
+
+test('storage popover supports hover travel, click pinning, outside dismissal, and keyboard focus', async () => { // NEW
+    const h = loadPlugin(); await settle(); const { window } = h.context, button = h.document.querySelector('.trellis-history-storage-button'), popover = h.document.getElementById(button.getAttribute('aria-controls')), link = popover.querySelector('button'); // NEW
+    button.dispatchEvent(new window.MouseEvent('mouseenter')); assert.equal(popover.hidden, false); // NEW
+    button.dispatchEvent(new window.MouseEvent('mouseleave')); popover.dispatchEvent(new window.MouseEvent('mouseenter')); await settle(180); assert.equal(popover.hidden, false); // NEW
+    popover.dispatchEvent(new window.MouseEvent('mouseleave')); await settle(180); assert.equal(popover.hidden, true); // NEW
+    button.click(); button.dispatchEvent(new window.MouseEvent('mouseleave')); await settle(180); assert.equal(popover.hidden, false); // NEW
+    button.click(); assert.equal(popover.hidden, true); button.click(); // NEW
+    h.document.body.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })); assert.equal(popover.hidden, true); // NEW
+    button.focus(); assert.equal(popover.hidden, false); link.focus(); await settle(180); assert.equal(popover.hidden, false); // NEW
+    link.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // NEW
+    assert.equal(popover.hidden, true); assert.equal(h.document.activeElement, button); assert.equal(button.getAttribute('aria-expanded'), 'false'); // NEW
+    button.blur(); button.focus(); assert.equal(popover.hidden, false); button.blur(); await settle(180); assert.equal(popover.hidden, true); // NEW
+    h.dbBridge.service.close(); window.close(); // NEW
+}); // NEW
+
+test('storage popover updates live values and closes at document boundaries', async () => { // NEW
+    const file = { fileObject: { path: '/garden' }, stat: { size: 2048 }, isModified: () => true }, h = loadPlugin({ file }); await settle(); // NEW
+    const button = h.document.querySelector('.trellis-history-storage-button'), popover = h.document.getElementById(button.getAttribute('aria-controls')); button.click(); // NEW
+    assert.match(button.textContent, /^2.0 KiB \/ /); assert.match(popover.textContent, /last saved file.*unsaved changes/); // NEW
+    file.stat.size = 4096; await h.context.window.Trellis.history.refreshStorage(); // NEW
+    assert.match(button.textContent, /^4.0 KiB \/ /); assert.match(popover.querySelector('.trellis-history-storage-row').textContent, /Diagram4.0 KiB/); assert.equal(popover.hidden, false); // NEW
+    h.fireEditorEvent('fileLoaded'); assert.equal(popover.hidden, true); await settle(); h.dbBridge.service.close(); h.context.window.close(); // NEW
+}); // NEW
+
+test('storage readout yields to menus in narrow windows and never falls back to the tool row', async () => { // NEW
+    const h = loadPlugin(); await settle(); const host = h.ui.menubar.container, button = host.querySelector('.trellis-history-storage-button'); // NEW
+    let width = 900; Object.defineProperty(host, 'clientWidth', { get: () => width }); Object.defineProperty(button, 'scrollWidth', { get: () => 110 }); // NEW
+    Array.from(host.children).filter(child => child.tagName === 'BUTTON' && child !== button).forEach(menu => { menu.getBoundingClientRect = () => ({ width: 70 }); }); // NEW
+    button.click(); width = 300; h.context.window.dispatchEvent(new h.context.window.Event('resize')); assert.equal(button.hidden, true); assert.equal(button.getAttribute('aria-expanded'), 'false'); // NEW
+    width = 900; h.context.window.dispatchEvent(new h.context.window.Event('resize')); assert.equal(button.hidden, false); // NEW
+    h.dbBridge.service.close(); h.context.window.close(); // NEW
+    const absent = loadPlugin({ noMenubar: true }); await settle(); assert.equal(absent.document.querySelector('.trellis-history-storage-button'), null); absent.dbBridge.service.close(); absent.context.window.close(); // NEW
 }); // NEW
 
 test('recorded history events keep lightweight references instead of queued whole-document copies', async () => { // NEW
@@ -240,42 +295,48 @@ test('shared history imports are idempotent and retain original attribution with
     assert.equal(exported, 0);
 });
 
-test("history panel takes over and restores the format sidebar", async () => {
+test('sidebar tabs survive native Format refresh and retain History context', async () => { // CHANGE
     const harness = loadPlugin();
     await settle();
     const nativeFormat = harness.document.getElementById("native-format");
     const originalRefresh = harness.ui.format.refresh;
     const originalImmediateRefresh = harness.ui.format.immediateRefresh;
     const originalClear = harness.ui.format.clear;
-    assert.equal(nativeFormat.parentNode, harness.formatContainer);
+    assert.equal(nativeFormat.parentNode, harness.ui.format.container); // CHANGE
+    assert.equal(harness.ui.formatWidth, 240); // NEW
+    assert.equal(harness.document.querySelector('.trellis-changemap-history-button'), null); // NEW
     harness.actions.trellisChangeMapHistory.funct();
     assert.equal(harness.ui.formatWidth, 340);
     assert.equal(harness.ui.refreshed, true);
     assert.ok(harness.firedEvents.includes("formatWidthChanged"));
     assert.match(harness.formatContainer.textContent, /ChangeMap History/);
     assert.notEqual(nativeFormat.parentNode, harness.formatContainer);
-    assert.notEqual(harness.ui.format.refresh, originalRefresh);
-    assert.notEqual(harness.ui.format.immediateRefresh, originalImmediateRefresh);
-    assert.notEqual(harness.ui.format.clear, originalClear);
-    assert.equal(harness.ui.format.refreshCalls, 0);
+    assert.equal(harness.ui.format.refresh, originalRefresh); // CHANGE
+    assert.equal(harness.ui.format.immediateRefresh, originalImmediateRefresh); // CHANGE
+    assert.equal(harness.ui.format.clear, originalClear); // CHANGE
     harness.ui.format.refresh();
     harness.ui.format.immediateRefresh();
     harness.ui.format.clear();
     assert.match(harness.formatContainer.textContent, /ChangeMap History/);
-    assert.equal(harness.ui.format.refreshCalls, 0);
-    assert.equal(harness.ui.format.clearCalls, 0);
-    harness.actions.trellisChangeMapHistory.funct();
-    assert.equal(harness.ui.formatWidth, 0);
+    assert.equal(harness.document.querySelectorAll('[role=tab]').length, 2); // NEW
+    assert.equal(harness.graph.__ccPanelVisible, true); // NEW
+    const panel = harness.ui.__trellisRightSidebar.historyHost.firstChild; panel.scrollTop = 80; // NEW
+    harness.graph.__ccHistorySelectedId = 'remember-me'; harness.graph.__ccHistoryFilter = 'History'; // NEW
+    const overlay = harness.document.createElement('div'); harness.document.body.appendChild(overlay); harness.graph.__ccHistoryCompareOverlays = [overlay]; // NEW
+    harness.graph.setSelectionCell(harness.cell); // NEW
+    harness.document.getElementById('trellis-sidebar-tab-format').click(); // CHANGE
+    assert.equal(harness.ui.formatWidth, 240); // CHANGE
     assert.equal(harness.ui.format.refresh, originalRefresh);
     assert.equal(harness.ui.format.immediateRefresh, originalImmediateRefresh);
     assert.equal(harness.ui.format.clear, originalClear);
-    assert.equal(harness.ui.format.refreshCalls, 1);
-    assert.equal(harness.ui.format.clearCalls, 1);
-    assert.equal(harness.document.getElementById("native-format").parentNode, harness.formatContainer);
-    assert.doesNotMatch(harness.formatContainer.textContent, /ChangeMap History/);
+    assert.equal(harness.document.getElementById('native-format').parentNode, harness.ui.format.container); // CHANGE
+    assert.match(harness.ui.format.container.textContent, /cell-a/); assert.equal(overlay.parentNode, null); // NEW
+    assert.equal(harness.graph.__ccHistorySelectedId, 'remember-me'); assert.equal(harness.graph.__ccHistoryFilter, 'History'); // NEW
+    harness.document.getElementById('trellis-sidebar-tab-history').click(); assert.equal(panel.scrollTop, 80); // NEW
+    harness.actions.trellisChangeMapHistory.funct(); assert.equal(harness.graph.__ccPanelVisible, true); // NEW: repeated openers never collapse History.
 });
 
-test("fileLoaded turns off ChangeMap and does not reopen history on the next diagram", async () => {
+test('fileLoaded clears document history context and preserves the selected sidebar', async () => { // CHANGE
     const harness = loadPlugin();
     await settle();
     const originalRefresh = harness.ui.format.refresh;
@@ -295,24 +356,91 @@ test("fileLoaded turns off ChangeMap and does not reopen history on the next dia
     harness.fireEditorEvent("fileLoaded");
     await settle();
     assert.equal(harness.graph.__ccMode, "none");
-    assert.equal(harness.graph.__ccPanelVisible, false);
+    assert.equal(harness.graph.__ccPanelVisible, true); // CHANGE
     assert.equal(harness.graph.__ccApplyTimer, null);
     assert.equal(harness.graph.__ccFiltered.length, 0);
     assert.equal(harness.graph.__ccHistorySelectedId, null);
     assert.equal(harness.graph.__ccHistoryCompareOverlays.length, 0);
     assert.equal(overlay.parentNode, null);
-    assert.equal(harness.ui.formatWidth, 0);
+    assert.equal(harness.ui.formatWidth, 340); // CHANGE
     assert.equal(harness.ui.format.refresh, originalRefresh);
     assert.equal(harness.ui.format.immediateRefresh, originalImmediateRefresh);
     assert.equal(harness.ui.format.clear, originalClear);
-    assert.equal(harness.document.getElementById("native-format").parentNode, harness.formatContainer);
-    assert.doesNotMatch(harness.formatContainer.textContent, /ChangeMap History/);
+    assert.equal(harness.document.getElementById('native-format').parentNode, harness.ui.format.container); // CHANGE
+    assert.match(harness.formatContainer.textContent, /ChangeMap History/); // CHANGE
     harness.fireEditorEvent("fileLoaded");
     await settle();
     assert.equal(harness.graph.__ccMode, "none");
-    assert.equal(harness.graph.__ccPanelVisible, false);
-    assert.doesNotMatch(harness.formatContainer.textContent, /ChangeMap History/);
+    assert.equal(harness.graph.__ccPanelVisible, true); // CHANGE
+    assert.match(harness.formatContainer.textContent, /ChangeMap History/); // CHANGE
 });
+
+test('sidebar remembers separate widths, visibility and selected tab across renderer restarts', async t => { // NEW
+    const first = loadPlugin({ formatWidth: 260 }); await settle(); const sidebar = first.ui.__trellisRightSidebar; assert.equal(first.ui.formatWidth, 260); // NEW
+    sidebar.resize(280); sidebar.select('history'); sidebar.resize(470); first.actions.format.funct(); // NEW
+    assert.equal(first.ui.formatWidth, 0); assert.equal(sidebar.state().activeTab, 'history'); // NEW
+    const second = loadPlugin({ storage: first.stored() }); await settle(); // NEW
+    t.after(() => { for (const h of [first, second]) { h.dbBridge.service.close(); h.context.window.close(); } }); // NEW
+    assert.equal(second.ui.formatWidth, 0); second.actions.format.funct(); assert.equal(second.ui.formatWidth, 470); // NEW
+    second.document.getElementById('trellis-sidebar-tab-format').click(); assert.equal(second.ui.formatWidth, 280); // NEW
+    second.context.window.innerWidth = 260; second.context.window.dispatchEvent(new second.context.window.Event('resize')); // NEW
+    assert.equal(second.ui.formatWidth, 220); assert.equal(second.ui.__trellisRightSidebar.state().widths.format, 280); // NEW
+    second.context.window.innerWidth = 1000; second.context.window.dispatchEvent(new second.context.window.Event('resize')); assert.equal(second.ui.formatWidth, 280); // NEW
+    second.ui.hsplitPosition = 800; second.context.window.dispatchEvent(new second.context.window.Event('resize')); assert.equal(second.ui.formatWidth, 160); // NEW: reserve canvas space beside an open shapes sidebar.
+}); // NEW
+
+test('sidebar preferences follow identity, reset safely, and tolerate unavailable storage', async t => { // NEW
+    const h = loadPlugin(); await settle(); const sidebar = h.ui.__trellisRightSidebar; // NEW
+    const failed = loadPlugin({ storageFails: true }); await settle(); // NEW
+    t.after(() => { for (const fixture of [h, failed]) { fixture.dbBridge.service.close(); fixture.context.window.close(); } }); // NEW
+    sidebar.select('history'); sidebar.resize(460); sidebar.setVisible(false); // NEW
+    h.signIn('sidebar-bob'); assert.equal(h.ui.formatWidth, 240); assert.equal(sidebar.state().activeTab, 'format'); // NEW
+    sidebar.resize(290); h.signIn('sidebar-alice'); assert.equal(h.ui.formatWidth, 0); assert.equal(sidebar.state().widths.history, 460); // NEW
+    h.context.window.TrellisPreferences.resetCurrent(); assert.equal(h.ui.formatWidth, 240); assert.equal(sidebar.state().activeTab, 'format'); // NEW
+    failed.ui.__trellisRightSidebar.select('history'); failed.ui.__trellisRightSidebar.resize(430); failed.actions.format.funct(); failed.actions.format.funct(); // NEW
+    assert.equal(failed.ui.formatWidth, 430); assert.equal(failed.graph.__ccPanelVisible, true); // NEW
+}); // NEW
+
+test('sidebar keyboard tabs and resize handle expose accessible selection and independent widths', async t => { // NEW
+    const h = loadPlugin(); await settle(); t.after(() => { h.dbBridge.service.close(); h.context.window.close(); }); // NEW
+    const format = h.document.getElementById('trellis-sidebar-tab-format'), history = h.document.getElementById('trellis-sidebar-tab-history'); // NEW
+    format.dispatchEvent(new h.context.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); // NEW
+    assert.equal(history.getAttribute('aria-selected'), 'true'); assert.equal(format.tabIndex, -1); assert.equal(h.document.activeElement, history); // NEW
+    const handle = h.document.querySelector('[role=separator]'); handle.dispatchEvent(new h.context.window.KeyboardEvent('keydown', { key: 'ArrowLeft' })); // NEW
+    assert.equal(h.ui.formatWidth, 350); history.dispatchEvent(new h.context.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })); // NEW
+    assert.equal(h.ui.formatWidth, 240); assert.equal(format.getAttribute('aria-selected'), 'true'); // NEW
+}); // NEW
+
+test('floating Format windows retain the independent History fallback', async t => { // NEW
+    const h = loadPlugin({ floating: true }); await settle(); t.after(() => { h.dbBridge.service.close(); h.context.window.close(); }); // NEW
+    assert.equal(h.ui.__trellisRightSidebar, undefined); h.actions.trellisChangeMapHistory.funct(); // NEW
+    assert.equal(h.graph.__ccPanelVisible, true); assert.equal(h.document.getElementById('native-format').parentNode, h.formatContainer); // NEW
+    h.context.window.Trellis.history._test.components.HistoryRail.hide(); assert.equal(h.graph.__ccPanelVisible, false); // NEW
+}); // NEW
+
+test('sidebar mouse resizing persists the active width and retires a previous owner drag', async t => { // NEW
+    const h = loadPlugin(); await settle(); t.after(() => { h.dbBridge.service.close(); h.context.window.close(); }); // NEW
+    const sidebar = h.ui.__trellisRightSidebar, handle = h.document.querySelector('[role=separator]'); sidebar.select('history'); // NEW
+    const send = (node, type, clientX) => node.dispatchEvent(new h.context.window.MouseEvent(type, { clientX, bubbles: true, cancelable: true })); // NEW
+    send(handle, 'mousedown', 600); send(h.document, 'mousemove', 530); send(h.document, 'mouseup', 530); assert.equal(h.ui.formatWidth, 410); // NEW
+    send(handle, 'mousedown', 530); h.signIn('sidebar-bob'); send(h.document, 'mousemove', 400); send(h.document, 'mouseup', 400); // NEW
+    assert.equal(h.ui.formatWidth, 240); h.signIn('sidebar-alice'); assert.equal(h.ui.formatWidth, 410); // NEW
+    sidebar.applyFormatWidth(530); assert.equal(h.ui.formatWidth, 530); sidebar.select('format'); assert.equal(h.ui.formatWidth, 240); // NEW
+    sidebar.setVisible(false); sidebar.restore(); assert.equal(h.ui.formatWidth, 0); // NEW
+}); // NEW
+
+test('sidebar layout preserves the native camera and scrolling through width changes', async t => { // NEW
+    const h = loadPlugin(); await settle(); t.after(() => { h.dbBridge.service.close(); h.context.window.close(); }); // NEW
+    const view = h.graph.view, canvas = h.graph.container; view.scale = 1.5; view.translate = { x: 15, y: 25 }; canvas.scrollLeft = 80; canvas.scrollTop = 90; // NEW
+    view.scaleAndTranslate = (scale, x, y) => { view.scale = scale; view.translate = { x, y }; }; // NEW
+    h.ui.refresh = () => { view.scale = 2; view.translate = { x: 100, y: 200 }; canvas.scrollLeft = 0; canvas.scrollTop = 0; }; // NEW
+    h.ui.__trellisRightSidebar.select('history'); h.ui.__trellisRightSidebar.resize(440); h.ui.toggleFormatPanel(false); h.ui.toggleFormatPanel(true); // NEW
+    assert.deepEqual({ scale: view.scale, x: view.translate.x, y: view.translate.y, left: canvas.scrollLeft, top: canvas.scrollTop }, { scale: 1.5, x: 15, y: 25, left: 80, top: 90 }); // NEW
+    const frames = []; h.context.window.requestAnimationFrame = fn => frames.push(fn); h.graph.getPagePadding = () => ({ x: 0, y: 0 }); h.ui.__trellisRightSidebar.select('format'); // NEW
+    canvas.dispatchEvent(new h.context.window.Event('wheel')); view.translate.x = 45; canvas.scrollTop = 120; // NEW
+    const newerPadding = () => ({ x: 10, y: 10 }); h.graph.getPagePadding = newerPadding; // NEW
+    while (frames.length) frames.shift()(); assert.equal(view.translate.x, 45); assert.equal(canvas.scrollTop, 120); assert.equal(h.graph.getPagePadding, newerPadding); // NEW: new navigation wins over queued camera restoration.
+}); // NEW
 
 test("semantic run records outer category and nested category as a tag", async () => {
     const harness = loadPlugin({ instantTimers: true });
@@ -511,6 +639,16 @@ test("history restore rejects corrupt snapshots without replacing graph or recor
     assert.match(harness.graph.__ccHistoryWarning, /unreadable/);
 });
 
+test('history membership review cancels restoration and rechecks consent after capture', async t => { // CHANGE
+    const h = loadPlugin({ instantTimers: true }); t.after(() => { h.dbBridge.service.close(); h.context.window.close(); }); // CHANGE
+    await settle(); const api = h.context.window.Trellis.history; await api.createCheckpoint('Membership review'); await settle(); // CHANGE
+    const revision = api.list().find(entry => entry.title === 'Membership review'), beforeCount = api.list().length; // CHANGE
+    h.context.window.Trellis.users = { reviewTeamMembershipRestore: async () => ({ allowed: false }) }; // CHANGE
+    assert.equal(await api.restore(revision.id), false); assert.equal(h.restoredXml(), null); assert.equal(api.list().length, beforeCount); // CHANGE
+    h.context.window.Trellis.users = { reviewTeamMembershipRestore: async () => ({ allowed: true, isCurrent: () => false }) }; // CHANGE
+    assert.equal(await api.restore(revision.id), false); assert.equal(h.restoredXml(), null); assert.match(h.graph.__ccHistoryWarning, /Team access changed/); // CHANGE
+}); // CHANGE
+
 test("history restore warns when after-restore rehydration mutates the graph", async () => {
     const harness = loadPlugin({ instantTimers: true });
     await settle();
@@ -612,10 +750,11 @@ test('late history XML cannot initialize a replacement document or overwrite its
 test('history refresh retries failed initialization and keeps diagram size when statistics fail', async () => { // NEW
     const file = { fileObject: { path: '/garden' }, stat: { size: 2048 } }, h = loadPlugin({ file }), request = h.dbBridge.request; let fail = true, statisticsFail = false; // NEW
     h.dbBridge.request = (method, input) => { if (method === 'initialize' && fail) return Promise.reject(new Error('Injected initialization failure')); if (method === 'statistics' && statisticsFail) return Promise.reject(new Error('Injected statistics failure')); return request(method, input); }; // NEW
-    await settle(); assert.match(h.document.querySelector('.trellis-history-storage-button').textContent, /Diagram 2.0 KiB.*History error/); // NEW
+    await settle(); assert.match(h.document.querySelector('.trellis-history-storage-button').textContent, /^2.0 KiB \/ error$/); // CHANGE
     fail = false; await h.context.window.Trellis.history.refresh(); assert.ok(h.context.window.Trellis.history.list().length); // NEW
-    statisticsFail = true; await h.context.window.Trellis.history.refreshStorage(); assert.match(h.document.querySelector('.trellis-history-storage-button').textContent, /Diagram 2.0 KiB.*History error/); // NEW
-    statisticsFail = false; await h.context.window.Trellis.history.refreshStorage(); assert.doesNotMatch(h.document.querySelector('.trellis-history-storage-button').textContent, /History error/); h.dbBridge.service.close(); h.context.window.close(); // NEW
+    statisticsFail = true; await h.context.window.Trellis.history.refreshStorage(); assert.match(h.document.querySelector('.trellis-history-storage-button').textContent, /^2.0 KiB \/ error$/); // CHANGE
+    assert.match(h.document.querySelector('.trellis-history-storage-warning').textContent, /Injected statistics failure/); // NEW
+    statisticsFail = false; await h.context.window.Trellis.history.refreshStorage(); assert.doesNotMatch(h.document.querySelector('.trellis-history-storage-button').textContent, /error/); h.dbBridge.service.close(); h.context.window.close(); // CHANGE
 }); // NEW
 
 /** A fresh visit to A has a new generation even if the same File and diagram IDs are reused. */ // NEW
@@ -637,8 +776,8 @@ test('permission revalidation preserves the existing history context and recordi
     h.dbBridge.request = (method, input) => { if (method === 'initialize') initialized++; if (method === 'record' && failRecording) return Promise.reject(new Error('Recording disk full')); return request(method, input); }; // NEW
     await settle(); const count = initialized; h.context.window.dispatchEvent(new h.context.window.CustomEvent('trellisUsersSessionChanged')); await settle(); assert.equal(initialized, count); // NEW
     failRecording = true; await h.context.window.Trellis.history.createCheckpoint('Rejected checkpoint'); await h.context.window.Trellis.history.refreshStorage(); // NEW
-    assert.match(h.document.querySelector('.trellis-history-storage-button').title, /History recording failed: Recording disk full/); // NEW
-    failRecording = false; await h.context.window.Trellis.history.createCheckpoint('Recovered checkpoint'); assert.doesNotMatch(h.document.querySelector('.trellis-history-storage-button').title, /Recording disk full/); assert.doesNotMatch(h.graph.__ccHistoryWarning || '', /Recording disk full/); // NEW
+    assert.match(h.document.querySelector('.trellis-history-storage-warning').textContent, /History recording failed: Recording disk full/); // CHANGE
+    failRecording = false; await h.context.window.Trellis.history.createCheckpoint('Recovered checkpoint'); assert.doesNotMatch(h.document.querySelector('.trellis-history-storage-warning').textContent, /Recording disk full/); assert.doesNotMatch(h.graph.__ccHistoryWarning || '', /Recording disk full/); // CHANGE
     h.dbBridge.service.close(); h.context.window.close(); // NEW
 }); // NEW
 

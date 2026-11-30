@@ -189,6 +189,7 @@ function createYearPlannerHarness(options = {}) {
         }
     }
 
+    const plannerUi = { editor: { graph }, currentPage: { getId: () => 'fixture-page' } }; // NEW
     const context = vm.createContext({
         Blob: window.Blob,
         CustomEvent: window.CustomEvent,
@@ -221,14 +222,16 @@ function createYearPlannerHarness(options = {}) {
         window,
         Draw: {
             loadPlugin(callback) {
-                callback({ editor: { graph } });
+                callback(plannerUi);
             }
         }
     });
 
     const editing = options.editingHolds ? installEditingHolds(context, graph, options.editingHolds) : null; // CHANGE: opt in to real navigation and claim lifecycles.
+    window.Trellis ||= {}; window.Trellis.users = { getCurrentUser: () => ({ id: 'fixture-member', portableIdentityId: 'fixture-identity' }), getDiagramKey: () => 'fixture-document' }; // NEW
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Allocation_Core.js'), 'utf8'), context); // NEW
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Planner_Core.js'), 'utf8'), context); // NEW
+    vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     vm.runInContext(PLUGIN_SOURCE, context, { filename: PLUGIN_PATH });
     if (options.allocate) { // CHANGE: integration tests drive the real Allocate/Year Plan event transition in one window.
         graph.container = document.createElement('div'); document.body.appendChild(graph.container); // CHANGE

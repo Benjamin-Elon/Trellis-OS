@@ -105,7 +105,7 @@ test('name editing preserves focused drafts, handles Escape/default names, and r
     f.undo.clear(); Array.from(f.w.document.querySelectorAll('.trellis-structure-overlay button')).find(node => node.textContent === 'Remove Structure').click(); assert.equal(f.model.contains(cell), false); assert.equal(f.undo.history.length, 1); f.undo.undo(); assert.equal(f.model.contains(cell), true); // NEW
 }); // NEW
 
-test('native codec, cloning and SVG export preserve portable outlines and scale uses garden units', async t => { // NEW
+test('native codec, cloning and SVG export preserve portable outlines and scale uses personal display units', async t => { // CHANGE
     const f = fixture(t, { plugins: ['Garden_Scale.js'] }), cell = f.api.create(f.garden); await f.tick(); // NEW
     const clone = f.graph.cloneCells([cell])[0]; f.graph.addCell(clone, f.garden); assert.equal(clone.getAttribute('structure_footprint_json'), cell.getAttribute('structure_footprint_json')); // NEW
     const encoded = new f.w.mxCodec().encode(f.model), restored = new f.w.mxGraphModel(); new f.w.mxCodec(encoded.ownerDocument).decode(encoded, restored); // NEW
@@ -113,7 +113,8 @@ test('native codec, cloning and SVG export preserve portable outlines and scale 
     const doc = f.w.mxUtils.createXmlDocument(), root = doc.createElementNS(f.w.mxConstants.NS_SVG, 'svg'); doc.appendChild(root); const canvas = new f.w.mxSvgCanvas2D(root); new f.w.mxImageExport().drawState(f.graph.view.getState(cell), canvas); // NEW
     assert.ok(root.querySelector('path')); assert.ok(root.querySelector('path').getAttribute('d').includes('Z')); // NEW
     assert.match(f.w.document.body.textContent, /2\.00 m/); // NEW
-    const value = f.garden.value.cloneNode(true); value.setAttribute('unit_system', 'imperial'); f.model.setValue(f.garden, value); await f.tick(); assert.match(f.w.document.body.textContent, /6 ft 7 in/); // NEW
+    const saved = f.serialized(); f.w.TrellisPreferences.install(f.ui).bucket('display', [], { global: true }).patch({ units: 'imperial' }); // CHANGE: unit display belongs to the person rather than shared garden metadata.
+    f.graph.view.setScale(1.1); await f.tick(); assert.match(f.w.document.body.textContent, /6 ft 7 in/); assert.equal(f.serialized(), saved); // CHANGE: refresh the real view and retain the portable outline and diagram contents.
     assert.match(read('plugins/garden_planner_plugins/Planting_Group.js'), /"garden_structure",/); // NEW
 }); // NEW
 

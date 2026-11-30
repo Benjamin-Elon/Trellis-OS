@@ -87,6 +87,7 @@
   const COORDINATE = 'coordinate_collaboration'; // CHANGE
   const ACCESS = new Set(['trellis_access_user_ids_json', GRANTS, 'trellis_access_open']); // NEW
   const PROTECTED = new Set([STORE, OWNER, ...ACCESS, 'trellis_role_user_id', 'trellis_role_garden_module_id', 'trellis_role_team_module_id', 'trellis_role_archived_user_id', 'trellis_role_inactive', 'trellis_team_module_id', 'trellis_garden_module_id', 'trellis_team_role_archive_json', 'trellis_team_section', 'trellis_team_id', 'trellis_team_archived', 'trellis_team_unassigned']); // NEW
+  const ROLE_ASSOCIATION = new Set(['trellis_role_user_id', 'trellis_role_garden_module_id', 'trellis_role_team_module_id', 'trellis_role_archived_user_id', 'trellis_role_inactive']); // CHANGE
   const TASK_DETAILS = new Set(['trellis_seed_quantity', 'label', 'title', 'notes', 'card_note', 'task_instruction_override', 'trellis_details_html', 'trellis_comments_json', 'start', 'end', 'due', 'assigned_day', 'task_estimated_hours', 'task_type_id', 'task_equipment_ids', 'task_planning_override_json', 'task_quantity_basis', 'task_quantity_value', 'task_equipment_estimate_note', 'scheduler_dates_locked']); // NEW
   const TASK_WORKFLOW = new Set(['workflow_state', 'assigned_day', 'completed', 'incomplete_day', 'manual_staged', 'scheduler_dates_locked', 'status']); // NEW
   const AUDIT = new Set(['lastEditedByUserId', 'trellis_actor_name', 'trellis_actor_role']); // NEW
@@ -197,6 +198,95 @@
       roles = cells.filter(cell => type(cell, 'role_card') && cell.attributes.trellis_role_user_id === actor && cell.attributes.trellis_role_inactive !== '1'); // NEW
     return cells.filter(cell => flag(cell, 'trellis_team_section') && !flag(cell, 'trellis_team_archived') && !flag(cell, 'trellis_team_unassigned') && roles.some(role => role.pageId === cell.pageId && (role.parent === cell.key || links(role).includes(cell.id) && links(cell).includes(role.id)))).map(cell => cell.attributes.trellis_team_id || cell.id); // NEW
   } // NEW
+  /** Resolve the physical companion, rather than trusting a role's editable garden identifier. */ // CHANGE
+  function membershipGarden(state, cell) { // CHANGE
+    const module = cell && nearest(state, cell.key, 'team_module'); // CHANGE
+    return module && related(state, module, module.attributes.trellis_garden_module_id) || cell && nearest(state, cell.key, 'garden_module'); // CHANGE
+  } // CHANGE
+  /** Index active and archived identities together; presentation and board links are not memberships. */ // CHANGE
+  function roleMemberships(state) { // CHANGE
+    const roles = new Map(), identities = new Set(), teamIds = new Set(); // CHANGE
+    const sections = Object.values(state.cells).filter(cell => flag(cell, 'trellis_team_section')); // CHANGE
+    for (const section of sections) { // CHANGE
+      const id = section.attributes.trellis_team_id || section.id; // CHANGE
+      if (teamIds.has(id)) throw new Error('Each team must have a unique identity.'); // CHANGE
+      teamIds.add(id); // CHANGE
+    } // CHANGE
+    for (const role of Object.values(state.cells).filter(cell => type(cell, 'role_card'))) { // CHANGE
+      const module = nearest(state, role.key, 'team_module'), garden = membershipGarden(state, role); // CHANGE
+      const attrs = role.attributes, userId = attrs.trellis_role_user_id || attrs.trellis_role_archived_user_id || ''; // CHANGE
+      if (garden && !flag(garden, 'garden_module') || module?.attributes.trellis_garden_module_id && !garden || attrs.trellis_role_garden_module_id && attrs.trellis_role_garden_module_id !== garden?.id || attrs.trellis_role_team_module_id && attrs.trellis_role_team_module_id !== module?.id || garden?.attributes.trellis_team_module_id && module && garden.attributes.trellis_team_module_id !== module.id) throw new Error('The role card does not match its garden and team module.'); // CHANGE
+      if (attrs.trellis_role_user_id && attrs.trellis_role_archived_user_id && attrs.trellis_role_user_id !== attrs.trellis_role_archived_user_id) throw new Error('A role card cannot represent two users.'); // CHANGE
+      if (userId && garden) { // CHANGE
+        const identity = canonical([garden.key, userId]); // CHANGE
+        if (identities.has(identity)) throw new Error('Only one role card per user per garden is allowed.'); // CHANGE
+        identities.add(identity); // CHANGE
+      } // CHANGE
+      const teams = sections.filter(section => section.pageId === role.pageId && (role.parent === section.key || links(role).includes(section.id) && links(section).includes(role.id))); // CHANGE
+      if (teams.some(section => nearest(state, section.key, 'team_module')?.key !== module?.key)) throw new Error('A role card can only join teams in its own team module.'); // CHANGE
+      roles.set(role.key, { key: role.key, userId, activeUserId: attrs.trellis_role_inactive === '1' ? '' : attrs.trellis_role_user_id || '', gardenKey: garden?.key || '', moduleKey: module?.key || '', parent: role.parent, teams: teams.map(section => ({ key: section.key, label: section.attributes.label || section.id, active: !flag(section, 'trellis_team_archived') && !flag(section, 'trellis_team_unassigned'), id: section.attributes.trellis_team_id || section.id })).sort((a, b) => a.key.localeCompare(b.key)) }); // CHANGE
+    } // CHANGE
+    return roles; // CHANGE
+  } // CHANGE
+  /** Compare actual access, including Visitor/None, without mistaking a different source for a permission change. */ // CHANGE
+  function membershipAccess(state, subject, key, at) { // CHANGE
+    const account = user(state, subject, at), capabilities = effectiveCapabilities(state, subject, key, at); // CHANGE
+    const present = !!account && (!state.store.usersEnabled || accessSources(state, subject, key, at).length > 0); // CHANGE
+    return { present, capabilities, label: !present && !capabilities.length ? 'None' : capabilities.includes('manage_access') ? 'Coordinator' : capabilities.length ? 'Gardener' : 'Visitor' }; // CHANGE
+  } // CHANGE
+  /** Team names explain a preview but renaming one is not a membership mutation. */ // CHANGE
+  function membershipIdentity(role) { // CHANGE
+    return role && { ...role, teams: role.teams.map(({ label, ...team }) => team) }; // CHANGE
+  } // CHANGE
+  /** Apply only the proposal's actual fields to current authority; stale displayed grants cannot hide access changes. */ // CHANGE
+  function membershipPolicyProjection(before, after, policy, effects) { // CHANGE
+    const cells = new Map(Object.values(policy.cells).map(cell => [cell.key, cell])); // CHANGE
+    for (const cell of Object.values(after.cells)) if (!cells.has(cell.key)) cells.set(cell.key, cell); // CHANGE: pending native creations still participate, without supplying authority.
+    const humanGrants = cell => grants(cell).map(grant => ({ subjectType: grant.subjectType || 'user', userId: grant.userId || '', teamId: grant.teamId || '', preset: preset(grant.preset), capabilities: [...grant.capabilities].sort() })).sort((a, b) => canonical(a).localeCompare(canonical(b))); // CHANGE
+    for (const effect of effects) { // CHANGE
+      if (!effect.after) { cells.delete(effect.key); continue; } // CHANGE
+      if (!effect.before) { cells.set(effect.key, effect.after); continue; } // CHANGE
+      const cell = { ...(cells.get(effect.key) || effect.before) }, attributes = { ...cell.attributes }; // CHANGE
+      for (const name of changedAttributes(effect.before, effect.after)) { // CHANGE
+        if (name === GRANTS && equal(humanGrants(effect.before), humanGrants(effect.after))) continue; // CHANGE: mirror normalization must not overwrite newer accepted human grants.
+        if (Object.hasOwn(effect.after.attributes, name)) attributes[name] = effect.after.attributes[name]; else delete attributes[name]; // CHANGE
+      } // CHANGE
+      for (const name of new Set([...Object.keys(effect.before), ...Object.keys(effect.after)])) if (name !== 'attributes' && !equal(effect.before[name], effect.after[name])) cell[name] = effect.after[name]; // CHANGE
+      cells.set(effect.key, { ...cell, attributes }); // CHANGE
+    } // CHANGE
+    const store = equal(before.store, after.store) ? { ...policy.store, users: [...(policy.store.users || []), ...(after.store.users || []).filter(account => !(policy.store.users || []).some(current => current.id === account.id))] } : after.store; // CHANGE
+    return snapshot({ store, cells: [...cells.values()], provisionalUsers: after.provisionalUsers }); // CHANGE
+  } // CHANGE
+  /** Pure preview and authorization shared by native commands, publication and replay. Prior policy alone grants authority. */ // CHANGE
+  function analyzeMembershipTransition(before, after, actor, at, options = {}) { // CHANGE
+    try { // CHANGE
+      const effects = changes(before, after), policy = options.policy || before; // CHANGE
+      const relevant = effects.some(effect => [effect.before, effect.after].some(cell => type(cell, 'role_card') || flag(cell, 'trellis_team_section') || flag(cell, 'team_module') || flag(cell, 'garden_module'))); // CHANGE
+      if (!relevant) return { ...decision(true), memberships: [], accessChanges: [] }; // CHANGE
+      const prior = roleMemberships(before), next = roleMemberships(after), requested = [...new Set([...prior.keys(), ...next.keys()])].filter(key => !equal(membershipIdentity(prior.get(key)), membershipIdentity(next.get(key)))); // CHANGE
+      if (!requested.length) return { ...decision(true), memberships: [], accessChanges: [] }; // CHANGE
+      const projected = requested.length && !equal(policy, before) ? membershipPolicyProjection(before, after, policy, effects) : after, currentRoles = roleMemberships(policy), projectedRoles = roleMemberships(projected); // CHANGE
+      const memberships = requested.map(key => ({ key, before: currentRoles.get(key) || prior.get(key) || null, after: projectedRoles.get(key) || null })); // CHANGE
+      if (!memberships.length) return { ...decision(true), memberships, accessChanges: [] }; // CHANGE
+      const context = transitionContext(before, after, actor, at, options), account = user(policy, actor, at); // CHANGE
+      const automatic = context.setup && memberships.every(change => context.roleSynchronization(after.cells[change.key] || before.cells[change.key]) && ![change.before, change.after].some(role => role?.activeUserId && role.teams.some(team => team.active))); // CHANGE: invitation synchronization cannot smuggle the recipient into a named team.
+      const subjects = new Set(memberships.flatMap(change => [change.before?.userId, change.after?.userId]).filter(subject => subject && !equal([...(policy.memberships?.[subject] || [])].sort(), [...(projected.memberships?.[subject] || [])].sort()))), accessChanges = []; // CHANGE: automatic Unassigned-card synchronization does not itself change team-derived access.
+      const scopes = new Map([...Object.values(policy.cells), ...Object.values(projected.cells)].filter(cell => policy.cells[cell.key] && projected.cells[cell.key] && !cell.root && !cell.layer && (type(cell, 'module') || type(cell, 'bed') || type(cell, 'board') || grants(cell).length || flag(cell, 'trellis_access_open'))).map(cell => [cell.key, cell])); // CHANGE: creating or deleting a resource is not a membership-caused change to an existing permission scope.
+      for (const subject of subjects) for (const [key, cell] of scopes) { // CHANGE
+        const previous = membershipAccess(policy, subject, key, at), current = membershipAccess(projected, subject, key, at); // CHANGE
+        if (!equal(previous, current)) accessChanges.push({ userId: subject, userName: (projected.store.users || []).find(entry => entry.id === subject)?.name || (policy.store.users || []).find(entry => entry.id === subject)?.name || subject, key, label: cell.attributes.label || cell.attributes.garden_name || cell.id, before: previous, after: current }); // CHANGE
+      } // CHANGE
+      let result = decision(true); // CHANGE
+      if (policy.store.usersEnabled && !automatic && !account?.admin) { // CHANGE
+        if (!account) result = decision(false, 'Log in as an active project user.'); // CHANGE
+        for (const change of memberships) for (const role of [change.before, change.after].filter(Boolean)) { // CHANGE
+          if (result.allowed && (!role.gardenKey || !authorize(policy, actor, 'manageAccess', role.gardenKey, at).allowed)) result = decision(false, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE
+        } // CHANGE
+        for (const change of accessChanges) if (result.allowed && !authorize(policy, actor, 'manageAccess', change.key, at).allowed) result = decision(false, 'You must be allowed to manage access to ' + change.label + ' before changing this membership.'); // CHANGE
+      } // CHANGE
+      return { ...result, memberships, accessChanges, automatic }; // CHANGE
+    } catch (error) { return { ...decision(false, error.message || 'Invalid team membership.'), memberships: [], accessChanges: [] }; } // CHANGE
+  } // CHANGE
   /** Copy and freeze caller data. A snapshot contains no mutable references to its graph/XML source. */ // NEW
   function snapshot(input) { // NEW
     const data = { ...JSON.parse(JSON.stringify({ ...input, cells: undefined })), cells: (input.cells || []).map(cell => immutable(cell) ? cell : JSON.parse(JSON.stringify(cell))) }, // CHANGE: trusted immutable facts remain caller-immutable; mutable inputs retain defensive copying.
@@ -412,7 +502,7 @@
   /** Action permissions exclude freshness, activity reservations, document locks and UI state. */ // NEW
   function authorize(snapshot, actor, action, key, at, legacyInventoryAuthority = false) { // NEW
     try { // NEW
-      if (!['edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'transferOwnership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // NEW
+      if (!['edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'transferOwnership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // CHANGE
       const accessAction = ['manageAccess', 'transferOwnership', 'manageScopeGrants'].includes(action); // NEW
       if (!snapshot.store.usersEnabled) return decision(!accessAction && !['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)); // NEW
       const account = user(snapshot, actor, at), // NEW
@@ -420,6 +510,10 @@
       if (!account) return decision(false, 'Log in as an active project user.'); // NEW
       if (action === 'add' && (!cell || cell.root || cell.layer)) return decision(true); // NEW
       if (!cell || cell.root || ['move', 'delete'].includes(action) && cell.layer) return decision(false); // NEW
+      if (action === 'manageTeamMembership') { // CHANGE
+        const garden = membershipGarden(snapshot, cell); // CHANGE
+        return decision(account.admin || garden && flag(garden, 'garden_module') && authorize(snapshot, actor, 'manageAccess', garden.key, at).allowed, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE
+      } // CHANGE
       const caps = new Set(effectiveCapabilities(snapshot, actor, key, at)), // NEW
         has = cap => caps.has(cap), // NEW
         unowned = chain(snapshot, key).some(candidate => type(candidate, 'module') && !candidate.attributes[OWNER]); // NEW
@@ -684,8 +778,10 @@
         generated = (type(cell, 'tile') || type(cell, 'summary')) && planting && cell.parent === planting.key && cell.vertex && !cell.edge && !cell.source && !cell.target && (createdPlantings.has(planting.key) || can('managePlanting', planting.key) || derivedPlanting(planting)); // NEW
       const invitedRole = roleSynchronization(cell), // NEW
         companion = companionSynchronization(cell); // CHANGE: generated setup is tied to a validated invitation or authorized garden grant change. // NEW
+      const roleGarden = type(cell, 'role_card') && membershipGarden(after, cell); // CHANGE
+      const managedRole = roleGarden && can('manageAccess', roleGarden.key) && names.every(name => !PROTECTED.has(name) || ROLE_ASSOCIATION.has(name) || name === OWNER); // CHANGE: a manager may initialize an association, never arbitrary access metadata on a role card.
       if (!generated && !invitedRole && !companion && !createAllowed(key)) return decision(false, 'You cannot create this object.'); // NEW
-      if (names.some(name => PROTECTED.has(name) && name !== OWNER) && !account?.admin && !invitedRole && !companion && !(type(cell, 'module') && (!cell.attributes[OWNER] || cell.attributes[OWNER] === actor))) return decision(false, 'New object access metadata is not authorized.'); // NEW
+      if (names.some(name => PROTECTED.has(name) && name !== OWNER) && !account?.admin && !invitedRole && !companion && !managedRole && !(type(cell, 'module') && (!cell.attributes[OWNER] || cell.attributes[OWNER] === actor))) return decision(false, 'New object access metadata is not authorized.'); // CHANGE
       if (flag(cell, 'garden_module') && cell.attributes[OWNER] !== actor) return decision(false, 'New gardens must belong to their creator.'); // CHANGE: administrator authority cannot initialize another owner's workspace.
       if (cell.attributes[OWNER] && cell.attributes[OWNER] !== actor && !account?.admin && !invitedRole && !companion) return decision(false, 'New objects cannot claim another user as owner.'); // NEW
       return decision(true); // NEW
@@ -713,7 +809,7 @@
         const other = item => parse(item?.attributes[GRANTS], []).filter(grant => ![...invitationRecipients].some(id => personalGrant(grant, id))); // CHANGE
         if (equal(other(old), other(next))) continue; // CHANGE
       } // CHANGE
-      if (name === OWNER || name === 'trellis_role_user_id' ? !selfClaim && !can('transferOwnership', key) : ACCESS.has(name) ? !can('manageScopeGrants', key) : !can('manageAccess', key)) return decision(false, 'Ownership and access changes are not authorized.'); // NEW
+      if (name === OWNER ? !selfClaim && !can('transferOwnership', key) : name === 'trellis_role_user_id' ? !can('manageTeamMembership', key) : ACCESS.has(name) ? !can('manageScopeGrants', key) : !can('manageAccess', key)) return decision(false, 'Ownership and access changes are not authorized.'); // CHANGE
       if (name === OWNER && next.attributes[OWNER] && !(after.store.users || []).some(entry => entry.id === next.attributes[OWNER] && !entry.disabled)) return decision(false, 'The new owner must be active.'); // NEW
     } // NEW
     if (names.some(name => name === 'plant_circle_max_per_planting' || name === 'plant_circle_max_total') && !can('configureCircleLimits', key)) return decision(false, 'Only the garden owner or an administrator may configure circle limits.'); // NEW
@@ -783,7 +879,10 @@
       context.inviteEffects = storeChanged ? invitationGrantEffects(before, after) : new Map(); // CHANGE
       if (!context.inviteEffects) return decision(false, 'The invitation and its selected grants must match.'); // CHANGE
       context.pendingRecipients = new Set([...(before.store.invites || []), ...(after.store.invites || [])].filter(invite => invite.status === 'pending').map(invite => invite.pendingUserId)); // CHANGE
+      const membership = analyzeMembershipTransition(before, after, actor, at, options); // CHANGE
+      if (!membership.allowed) return decision(false, membership.reason); // CHANGE
       for (const effect of context.effects) { // NEW
+        if (options.removedReviewPageContainer?.(effect)) continue; // NEW: the trusted XML adapter limits this exception to mechanical containers of fully removed pages in audited administrator reversals.
         const field = effect.before, owner = field && before.cells[field.parent], key = field && Object.entries(root.TrellisPersonalProfile?.fields || {}).find(([name]) => flag(field, name))?.[1]; // NEW
         const member = owner && after.store.users?.find(user => user.id === owner.attributes.trellis_role_user_id); // NEW
         if (key && member?.projectProfileRevision !== undefined && effect.after && (field.attributes.label !== effect.after.attributes.label || field.model?.value !== effect.after.model?.value) && !profileLabelChange(before, after, actor, effect)) return decision(false, 'Linked personal details can change only through their owner profile.'); // NEW
@@ -801,7 +900,11 @@
     try { // NEW
       const policy = options.policy || before; // NEW
       const taskInitialization = ['moveTask', 'editTaskDetails'].includes(action) && type(after.cells[key], 'task'); // CHANGE: generated task reflow is initialization until its creation is accepted.
-      if ((!taskInitialization && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE: existing tasks still require ordinary movement/detail authority. // NEW
+      if ((!taskInitialization && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE
+      if (action === 'manageTeamMembership' && policy.store.usersEnabled) { // CHANGE
+        const account = user(policy, actor, at), garden = membershipGarden(after, after.cells[key]); // CHANGE
+        if (!account || !account.admin && (!garden || !authorize(policy, actor, 'manageAccess', garden.key, at).allowed)) return decision(false, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE: creation authority cannot substitute for membership authority.
+      } // CHANGE
       let context; // CHANGE
       if (immutable(before) && immutable(after) && immutable(policy) && Object.keys(options).every(name => name === 'policy')) { // NEW: callbacks may depend on arbitrary time and never enter this cache.
         let cached = pendingContexts.get(after); // NEW
@@ -831,6 +934,7 @@
     directCapabilities, // NEW
     COORDINATE, grantCapabilities, wholeGarden, coordinatingGrant, coordinationGrantees, canManageCoordination, companionGrants, invitationOptions, canManageInvitation, validatePendingInvitation, invitationCleanupAllowed, // CHANGE
     activeTeams, // NEW
+    analyzeMembershipTransition, // CHANGE
     authority, // NEW
     changes, // NEW
     validateTransition, // NEW

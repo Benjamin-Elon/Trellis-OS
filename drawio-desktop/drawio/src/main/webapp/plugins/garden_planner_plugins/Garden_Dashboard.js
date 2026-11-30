@@ -321,13 +321,13 @@ Draw.loadPlugin(function (ui) {
     }
 
     function getModuleCurrentYear(moduleCell) {
-        return getAttrYear(moduleCell, MODULE_CURRENT_YEAR_ATTR);
+        return window.TrellisPreferences.gardenView(ui).getYear(moduleCell); // CHANGE: browsing belongs to the local user.
     }
 
     function setModuleCurrentYear(moduleCell, year) {
         const y = toInt(year, NaN);
         if (!moduleCell || !isGardenModule(moduleCell) || !isValidYear(y)) return;
-        setCellAttr(moduleCell, MODULE_CURRENT_YEAR_ATTR, String(y));
+        window.TrellisPreferences.gardenView(ui).setYear(moduleCell, y); // CHANGE: never author a viewing year.
     }
 
     function notifyYearFilterChanged(moduleCell, selectedYear) {
@@ -631,32 +631,15 @@ Draw.loadPlugin(function (ui) {
         if (!isValidYear(selectedYear)) selectedYear = new Date().getFullYear();
         setModuleCurrentYear(moduleCell, selectedYear);
 
-        const all = getDescendants(moduleCell);
-        const tilers = all.filter(isTilerGroup);
-        const cards = all.filter(isKanbanCard).concat(collectLinkedTaskBoardCards(moduleCell)); // CHANGE: companion Task modules are outside the garden module tree
-
-        model.beginUpdate();
-        try {
-            // --- tiler groups: dashboard owns visibility ---------------------------- 
-            for (const tg of tilers) {
-                const show = shouldRenderTilerGroup(tg, selectedYear);
-                setYearHidden(tg, !show);
-                setCellVisible(tg, show);
-            }
-
-            // --- kanban cards: kanban owns visibility (paging) ---------------------- 
-            for (const c of cards) {
-                const show = shouldRenderTaskCard(c, selectedYear);
-                setYearHidden(c, !show);
-            }
-        } finally {
-            model.endUpdate();
-        }
+        window.TrellisPreferences.gardenView(ui).setFilter((cell, year) => // CHANGE: query display visibility without touching model flags.
+            isTilerGroup(cell) ? !shouldRenderTilerGroup(cell, year) : isKanbanCard(cell) ? !shouldRenderTaskCard(cell, year) : false); // NEW
 
         graph.refresh(moduleCell);
         notifyYearFilterChanged(moduleCell, selectedYear);
     }
 
+
+    window.TrellisPreferences.gardenView(ui).setFilter((cell, year) => isTilerGroup(cell) ? !shouldRenderTilerGroup(cell,year) : isKanbanCard(cell) ? !shouldRenderTaskCard(cell,year) : false); // NEW: activate the user's year without saving an implicit choice.
 
     // -------------------- CSV helpers --------------------
     function csvEscape(s) {
@@ -812,12 +795,6 @@ Draw.loadPlugin(function (ui) {
     function setToolbarYear(moduleCell, year) {
         const y = toInt(year, NaN);
         if (!moduleCell || !isGardenModule(moduleCell) || !isValidYear(y)) return;
-        model.beginUpdate();
-        try {
-            setModuleCurrentYear(moduleCell, y);
-        } finally {
-            model.endUpdate();
-        }
         applyYearVisibilityToModule(moduleCell, y);
     }
 
@@ -1016,39 +993,9 @@ Draw.loadPlugin(function (ui) {
         return LAST_GARDEN_STORAGE_PREFIX + ":" + diagramKey + ":" + currentDashboardPageKey() + ":" + workspaceUserScopeKey(); // NEW
     }
 
-    function loadRememberedGardenId() {
-        const key = lastGardenPreferenceKey(false);
-        if (!key) return "";
-        if (lastGardenSelectionByPreferenceKey.has(key)) return lastGardenSelectionByPreferenceKey.get(key) || ""; // NEW
-        const store = localStorageSafe();
-        let value = "";
-        if (store) {
-            try { value = String(store.getItem(key) || ""); } catch (_) { value = ""; }
-        }
-        lastGardenSelectionByPreferenceKey.set(key, value); // NEW
-        return value;
-    }
-
-    function saveRememberedGardenId(moduleCell) {
-        const id = cellId(moduleCell);
-        const key = id ? lastGardenPreferenceKey(true) : "";
-        if (!key || !id) return;
-        lastGardenSelectionByPreferenceKey.set(key, id); // NEW
-        const store = localStorageSafe();
-        if (store) {
-            try { store.setItem(key, id); } catch (_) { }
-        }
-    }
-
-    function clearRememberedGardenId() {
-        const key = lastGardenPreferenceKey(false);
-        if (!key) return;
-        lastGardenSelectionByPreferenceKey.delete(key); // NEW
-        const store = localStorageSafe();
-        if (store) {
-            try { store.removeItem(key); } catch (_) { }
-        }
-    }
+    function loadRememberedGardenId() { return String(window.TrellisPreferences.install(ui).bucket('dashboard', [], {windowLocal:true}).read('garden','') || ''); } // CHANGE
+    function saveRememberedGardenId(moduleCell) { if (cellId(moduleCell)) window.TrellisPreferences.install(ui).bucket('dashboard', [], {windowLocal:true}).patch({garden:cellId(moduleCell)}); } // CHANGE
+    function clearRememberedGardenId() { window.TrellisPreferences.install(ui).bucket('dashboard', [], {windowLocal:true}).patch({garden:''}); } // CHANGE
 
     function rememberedGardenModuleForStartup() {
         const id = loadRememberedGardenId();
@@ -1063,33 +1010,11 @@ Draw.loadPlugin(function (ui) {
         if (context && context.moduleCell) saveRememberedGardenId(context.moduleCell); // NEW: only unambiguous garden contexts update startup memory.
     }
 
-    function taskBoardPreferenceKey(moduleCell) {
-        return WORKSPACE_TASK_BOARD_STORAGE_PREFIX + ":" + workspaceUserScopeKey() + ":" + cellId(moduleCell); // NEW
-    }
+    function taskBoardPreferenceKey(moduleCell) { return window.TrellisPreferences.install(ui).bucket('dashboard', [cellId(moduleCell)], { cell: moduleCell, windowLocal: true }).key('board'); } // CHANGE
 
-    function loadRememberedTaskBoardId(moduleCell) {
-        const key = taskBoardPreferenceKey(moduleCell);
-        if (!key) return "";
-        if (taskBoardSelectionByPreferenceKey.has(key)) return taskBoardSelectionByPreferenceKey.get(key) || ""; // NEW
-        const store = localStorageSafe();
-        let value = "";
-        if (store) {
-            try { value = String(store.getItem(key) || ""); } catch (_) { value = ""; }
-        }
-        taskBoardSelectionByPreferenceKey.set(key, value);
-        return value;
-    }
+    function loadRememberedTaskBoardId(moduleCell) { return String(window.TrellisPreferences.install(ui).bucket('dashboard', [cellId(moduleCell)], { cell: moduleCell, windowLocal: true }).read('board', '') || ''); } // CHANGE
 
-    function saveRememberedTaskBoardId(moduleCell, boardId) {
-        const key = taskBoardPreferenceKey(moduleCell);
-        const value = String(boardId || "");
-        if (!key || !value) return;
-        taskBoardSelectionByPreferenceKey.set(key, value); // NEW
-        const store = localStorageSafe();
-        if (store) {
-            try { store.setItem(key, value); } catch (_) { }
-        }
-    }
+    function saveRememberedTaskBoardId(moduleCell, boardId) { window.TrellisPreferences.install(ui).bucket('dashboard', [cellId(moduleCell)], { cell: moduleCell, windowLocal: true }).patch({ board: String(boardId || '') }); } // CHANGE
 
     function getSelectedWorkspaceForCell(cell) {
         if (!cell) return null;
@@ -1296,6 +1221,7 @@ Draw.loadPlugin(function (ui) {
     /** Both dropdowns belong to this toolbar and must not survive navigation or disposal. */ // NEW
     function closeDashboardDropdowns() { // NEW
         closeGardenPicker(viewportToolbar); window.TrellisInventories?.closeMenu?.(viewportToolbar?.equipmentBtn); // NEW
+        window.Trellis?.sharing?.closeSyncPopover?.(); // NEW: hiding or retiring the toolbar also retires its detached status surface.
     } // NEW
 
     function renderGardenPickerPopover(entry, context) {
@@ -2083,7 +2009,7 @@ Draw.loadPlugin(function (ui) {
         nightInput.addEventListener('change', () => { window.Trellis?.ui?.dialogTheme?.setNightMode(nightInput.checked); refreshCanvasViewControls(); }); // NEW
         helpInput.dataset.trellisShowHelp = '1'; helpLabel.title = 'Show contextual help buttons throughout Trellis. Remembered for your identity on this device.'; // NEW
         helpInput.addEventListener('change', () => { graph.__trellisQuickstart?.setShowHelp(helpInput.checked); refreshCanvasViewControls(); }); // NEW
-        graph.__trellisQuickstart?.addHelp(popover, 'view', { ownerElement: popover }); // NEW
+        // CHANGE: personal view options explain their scope inline instead of opening a separate guide.
         window.TrellisQuickstartCatalog?.bindControls({ 'view-options': nightInput, 'view-help': helpInput, 'view-overlays': [harvestSizeInput, linksInput, lengthsInput, authorshipInput] }); // NEW: semantic guide targets retain native behavior.
         const note = document.createElement('div'); note.textContent = 'Side lengths are always shown while editing a footprint.'; note.style.cssText = 'margin-top:6px;color:var(--trellis-surface-muted,#4b5563);line-height:1.4;'; popover.appendChild(note); // NEW
         harvestSizeInput.addEventListener('change', () => { if (activeToolbarModule) graph.__trellisPlantingGroup?.growth?.setShowHarvestSize(activeToolbarModule, harvestSizeInput.checked); }); // NEW
@@ -2195,6 +2121,7 @@ Draw.loadPlugin(function (ui) {
         const prev = createYearButton("<", "Previous year");
         const next = createYearButton(">", "Next year");
         const yearLabel = document.createElement("div");
+        yearLabel.title = 'Plan, Allocate and garden reports follow this garden’s selected planning year.'; // NEW: preserve year scope beside its control.
         yearLabel.className = "trellis-garden-dashboard-year";
         yearLabel.style.minWidth = "60px";
         yearLabel.style.height = BTN_SIZE + "px";
@@ -2246,9 +2173,11 @@ Draw.loadPlugin(function (ui) {
         const taskBoardSelect = createTaskBoardSelect();
         const messagesBtn = createToolbarButton("Messages", "Review access requests", "open");
         const shareBtn = createToolbarButton("Share", "Invite someone to selected modules, task boards, or garden beds", "open"); // CHANGE
-        const syncBtn = createToolbarButton("Sync: Checking", "Garden project synchronization and collaboration", "neutral"); // CHANGE: project terminology.
-        syncBtn.style.minWidth = "175px"; // NEW: connection updates do not shift toolbar controls.
-        syncBtn.addEventListener("click", function () { const sharing = window.Trellis && window.Trellis.sharing; if (sharing) sharing.showSharingDialog(); }); // NEW
+        const syncBtn = createToolbarButton("Sync", "Garden project synchronization and collaboration", "neutral"); // CHANGE: detailed states belong in the compact popover.
+        syncBtn.style.cssText += ';min-width:74px;display:inline-flex;align-items:center;justify-content:center;gap:7px;'; syncBtn.setAttribute('aria-haspopup', 'dialog'); syncBtn.setAttribute('aria-expanded', 'false'); // CHANGE: status transitions cannot change the button's geometry.
+        const syncDot = document.createElement('span'); syncDot.dataset.syncDot = 'yellow'; syncDot.setAttribute('aria-hidden', 'true'); syncDot.style.cssText = 'display:inline-block;width:8px;height:8px;flex:0 0 8px;border-radius:50%;border:1px solid var(--trellis-surface-ink,#111827);background:#eab308;'; syncBtn.appendChild(syncDot); // NEW: the neutral white dot retains a contrasting outline in both themes.
+        syncBtn.addEventListener("click", function () { const sharing = window.Trellis && window.Trellis.sharing; if (sharing?.toggleSyncPopover) { closeGardenPicker(viewportToolbar); window.TrellisInventories?.closeMenu?.(equipmentBtn); sharing.toggleSyncPopover(syncBtn); } }); // CHANGE
+        syncBtn.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); if (!event.repeat) syncBtn.click(); } }); // NEW: activation is isolated from canvas shortcuts and native repeat/default clicks.
         leftControls.appendChild(gardenPickerWrap); // CHANGE: one control identifies and selects the active garden.
         leftControls.appendChild(createGardenBtn);
         leftControls.appendChild(workspaceWrap);
@@ -2262,8 +2191,8 @@ Draw.loadPlugin(function (ui) {
         leftControls.appendChild(recipesBtn); // CHANGE
         graph.__trellisQuickstart?.addHelp(leftControls, () => { // NEW: module context is resolved at click time.
             let cell = graph.getSelectionCell?.();
-            while (cell) { for (const [flag, section] of [['garden_module', 'garden'], ['team_module', 'team'], ['task_module', 'tasks'], ['roadmap_module', 'roadmap']]) if (getCellAttr(cell, flag, '') === '1') return section; cell = graph.getModel().getParent(cell); }
-            return activeToolbarModule ? 'garden' : 'module';
+            while (cell) { for (const [flag, section] of [['garden_module', 'layout'], ['team_module', 'team'], ['task_module', 'tasks'], ['roadmap_module', 'roadmap']]) if (getCellAttr(cell, flag, '') === '1') return section; cell = graph.getModel().getParent(cell); }
+            return activeToolbarModule ? 'layout' : null; // CHANGE: regular modules have inline guidance without standalone help.
         }, () => ({ projectId: window.Trellis?.history?.getDiagramId?.(), gardenId: activeToolbarModule?.id || '', objectId: graph.getSelectionCell?.()?.id || '', year: activeToolbarModule ? getModuleCurrentYear(activeToolbarModule) : '' })); // CHANGE
         const exchangeBtn = createToolbarButton("The Grand Exchange", "Open community seed trading and CSA", "neutral"); exchangeBtn.disabled = true; leftControls.appendChild(exchangeBtn); // CHANGE: the shared availability controller owns activation.
         if (!window.trellisMemberHub) rightActions.appendChild(messagesBtn); // CHANGE: native messaging lives in Member hub.
@@ -2375,7 +2304,7 @@ Draw.loadPlugin(function (ui) {
     /** Explanations stay readable without hovering a native disabled button. */ // CHANGE
     function renderToolbarAvailability(entry) { // CHANGE
         if (!entry.availabilityNote) return; // CHANGE
-        const blocked = [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.shareBtn, entry.messagesBtn].filter(button => button?.isConnected && button.disabled && button.style.display !== 'none' && !(button === entry.allocateBtn && button.title === ALLOCATE_NO_PLAN_TITLE)); // CHANGE: keep the missing-plan explanation only in Allocate's tooltip.
+        const blocked = [entry.planBtn, entry.equipmentBtn, entry.irrigationBtn, entry.recipesBtn, entry.allocateBtn, entry.messagesBtn].filter(button => button?.isConnected && button.disabled && button.style.display !== 'none' && !(button === entry.allocateBtn && button.title === ALLOCATE_NO_PLAN_TITLE)); // CHANGE: keep Share explanations and Allocate's missing-plan explanation only in their tooltips.
         entry.availabilityNote.textContent = blocked.map(button => button.textContent + ': ' + button.title).join(' · '); // CHANGE
         entry.availabilityNote.hidden = !blocked.length; // CHANGE
     } // CHANGE
@@ -2483,10 +2412,11 @@ Draw.loadPlugin(function (ui) {
     function refreshSharingCount() { // NEW: online means connected devices, not editor presence.
         if (!viewportToolbar || !viewportToolbar.syncBtn) return;
         const sharing = window.Trellis && window.Trellis.sharing;
-        const state = sharing && sharing.getStatus();
-        viewportToolbar.syncBtn.style.display = sharing ? "" : "none";
-        viewportToolbar.syncBtn.textContent = "Sync: " + (sharing && sharing.describeStatus ? sharing.describeStatus(state) : state ? "Checking connection" : "Not shared"); // CHANGE: lead with readable synchronization health.
-        viewportToolbar.syncBtn.title = state ? viewportToolbar.syncBtn.textContent + (state.reason ? ": " + state.reason : "") : "Garden project is not shared"; // CHANGE: project terminology.
+        const summary = sharing?.getSyncSummary?.() || { tone: 'yellow', statusText: 'Checking connection' }, button = viewportToolbar.syncBtn; // CHANGE: all compact status surfaces share the renderer's interpretation.
+        button.style.display = sharing ? 'inline-flex' : 'none'; // CHANGE
+        const dot = button.querySelector('[data-sync-dot]'), colors = { white: '#fff', green: 'var(--trellis-green,#188038)', yellow: '#eab308', red: 'var(--trellis-red,#b91c1c)' }; // NEW
+        if (dot && dot.dataset.syncDot !== summary.tone) { dot.dataset.syncDot = summary.tone; dot.style.background = colors[summary.tone] || colors.yellow; } // NEW: unchanged observations leave the mounted indicator alone.
+        const label = 'Sync: ' + summary.statusText; if (button.getAttribute('aria-label') !== label) { button.setAttribute('aria-label', label); button.title = label; } // CHANGE: expose meaning without changing the visible label.
     }
 
     function refreshViewportToolbarForSelection() {
@@ -2544,6 +2474,7 @@ Draw.loadPlugin(function (ui) {
 
     window.addEventListener("resize", scheduleOverlayReposition);
     graph.addListener && graph.addListener("trellisClustersChanged", scheduleViewportToolbarRefresh); // NEW
+    window.addEventListener('trellisTaskReadStateChanged',scheduleViewportToolbarRefresh); // NEW
     window.addEventListener("trellisSharingStatusChanged", refreshSharingCount); // NEW
     if (graph.getSelectionModel && graph.getSelectionModel().addListener) {
         graph.getSelectionModel().addListener(mxEvent.CHANGE, scheduleViewportToolbarRefresh);

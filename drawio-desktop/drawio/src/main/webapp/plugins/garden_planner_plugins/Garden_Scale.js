@@ -104,7 +104,7 @@ Draw.loadPlugin(function (ui) {
 
     function resolveUnitSystem(cell) {
         const moduleCell = findGardenModuleAncestor(cell);
-        return normalizeUnitSystem(moduleCell && moduleCell.getAttribute ? moduleCell.getAttribute("unit_system") : "");
+        return window.TrellisPreferences?.units(ui) || 'metric';
     }
 
     function formatMetricLengthCm(cm) {

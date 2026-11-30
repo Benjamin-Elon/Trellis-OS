@@ -113,11 +113,11 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-identity-gate .trellis-home-field { display:grid;grid-template-columns:160px minmax(0,1fr);align-items:center;gap:12px;margin:0;min-width:0;max-width:100%; } /* CHANGE */
 .trellis-identity-gate .trellis-home-field>span:first-child { font-weight:600; } /* NEW */
 .trellis-identity-gate .trellis-home-field:has(>input[type=checkbox]) { display:flex;align-items:flex-start;gap:8px;font-size:14px; } /* NEW */
-.trellis-identity-gate input:not([type=checkbox]),.trellis-identity-gate select { box-sizing:border-box;min-height:44px;min-width:0;width:100%;font:inherit!important;padding:10px 12px!important;border:1px solid var(--trellis-control-border);border-radius:6px;background:var(--trellis-surface-base);color:inherit; } /* CHANGE */
+.trellis-identity-gate input:not([type=checkbox]):not([type=radio]),.trellis-identity-gate select { box-sizing:border-box;min-height:44px;min-width:0;width:100%;font:inherit!important;padding:10px 12px!important;border:1px solid var(--trellis-control-border);border-radius:6px;background:var(--trellis-surface-base);color:inherit; } /* CHANGE: source-name radios retain their native geometry. */
 .trellis-identity-gate input[type=checkbox] { flex:none;width:18px;height:18px;margin:2px 0 0; } /* NEW */
 .trellis-identity-gate-actions { display:flex;flex-wrap:wrap;gap:12px;margin:16px 0 12px; } /* CHANGE */
 .trellis-identity-gate-actions>button { flex:1 1 220px; } /* NEW */
-.trellis-identity-gate button,.trellis-identity-gate .trellis-city-picker>summary { box-sizing:border-box;height:auto;min-height:44px;white-space:normal;font-size:16px!important;margin:0;padding:10px 16px;line-height:1.35; } /* CHANGE */
+.trellis-identity-gate button:not(:where(.trellis-avatar-wrap *,.trellis-avatar-editor *)),.trellis-identity-gate .trellis-city-picker>summary { box-sizing:border-box;height:auto;min-height:44px;white-space:normal;font-size:16px!important;margin:0;padding:10px 16px;line-height:1.35; } /* CHANGE: shared photo controls own their compact geometry, including corner handles. */
 .trellis-identity-gate button.trellis-identity-login-submit { width:100%; } /* CHANGE */
 .trellis-identity-gate button:is(.trellis-identity-login-submit,.trellis-intro-continue) { --trellis-button-background:var(--trellis-blue-border,#2563eb)!important;--trellis-button-ink:#fff!important;background:var(--trellis-button-background);color:var(--trellis-button-ink); } /* NEW */
 .trellis-identity-gate .trellis-identity-primary,.trellis-identity-gate-footer .gePrimaryBtn { --trellis-button-background:var(--trellis-green-border,#188038);--trellis-button-ink:#fff;background:var(--trellis-green-border,#188038);color:#fff; } /* CHANGE */
@@ -277,12 +277,12 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 
 .geBackground.trellis-splash-backdrop::before {
 	content: '';
-	height: var(--trellis-workspace-height, 100%);
-	left: var(--trellis-workspace-left, 0px);
+	height: 100%; /* CHANGE: fallback covers the backdrop independently of diagram bounds. */
+	left: 0; /* CHANGE */
 	pointer-events: none;
 	position: absolute;
-	top: var(--trellis-workspace-top, 0px);
-	width: var(--trellis-workspace-width, 100%);
+	top: 0; /* CHANGE */
+	width: 100%; /* CHANGE */
 	background:
 		linear-gradient(rgba(250, 247, 237, 0.24), rgba(238, 237, 216, 0.3)),
 		radial-gradient(circle at 18% 25%, rgba(129, 164, 84, 0.7), transparent 32%),
@@ -295,8 +295,8 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-splash-bg-image {
 	border: 0;
 	display: block !important;
-	height: var(--trellis-workspace-height, 100%);
-	left: var(--trellis-workspace-left, 0px);
+	height: 100%; /* CHANGE: scenery covers the same full backdrop as the fallback. */
+	left: 0; /* CHANGE */
 	max-height: none !important;
 	max-width: none !important;
 	object-fit: cover;
@@ -304,10 +304,10 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 	opacity: 0;
 	pointer-events: none;
 	position: absolute;
-	top: var(--trellis-workspace-top, 0px);
+	top: 0; /* CHANGE */
 	transition: opacity 160ms ease;
 	user-select: none;
-	width: var(--trellis-workspace-width, 100%);
+	width: 100%; /* CHANGE */
 	z-index: 1;
 }
 
@@ -1012,7 +1012,7 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-sidebar-layout [hidden] { display:none!important; } /* NEW */
 .trellis-library-workspace { display:flex;flex:1;min-height:0;min-width:0;position:relative; } /* NEW */
 .trellis-library-sidebar { flex:0 0 220px;box-sizing:border-box;min-width:0;display:flex;flex-direction:column;gap:18px;padding:18px 12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;border-right:1px solid var(--trellis-surface-border,#d7cbba);background:var(--trellis-surface-group,#f1ebe1); } /* NEW */
-.trellis-library-sidebar-layout .trellis-projects-body { min-width:0;padding:16px 20px;overscroll-behavior:contain; } /* NEW */
+.trellis-library-sidebar-layout .trellis-projects-body { min-width:0;padding:0 20px 16px;overscroll-behavior:contain; } /* NEW */
 .trellis-library-sidebar-layout .trellis-projects-top { align-items:center;gap:8px; } /* NEW */
 .trellis-library-sidebar-layout h2 { margin:0 auto 0 0;font-size:24px;line-height:1.2; } /* NEW */
 .trellis-library-sidebar-layout .trellis-projects-account { margin-left:0; } /* NEW */
@@ -1039,6 +1039,12 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-toolbar input { width:100%;min-width:0;padding:9px!important;background:var(--trellis-surface-base,#fffdfa);font:inherit; } /* NEW */
 .trellis-library-toolbar .trellis-library-view { margin-left:auto; } /* NEW */
 .trellis-library-create>summary { white-space:nowrap; } /* NEW */
+.trellis-library-empty { margin:12px 0; } /* NEW: keep guidance and its action in the same wrapping text flow. */
+.trellis-projects-root .trellis-library-empty-action { display:inline;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--trellis-green,#15803d);font:inherit;text-align:inherit;text-decoration:underline;text-underline-offset:2px;white-space:normal;cursor:pointer; } /* NEW */
+.trellis-projects-root .trellis-library-empty-action[data-empty-action=search] { color:var(--trellis-blue,#1d4ed8); } /* NEW */
+.trellis-library-empty-chooser { display:inline; } /* NEW */
+.trellis-projects-root .trellis-library-empty-chooser>summary { display:inline;list-style:none;margin:0;padding:0;border:0;border-radius:0;font-weight:inherit; } /* NEW: override the normal outlined Create menu trigger. */
+.trellis-library-empty-chooser>.trellis-project-menu-items { left:0;right:auto; } /* NEW */
 .trellis-library-sidebar-layout .trellis-community-card { margin:0 0 16px;padding:0;border:0;background:transparent; }
 .trellis-library-sidebar-layout .trellis-community-card>p { margin:6px 0; } /* NEW */
 .trellis-library-sidebar-layout .trellis-project-image-frame:has(>span) { min-height:56px; } /* NEW */
@@ -1071,6 +1077,15 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-management-garden { display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 0;border-bottom:1px solid var(--trellis-surface-border,#d7cbba); } /* NEW */
 .trellis-library-management-garden>strong { flex:1;min-width:160px; } /* NEW */
 .trellis-library-sidebar-layout .trellis-project-action .trellis-home-form { align-items:stretch;max-width:760px; } /* NEW */
+.trellis-community-creation-preview { box-sizing:border-box;width:100%;max-width:640px;padding:20px;border:1px solid var(--trellis-surface-border,#d7cbba);border-radius:8px;background:var(--trellis-surface-base,#fffdfa);overflow-wrap:anywhere; } /* NEW: pending creation has one consistent card in both library layouts. */
+.trellis-community-creation-preview h4 { margin:0 0 8px;font-size:20px; } /* NEW */
+.trellis-community-creation-preview p { margin:8px 0;white-space:pre-wrap; } /* NEW */
+.trellis-community-first-garden { margin-top:16px;padding-top:16px;border-top:1px solid var(--trellis-surface-border,#d7cbba); } /* NEW */
+.trellis-community-first-garden h5 { margin:0 0 8px;font:inherit;color:var(--trellis-surface-muted,#6b6054); } /* NEW */
+.trellis-community-first-garden>.trellis-project-image-frame { width:100%;max-width:320px;margin-top:12px;aspect-ratio:16/9; } /* NEW: keep progress visible beneath a bounded garden image. */
+.trellis-projects-root .trellis-community-creation-preview+.trellis-home-row { align-items:center;margin-top:12px; } /* NEW: align the pending spinner with its status text below the card. */
+.trellis-community-creation-preview+.trellis-home-row>p { margin:0; } /* NEW */
+.trellis-project-action:has(.trellis-community-creation-preview)>h3[tabindex="-1"]:focus-visible { outline:none; } /* NEW: programmatic reading focus does not frame the heading; interactive focus retains its outline. */
 .trellis-library-sidebar-layout .trellis-project-action .trellis-home-field { width:100%;box-sizing:border-box;display:grid;grid-template-columns:150px minmax(0,1fr);max-width:760px;align-items:center;margin:12px 0; } /* NEW */
 .trellis-library-sidebar-layout .trellis-project-action .trellis-home-field input,.trellis-library-sidebar-layout .trellis-project-action .trellis-home-field textarea { width:100%;min-width:0;font:inherit; }
 .trellis-library-sidebar-layout .trellis-home-field textarea { box-sizing:border-box;resize:vertical;max-width:100%;min-height:64px;padding:8px;border:1px solid var(--trellis-control-border,#d7cbba);border-radius:4px;background:var(--trellis-surface-base,#fffdfa);color:inherit; } /* NEW */ /* NEW */
@@ -1081,23 +1096,66 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-project-management .trellis-project-image-thumbnail>.trellis-avatar-editor { width:100%;max-width:100%; } /* NEW: a contextual crop editor must fit its own column rather than the old fixed list-popover width. */
 .trellis-projects-root .trellis-library-project-management .trellis-project-image-thumbnail>.trellis-avatar-wrap { max-width:160px; } /* NEW */
 .trellis-library-sidebar-layout .trellis-library-project-management .trellis-project-controls { justify-content:flex-start; } /* NEW */
-.trellis-library-footer { margin-top:16px;justify-content:space-between; } /* NEW */
-.trellis-library-folder { font-size:11px;margin-top:16px;overflow-wrap:anywhere; } /* NEW */
+@media(max-width:759px) { .trellis-library-sidebar-layout .trellis-library-project-management>.trellis-project-preview { grid-template-columns:minmax(0,1fr); } } /* CHANGE: journal image management still uses the shared project image layout. */
+.trellis-library-content { display:flex;flex-direction:column;flex:1;min-width:0;min-height:0; } /* NEW: the footer belongs to the content column while the sidebar reaches the bottom. */
+.trellis-library-browse-header { position:sticky;top:0;z-index:10;padding:16px 0 12px;background:var(--trellis-surface-canvas,#faf7f0); } /* NEW */
+.trellis-library-browse-header .trellis-library-toolbar { margin-bottom:0; } /* NEW */
+.trellis-library-toolbar .trellis-library-view button { min-height:36px;min-width:48px;padding:6px 10px!important; } /* NEW */
+.trellis-library-standalone-navigation { border-top:1px solid var(--trellis-surface-border,#d7cbba);padding-top:14px; } /* NEW */
+.trellis-library-sidebar-layout .trellis-library-footer { flex:none;box-sizing:border-box;margin:0;padding:12px 20px;border-top:1px solid var(--trellis-surface-border,#d7cbba);align-items:center;justify-content:flex-end;background:var(--trellis-surface-canvas,#faf7f0); } /* CHANGE */
+.trellis-library-folder-controls { display:flex;flex:1;align-items:center;min-width:0;gap:16px; } /* NEW */
+.trellis-library-folder-controls>.geBtn { flex:none; } /* NEW */
+.trellis-library-folder>strong,.trellis-library-folder>span { display:block; } /* NEW */
+.trellis-library-folder>span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; } /* NEW */
+.trellis-library-folder { min-width:0;max-width:100%;font-size:12px; } /* CHANGE */
+.trellis-library-sidebar-layout .trellis-library-entries .trellis-library-open { font-weight:600!important;color:#fff!important;background:var(--trellis-blue-border,#2563eb)!important; } /* NEW */
+.trellis-library-sidebar-layout .trellis-project-location>span { display:block; } /* NEW */
+.trellis-project-distance-value { white-space:nowrap; } /* NEW */
+.trellis-library-project .trellis-project-refresh[title] { position:relative; } /* NEW */
+.trellis-library-project .trellis-project-refresh[title]::after { content:attr(title);display:none;position:absolute;top:100%;left:0;z-index:15;width:230px;max-width:calc(100vw - 90px);padding:8px;border:1px solid var(--trellis-surface-border,#d7cbba);border-radius:4px;background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-surface-ink,#3f352c);box-shadow:0 2px 8px #3f352c26;white-space:normal;pointer-events:none;font-size:12px;font-weight:400; } /* NEW */
+.trellis-library-project .trellis-project-refresh[title]:hover::after,.trellis-library-project:has(.trellis-library-open:focus-visible) .trellis-project-refresh[title]::after { display:block; } /* NEW: keyboard users receive the same explanation without another tab stop. */
+.trellis-project-menu-items[popover] { position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;z-index:40; } /* NEW */
+.trellis-library-diagram-headings { display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:12px;padding:8px;background:var(--trellis-surface-group,#f1ebe1);font-size:12px;font-weight:600; } /* NEW */
+.trellis-library-diagram-headings>span:last-child { text-align:center; } /* NEW */
+.trellis-standalone-diagram { display:grid;grid-template-columns:24px minmax(0,1fr) 210px;gap:12px;align-items:center;padding:14px 8px;border-bottom:1px solid var(--trellis-surface-border,#d7cbba); } /* NEW */
+.trellis-standalone-diagram::before { content:'';width:15px;height:20px;border:1px solid currentColor;border-radius:2px; } /* NEW */
+.trellis-standalone-diagram .trellis-project-info { min-width:0;overflow-wrap:anywhere; } /* NEW */
+.trellis-standalone-diagram .trellis-project-controls { justify-content:flex-end; } /* NEW */
+.trellis-projects-root.trellis-library-sidebar-layout[data-library-scope=local] .trellis-library-entries { display:block; } /* NEW */
+@media(max-width:759px) { .trellis-library-sidebar-layout .trellis-library-footer { padding:12px; } .trellis-library-folder-controls { flex-wrap:wrap;gap:8px; } .trellis-library-footer>.geBtn:last-child { align-self:flex-end; } .trellis-library-folder { flex-basis:100%; } .trellis-library-diagram-headings { display:none; } .trellis-standalone-diagram { grid-template-columns:20px minmax(0,1fr); } .trellis-standalone-diagram .trellis-project-controls { grid-column:2;flex-direction:row;flex-wrap:wrap;justify-content:flex-start; } } /* NEW */
+
+@media(max-height:620px) { .trellis-library-browse-header { position:static; } } /* NEW: short windows must leave the result rows reachable; the footer stays anchored. */
 .trellis-library-navigation-toggle { display:none; } /* NEW */
 @media(max-width:1100px) { .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries>.trellis-home-garden.trellis-library-project { grid-template-columns:56px minmax(0,1fr) auto;gap:4px 10px; } .trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-info,.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-availability,.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-location { grid-column:2; } .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-preview { grid-column:1;grid-row:1 / span 3; } .trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-controls { grid-column:3;grid-row:1 / span 3;flex-direction:column;align-items:stretch; } } /* NEW */
-@media(max-width:759px) { .trellis-library-sidebar-layout .trellis-library-project-management>.trellis-project-preview { grid-template-columns:minmax(0,1fr); } .trellis-library-navigation-toggle { display:inline-flex; } .trellis-library-sidebar { display:none; } .trellis-library-sidebar-layout[data-navigation-open=true] .trellis-library-sidebar { display:flex;position:absolute;inset:0 auto 0 0;width:min(280px,100%);z-index:25;box-shadow:4px 0 12px #3f352c26; } .trellis-library-sidebar-layout .trellis-projects-body { padding:12px; } .trellis-library-sidebar-layout h2 { font-size:20px; } .trellis-library-sidebar-layout .trellis-projects-heading { font-size:20px; } .trellis-library-sidebar-layout .trellis-project-action .trellis-home-field { grid-template-columns:minmax(0,1fr); } } /* NEW */
-@media(max-width:480px) { .trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-controls { grid-column:2;grid-row:auto;flex-direction:row;flex-wrap:wrap; } .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries>.trellis-home-garden.trellis-library-project { grid-template-columns:48px minmax(0,1fr); } .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-preview { width:48px; } .trellis-library-sidebar-layout .trellis-library-project-management>.trellis-project-preview { grid-template-columns:minmax(0,1fr); } } /* NEW */
+@media(max-width:759px) { .trellis-library-navigation-toggle { display:inline-flex; } .trellis-library-sidebar { display:none; } .trellis-library-sidebar-layout[data-navigation-open=true] .trellis-library-sidebar { display:flex;position:absolute;inset:0 auto 0 0;width:min(280px,100%);z-index:25;box-shadow:4px 0 12px #3f352c26; } .trellis-library-sidebar-layout .trellis-projects-body { padding:0 12px 12px; } .trellis-library-sidebar-layout h2 { font-size:20px; } .trellis-library-sidebar-layout .trellis-projects-heading { font-size:20px; } .trellis-library-sidebar-layout .trellis-project-action .trellis-home-field { grid-template-columns:minmax(0,1fr); } } /* NEW */
+@media(max-width:480px) { .trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-controls { grid-column:2;grid-row:auto;flex-direction:row;flex-wrap:wrap; } .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries>.trellis-home-garden.trellis-library-project { grid-template-columns:48px minmax(0,1fr); } .trellis-projects-root.trellis-library-sidebar-layout[data-project-layout=list] .trellis-library-entries .trellis-project-preview { width:48px; } } /* NEW */
 @media(max-width:620px) { .trellis-projects-root[data-project-layout=list] .trellis-home-garden.trellis-library-project { grid-template-columns:56px minmax(0,1fr);gap:8px; } .trellis-projects-root[data-project-layout=list] .trellis-project-controls { grid-column:2;justify-content:flex-start; } .trellis-projects-root[data-project-layout=list] .trellis-project-preview { width:56px; } .trellis-library-view { justify-content:flex-start; } } /* NEW */
 
 /* Personal profile drafts share the existing photo editor and form surfaces. */ /* NEW */
 .trellis-profile-form{display:flex;flex-direction:column;align-items:stretch;gap:12px;min-width:0;max-width:100%;} /* CHANGE */
 .trellis-profile-form .trellis-home-field{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0;width:100%;} /* CHANGE */
-.trellis-profile-form input,.trellis-profile-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--trellis-control-border,#9b8c78);border-radius:4px;background:var(--trellis-surface-base,#FFFDFA);color:var(--trellis-surface-ink,#3D352C);font:inherit;} /* NEW */
+.trellis-profile-form input:not([type=radio]),.trellis-profile-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--trellis-control-border,#9b8c78);border-radius:4px;background:var(--trellis-surface-base,#FFFDFA);color:var(--trellis-surface-ink,#3D352C);font:inherit;} /* CHANGE: name-source radios must not stretch like text fields. */
+.trellis-profile-name-options{display:flex;flex-wrap:wrap;gap:6px 16px;min-width:0;margin:0;padding:8px 10px;border:1px solid var(--trellis-control-border,#9b8c78);border-radius:4px;} /* NEW */
+.trellis-profile-name-options>label{display:inline-flex;align-items:center;gap:6px;min-height:28px;cursor:pointer;} /* NEW */
+.trellis-profile-name-options input[type=radio]{flex:none;width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:var(--trellis-green-border,#188038);} /* NEW */
+.trellis-profile-name-options>p{flex-basis:100%;margin:0;font-size:12px;overflow-wrap:anywhere;} /* NEW */
 .trellis-profile-form textarea{resize:vertical;} /* NEW */
 .trellis-profile-form .trellis-avatar-wrap{position:relative;width:58px;height:58px;margin:8px 0 16px;} /* CHANGE */
 .trellis-profile-form .trellis-avatar-control{box-sizing:border-box;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;width:58px;height:58px;margin:0;padding:8px;border:1px solid var(--trellis-surface-border,#bacaab);border-radius:12px;background:var(--trellis-surface-inset,#fbf8ed);cursor:pointer;} /* NEW */
 .trellis-profile-form .trellis-avatar-control.trellis-avatar-has-image{border:0;padding:0;} /* NEW */
 .trellis-profile-form .trellis-avatar-editor{max-width:100%;box-sizing:border-box;margin:12px 0;padding:10px 0;border-top:1px solid var(--trellis-surface-border,#d3dac8);font-size:12px;} /* CHANGE */
+/* Settings share compact fields; signup and project-review forms keep their own layout. */ /* CHANGE */
+.trellis-profile-editor .trellis-profile-content{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;} /* CHANGE */
+.trellis-profile-editor .trellis-profile-form{gap:8px;} /* CHANGE */
+.trellis-profile-editor .trellis-profile-form .trellis-home-field{margin:0;gap:4px;flex-wrap:nowrap;} /* CHANGE */
+.trellis-profile-editor .trellis-profile-form .trellis-avatar-wrap{margin:4px 0 0;} /* CHANGE */
+.trellis-profile-editor .trellis-profile-sharing{margin:4px 0 0;font-size:12px;line-height:1.35;overflow-wrap:anywhere;} /* CHANGE */
+.trellis-profile-editor .trellis-profile-footer{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;margin-top:10px;border-top:1px solid var(--trellis-surface-border,#d3dac8);} /* CHANGE */
+.trellis-profile-footer>button{flex-shrink:0;width:100%;}.trellis-profile-footer p{margin:0;overflow-wrap:anywhere;}.trellis-profile-save-status:empty{display:none;}.trellis-profile-footer [hidden]{display:none!important;} /* CHANGE */
+.trellis-profile-publication{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;}.trellis-profile-publication details{width:100%;}.trellis-profile-publication summary{cursor:pointer;}.trellis-profile-publication ul{max-height:90px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin:6px 0 0;padding-left:20px;} /* CHANGE */
+.trellis-profile-editor[data-profile-layout=panel]{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;}.trellis-member-body.trellis-profile-editor[data-profile-layout=panel]{padding:0;gap:0;} /* CHANGE */
+.trellis-profile-editor[data-profile-layout=panel]>.trellis-profile-content{flex:0 1 auto;overflow:auto;overscroll-behavior:contain;padding:12px;}.trellis-profile-editor[data-profile-layout=panel]>.trellis-profile-footer{flex-shrink:0;margin:0;padding:10px 12px;} /* CHANGE */
+.trellis-account-menu .trellis-account-panel.trellis-account-profile{display:flex;flex-direction:column;overflow:hidden;padding:14px 0 0;}.trellis-account-profile>h3{padding:0 14px;flex-shrink:0;}.trellis-account-panel.trellis-account-profile>div{min-height:0;gap:6px;}.trellis-account-profile>div>h4,.trellis-account-profile>div>[data-account-navigation]{margin-left:14px;margin-right:14px;flex-shrink:0;}.trellis-account-profile>p:empty{display:none;} /* CHANGE */
 
 /* Project photos reuse avatar interaction while the owning layout defines the frame. */ /* NEW */
 .trellis-projects-root .trellis-project-preview{display:block;overflow:visible;border:0;background:transparent;min-height:0;text-align:left;} /* NEW */

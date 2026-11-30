@@ -2,9 +2,17 @@
 
 The shared **Settings** dialog has **Project**, **Garden**, and **User Preferences** tabs. The blue **Project Settings…** action appears above **Add Module** on the module toolbar. Existing garden settings actions open Garden; missing project-city setup opens Project. Without a selected garden, Garden is unavailable rather than choosing one implicitly. <!-- NEW -->
 
+Personal appearance and layout preferences apply to the open editor without reloading it. Fonts and libraries load independently; an unavailable resource keeps its saved choice and shows **Retry preferences** in the status area and User Preferences. Active editing or dragging briefly defers affected layout controls until that interaction ends. Preference application preserves the current document and unfinished input. <!-- CHANGE -->
+
+Preference failures appear in a separate, wrapping header banner and in User Preferences, with the same field labels and explanations. Healthy preferences never show a warning, and ordinary Save status updates do not remove real failures. **Retry preferences** preserves saved choices. **Discard invalid preferences** immediately removes all currently invalid personal overrides for the active user on this device and restores their defaults, deferring disruptive changes until active editing finishes. It preserves valid choices, unavailable resources, and installation or URL configuration; Settings Cancel does not undo it. Failed storage deletions retain the affected overrides and report an incomplete discard that can be retried. <!-- CHANGE -->
+
+The editor shell is fixed by the installation and uses the system language. Personal **Editor layout** and **Language** controls are inactive with an explanation; previous saved choices remain stored. Paper size and drawing/import defaults affect future content, and start-screen choices affect the next normal startup. Reset applies defaults live without resetting identities or projects. <!-- NEW -->
+
 ## Project and Garden <!-- NEW -->
 
 Project groups **Project use** (the administrator-only **Non-commercial / Commercial** joined toggle), organisation, and licence guidance under **General**, and shared location under **Garden project**. Both transitions require confirmation before updating the draft; **OK** saves it with other Project/Garden changes and **Cancel** discards it. Commercial classification is a declaration, not verified approval. Each collaborator's personal terms acceptance remains independent. Garden contains its name, creation template, units, bed/path defaults, and external margin. Tab changes preserve mounted controls and drafts. <!-- CHANGE -->
+
+Garden orders its sections as **Shared garden settings**, **Display units**, and **Your layout defaults**. Display units apply only to you across gardens on this device and save immediately, including when Settings is cancelled. Layout defaults save with **OK**; **Cancel** discards their pending changes. Small, Medium, and Large path widths start checked when no personal choice is saved; reopening preserves saved widths and unchecked choices. <!-- CHANGE -->
 
 Commercial mode applies across every garden from the device's current calendar year onward. Shared year-effective history preserves completed years after calendar rollover; repeated switches in one year replace that year's transition. New projects start Non-commercial. Existing projects initialize automatically through an administrator's metadata claim and normal save path: saved Commercial stays Commercial; other categories and unset projects become Non-commercial from initialization onward. Earlier years retain legacy feature availability. Organisation and the previous category remain in metadata. Failed initialization retains legacy availability and reports a pending-initialization message; another opening retries. <!-- NEW -->
 
@@ -13,6 +21,10 @@ Sales Planning has one top-level **Commercial features** control synchronized wi
 Commercial demand, revenue, allocation requirements, and commercial-only validation are excluded while disabled. Crop planning, household planning, and package prices used for grocery valuation remain available. New CSA publication is checked against accepted project policy; existing agreements, deliveries, and settlement continue using retained fulfilment calculations. <!-- CHANGE -->
 
 **OK** commits pending Project and Garden changes together in the existing undoable settings transaction. **Cancel** discards those pending changes. Required initial setup retains its existing completion, retry, and persistence guards. <!-- NEW -->
+
+After initial Settings validates and applies its changes, **OK** shows the project loading screen while the first document save and library update complete. It displays **Saving your garden project…**, then **Finishing project setup…**, with indeterminate progress and a notice after ten seconds. Settings stays mounted underneath. A failure restores its entered values, error and focused **Retry** button; retrying a failed library update does not repeat an already successful document save. Ordinary Settings saves keep their existing behavior. <!-- NEW -->
+
+The initial-save screen has no preparation deadline or cancellation action: a display timeout cannot stop an in-flight durable write. Duplicate confirmations share the same pending completion. Document/identity replacement and unload release its controls, and obsolete completion cannot finish setup for another project. Access-recovery prompts retain their priority above the opaque screen. <!-- NEW -->
 
 Project city selection uses one searchable country → region → city dropdown shared with account and community home-city selection. Countries and regions expand to reveal selectable cities; search matches all three levels without case or accent sensitivity. Project climate activation and City-editor save boundaries remain unchanged. <!-- CHANGE -->
 
@@ -41,6 +53,8 @@ Personal toggles save immediately. The reference city retains its own **Save ref
 The account's existing **User settings** entry opens this tab in the same dialog, including without an open project. Account openings do not implicitly edit a selected garden or activate unreviewed project climate. No separate preferences window is introduced. <!-- NEW -->
 
 ## Integration and verification <!-- NEW -->
+
+`TrellisPreferences.editorPreferenceStatus(ui)` retains its `applied`, `pending`, and `failed` field lists and adds `issues` with `field`, `label`, `kind`, `message`, and `discardable` properties. `discardInvalidEditorPreferences(ui, expectedOwner)` revalidates the owner snapshot from `TrellisPreferences.global().context()` and current invalidity, then returns `{discarded, failed}` field lists. The banner and Settings use the shared `mountEditorPreferenceStatus(ui, host)` presentation; its return value unsubscribes the Settings view on disposal. <!-- CHANGE -->
 
 `TrellisSettings.open(ui, {tab, garden})` routes account openings to the shared shell and project openings to `graph.__trellisSettings.open({tab, garden})`. Tab values are `project`, `garden`, and `preferences`. Existing starter-settings entry points remain supported. Quickstart exposes narrow personal preference getters/setters that preserve its other progress fields. <!-- NEW -->
 

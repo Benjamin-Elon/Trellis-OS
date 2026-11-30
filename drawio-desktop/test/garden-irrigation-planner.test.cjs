@@ -301,8 +301,9 @@ function loadPlugin(options = {}) {
             button(label, fn) { const button = document.createElement("button"); button.textContent = label; button.addEventListener("click", fn); return button; }
         }
     };
-    if (options.currentUser) dom.window.Trellis = { users: { getCurrentUser() { return options.currentUser; } } }; // NEW
+    ui.currentPage={getId:() => 'fixture-page'}; dom.window.Trellis = { users: { getCurrentUser:() => ({...(options.currentUser || {}),portableIdentityId:options.currentUser?.id || 'fixture-identity'}),getDiagramKey:() => 'fixture-document' } }; // CHANGE // NEW
     require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     moduleCell.value.setAttribute(graph.__trellisIrrigationPlanner.attrs.CATALOG_JSON, JSON.stringify(graph.__trellisIrrigationPlanner.starterCatalog())); // CHANGE: seed creation defaults explicitly, before exercising native reads.
     return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers, previewGraphs }; // CHANGE
@@ -1148,7 +1149,7 @@ test("catalog manager compact view hides detail columns and persists per module 
     assert.match(compactPipePrice.value, /^(0\.25|0\.82)$/); // CHANGE
     assert.match(compactPipePrice.parentNode.textContent, /\/(?:ft|m)/); // CHANGE
     assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-catalog-group td").getAttribute("colspan"), "3"); // CHANGE
-    assert.match(graph.container.ownerDocument.defaultView.localStorage.getItem("trellis.irrigation.catalogManager.compactView.v1"), /"user_a:module":true/); // NEW
+    assert.equal(graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket('irrigation-catalog',[moduleCell.id],{cell:moduleCell,windowLocal:true}).read('compact',false),true); // CHANGE // NEW
     api.openCatalogManager(moduleCell); // NEW
     assert.deepEqual(ui.lastDialogSize, { width: 1020, height: 720 }); // NEW
     assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-catalog-compact-view").checked, true); // NEW
@@ -1354,7 +1355,7 @@ test("BOM compact view hides detail and action columns and persists per module u
     assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-bom-group td").getAttribute("colspan"), "7"); // NEW
     assert.equal(buttonTexts(ui.lastDialog).includes("Save"), false); // NEW
     assert.equal(buttonTexts(ui.lastDialog).includes("Undo"), false); // NEW
-    assert.match(graph.container.ownerDocument.defaultView.localStorage.getItem("trellis.irrigation.bomDialog.compactView.v1"), /"bom_user:module":true/); // NEW
+    assert.equal(graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket('irrigation-bom',[moduleCell.id],{cell:moduleCell,windowLocal:true}).read('compact',false),true); // CHANGE // NEW
     api.openBomDialog(moduleCell); // NEW
     assert.deepEqual(ui.lastDialogSize, { width: 900, height: 640 }); // NEW
     assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-bom-compact-view").checked, true); // NEW
@@ -2729,7 +2730,7 @@ test("connection combobox persists collapsed category state per user", () => {
     graph.setSelectionCell(api.__test.firstAssemblyPart(assembly));
     combobox = openConnectionCombobox(graph.container, "Outlet 1");
     assert.equal(connectionComboboxOptionIds(combobox).includes("filter"), false);
-    assert.match(graph.container.ownerDocument.defaultView.localStorage.getItem("trellis.irrigation.connectionCombobox.collapsed.v1"), /"keep:filter":true/);
+    assert.ok([...Array(graph.container.ownerDocument.defaultView.localStorage.length)].some((_,index) => {const key=graph.container.ownerDocument.defaultView.localStorage.key(index);return key.includes('irrigation-categories') && key.includes('keep:filter') && graph.container.ownerDocument.defaultView.localStorage.getItem(key)==='true';})); // CHANGE
 });
 
 test("connection combobox search reveals matching collapsed categories", () => {

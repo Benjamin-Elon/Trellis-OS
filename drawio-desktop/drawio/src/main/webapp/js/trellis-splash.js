@@ -1004,23 +1004,14 @@
 		return finish; // NEW
 	} // NEW
 
-	function getWorkspaceBounds(editorUi) {
-		var workspace = editorUi.diagramContainer;
-		var bounds = workspace != null && workspace.getBoundingClientRect != null ?
-			workspace.getBoundingClientRect() : null;
+	/** Startup fills the content viewport independently of editor chrome and page tabs. */ // CHANGE
+	function getWorkspaceBounds() { // CHANGE: retain the workspace CSS variables with viewport-based values.
 		var documentElement = document.documentElement;
 		var viewportWidth = documentElement != null && documentElement.clientWidth > 0 ?
 			documentElement.clientWidth : (window.innerWidth || 0);
 		var viewportHeight = documentElement != null && documentElement.clientHeight > 0 ?
 			documentElement.clientHeight : (window.innerHeight || 0);
-		var left = bounds != null && isFinite(bounds.left) ? Math.max(0, bounds.left) : 0;
-		var top = bounds != null && isFinite(bounds.top) ? Math.max(0, bounds.top) : 0;
-		var width = bounds != null && isFinite(bounds.width) && bounds.width > 0 ?
-			bounds.width : Math.max(0, viewportWidth - left);
-		var height = bounds != null && isFinite(bounds.height) && bounds.height > 0 ?
-			bounds.height : Math.max(0, viewportHeight - top);
-
-		return { left: left, top: top, width: width, height: height };
+		return { left: 0, top: 0, width: Math.max(0, viewportWidth), height: Math.max(0, viewportHeight) }; // CHANGE
 	}
 
 	function clampSplashSize(preferredSize, minimumSize, maximumSize) {
@@ -1043,7 +1034,7 @@
 	}
 
 	function applyWorkspaceLayout(editorUi, outerDialog) {
-		var bounds = getWorkspaceBounds(editorUi);
+		var bounds = getWorkspaceBounds(); // CHANGE: the card shares the backdrop's full content area.
 		var layout = calculateSplashLayout(bounds);
 		var targets = [outerDialog.container, outerDialog.bg];
 

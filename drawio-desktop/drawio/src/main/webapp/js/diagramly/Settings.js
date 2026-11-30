@@ -103,7 +103,7 @@ var mxSettings =
 	},
 	getMainSettings: function()
 	{
-		var value = localStorage.getItem('.drawio-config');
+		var value = JSON.stringify(window.TrellisPreferences.editorRead(mxSettings.getDefaults())); // CHANGE
 
 		if (value == null)
 		{
@@ -134,7 +134,7 @@ var mxSettings =
 		{
 			var value = mxSettings.getMainSettings();
 			value.ui = ui;
-			localStorage.setItem('.drawio-config', JSON.stringify(value));
+			window.TrellisPreferences.editorSave(value, mxSettings.getMainSettings()); // CHANGE
 		}
 	},
 	getShowStartScreen: function()
@@ -301,15 +301,6 @@ var mxSettings =
 			mxSettings.settings.autosave = true; // NEW
 			changed = true; // NEW
 		}
-		else if (EditorUi.isElectronApp && isLocalStorage && // NEW
-			localStorage.getItem('._autoSaveTrans_') != null && // NEW
-			localStorage.getItem(mxSettings.trellisStartupDefaultsKey) == null && // NEW
-			mxSettings.settings.autosave === false) // NEW
-		{
-			localStorage.setItem(mxSettings.trellisStartupDefaultsKey, '1'); // NEW
-			mxSettings.settings.autosave = true; // NEW
-			changed = true; // NEW
-		}
 
 		return changed; // NEW
 	}, // NEW
@@ -403,13 +394,14 @@ var mxSettings =
 	},
 	save: function()
 	{
+		if (window.TrellisPreferences?.isApplyingEditorPreferences()) return; // NEW: restoration events are never user writes; the guard exists only during a synchronous apply.
 		if (isLocalStorage && typeof(JSON) !== 'undefined')
 		{
 			try
 			{
 				delete mxSettings.settings.isNew;
 				mxSettings.settings.version = mxSettings.currentVersion;
-				localStorage.setItem(mxSettings.key, JSON.stringify(mxSettings.settings));
+				window.TrellisPreferences.editorSave(mxSettings.settings, mxSettings.personalBaseline || {}, mxSettings.personalOwner); mxSettings.personalBaseline = JSON.parse(JSON.stringify(mxSettings.settings)); mxSettings.personalOwner = window.TrellisPreferences.global().context(); // CHANGE
 			}
 			catch (e)
 			{
@@ -423,7 +415,7 @@ var mxSettings =
 		{
 			if (isLocalStorage && typeof(JSON) !== 'undefined')
 			{
-				mxSettings.parse(localStorage.getItem(mxSettings.key));
+				mxSettings.parse(JSON.stringify(window.TrellisPreferences.editorRead(mxSettings.getDefaults()))); mxSettings.personalBaseline = JSON.parse(JSON.stringify(mxSettings.settings)); mxSettings.personalOwner = window.TrellisPreferences.global().context(); // CHANGE
 			}
 		}
 		catch (e)
@@ -543,7 +535,7 @@ var mxSettings =
 	{
 		if (isLocalStorage)
 		{
-			localStorage.removeItem(mxSettings.key);
+			window.TrellisPreferences.resetCurrent(); // CHANGE
 		}
 	}
 }

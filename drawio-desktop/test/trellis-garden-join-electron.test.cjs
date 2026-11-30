@@ -14,17 +14,18 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     t.after(async () => { // NEW
         disposing = true; // NEW: a timed-out command cannot launch another fixture after cleanup begins.
         const stopped = await Promise.allSettled(clients.map(client => client.stop())); // CHANGE: attempt every isolated app's shutdown.
+        const failures = stopped.filter(result => result.status === 'rejected').map(result => result.reason); // CHANGE: application exit alone cannot prove that its owned daemon exited.
         for (const profile of profiles) { // CHANGE
             assert.equal(path.dirname(profile), os.tmpdir()); assert.ok(path.basename(profile).startsWith('trellis-garden-join-electron-')); // CHANGE
             const artifacts = path.join(project, '.test-artifacts/garden-join', path.basename(profile)); await fs.mkdir(artifacts, { recursive: true }); // CHANGE
             for (const file of ['driver-stage.log', 'driver-stderr.log']) await fs.copyFile(path.join(profile, file), path.join(artifacts, file)).catch(() => {}); // CHANGE
             if (stopped.some(result => result.status === 'rejected')) { t.diagnostic('Preserved join profile after unconfirmed shutdown: ' + profile); continue; } // CHANGE
             const diagnostics = await fs.readFile(path.join(profile, 'driver-stderr.log'), 'utf8').catch(() => ''); // CHANGE
-            if (/did not exit after forced termination/.test(diagnostics)) { t.diagnostic('Preserved join profile after daemon exit failure: ' + profile); continue; } // CHANGE
+            if (/did not exit after forced termination/.test(diagnostics)) { failures.push(new Error('Join daemon shutdown was unconfirmed: ' + profile)); t.diagnostic('Preserved join profile after daemon exit failure: ' + profile); continue; } // CHANGE: preserve evidence and fail cleanup instead of accepting an unconfirmed daemon exit.
             if (process.env.TRELLIS_JOIN_RETAIN_PROFILE === '1') { t.diagnostic('Retained diagnostic join profile: ' + profile); continue; } // CHANGE: opt-in diagnostics retain only test-owned profiles after shutdown.
             await fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // CHANGE
         } // CHANGE
-        const failures = stopped.filter(result => result.status === 'rejected'); if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Join app cleanup failed'); // CHANGE
+        if (failures.length) throw new AggregateError(failures, 'Join app or daemon cleanup failed'); // CHANGE
     }); // NEW
     async function start(profile) { // NEW
         if (disposing || t.signal.aborted) throw new Error('Join test has ended.'); // NEW
@@ -45,8 +46,17 @@ test('two desktops join from Home, resume approval across restart, and reopen th
         } }; clients.push(client); await loaded; return client; // CHANGE
     } // NEW
     async function until(client, expression, label, peers) { // NEW
-        const deadline = Date.now() + 70000; // NEW
-        while (Date.now() < deadline) { if (await client.eval(expression)) return; if (label === 'linked library completion' && await client.eval("!![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join')")) break; if (label === 'ready Open project' && await client.eval("!joinTestUi.__trellisGardenHome.projectsRoot.isConnected")) break; if (peers) { const [left, right] = peers; try { const a = await left.native(), b = await right.native(); await left.native(b); await right.native(a); } catch (_) {} } await new Promise(resolve => setTimeout(resolve, 400)); } // CHANGE
+        const deadline = Date.now() + 70000; let retriedPendingJoin = false; // CHANGE: one explicit recovery action shares the original convergence deadline.
+        while (Date.now() < deadline) { // CHANGE
+            if (await client.eval(expression)) return; // CHANGE
+            if (label === 'linked library completion' && await client.eval("!![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join')")) { // CHANGE
+                if (retriedPendingJoin || !await client.eval("joinTestUi.__trellisGardenHome.projectsRoot.textContent.includes('Awaiting coordinator acceptance.')")) break; // CHANGE: permission errors and repeated pending outcomes remain failures.
+                retriedPendingJoin = true; await client.eval("[...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join').click()"); // CHANGE: exercise the shipped exact-intent recovery control.
+            } // CHANGE
+            if (label === 'ready Open project' && await client.eval("!joinTestUi.__trellisGardenHome.projectsRoot.isConnected")) break; // CHANGE
+            if (peers) { const [left, right] = peers; try { const a = await left.native(), b = await right.native(); await left.native(b); await right.native(a); } catch (_) {} } // CHANGE
+            await new Promise(resolve => setTimeout(resolve, 400)); // CHANGE
+        } // CHANGE
         throw new Error(label + ' timed out: ' + await client.eval("JSON.stringify({connected:joinTestUi.__trellisGardenHome?.projectsRoot?.isConnected,session:joinTestUi.__trellisGardenHome?.session,guide:joinTestUi.__trellisGardenHome?.projectsRoot?.textContent || document.body.textContent.slice(-3000),messages:window.joinMessages,context:Trellis.sharing?.context(),userId:Trellis.users?.getCurrentUser()?.id})")); // CHANGE
     } // NEW
     const owner = await start(); let member = await start(); // NEW
@@ -90,6 +100,7 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     await member.eval("[...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Open project').scrollIntoView({block:'center'})"); // NEW
     const screenshot = await member.capture(), artifacts = path.join(project, '.test-artifacts'); await fs.mkdir(artifacts, { recursive: true }); await fs.copyFile(screenshot, path.join(artifacts, 'garden-join-ready.png')); // NEW
     await member.eval("(()=>{window.joinMessages=[]; const report=joinTestUi.editor.setStatus.bind(joinTestUi.editor); joinTestUi.editor.setStatus=function(message){joinMessages.push(String(message));return report.apply(this,arguments)}; [...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Open project').click()})()"); // CHANGE
+    await until(member, `Trellis.sharing?.context?.()?.diagramId===${JSON.stringify(request.diagramId)} && Trellis.users?.getCurrentUser?.()?.portableIdentityId===joinTestUi.__trellisGardenHome?.session?.identityId`, 'guided account prepared', [owner, member]); // CHANGE: native opening and account preparation precede saved linkage; each observable stage keeps the existing convergence bound.
     await until(member, "trellisGardenJoin.list().then(result=>result.requests.length===0)", 'linked library completion', [owner, member]); // NEW
     assert.equal(await member.eval('Trellis.users.getCurrentUser().portableIdentityId===joinTestUi.__trellisGardenHome.session.identityId'), true); // NEW
     assert.equal(await member.eval("JSON.parse(joinTestUi.editor.graph.getDefaultParent().getAttribute('trellis_users_json')).users.some(user=>Object.hasOwn(user,'pinHash')||Object.hasOwn(user,'pinSalt'))"), false); // CHANGE: inspect the actual persisted roster for project credentials.

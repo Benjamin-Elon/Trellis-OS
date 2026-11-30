@@ -98,7 +98,7 @@ test('native decoding rejects includes before loading and file replacement rejec
     const ui = new w.EditorUi(); assert.throws(() => ui.setFileData(bad)); assert.notEqual(w.replaced, true); ui.setFileData(model); assert.equal(w.replaced, true); // NEW
 }); // NEW
 test('explicit refresh validates the entire batch before any native object is decoded', async t => { // NEW
-    const w = await browser(t), source = await fs.readFile(path.join(webapp, 'js/trellis-incoming-changes.js'), 'utf8'), fn = source.slice(source.indexOf('        function patchFor(changes)'), source.indexOf('        async function refresh()')); // NEW
+    const w = await browser(t), source = await fs.readFile(path.join(webapp, 'js/trellis-incoming-changes.js'), 'utf8'), fn = source.slice(source.indexOf('        function patchFor(changes)'), source.indexOf('        async function refresh(')); // NEW
     const patch = w.eval('(function(root){' + fn + ';return patchFor;})(window)'); let decoded = 0; w.mxCodec.prototype.decodeCell = () => { decoded++; }; // NEW
     assert.throws(() => patch([{ key: '["","a"]', xml: '<mxCell id="a"/>' }, { key: '["","b"]', xml: '<mxCell id="b"><include name="https://invalid.test/"/></mxCell>' }])); assert.equal(decoded, 0); // NEW
 }); // NEW
@@ -227,7 +227,38 @@ test('image-role byte limits precede hashing and escaped SVG dependencies are re
 test('a resolved missing asset context reports one notice while pending verified assets do not', async t => { // NEW
     const w = await browser(t), source = 'assets/' + digest(png).slice(0, 16) + '.png'; assert.equal(w.TrellisContentPolicy.imageSource(source), null); await new Promise(resolve => w.setTimeout(resolve, 0)); assert.equal(w.document.querySelector('[data-trellis-content-notice]'), null); // NEW
     w.TrellisContentPolicy.setAssetBase(null); await new Promise(resolve => w.setTimeout(resolve, 0)); assert.equal(w.document.querySelectorAll('[data-trellis-content-notice]').length, 1); w.TrellisContentPolicy.imageSource(source); assert.equal(w.document.querySelectorAll('[data-trellis-content-notice]').length, 1); // NEW
+    assert.equal(w.document.querySelector('[data-trellis-content-notice]').textContent, 'Some images are unavailable or could not be loaded. Try importing them again.'); // CHANGE
 }); // NEW
+
+const unavailableNotice = 'Some images are unavailable or could not be loaded. Try importing them again.', blockedNotice = 'Remote or unsupported content was blocked. Import remote images as local garden assets to display them.'; // CHANGE
+
+test('image loading failures update one notice when blocked content follows', async t => { // CHANGE
+    const w = await browser(t), image = new w.Image(); image.src = 'data:image/png;base64,' + png.toString('base64'); w.document.body.append(image); image.dispatchEvent(new w.Event('error')); // CHANGE: exercise the installed load-error listener without relying on jsdom image decoding.
+    await new Promise(resolve => w.setTimeout(resolve, 0)); const notice = w.document.querySelector('[data-trellis-content-notice]'); // CHANGE
+    assert.equal(image.src, w.TrellisContentPolicy.placeholder); assert.equal(notice.textContent, unavailableNotice); assert.equal(notice.dataset.trellisContentReason, 'IMAGE_LOAD_FAILED'); // CHANGE
+    w.TrellisContentPolicy.imageSource('https://private.example.test/secret'); await new Promise(resolve => w.setTimeout(resolve, 0)); // CHANGE
+    assert.equal(w.document.querySelector('[data-trellis-content-notice]'), notice); assert.equal(notice.textContent, unavailableNotice + ' ' + blockedNotice); assert.equal(w.document.querySelectorAll('[data-trellis-content-notice]').length, 1); // CHANGE
+    assert.doesNotMatch(notice.textContent, /private|secret|data:|https:/); assert.deepEqual(Array.from(w.TrellisContentPolicy.diagnostics(), item => item.code).sort(), ['IMAGE_LOAD_FAILED', 'IMAGE_REJECTED']); // CHANGE
+}); // CHANGE
+
+test('notice creation coalesces both failure categories in either order', async t => { // CHANGE
+    for (const availabilityFirst of [true, false]) { // CHANGE
+        const w = await browser(t), unavailable = () => { w.TrellisContentPolicy.setAssetBase(null); w.TrellisContentPolicy.imageSource('assets/0123456789abcdef.png'); }, rejected = () => w.TrellisContentPolicy.imageSource('https://private.example.test/secret'); // CHANGE
+        if (availabilityFirst) { unavailable(); rejected(); } else { rejected(); unavailable(); } // CHANGE
+        await new Promise(resolve => w.setTimeout(resolve, 0)); const notice = w.document.querySelector('[data-trellis-content-notice]'); // CHANGE
+        assert.equal(notice.textContent, unavailableNotice + ' ' + blockedNotice); assert.equal(notice.getAttribute('role'), 'status'); assert.equal(w.document.querySelectorAll('[data-trellis-content-notice]').length, 1); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('dismissal suppresses queued updates until reset and cached rejections report in the new document', async t => { // CHANGE
+    const w = await browser(t), remote = 'https://private.example.test/secret', flush = () => new Promise(resolve => w.setTimeout(resolve, 0)); // CHANGE
+    w.TrellisContentPolicy.imageSource(remote); await flush(); const notice = w.document.querySelector('[data-trellis-content-notice]'); assert.equal(notice.textContent, blockedNotice); // CHANGE
+    w.TrellisContentPolicy.setAssetBase(null); w.TrellisContentPolicy.imageSource('assets/0123456789abcdef.png'); notice.click(); await flush(); // CHANGE
+    w.TrellisContentPolicy.imageSource(remote); await flush(); assert.equal(w.document.querySelector('[data-trellis-content-notice]'), null); assert.equal(w.TrellisContentPolicy.diagnostics().length, 2); // CHANGE
+    w.TrellisContentPolicy.resetDocument(); w.TrellisContentPolicy.imageSource(remote); w.TrellisContentPolicy.resetDocument(); w.TrellisContentPolicy.setAssetBase(null); w.TrellisContentPolicy.imageSource('assets/0123456789abcdef.png'); await flush(); // CHANGE: a callback from the old document must not publish its category after reset.
+    assert.equal(w.document.querySelectorAll('[data-trellis-content-notice]').length, 1); assert.equal(w.document.querySelector('[data-trellis-content-notice]').textContent, unavailableNotice); // CHANGE
+    w.TrellisContentPolicy.resetDocument(); w.TrellisContentPolicy.imageSource(remote); await flush(); assert.equal(w.document.querySelector('[data-trellis-content-notice]').textContent, blockedNotice); // CHANGE
+}); // CHANGE
 
 test('Unicode XML names and unsupported copies fail before parsing or clearing current pages', async t => { // NEW
     assert.throws(() => policy.xmlText('<植物>'.repeat(129) + '</植物>'.repeat(129)), error => error.code === 'DEPTH_LIMIT'); // NEW

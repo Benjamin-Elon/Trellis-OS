@@ -1,0 +1,34 @@
+# Signed proof storage implementation status <!-- NEW -->
+
+**Backend foundation only; production activation is incomplete.** The existing project/community engines and their consumers still use nested proofs. No garden/community protocol version has been changed, no existing project has been reset or migrated, and this work is not ready for release. The existing per-project growth risk remains until the integration work below is complete. <!-- NEW -->
+
+## Implemented APIs <!-- NEW -->
+
+- `trellis-proof-store.js`: scope-bound typed references, canonical JSON and raw raster objects addressed by full SHA-256, immutable publication with retry/collision checks, explicit record dependencies, ordinary-file/path checks, bounded reads, cancellation, and per-step byte/time budgets. Reads return records and references, never an eagerly hydrated proof graph. Media is independently readable. <!-- NEW -->
+- `trellis-proof-directory.js`: persistent directory updates and authenticated route-ordered pages using the existing Exchange index algorithms. Page responses prove both contents and continuation; cursors bind to one root. Page verification checks completeness and limits node/combined bytes. <!-- NEW -->
+- `trellis-proof-authority.js`: nonce-bound signed summaries, pinned-role callbacks, operation/intent/scope/position binding, availability-only fallback, and independent historical audit. Results distinguish `live-trusted`, `independently-verified`, `pending`, and `invalid`. Invalid cryptographic input never triggers fallback. <!-- NEW -->
+- `trellis-proof-state.js`: serialized acceptance with domain-owned authorization, compact signed heads/commits, immutable history links, private signed publication intent and receipts, restart recovery, persistent rollback floors, and page/point reads independent of retained history size. An epoch change requires the role verifier to confirm `extendsObserved`. <!-- NEW -->
+- `trellis-proof-backup.js`: backpressure-aware framed proof-store export and restore, all retained immutable objects, dependency-availability checks, final count/checksum marker, staged restore, mandatory signed-root verification callback, and no replacement of existing destinations. This is the proof-store package layer, not yet a complete portable-project UI or bundle. <!-- NEW -->
+
+Domain callbacks are trust boundaries, not optional shortcuts. `verifyRole` must verify authority from the pinned project/community anchor at the supplied position, including advancement from the observed floor. `currentRole` must identify the currently eligible coordinator. `authorizeCommand` obtains a verified result inside the serialized owner, and `validateCommand` applies the existing domain permissions. Historical audit may use a separate `verifyHistoricalRole`; current role alone cannot authenticate an arbitrary historical epoch. The package verifier must validate captured signed roots and the required source signatures. None of these callbacks may trust renderer-provided keys or claim values. <!-- NEW -->
+
+Stores intentionally reject cross-scope references. The production adapter must explicitly authorize and retain origin-scoped community evidence within project backups; a hash alone is insufficient permission to read another scope. The generic state API does not confer community authority over a project. <!-- NEW -->
+
+## Work still required before activation <!-- NEW -->
+
+1. Define and implement the fresh garden/community contract, including origin-scoped evidence replication. Convert accepted backup policies, community access grants, Exchange and inventory evidence, coordinator authority/succession, and their reducers to compact references and targeted verified views. Do not substitute a storage-only codec that rebuilds the complete original proof. <!-- NEW -->
+2. Connect domain role/permission verifiers and the existing coordinator challenge/response transport to the new authorization API. Retain live authorization and original sources with actual accepted project actions. Route unavailable-source audits to pending states and contradictory evidence to affected-action blocks. <!-- NEW -->
+3. Connect authenticated directory pages to community browsing and separate image references to the authorized asset broker. Update workers to request selected scoped dependencies; add durable bounded continuation for first-time ancestry verification. <!-- NEW -->
+4. Publish proof/media dependencies through the transport before referencing heads, preserve exact retries after out-of-order arrival, and exercise handoff, backup, Trash/restore, and permanent deletion through the real application paths. The new generic state API uses a single serialized owner, matching the existing transport assumption. <!-- NEW -->
+5. Package the captured project/document/assets together with the proof-store stream, wire export/import actions, and install the verified restored project/catalog atomically. Keep this distinct from ordinary diagram export. <!-- NEW -->
+6. Bump the shared contract only after all consumers are converted together. Reject previous formats clearly without silently converting or deleting retained data. Complete native multi-device dependency, reconnect, restore, and handoff acceptance before release. <!-- NEW -->
+
+## Verification <!-- NEW -->
+
+Run the new backend tests with `node --test test/trellis-proof-*.test.mjs`. The growth fixture writes more than 128 MiB of distinct retained evidence, verifies a bounded directory page, and streams the evidence through a staged restore. It takes approximately one minute on this checkout. Fault tests cover interrupted head publication, exact retries, rollback after restart, scope substitution, corrupt objects, missing media/dependencies, invalid summaries, replay, timeout fallback, contradictory historical sources, incomplete backups, and unsafe restore addresses. These are backend tests; they do not establish native transport qualification or production consumer integration. <!-- NEW -->
+
+The focused existing regression command is `node --test test/trellis-exchange-archive.test.mjs test/trellis-coordinator-policy.test.mjs test/trellis-community-current-state.test.mjs test/trellis-current-state.test.mjs test/trellis-reference-snapshots.test.mjs`. All 92 checks passed after adding the shared index paging helper. <!-- NEW -->
+
+## Remaining risks <!-- NEW -->
+
+Live trust allows an authorized coordinator to sign an incorrect summary. Later independent audit may discover the contradiction after acceptance; it must not silently rewrite history. Unique retained content still grows on disk. The proof package layer verifies completeness and content addresses but relies on its domain verifier for signatures and permissions. No automatic collection, product-wide limit increase, legacy-format reader, migration, or local data reset is included. <!-- NEW -->

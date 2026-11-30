@@ -1812,20 +1812,13 @@ DrawioFile.prototype.installListeners = function()
 		this.ui.editor.graph.model.addListener(mxEvent.CHANGE, this.changeListener);
 	
 		// Some options trigger autosave
-		this.ui.editor.graph.addListener('gridSizeChanged', this.changeListener);
 		this.ui.editor.graph.addListener('shadowVisibleChanged', this.changeListener);
 		this.ui.addListener('pageFormatChanged', this.changeListener);
 		this.ui.addListener('pageScaleChanged', this.changeListener);
 		this.ui.addListener('backgroundColorChanged', this.changeListener);
 		this.ui.addListener('backgroundImageChanged', this.changeListener);
-		this.ui.addListener('foldingEnabledChanged', this.changeListener);
 		this.ui.addListener('mathEnabledChanged', this.changeListener);
-		this.ui.addListener('gridEnabledChanged', this.changeListener);
-		this.ui.addListener('guidesEnabledChanged', this.changeListener);
-		this.ui.addListener('tooltipsEnabledChanged', this.changeListener);
 		this.ui.addListener('pageViewChanged', this.changeListener);
-		this.ui.addListener('connectionPointsChanged', this.changeListener);
-		this.ui.addListener('connectionArrowsChanged', this.changeListener);
 	}
 };
 

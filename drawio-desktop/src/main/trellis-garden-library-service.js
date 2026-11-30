@@ -29,7 +29,7 @@ const escape = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quo
 async function readJson(filename, budget) { return await readBoundedJson(filename, LIMITS.metadata, budget) /* CHANGE: bound received JSON before parsing. */; }
 async function writeJson(filename, value) { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx', mode: 0o600 }); }
 
-export function createGardenLibraryService({ identities, legacyService, listLegacyLocalCanvases = async () => [], listCities = async () => [], getLocalFolder = () => '', getTrashRoot = () => path.join(getLocalFolder(), '.trellis-trash'), beforeRetire, setLocalFolder, validateLocalPath = async () => {}, validateStandalonePath = validateLocalPath }) { // CHANGE
+export function createGardenLibraryService({ identities, legacyService, listLegacyLocalCanvases = async () => [], listCities = async () => [], getLocalFolder = () => '', getTrashRoot = () => path.join(getLocalFolder(), '.trellis-trash'), beforeRetire, setLocalFolder, validateLocalPath = async () => {}, validateStandalonePath = validateLocalPath, onCreationTiming }) { // CHANGE
     const privatePath = identityId => path.join(identities.identityRoot(identityId), 'local-gardens');
     const catalogPath = identityId => path.join(identities.metadataRoot(identityId), 'catalog');
     const own = () => { const session = identities.session(); if (!session) throw new Error('Log in to Garden library first.'); return session; };
@@ -116,11 +116,12 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         await writeJson(path.join(identities.metadataRoot(session.identityId), 'reference-city', record.payload.id + '.json'), record); // NEW
         return { ok: true, city }; // NEW
     } // NEW
-    async function configureLocalFolder(folder) { // NEW
+    async function configureLocalFolder(folder, expected = own()) { // NEW
         const resolved = path.resolve(folder), stat = await fs.stat(resolved); // NEW
         if (!stat.isDirectory()) throw new Error('Choose a local garden projects folder.'); // NEW
         if (!setLocalFolder) throw new Error('Folder settings are unavailable.'); // NEW
-        await setLocalFolder(resolved); return { ok: true, folder: resolved }; // NEW
+        if (own().identityId !== expected.identityId || own().generation !== expected.generation) throw new Error('The active identity changed. Choose the folder again.'); // NEW
+        await setLocalFolder(resolved, expected); return { ok: true, folder: resolved }; // NEW
     } // NEW
     /** A direct-folder scan stays available without an unlocked identity or transport. */ // NEW
     async function listLocal() { // NEW
@@ -142,7 +143,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const session = own();
         const current = await identities.state(session.identityId), errors = [], entries = await catalog(session.identityId, errors, current), daemon = await identities.transport(session.identityId); // CHANGE: Garden Projects lists current protocols without changing retained files or metadata.
         const [registered, retirements, suffixes] = await Promise.all([daemon.listCanvases(), lifecycle.lifecycleRecords(session.identityId, current), projectNaming.suffixes(session.identityId, current)]); // NEW
-        errors.push(...(daemon.getRegistrationIssues?.() || []).map(issue => 'Sharing registration: ' + issue.reason)); // CHANGE
+        errors.push(...(daemon.getRegistrationIssues?.() || []).filter(issue => issue.code !== 'REGISTRATION_UNAVAILABLE').map(issue => 'Sharing registration: ' + issue.reason)); // CHANGE: unavailable per-project records already have row diagnostics and must not fail unrelated sections.
         let legacy, legacyList; // NEW: each transport registry is scanned at most once per view.
         const cityList = await cities().then(result => result.cities).catch(() => null); // CHANGE
         const referenceRecords = await verifiedRecords(session.identityId, path.join(identities.metadataRoot(session.identityId), 'reference-city'), [], current); // NEW
@@ -164,10 +165,10 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 local = localList.find(canvas => canvas.shareId === entry.shareId); // CHANGE
                 if (local?.localOnly) continue; // CHANGE: an old registration cannot become a visible project through a current catalog descriptor.
                 const replacement = localList.find(canvas => SYNC_PROTOCOL.supportedGardens.includes(canvas.protocolVersion) && canvas.replacesShareId === entry.shareId && canvas.diagramId === entry.diagramId && canvas.available); // NEW: coordinator recovery keeps the library entry attached to the replacement.
-                if (replacement) { Object.assign(entry, await (source?.legacy ? legacy : daemon).libraryDescriptor(replacement.shareId), { name: entry.name }); local = replacement; } // CHANGE: observing a replacement never publishes catalog records.
+                if (replacement) { Object.assign(entry, await (source?.legacy ? legacy : daemon).libraryDescriptor(replacement.shareId, { listing: true }), { name: entry.name }); local = replacement; } // CHANGE: a display refresh reads index metadata, not signed project proofs.
  // CHANGE
                 if (local?.available) { // NEW
-                    const descriptor = await (source?.legacy ? legacy : daemon).libraryDescriptor(entry.shareId); // CHANGE
+                    const descriptor = await (source?.legacy ? legacy : daemon).libraryDescriptor(entry.shareId, { listing: true }); // CHANGE
                     if (descriptor.coordinatorDeviceId !== entry.coordinatorDeviceId) Object.assign(entry, descriptor, { name: entry.name }); // CHANGE
                     const knownCities = new Map((cityList || []).map(city => [city.cityId, city])); // NEW
                     const cachedCities = new Map((summary?.moduleCities || []).filter(city => !knownCities.has(city.cityId)).map(city => [city.cityId, city])); // NEW
@@ -191,7 +192,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             if (!source?.departing && (summary?.accessible === false || local?.revoked || local?.state === 'revoked' || verified?.accessible === false)) { if (local?.revoked || local?.state === 'revoked' || verified?.accessible === false || !verified && diagram && !metadataError) accessRemovedDiagramIds.push(entry.diagramId); awaitingRestoration.push(entry); continue; } // CHANGE
             const classification = summary?.classification || (entry.shared ? 'shared' : 'private'); // NEW
             const transport = source?.legacy ? legacy : daemon; // CHANGE
-            const descriptor = await transport?.libraryDescriptor(entry.shareId).catch(() => entry); // NEW: current approved devices supersede an older catalog descriptor.
+            const descriptor = await transport?.libraryDescriptor(entry.shareId, { listing: true }).catch(() => entry); // CHANGE: reuse already-loaded device metadata without reconstructing proof state for counters.
             const members = summary?.members?.map(member => ({ ...member, devices: (descriptor?.members || []).filter(device => device.userId === member.userId) })); // CHANGE
             const people = projectPeople(members, session.identityId, transport?.memberConnections?.(), summary?.userCount ?? null); // CHANGE
             const { members: privateMembers, ...publicSummary } = summary || {}; // NEW
@@ -317,21 +318,30 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         return { ok: true, entry, path: managed?.diagramPath || input.path };
     }
     async function create(input = {}) {
+        const started = performance.now(), timing = phase => { try { onCreationTiming?.({ phase, elapsedMs: performance.now() - started }); } catch (_) {} }; // NEW: payload-free observation cannot change creation.
+        timing('identity:start'); // NEW
         const session = own(); await identities.requireSession();
+        timing('identity:ready'); // NEW
         const diagramId = uuid(), workerId = uuid();
         const name = naming.projectName(input.name || 'New garden');
         const projectImages = input.fullImage == null ? null : images.normalize({ version: 1, full: input.fullImage, thumbnail: null }); // CHANGE: optional covers are still validated before storage begins.
         if (!name) throw new Error('Enter a garden name.');
         const savedProfile = identities.getProfile ? await identities.getProfile(session) : { profile: input.projectProfile, revision: null }; assertIdentitySession(session); // NEW
         const projectProfile = globalThis.TrellisPersonalProfile.snapshot(savedProfile.profile || {}); // CHANGE
+        timing('profile:ready'); // NEW
         const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, projectProfile, projectProfileRevision: savedProfile.revision || null, admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
         const xml = '<mxfile><diagram id="' + uuid() + '" name="Page-1">' + '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="' + diagramId + '" trellis_history_id="' + diagramId + '" trellis_users_json="' + escape(JSON.stringify(store)) + '"><mxCell parent="0"/></object></root></mxGraphModel>' + '</diagram></mxfile>'; // CHANGE: stable page identity precedes accepted policy, editor loading and the first save.
         const daemon = await identities.transport(session.identityId);
+        timing('transport:ready'); // NEW
         daemon.setContext(virtualCaller(session.identityId), { diagramId, userId: workerId });
         const named = withProjectName(xml, name), namedXml = projectImages ? withProjectImages(named, projectImages) : named; // CHANGE: image-less projects omit image metadata.
+        timing('setup:start'); // NEW
         const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: namedXml, protocolVersion: SYNC_PROTOCOL.garden, filename: naming.filename(name) }); // CHANGE
+        timing('setup:ready'); // NEW
         const entry = { ...(await daemon.libraryDescriptor(managed.shareId)), name, projectName: name, workerId, shared: false, ownerIdentityId: session.identityId, starterPending: true, summary: projectSummary(namedXml, [], true) }; // CHANGE
+        timing('descriptor:ready'); // NEW
         await publish(entry); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
+        timing('catalog:ready'); // NEW
         return { ok: true, entry, path: managed.diagramPath };
     }
     /** Finish starter setup only for the saved, registered project owned by this library entry. */ // NEW
@@ -540,7 +550,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 if (!user || !hasCanvasAccess(state, user.id)) continue; // NEW
                 for (const cell of state.cells.filter(cell => cell.node.hasAttribute(references.ATTR))) { // NEW
                     const store = await projectReference(cell.node.getAttribute(references.ATTR), path.dirname(entry.path)), settings = {}; // CHANGE
-                    for (const attr of Array.from(cell.node.attributes)) if (['city_id', 'city_name', 'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin'].includes(attr.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(attr.name)) settings[attr.name] = attr.value; // CHANGE: library templates exclude legacy performance budgets.
+                    for (const attr of Array.from(cell.node.attributes)) if (['city_id', 'city_name', 'module_external_margin'].includes(attr.name)) settings[attr.name] = attr.value; // CHANGE: library templates exclude legacy performance budgets.
                     const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(cell.node.getElementsByTagName('mxCell')[0]?.getAttribute('style') || ''); if (margin) settings.module_external_margin = margin[1]; // NEW
                     const geometry = cell.node.getElementsByTagName('mxGeometry')[0]; if (geometry) settings.geometry = { width: Number(geometry.getAttribute('width')), height: Number(geometry.getAttribute('height')) }; // NEW
                     const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW

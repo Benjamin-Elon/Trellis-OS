@@ -13,7 +13,14 @@ export const { // NEW
 } = policy; // NEW
 /** Read through one open handle, limiting actual bytes even if a file grows after stat. */
 export async function readBounded(filename, maximum = LIMITS.metadata, encoding = 'utf8', budget = null) { // NEW
-  const file = await fs.open(filename, 'r'); // NEW
+  let file; // CHANGE
+  for (let attempt = 0; ; attempt++) { // CHANGE: Windows replacement/scanner locks can briefly deny a new handle; retain one handle for all byte checks after acquisition.
+    try { file = await fs.open(filename, 'r'); break; } // CHANGE
+    catch (error) { // CHANGE
+      if (process.platform !== 'win32' || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 8) throw error; // CHANGE: permanent denial and unrelated I/O failures remain errors.
+      await new Promise(resolve => setTimeout(resolve, 25 + 32 * attempt)); // CHANGE: reuse publication's finite sharing-violation backoff, totaling at most 1096 ms.
+    } // CHANGE
+  } // CHANGE
   try { // NEW
     const stat = await file.stat(); // NEW
     if (!stat.isFile() || stat.size > maximum) fail('INPUT_LIMIT', 'File exceeds its input limit.'); // NEW

@@ -58,7 +58,7 @@ test('Phase 3 acceptance requires CSA service, Chromium and native selections wi
 
 test('native workflow selectors match exactly one existing top-level scenario', async () => { // CHANGE
     const source = await fs.readFile(path.join(project, 'test/trellis-garden-communities-runtime.test.mjs'), 'utf8'); // CHANGE
-    const names = [...source.matchAll(/^test\('([^']+)', options,/gm)].map(match => match[1]); // CHANGE
+    const names = [...source.matchAll(/^test\('([^']+)',/gm)].map(match => match[1]); // CHANGE: workflow identity depends on the top-level test name, including scenarios with their own bounded options.
     for (const workflow of Object.values(nativeWorkflows)) assert.equal(names.filter(name => name === workflow).length, 1, workflow); // CHANGE
 }); // CHANGE
 

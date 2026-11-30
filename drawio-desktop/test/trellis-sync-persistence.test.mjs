@@ -12,6 +12,14 @@ async function recordPath(t) { // NEW
     return path.join(directory, 'accepted.json'); // NEW
 } // NEW
 
+test('immutable encoding, permission and publication options retain exact idempotent bytes', async t => { // CHANGE
+    const filename = await recordPath(t), text = '🌱 冬', options = { canonicalText: true, encoding: 'utf16le', createParents: false, mode: 0o600, beforeCommit: async staged => assert.deepEqual(await fs.readFile(staged), Buffer.from(text, 'utf16le')) }; // CHANGE
+    await writeImmutable(filename, text, options); await writeImmutable(filename, text, options); // CHANGE
+    assert.deepEqual(await fs.readFile(filename), Buffer.from(text, 'utf16le')); // CHANGE
+    await assert.rejects(writeImmutable(filename, text, { ...options, encoding: 'utf8', beforeCommit: () => {} }), { code: 'EEXIST' }); // CHANGE
+    await assert.rejects(writeImmutable(path.join(path.dirname(filename), 'missing', 'record.json'), text, options), { code: 'ENOENT' }); // CHANGE
+}); // CHANGE
+
 test('an interrupted immutable write never publishes a truncated record and can be retried', async t => { // NEW
     const filename = await recordPath(t), original = fs.writeFile; // NEW
     fs.writeFile = async function (temporary, data, options) { if (temporary.startsWith(filename + '.')) { await original(temporary, data.slice(0, 4), options); throw Object.assign(new Error('Interrupted temporary write'), { code: 'EIO' }); } return original(temporary, data, options); }; // NEW

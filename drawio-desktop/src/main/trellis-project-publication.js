@@ -1,6 +1,6 @@
 /** Exact publication hints for accepted project records and their newly written encrypted dependencies. */ // NEW
 import path from 'node:path'; // NEW
-const archivePath = relative => /^\.trellis\/exchange-archive\/(?:heads|index|pages|keys)\/[a-f0-9]{64}\.json$/.test(relative); // NEW
+const archivePath = relative => /^\.trellis\/(?:exchange-archive|journals)\/(?:heads|index|pages|keys|media)\/[a-f0-9]{64}\.json$/.test(relative); // CHANGE // NEW
 
 export function createProjectPublication({ canvases, available, hasRemoteReplica, writeImmutable, scan }) { // NEW
     const pending = new Map(); // NEW

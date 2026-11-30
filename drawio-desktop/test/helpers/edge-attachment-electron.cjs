@@ -131,6 +131,7 @@ app.whenReady().then(async () => { // NEW
     try { // NEW
         await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><html><body style="margin:0;background:#f6faf5"><div id="graph" style="position:relative;width:100vw;height:100vh;overflow:hidden"></div></body></html>')); // NEW
         await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); // NEW
+        await evaluate(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8') + '\n;void 0;'); // NEW
         await evaluate(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8') + '\n;void 0;'); // NEW
         await evaluate(` // NEW
             const style=document.createElement('style');style.textContent=${JSON.stringify(fs.readFileSync(path.join(webapp, 'mxgraph/css/common.css'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'styles/grapheditor.css'), 'utf8'))};document.head.appendChild(style); // NEW

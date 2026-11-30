@@ -9,7 +9,7 @@ function setup(t, options = {}) { // CHANGE
     const f = fixture(t, { width: 1600, height: 1200, ...options, plugins: ['Planting_Group.js', ...(options.plugins || [])] }); // CHANGE
     f.model.setStyle(f.garden, 'module=1;'); // CHANGE: match production garden identity used by the planting controller.
     f.graph.setExtendParents(false); f.graph.setConstrainChildren(false); // CHANGE
-    for (const id of ['small', 'medium', 'large']) f.garden.value.setAttribute(`default_path_${id}_enabled`, '0'); // CHANGE
+    for (const id of ['small', 'medium', 'large']) f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'0'}); // CHANGE
     f.snap = f.graph.__trellisPlantingGroup.pathSnap; // CHANGE
     f.object = (kind, id, x, y, angle = 0, width = 120, height = 100) => { // CHANGE
         let cell; // CHANGE
@@ -21,7 +21,7 @@ function setup(t, options = {}) { // CHANGE
         } // CHANGE
         return cell; // CHANGE
     }; // CHANGE
-    f.preset = (width, id = 'small') => { f.garden.value.setAttribute(`default_path_${id}_enabled`, '1'); f.garden.value.setAttribute(`default_path_${id}_width_cm`, String(width / 0.9)); }; // CHANGE
+    f.preset = (width, id = 'small') => { f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'1',[`default_path_${id}_width_cm`]:width/0.9}); }; // CHANGE
     return f; // CHANGE
 } // CHANGE
 
@@ -179,9 +179,9 @@ test('exact clearances create no numerical edits, locked objects reject apply, a
     assert.equal(f.undo.history.length, 0); assert.equal(f.serialized(), original); // CHANGE
     f.preset(distance(f, active, other) - 5); const isCellLocked = f.graph.isCellLocked; f.graph.isCellLocked = cell => cell === active || isCellLocked.call(f.graph, cell); f.undo.clear(); // CHANGE: this mxGraph-only fixture supplies the editor's lock policy.
     assert.equal(f.snap.applyNoTxn(active), null); assert.equal(f.undo.history.length, 0); f.graph.isCellLocked = isCellLocked; // CHANGE
-    const expected = f.snap.evaluate(active), xml = new f.w.mxCodec().encode(f.model); // CHANGE
+    const expected = f.snap.evaluate(active), reopeningWidth=distance(f,active,other)-5, xml = new f.w.mxCodec().encode(f.model); // CHANGE
     new f.w.mxCodec(xml.ownerDocument).decode(xml, f.model); // CHANGE
-    const reopened = f.model.getCell(active.id), actual = f.snap.evaluate(reopened); close(actual.dx, expected.dx); close(actual.dy, expected.dy); // CHANGE
+    const reopened = f.model.getCell(active.id); f.garden=f.model.getCell(f.garden.id); f.preset(reopeningWidth); const actual = f.snap.evaluate(reopened); close(actual.dx, expected.dx); close(actual.dy, expected.dy); // CHANGE
     assert.equal(reopened.getAttribute('structure_footprint_json'), active.getAttribute('structure_footprint_json')); // CHANGE
 }); // CHANGE
 

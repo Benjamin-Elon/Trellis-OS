@@ -6124,6 +6124,1896 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "The crop and growing method determine planting assumptions and compatible task recipes.",
+      "file": "clip-0444.mp3",
+      "duration": 6.75,
+      "bytes": 82124,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the season and planting dates against feasibility and capacity. Add Turnover suggests a start after the source occupancy and may continue into the next year.",
+      "file": "clip-0445.mp3",
+      "duration": 11.85,
+      "bytes": 143180,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Generated tasks follow the selected recipe and timing rules. Check recurrence and equipment requirements against how this planting will be managed.",
+      "file": "clip-0446.mp3",
+      "duration": 10.675,
+      "bytes": 129068,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Preview to inspect projected planting dates, yield and warnings before committing the schedule.",
+      "file": "clip-0447.mp3",
+      "duration": 7.25,
+      "bytes": 88172,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Preview shows projected dates, yield and warnings. Save commits the schedule and tasks; a failed save leaves the draft available for correction.",
+      "file": "clip-0448.mp3",
+      "duration": 10.825958,
+      "bytes": 131084,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Name the source and check its connector and size against the bed connection you intend to supply.",
+      "file": "clip-0449.mp3",
+      "duration": 7.1,
+      "bytes": 86156,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter available source flow and static pressure, then choose Commit Source. Analysis uses this supply to evaluate the connected layout.",
+      "file": "clip-0450.mp3",
+      "duration": 10.2,
+      "bytes": 123308,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the source connector and size against its intended connections before changing the supply.",
+      "file": "clip-0451.mp3",
+      "duration": 7.125,
+      "bytes": 86444,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check available flow and static pressure, then choose Save Source. These values describe the supply available to connected beds.",
+      "file": "clip-0452.mp3",
+      "duration": 9.45,
+      "bytes": 114380,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check row orientation, row count, row spacing and emitter spacing together; these values determine the bed’s irrigation layout.",
+      "file": "clip-0453.mp3",
+      "duration": 9.95,
+      "bytes": 120428,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check inlet and row parts against the intended supply. Selections save when valid; number edits save on leaving the field or pressing Enter.",
+      "file": "clip-0454.mp3",
+      "duration": 10.45,
+      "bytes": 126476,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Enter the intended recipient’s email address. A user invitation and approval of another computer have different access consequences.",
+      "file": "clip-0455.mp3",
+      "duration": 9.775,
+      "bytes": 118412,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose an access role and review selected areas before creating the invitation. Editing scopes do not make downloaded project content confidential.",
+      "file": "clip-0456.mp3",
+      "duration": 11.45,
+      "bytes": 138572,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose an access role and review selected areas. Coordination lets this computer coordinate collaboration; it does not transfer garden ownership.",
+      "file": "clip-0457.mp3",
+      "duration": 11.075,
+      "bytes": 133964,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The community name and home city identify its directory. Community membership remains separate from access inside its gardens.",
+      "file": "clip-0458.mp3",
+      "duration": 9.8,
+      "bytes": 118700,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the selected garden project and description before creating the community. This relationship does not replace project permissions.",
+      "file": "clip-0459.mp3",
+      "duration": 9.85,
+      "bytes": 119276,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the intended garden and description before requesting admission. A new garden needs a name; its image is optional. Pending admission still awaits approval.",
+      "file": "clip-0460.mp3",
+      "duration": 11.7,
+      "bytes": 141452,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the project and invitation sender, then check the display name that will identify you in the project.",
+      "file": "clip-0461.mp3",
+      "duration": 7.425,
+      "bytes": 90188,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the project and invitation details for this computer before requesting device approval.",
+      "file": "clip-0462.mp3",
+      "duration": 6.875,
+      "bytes": 83564,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Request to join after checking the invitation. A submitted request remains pending until approval is confirmed.",
+      "file": "clip-0463.mp3",
+      "duration": 9.05,
+      "bytes": 109772,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The Garden tab sets this garden’s identity and defaults; the Project tab sets the shared growing location. Choose a template whose reference definitions suit this garden.",
+      "file": "clip-0464.mp3",
+      "duration": 12.225,
+      "bytes": 147788,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the shared project city on the Project tab. City-editor Save stores city data; OK activates its climate for future calculations. Existing plantings retain their captured climate.",
+      "file": "clip-0465.mp3",
+      "duration": 13.975,
+      "bytes": 168812,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Default bed sizes apply to beds added later. Edit existing bed and garden dimensions on the canvas.",
+      "file": "clip-0466.mp3",
+      "duration": 8.25,
+      "bytes": 99980,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Allocation requires a saved year plan with positive demand. Choose a week and crop from the same garden and year.",
+      "file": "clip-0467.mp3",
+      "duration": 8.575,
+      "bytes": 104012,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The bed needs enough suitable space. Find best bed searches for a placement; complete missing planting defaults before creation.",
+      "file": "clip-0468.mp3",
+      "duration": 9.275,
+      "bytes": 112364,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The preview shows a proposed planting and warnings. Create planting commits it to the bed; changing the preview alone does not allocate space.",
+      "file": "clip-0469.mp3",
+      "duration": 10.3,
+      "bytes": 124748,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Packages, define the crop’s unit, quantity and base before using Manage packages to add self-use or sales demand. Add a price when needed.",
+      "file": "clip-0470.mp3",
+      "duration": 10.975,
+      "bytes": 132812,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Start from, choose Local defaults or a garden template whose reference definitions suit this garden.",
+      "file": "clip-0471.mp3",
+      "duration": 7.825958,
+      "bytes": 95084,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "OK saves pending Garden and Project settings together. Save City stores a city record separately, so cancelling Settings does not undo that city save.",
+      "file": "clip-0472.mp3",
+      "duration": 11.55,
+      "bytes": 139724,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A bed needs a source with a compatible connector. Enter the source’s available flow and pressure before evaluating the supply.",
+      "file": "clip-0473.mp3",
+      "duration": 9.275,
+      "bytes": 112364,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Bed orientation, row spacing and inlet parts determine its irrigation layout. Configure the bed before connecting it to the source.",
+      "file": "clip-0474.mp3",
+      "duration": 9.875,
+      "bytes": 119564,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Connect the source to the intended bed and inspect connection warnings. Analysis is an optional hydraulic check of the connected layout.",
+      "file": "clip-0475.mp3",
+      "duration": 9.925,
+      "bytes": 120140,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The planning year belongs to the selected garden. Demand, allocation and reports must use that same year.",
+      "file": "clip-0476.mp3",
+      "duration": 8.025,
+      "bytes": 97388,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Growing method, yield assumptions and harvest window determine how demand translates into required plantings.",
+      "file": "clip-0477.mp3",
+      "duration": 8.425958,
+      "bytes": 102284,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a harvest window source. Manual dates need a start and end; this window constrains the crop’s planned harvest availability.",
+      "file": "clip-0478.mp3",
+      "duration": 9.75,
+      "bytes": 118124,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Sales demand, add the intended sales channel and use Manage packages. Sales demand is separate from self-use; missing packages must first be defined for the crop.",
+      "file": "clip-0479.mp3",
+      "duration": 12.675,
+      "bytes": 153260,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Self Sufficiency, enable self-use and use Manage packages to add defined crop packages. Sales demand uses separate lines.",
+      "file": "clip-0480.mp3",
+      "duration": 10.95,
+      "bytes": 132524,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Demand needs a positive quantity, the intended unit and a dated window. Self-use and sales use separate demand lines.",
+      "file": "clip-0481.mp3",
+      "duration": 9.425,
+      "bytes": 114092,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review Plan Check warnings against the intended demand and growing assumptions before saving.",
+      "file": "clip-0482.mp3",
+      "duration": 7.125,
+      "bytes": 86444,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Allocation reads the saved year plan. Resolve Plan Check issues and save; an unsaved draft is unavailable to allocation.",
+      "file": "clip-0483.mp3",
+      "duration": 9.825,
+      "bytes": 118988,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the intended Garden module to reveal its layout controls. Its Team, Task and Roadmap companions belong to the same garden cluster.",
+      "file": "clip-0484.mp3",
+      "duration": 10.8,
+      "bytes": 130508,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "New beds use the saved bed-size defaults. Check their dimensions before allocating plantings; changing defaults does not resize existing beds.",
+      "file": "clip-0485.mp3",
+      "duration": 11.375,
+      "bytes": 137420,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use move handles to arrange footprints within the garden. Remove a garden cluster from its Garden module, rather than deleting an individual companion.",
+      "file": "clip-0486.mp3",
+      "duration": 10.825958,
+      "bytes": 131084,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Edit Footprint changes the selected structure’s occupied shape and position within its garden.",
+      "file": "clip-0487.mp3",
+      "duration": 6.925,
+      "bytes": 84140,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Side lengths remain visible during footprint editing. Check these measurements against the growing space you intend to leave available.",
+      "file": "clip-0488.mp3",
+      "duration": 9.125,
+      "bytes": 110636,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Confirm the footprint when its shape and placement are correct. View options can keep side lengths visible after editing.",
+      "file": "clip-0489.mp3",
+      "duration": 8.125,
+      "bytes": 98540,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Define package units on the crop’s Packages tab before choosing them for self-use or sales demand.",
+      "file": "clip-0490.mp3",
+      "duration": 7.6,
+      "bytes": 92204,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the crop or variety for this plan. Applying the selection returns to the planner’s growing details.",
+      "file": "clip-0491.mp3",
+      "duration": 8,
+      "bytes": 97100,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Apply the selected crops to the planner draft, or cancel to keep its previous crop selection.",
+      "file": "clip-0492.mp3",
+      "duration": 6.6,
+      "bytes": 80108,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This picker uses package units already defined for the selected crop. Add missing definitions on that crop’s Packages tab first.",
+      "file": "clip-0493.mp3",
+      "duration": 9.5,
+      "bytes": 114956,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Apply the package choice, then set its demand quantity and dates in the parent planner.",
+      "file": "clip-0494.mp3",
+      "duration": 6.05,
+      "bytes": 73772,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Occupancy follows the selected planting’s bed or overlapping cluster, rather than every planting in the garden.",
+      "file": "clip-0495.mp3",
+      "duration": 8.25,
+      "bytes": 99980,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Dated bars show growing periods against the Today marker. The selected period and overlapping periods remain fully visible; other periods are dimmed.",
+      "file": "clip-0496.mp3",
+      "duration": 10.975,
+      "bytes": 132812,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select an Occupancy row, or use Previous and Next, to inspect another planting. Navigation changes selection without changing dates.",
+      "file": "clip-0497.mp3",
+      "duration": 10.4,
+      "bytes": 125900,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Add Turnover starts a successor from an annual planting’s occupied footprint. The source needs complete occupancy dates.",
+      "file": "clip-0498.mp3",
+      "duration": 8.675,
+      "bytes": 105164,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The suggested start follows the source occupancy and may continue into the next year. Check the successor’s crop, timing, capacity and tasks before saving.",
+      "file": "clip-0499.mp3",
+      "duration": 11.15,
+      "bytes": 134828,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use Occupancy to compare source and successor periods. Inspect Schedule and Spacing to check the saved sequence and shared footprint.",
+      "file": "clip-0500.mp3",
+      "duration": 9.7,
+      "bytes": 117548,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Cards shows linked tasks when available; Schedule shows their timing. These views inspect the same saved planting.",
+      "file": "clip-0501.mp3",
+      "duration": 8.575,
+      "bytes": 104012,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Spacing edits remain a draft until Apply. Leaving or cancelling discards the draft, so apply reviewed spacing and offsets before switching away.",
+      "file": "clip-0502.mp3",
+      "duration": 11.05,
+      "bytes": 133676,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Add Turnover creates a successor for an annual planting with complete occupancy dates. Its scheduler checks crop availability and capacity before creation.",
+      "file": "clip-0503.mp3",
+      "duration": 11.55,
+      "bytes": 139724,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A role card describes responsibility and can link a Trellis user. Its title alone does not grant editing or management access.",
+      "file": "clip-0504.mp3",
+      "duration": 9.825,
+      "bytes": 118988,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Primary and secondary team membership affect team-based assignments and permission grants. Check membership before assigning shared work.",
+      "file": "clip-0505.mp3",
+      "duration": 9.675,
+      "bytes": 117260,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "People & Access shows effective permissions, including inherited and team grants. Change permissions there rather than relying on a role card’s name.",
+      "file": "clip-0506.mp3",
+      "duration": 10.875,
+      "bytes": 131660,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Planting schedules and Roadmap objects create tasks linked to their source. Check the board’s date range before treating a missing card as missing work.",
+      "file": "clip-0507.mp3",
+      "duration": 10.2,
+      "bytes": 123308,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Edit Card offers corrections such as notes, available start dates and seed quantities. Generated titles and scheduling fields can remain read-only.",
+      "file": "clip-0508.mp3",
+      "duration": 11.225,
+      "bytes": 135692,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "For recurring work, choose This occurrence or Series deliberately. Series planning changes follow the source rule and preserve completed work.",
+      "file": "clip-0509.mp3",
+      "duration": 10.325,
+      "bytes": 125036,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This Garden contains reusable schedules. Duplicate a recipe when you need a variation without changing its original definition.",
+      "file": "clip-0510.mp3",
+      "duration": 10.2,
+      "bytes": 123308,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Compatible growing methods and grown-for stages determine where a recipe can be used. Timing and recurrence must fit the intended planting.",
+      "file": "clip-0511.mp3",
+      "duration": 10.525,
+      "bytes": 127340,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Saved recipe changes apply to future use; existing plantings retain snapshots. Importing from another local project requires dependency review.",
+      "file": "clip-0512.mp3",
+      "duration": 11.8,
+      "bytes": 142604,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Roadmap objects organize goals and dependencies; linked Task-module cards represent work created from those objects.",
+      "file": "clip-0513.mp3",
+      "duration": 9.45,
+      "bytes": 114380,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check dependencies and object progress together before changing status. A linked task remains connected to its source object.",
+      "file": "clip-0514.mp3",
+      "duration": 9.225,
+      "bytes": 111788,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Create Task is available only for eligible objects. Manage the resulting work in its Task module while keeping the Roadmap link intact.",
+      "file": "clip-0515.mp3",
+      "duration": 10.4,
+      "bytes": 125900,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "An equipment definition describes capabilities and availability. Adding one does not add owned inventory stock.",
+      "file": "clip-0516.mp3",
+      "duration": 8.575,
+      "bytes": 104012,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Crew requirements, work-time rules, maintenance and cost assumptions affect planning. Match the definition to the tasks where it will be used.",
+      "file": "clip-0517.mp3",
+      "duration": 9.975,
+      "bytes": 120716,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A suggested tool is advisory until applied. Resolve the editor’s warnings before saving the definition you intend to use.",
+      "file": "clip-0518.mp3",
+      "duration": 9.875,
+      "bytes": 119564,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Reference definitions belong to the intended garden. Check that garden before editing crops, methods or task types used by its plans.",
+      "file": "clip-0519.mp3",
+      "duration": 10.35,
+      "bytes": 125324,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Copies with similar names can have different reference identities. Review dependencies when importing rather than assuming names establish a shared definition.",
+      "file": "clip-0520.mp3",
+      "duration": 11.025,
+      "bytes": 133388,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Follow the draft and acceptance controls for your permissions. A rejected or invalid draft needs correction before consumers can use the accepted definition.",
+      "file": "clip-0521.mp3",
+      "duration": 11.75,
+      "bytes": 142028,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "History records committed changes and attribution. A local save and successful synchronization are separate stages.",
+      "file": "clip-0522.mp3",
+      "duration": 8.9,
+      "bytes": 107756,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Inspect the selected change before restoring or undoing it, so you understand which committed content the action will affect.",
+      "file": "clip-0523.mp3",
+      "duration": 8.725,
+      "bytes": 105740,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A newer-version or conflict notice needs its own refresh and recovery action. Check synchronization before assuming other computers received the result.",
+      "file": "clip-0524.mp3",
+      "duration": 11.7,
+      "bytes": 141452,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Opening a local project and downloading a shared project are different actions. Check identity and access before choosing a copy to work in.",
+      "file": "clip-0525.mp3",
+      "duration": 10.4,
+      "bytes": 125900,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Project availability describes this device’s copy; access describes your permission. A download does not establish management authority.",
+      "file": "clip-0526.mp3",
+      "duration": 10.375,
+      "bytes": 125612,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Read rename, copy and removal confirmations for the affected stored project. Personal profile details and project-specific titles and notes have separate save boundaries.",
+      "file": "clip-0527.mp3",
+      "duration": 12.875,
+      "bytes": 155564,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Account & devices identifies the active Trellis identity and its approved computers. Check the identity before pairing or changing credentials.",
+      "file": "clip-0528.mp3",
+      "duration": 11.275,
+      "bytes": 136268,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Pairing approves another computer through an invitation and approval exchange. Complete the requested approval before treating it as connected.",
+      "file": "clip-0529.mp3",
+      "duration": 9.9,
+      "bytes": 119852,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Removing a device changes its approval; project access and synchronization have their own status. Check required authority confirmations before considering the change complete.",
+      "file": "clip-0530.mp3",
+      "duration": 13.3,
+      "bytes": 160748,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "An invitation identifies its project and sender. Check both before completing identity and access steps.",
+      "file": "clip-0531.mp3",
+      "duration": 8.425958,
+      "bytes": 102284,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A submitted request can remain pending. Wait for confirmed approval rather than treating the request as permission to open or manage the project.",
+      "file": "clip-0532.mp3",
+      "duration": 10.4,
+      "bytes": 125900,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "After access is confirmed, open the project’s local copy. The invitee walkthrough helps locate its garden, saved plan and allocated plantings.",
+      "file": "clip-0533.mp3",
+      "duration": 11.425958,
+      "bytes": 138284,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the intended recipient and included areas. A user invitation and approval of another computer solve different access needs.",
+      "file": "clip-0534.mp3",
+      "duration": 9.75,
+      "bytes": 118124,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Access presets limit editing authority; they do not make downloaded project content confidential. Review area scopes and coordination options before sharing.",
+      "file": "clip-0535.mp3",
+      "duration": 11.925,
+      "bytes": 144044,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Delivery and approval are separate states. Follow the invitation’s status and any requested reply before assuming the recipient has access.",
+      "file": "clip-0536.mp3",
+      "duration": 10.55,
+      "bytes": 127628,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Community membership and access inside a garden are separate. Joining a community does not grant permission to edit its gardens.",
+      "file": "clip-0537.mp3",
+      "duration": 9.075,
+      "bytes": 110060,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Admission submits the selected project and garden description for review. Check that it is the project you intend to share before sending.",
+      "file": "clip-0538.mp3",
+      "duration": 9.925,
+      "bytes": 120140,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A pending admission awaits the community’s response. Use the accepted status before treating the garden as admitted.",
+      "file": "clip-0539.mp3",
+      "duration": 8.625,
+      "bytes": 104588,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Local save status describes this computer’s copy. Synchronization describes exchange with approved computers; check both when work appears missing elsewhere.",
+      "file": "clip-0540.mp3",
+      "duration": 11.65,
+      "bytes": 140876,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Approve a new computer through Account & devices before relying on synchronization. A project invitation alone does not confirm device pairing.",
+      "file": "clip-0541.mp3",
+      "duration": 11.225,
+      "bytes": 135692,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "When a peer or coordinator is unavailable, follow the reported refresh or recovery action. A pending operation does not confirm another computer accepted it.",
+      "file": "clip-0542.mp3",
+      "duration": 12.25,
+      "bytes": 148076,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a seed listing in the intended community and review its crop, quantity and terms before requesting seeds. Managing a garden’s listings requires owner authority.",
+      "file": "clip-0543.mp3",
+      "duration": 12.4,
+      "bytes": 149804,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "A request starts an agreement workflow. Review accepted quantities and the next action in My agreements rather than assuming submission is an accepted trade.",
+      "file": "clip-0544.mp3",
+      "duration": 10.975,
+      "bytes": 132812,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Activity separates Your action needed from Waiting on others. Record handover or receipt only after it happens; an unread badge does not confirm an agreement operation.",
+      "file": "clip-0545.mp3",
+      "duration": 12.65,
+      "bytes": 152972,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Before enrolling, compare pickup dates, prices and collection arrangements with the subscription you need.",
+      "file": "clip-0546.mp3",
+      "duration": 7.375,
+      "bytes": 89612,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "My subscriptions tracks your enrollment and pickup calendar; Manage seasons is for producers. A pending enrollment awaits acceptance.",
+      "file": "clip-0547.mp3",
+      "duration": 9.75,
+      "bytes": 118124,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open the intended pickup and check its status before recording collection or sending a private message. Activity shows whether the next action belongs to you or someone else.",
+      "file": "clip-0548.mp3",
+      "duration": 12.725,
+      "bytes": 153836,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose a confirmed responsibility below. Project and community administration, garden access and business ownership grant different authority; each area retains its own permitted actions.",
+      "file": "clip-0549.mp3",
+      "duration": 13.875,
+      "bytes": 167660,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Effective access combines direct, inherited and team grants. Select the exact area before deciding which grant needs to change.",
+      "file": "clip-0550.mp3",
+      "duration": 9.9,
+      "bytes": 119852,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Removing a direct grant may leave inherited access in place. Review remaining effective permissions after changing user or team grants.",
+      "file": "clip-0551.mp3",
+      "duration": 10.125,
+      "bytes": 122444,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Access requests arrive in Messages. Check the requested area and preset before approving or denying; a pending request grants no access.",
+      "file": "clip-0552.mp3",
+      "duration": 10.75,
+      "bytes": 129932,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Project administrators can manage accounts and administrator status. Those powers do not transfer fixed garden ownership or private owner inventories.",
+      "file": "clip-0553.mp3",
+      "duration": 11.225,
+      "bytes": 135692,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Community administrators manage community details and its directory, rather than permissions inside each garden.",
+      "file": "clip-0554.mp3",
+      "duration": 8.25,
+      "bytes": 99980,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Garden admissions need review of the submitted project and description. Community acceptance does not grant members access inside that garden.",
+      "file": "clip-0555.mp3",
+      "duration": 10.825958,
+      "bytes": 131084,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Changing administrators or detaching a garden affects the community relationship. Existing project permissions are managed separately.",
+      "file": "clip-0556.mp3",
+      "duration": 10.075,
+      "bytes": 121868,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Private inventory belongs to its owner workspace. Project administration or coordination alone does not grant access to that stock.",
+      "file": "clip-0557.mp3",
+      "duration": 10.4,
+      "bytes": 125900,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use the intended crop, variety and stock unit for quantity. Protected and reserved amounts constrain stock available for other commitments.",
+      "file": "clip-0558.mp3",
+      "duration": 10.2,
+      "bytes": 123308,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Check the accepted save result before making commitments against changed stock. A pending or rejected operation has not confirmed the new quantity.",
+      "file": "clip-0559.mp3",
+      "duration": 10.75,
+      "bytes": 129932,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Only the current garden owner can trade for that garden. Public browsing and seed requests remain separate from owner listing controls.",
+      "file": "clip-0560.mp3",
+      "duration": 9.9,
+      "bytes": 119852,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Publishing exposes public terms and offered quantity. Review source stock and the preview before making that offer.",
+      "file": "clip-0561.mp3",
+      "duration": 8.3,
+      "bytes": 100556,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "My agreements shows terms and the next required action. Check accepted quantities before approval; Activity distinguishes your action from waiting on others.",
+      "file": "clip-0562.mp3",
+      "duration": 11.325,
+      "bytes": 136844,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Record handover and receipt only after they happen. Use amendment or cancellation when terms change, and inspect pending status before submitting again.",
+      "file": "clip-0563.mp3",
+      "duration": 11.15,
+      "bytes": 134828,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Publishing uses a saved year plan for the owned garden. Pickup dates and dated capacity must support the season offered.",
+      "file": "clip-0564.mp3",
+      "duration": 9.2,
+      "bytes": 111500,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Pending enrollment requests do not reserve capacity. Compare remaining capacity for the requested dates before accepting a subscriber.",
+      "file": "clip-0565.mp3",
+      "duration": 9.975,
+      "bytes": 120716,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Collection belongs to a specific pickup date and subscriber. Record it only after collection and check the accepted result rather than relying on an unread badge.",
+      "file": "clip-0566.mp3",
+      "duration": 12,
+      "bytes": 144908,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Use revision and correction controls when commitments change. Published commitments and past pickups have their own validation; a pending operation still needs confirmation.",
+      "file": "clip-0567.mp3",
+      "duration": 12.375,
+      "bytes": 149516,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose the intended project or community before opening a conversation or workflow request. Requests use their own review controls.",
+      "file": "clip-0568.mp3",
+      "duration": 10.225958,
+      "bytes": 123884,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Shared conversations include current members; private conversations keep selected participants. Muting changes attention, rather than visible unread history.",
+      "file": "clip-0569.mp3",
+      "duration": 11.8,
+      "bytes": 142604,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "An uncertain edit retains its draft and uses Confirm edit. Check sending and confirmation status before submitting the same change again.",
+      "file": "clip-0570.mp3",
+      "duration": 10.775,
+      "bytes": 130220,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The community, listing type, owned garden and crop identify the offer. Verify the source before committing its seed quantity.",
+      "file": "clip-0571.mp3",
+      "duration": 9.425,
+      "bytes": 114092,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Title, general area and description are public. Keep private pickup details out of those fields and enter a whole seed quantity.",
+      "file": "clip-0572.mp3",
+      "duration": 9.4,
+      "bytes": 113804,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Price and currency form part of the advertised terms. Check the original currency before confirming the amount.",
+      "file": "clip-0573.mp3",
+      "duration": 8.575,
+      "bytes": 104012,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The public preview is the offer others will see. After publishing, check for an accepted or pending result before trying again.",
+      "file": "clip-0574.mp3",
+      "duration": 9.075,
+      "bytes": 110060,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Preview the saved CSA plan for the owned garden and year. Its dated pickup capacity must support the season intended.",
+      "file": "clip-0575.mp3",
+      "duration": 9.35,
+      "bytes": 113228,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Timezone and collection window determine pickup arrangements. Check them together with the season dates before publication.",
+      "file": "clip-0576.mp3",
+      "duration": 8.675,
+      "bytes": 105164,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Share sizes and multipliers determine how subscriptions consume capacity; per-pickup prices determine offered terms. Review currency before confirming prices.",
+      "file": "clip-0577.mp3",
+      "duration": 12.45,
+      "bytes": 150380,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Compare the final preview with intended commitments before publishing. Check confirmation and pending status before submitting publication again.",
+      "file": "clip-0578.mp3",
+      "duration": 10.45,
+      "bytes": 126476,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

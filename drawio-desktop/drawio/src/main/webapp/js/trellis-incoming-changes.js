@@ -4,17 +4,83 @@
     function create(ui, options) {
         const graph = ui.editor.graph, document = root.document;
         const badges = new Map(); // NEW: stationary badges retain their DOM, focus, and hover state.
-        let groups = [], layer = null, toolbar = null, panel = null, review = null, selection = null, pinned = false, hideTimer = null, busy = false, generation = 0, panelMessage = '', continuation = null; // CHANGE
+        let groups = [], layer = null, toolbar = null, panel = null, review = null, selection = null, pinned = false, hideTimer = null, busy = false, generation = 0, panelMessage = '', continuation = null, decision = null, decisionRequest = 0, automaticTask = null; // CHANGE: moderation and automatic refresh share the existing transactional patcher.
         const pageId = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '';
         const mark = node => graph.__trellisOverlayVisibility?.mark(node);
-        const note = (parent, text) => { const element = document.createElement('div'); element.textContent = text; parent.appendChild(element); return element; };
+        const note = (parent, text) => { const element = document.createElement('div'); element.textContent = text; element.style.overflowWrap = 'anywhere'; parent.appendChild(element); return element; }; // CHANGE: preview names and rejection reasons cannot force horizontal overflow.
+        /** Recompute usable width when the native window or its scrollbars change. */ // NEW
+        function positionPanel() { // NEW
+            if (!panel) return; // NEW
+            const viewportWidth = document.documentElement.clientWidth || root.innerWidth, anchor = panel.__anchor?.isConnected ? panel.__anchor : graph.container, bounds = anchor.getBoundingClientRect(); // NEW
+            panel.style.maxWidth = Math.max(0, viewportWidth - 16) + 'px'; panel.style.left = Math.max(8, Math.min(bounds.left, viewportWidth - 408)) + 'px'; panel.style.top = Math.max(8, Math.min(bounds.bottom + 4, root.innerHeight * .3)) + 'px'; // NEW
+        } // NEW
+        /** Preserve literal labels; extract formatted captions only through the inert display policy. */ // NEW
+        function caption(object) { // NEW
+            const fallback = object.presentation?.fallback || 'Unnamed object (' + JSON.parse(object.key)[1] + ')'; // NEW
+            const label = object.presentation?.label ?? object.label ?? ''; // NEW
+            let text = String(label); // NEW
+            if (object.presentation?.html !== false) { // NEW: older summaries without presentation metadata are treated as potentially formatted.
+                if (!root.TrellisContentPolicy?.plainText) return fallback; // NEW
+                text = root.TrellisContentPolicy.plainText(text.replace(/(<br\b[^>]*>|<\/(?:div|p|li|tr|h[1-6]|section|article|header|footer|blockquote|pre|ul|ol|table)\s*>)/gi, '$1 ')); // NEW: separate adjacent blocks without rendering their markup.
+            } // NEW
+            return text.replace(/\s+/g, ' ').trim() || fallback; // NEW
+        } // NEW
         function button(parent, label, action, variant = 'neutral') {
             const element = document.createElement('button'); element.type = 'button'; element.textContent = label;
             root.Trellis?.ui?.applyButtonStyle?.(element, variant);
+            element.style.cssText += 'max-width:100%;white-space:normal;overflow-wrap:anywhere;'; // NEW: long author names and action labels remain inside narrow panels.
             element.addEventListener('click', event => { event.stopPropagation(); Promise.resolve(action(event)).catch(error => { if (panel) renderReview(error.message); else options.status(error.message); }); }); // CHANGE
             parent.appendChild(element); return element;
         }
-        function close(force = false) { if (busy && !force) return; panel?.remove(); panel = null; review = null; selection = null; pinned = false; panelMessage = ''; continuation = null; generation++; root.clearTimeout(hideTimer); } // CHANGE
+        function close(force = false) { if (busy && !force) return; panel?.remove(); panel = null; review = null; selection = null; pinned = false; panelMessage = ''; continuation = null; decision = null; generation++; decisionRequest++; root.clearTimeout(hideTimer); Promise.resolve().then(updateAutomatically).catch(error => options.status(error.message)); } // CHANGE: deferred automatic changes resume after a review closes.
+        /** Notification navigation opens details consistently; only canvas badge clicks toggle previews. */ // NEW
+        async function showNotification(id, anchor) { // NEW
+            if (busy) throw new Error('Finish the current refresh or review action before opening a notification.'); // NEW
+            close(true); const captured = generation; await show(anchor || graph.container, null, true); // NEW
+            if (!panel || generation !== captured + 1) return; // NEW
+            const result = await options.coordinate({ kind: 'review-notifications' }); // NEW
+            if (!panel || generation !== captured + 1) return; // NEW
+            const notification = result.notifications.find(item => item.id === id); if (!notification) throw new Error('This notification is unavailable.'); // NEW
+            decision = { notification }; renderReview(''); await options.coordinate({ kind: 'review-notification-read', notificationId: id }); // NEW
+        } // NEW
+        /** A preview fixes the transaction selection; commit still rechecks it at the coordinator. */ // NEW
+        async function beginDecision(action, selection = {}) { // NEW
+            const captured = generation, request = ++decisionRequest, result = await options.coordinate({ kind: 'review-preview', ...selection }); // CHANGE
+            if (!panel || captured !== generation || request !== decisionRequest) return; // CHANGE: an earlier preview response cannot replace a newer chosen action.
+            if (!result?.ok) throw new Error(result?.reason || 'Review preview is unavailable.'); // NEW
+            decision = { action, preview: result.preview, selection, reason: decision?.reason || '', operationId: root.crypto?.randomUUID?.() || 'review-' + Date.now() + '-' + Math.random().toString(36).slice(2), stale: false }; pinned = true; renderReview(''); // NEW
+        } // NEW
+        /** Keep exact reason text through retries; only successful inverse decisions notify editors. */ // NEW
+        async function commitDecision() { // NEW
+            if (busy || !decision || decision.stale) return; // NEW
+            const captured = generation, selected = decision; busy = true; renderReview(''); // NEW
+            try { // NEW
+                const result = await options.coordinate({ kind: 'review-commit', action: selected.action, reviewIds: selected.preview.groups.flatMap(group => group.reviewIds), token: selected.preview.token, reason: selected.reason, operationId: selected.operationId }); // NEW
+                if (captured !== generation || !panel) return; // NEW
+                if (!result?.ok) { selected.uncertain = result?.submissionStatus === 'awaiting' || ['PEER_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(result?.code); selected.stale = !selected.uncertain; renderReview(result?.reason || 'Review the latest preview before continuing.'); return; } // CHANGE: an uncertain outcome retains the exact original operation ID.
+                setGroups(result.groups || []); // NEW
+                const count = result.committed.length, message = count + (count === 1 ? ' group' : ' groups') + (selected.action === 'keep' ? ' kept.' : ' rejected and reverted.') + (result.skipped.length ? ' ' + result.skipped.length + (result.skipped.length === 1 ? ' group skipped.' : ' groups skipped.') : ''); // CHANGE
+                if (result.skipped.length) { selected.result = result; renderReview(message); } else { close(true); options.status(message); } // NEW
+            } catch (error) { if (panel && captured === generation) { selected.uncertain = true; renderReview(error.message + ' Retry to check the original decision.'); } else throw error; } // NEW
+            finally { busy = false; if (panel) renderReview(); else await updateAutomatically(); } // CHANGE
+        } // NEW
+        /** Render outcomes and notification reasons as text, never message-supplied markup. */ // NEW
+        function renderDecision() { // NEW
+            if (decision.notification) { // NEW
+                const notice = decision.notification; note(panel, 'Changes rejected').style.fontWeight = '700'; note(panel, 'Rejected by ' + notice.reviewerName); note(panel, new Date(notice.at).toLocaleString()); note(panel, notice.reason || 'No reason provided'); // NEW
+                note(panel, 'Project: ' + (options.projectTitle?.() || 'Current project')); if (notice.scopeItems?.length) note(panel, 'Scope: ' + notice.scopeItems.map(caption).join(', ')); // NEW
+                for (const item of notice.items) button(panel, caption(item), () => navigate(item.key), 'open'); // NEW
+                button(panel, 'Close', () => close(), 'close'); return; // NEW
+            } // NEW
+            const selected = decision, eligible = selected.preview.groups.filter(group => selected.action === 'keep' ? group.canKeep : group.eligible); // NEW
+            note(panel, selected.action === 'keep' ? 'Keep shared changes' : 'Reject and revert').style.fontWeight = '700'; // NEW
+            note(panel, eligible.length + (eligible.length === 1 ? ' eligible group; ' : ' eligible groups; ') + (selected.preview.groups.length - eligible.length) + ' skipped.'); // CHANGE
+            for (const group of selected.preview.groups) { const section = document.createElement('div'); section.dataset.trellisSurface = 'section'; note(section, group.items.map(caption).join(', ')); note(section, (selected.action === 'keep' ? group.canKeep : group.eligible) ? 'Eligible' : group.reason || 'This group cannot be finalized.'); panel.append(section); } // NEW
+            if (selected.result) { for (const item of selected.result.skipped) note(panel, item.reason); button(panel, 'Close', () => close(), 'close'); return; } // NEW
+            if (selected.action === 'reject') { const label = document.createElement('label'), input = document.createElement('textarea'); label.textContent = 'Reason (optional)'; input.value = selected.reason; input.maxLength = 4096; input.disabled = busy || selected.uncertain; input.setAttribute('aria-label', 'Reason (optional)'); input.style.cssText = 'display:block;box-sizing:border-box;width:100%;max-width:100%;min-height:54px;'; input.addEventListener('input', () => { selected.reason = input.value; }); label.append(input); panel.append(label); } // CHANGE: uncertain retries retain the exact original reason.
+            const commit = button(panel, selected.uncertain ? 'Check original decision' : selected.action === 'keep' ? 'Keep changes' : 'Reject and revert eligible changes', commitDecision, selected.action === 'keep' ? 'open' : 'danger'); commit.disabled = busy || selected.stale || !eligible.length; // CHANGE
+            button(panel, 'Refresh preview', () => beginDecision(selected.action, selected.selection), 'open').disabled = busy || selected.uncertain; button(panel, 'Back', () => { decision = null; renderReview(''); }, 'neutral').disabled = busy || selected.uncertain; // CHANGE
+        } // NEW
         function navigate(key) {
             const [page, id] = JSON.parse(key), targetPage = ui.pages?.find(item => item.getId() === page);
             if (targetPage && page !== pageId()) ui.selectPage(targetPage);
@@ -38,9 +104,10 @@
             if (!panel) return;
             if (message !== undefined) panelMessage = message; // NEW
             panel.replaceChildren();
+            if (decision) { if (panelMessage) note(panel, panelMessage).setAttribute('role', 'status'); renderDecision(); return; } // NEW
             note(panel, selection ? 'Incoming changes' : 'All incoming changes').style.fontWeight = '700';
             if (panelMessage) note(panel, panelMessage).setAttribute('role', 'status'); // CHANGE
-            const visible = review?.groups || groups.filter(group => !selection || selection.includes(group.id));
+            const visible = (review?.groups || groups.filter(group => !selection || selection.includes(group.id))).filter(group => group.manual !== false); // CHANGE: automatic scopes never generate review badges or interruption UI.
             for (const group of visible) {
                 const section = document.createElement('details'); section.open = true;
                 section.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
@@ -49,15 +116,24 @@
                 if (group.authors.length) note(section, 'Changed by ' + group.authors.join(', '));
                 if (group.structural) { note(section, 'Refresh affects the entire project, including all pages.'); appendDetails(section, review?.details.find(item => item.key === '*')); } // NEW
                 for (const object of group.objects) {
-                    button(section, object.label + ' · ' + object.operation, () => navigate(object.key), 'open'); // CHANGE: explicit action semantics.
+                    const name = caption(object), label = name + ' · ' + object.operation; // NEW
+                    const entry = button(section, '', () => navigate(object.key), 'open'); // CHANGE: keep the native button action and shared styling.
+                    entry.dataset.incomingReviewObject = object.key; entry.title = label; entry.setAttribute('aria-label', label); // NEW
+                    entry.style.cssText += 'display:flex;align-items:center;gap:12px;box-sizing:border-box;width:100%;max-width:100%;min-width:0;text-align:left;'; // NEW
+                    const nameSpan = document.createElement('span'); nameSpan.textContent = name; nameSpan.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; // NEW
+                    const statusSpan = document.createElement('span'); statusSpan.textContent = ' · ' + object.operation; statusSpan.style.cssText = 'flex:0 0 auto;white-space:nowrap;'; // NEW
+                    entry.append(nameSpan, statusSpan); // NEW
                     const detail = review?.details.find(item => item.key === object.key);
                     appendDetails(section, detail); // CHANGE
                 }
                 panel.appendChild(section);
+                if (group.canKeep) button(section, 'Keep changes', () => beginDecision('keep', { reviewIds: group.reviewIds }), 'open').disabled = busy; // NEW
+                if (group.canKeep || group.canReject) { const reject = button(section, 'Reject and revert', () => beginDecision('reject', { reviewIds: group.reviewIds }), 'danger'); reject.disabled = busy || !group.canReject; if (group.rejectionReason) note(section, group.rejectionReason); for (const id of group.authorUserIds || []) { const name = group.authorNames?.[id] || id, duplicate = (group.authorUserIds || []).some(other => other !== id && group.authorNames?.[other] === name); button(section, 'Reject unreviewed changes from ' + name + (duplicate ? ' (' + id + ')' : ''), () => beginDecision('reject', { authorUserId: id }), 'danger').disabled = busy; } } // CHANGE: button labels and selected author IDs stay aligned even when names repeat or attribution order differs.
+                else if (group.rejectionReason) note(section, group.rejectionReason); // NEW
             }
             if (!visible.length) note(panel, 'No incoming differences.');
             const apply = button(panel, selection ? 'Refresh related changes' : 'Refresh All', refresh, 'open'); // CHANGE: explicit action semantics.
-            apply.disabled = busy || !review || !visible.length;
+            apply.disabled = busy || !review || !visible.some(group => group.pendingView !== false); // CHANGE: refresh is local; shared decisions have separate controls.
             if (continuation) { const next = button(panel, continuation.label || 'Open fresh editor', async () => { const action = continuation; if (!action.isCurrent()) throw new Error('The editor or author changed.'); await action.run(); close(true); }, 'open'); next.disabled = busy || !review || !!visible.length || !continuation.isCurrent(); } // CHANGE // CHANGE: explicit action semantics.
             button(panel, 'Close', () => close(), 'close'); // CHANGE // CHANGE: explicit action semantics.
         }
@@ -70,7 +146,7 @@
             panel.__anchor = anchor; // NEW
             panel.style.cssText = 'position:fixed;z-index:10020;box-sizing:border-box;width:400px;max-width:calc(100vw - 16px);max-height:65vh;overflow:auto;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);border:1px solid #b56a00;border-radius:7px;padding:10px;box-shadow:0 6px 18px #0003;font:12px Arial;line-height:1.5;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             if (continuation) panel.style.zIndex = '2147483150'; // CHANGE: recovery reviews must sit above the frozen domain dialog.
-            const bounds = anchor.getBoundingClientRect(); panel.style.left = Math.max(8, Math.min(bounds.left, root.innerWidth - 408)) + 'px'; panel.style.top = Math.max(8, Math.min(bounds.bottom + 4, root.innerHeight * .3)) + 'px';
+            positionPanel(); // CHANGE: use the same placement rule at opening and native resize.
             document.body.appendChild(panel); mark(panel); renderReview('Loading review…');
             panel.addEventListener('mouseenter', () => root.clearTimeout(hideTimer)); panel.addEventListener('mouseleave', scheduleHide);
             for (const event of ['pointerdown', 'mousedown', 'keydown', 'keypress', 'keyup']) panel.addEventListener(event, value => { value.stopPropagation(); if (value.key === 'Escape') close(); });
@@ -95,8 +171,9 @@
             if (!toolbar) {
                 toolbar = document.createElement('div'); toolbar.style.cssText = 'position:absolute;right:12px;top:8px;z-index:25;'; toolbar.dataset.incomingToolbar = ''; graph.container.appendChild(toolbar);
             }
-            toolbar.hidden = !groups.length; // CHANGE
-            const total = new Set(groups.flatMap(group => group.objects.map(object => object.key))).size;
+            const visibleGroups = groups.filter(group => group.manual !== false); // NEW
+            toolbar.hidden = !visibleGroups.length; // CHANGE
+            const total = new Set(visibleGroups.flatMap(group => group.objects.map(object => object.key))).size; // CHANGE
             const all = toolbar.firstElementChild || button(toolbar, '', event => show(event.currentTarget, null, true), 'open'); // CHANGE // CHANGE: explicit action semantics.
             const label = total + (total === 1 ? ' changed object' : ' changed objects') + (groups.some(group => group.structural) ? ' · structural changes' : ''); // CHANGE
             if (all.textContent !== label) all.textContent = label; all.setAttribute('aria-label', 'Review all incoming changes: ' + label); // CHANGE
@@ -111,7 +188,7 @@
                 return badge;
             }
             const clusters = new Map(), controller = graph.__trellisModules?.clusters, pendingObjects = new Map(groups.flatMap(group => group.objects.map(object => [object.key, object]))); // CHANGE
-            for (const group of groups) for (const object of group.objects) {
+            for (const group of visibleGroups) for (const object of group.objects) { // CHANGE
                 const [page, id] = JSON.parse(object.key); if (page !== pageId() && !(page === '' && (ui.pages?.length || 1) === 1)) continue; // CHANGE
                 const cell = graph.getModel?.().getCell(id), state = cell && graph.view?.getState(cell); // CHANGE
                 let owner = cell, ancestor = object; const visited = new Set(); // NEW: added descendants have no native cell until refreshed.
@@ -119,7 +196,7 @@
                 const cluster = owner && controller?.getCluster(owner); // CHANGE
                 if (cluster) { const entry = clusters.get(cluster.id) || { cluster, groups: new Set(), objects: new Set() }; entry.groups.add(group.id); entry.objects.add(object.key); clusters.set(cluster.id, entry); }
                 if (!state) continue;
-                const badge = badgeFor('object:' + object.key, object.operation === 'deleted' ? '−' : '↻', [group.id], state.x + state.width - 10, state.y - 10, object.label + ': incoming ' + object.operation + '; review related changes'); // CHANGE
+                const badge = badgeFor('object:' + object.key, object.operation === 'deleted' ? '−' : '↻', [group.id], state.x + state.width - 10, state.y - 10, caption(object) + ': incoming ' + object.operation + '; review related changes'); // CHANGE: badges and review entries share readable names.
                 badge.style.borderRadius = '50%'; badge.style.width = badge.style.height = '20px'; badge.style.padding = '0'; // NEW
                 badge.dataset.incomingObject = object.key; // CHANGE
             }
@@ -155,19 +232,21 @@
             }
             return { u: pages };
         }
-        async function refresh() {
-            if (busy || !review) return;
+        async function refresh({ automatic = false, ids = null } = {}) { // CHANGE
+            if (busy || !review && !automatic) return; // CHANGE
             const capturedGeneration = generation;
+            const selectedGroups = ids || selection, currentReview = automatic ? await options.coordinate({ kind: 'review', groups: ids }) : review; // NEW
+            if (automatic && (panel || busy || capturedGeneration !== generation || currentReview.groups.some(group => group.manual !== false))) return; // NEW: role/policy changes may have moved a group back into manual review.
             busy = true; renderReview(''); // CHANGE
             const saveBarrier = options.beginRefresh?.(); // NEW
             let rollback = null, thaw = () => {}, appliedFile = null, beforeApplyModified = false, waitingForAck = false; // CHANGE
             try {
                 await (saveBarrier ? saveBarrier.settle() : options.settle()); // CHANGE
                 if (capturedGeneration !== generation) return;
-                const result = await options.coordinate({ kind: 'prepare-refresh', groups: selection || undefined, token: review.token, blockedTargets: options.blockedTargets() });
-                if (result.ok === false) { review = result.review; renderReview(result.reason); return; }
+                const result = await options.coordinate({ kind: 'prepare-refresh', groups: selectedGroups || undefined, token: currentReview.token, blockedTargets: options.blockedTargets(), automatic }); // CHANGE: the server rechecks automatic eligibility after the preview.
+                if (result.ok === false) { if (!automatic) { review = result.review; renderReview(result.reason); } return; } // CHANGE
                 if (!result.changes.length) { renderReview('These groups are blocked by an active edit. Finish that edit before refreshing them.'); return; }
-                thaw = options.freeze(review.groups.flatMap(group => [...group.targets, ...group.keys]));
+                thaw = options.freeze(currentReview.groups.flatMap(group => [...group.targets, ...group.keys])); // CHANGE
                 const current = ui.getCurrentFile(), wasModified = current.isModified(), start = root.performance.now();
                 appliedFile = current; // NEW
                 beforeApplyModified = wasModified; // NEW
@@ -200,30 +279,41 @@
                 if (capturedGeneration !== generation || ui.getCurrentFile() !== current) { rollback = null; return; } // NEW: a delayed acknowledgement cannot mutate the next document.
                 if (acknowledged.ok === false) throw new Error(acknowledged.reason);
                 rollback = null; options.adopt(acknowledged.xml); setGroups(acknowledged.groups || []); // CHANGE
-                if (result.skipped.length || continuation) { review = await options.coordinate({ kind: 'review', groups: selection || undefined }); renderReview(result.skipped.length ? result.skipped.length + ' groups remain blocked by active edits.' : 'Current changes reviewed. Open a fresh editor to continue.'); } else close(true); // CHANGE
+                if (!automatic) { if (result.skipped.length || continuation) { review = await options.coordinate({ kind: 'review', groups: selection || undefined }); renderReview(result.skipped.length ? result.skipped.length + ' groups remain blocked by active edits.' : 'Current changes reviewed. Open a fresh editor to continue.'); } else close(true); } // CHANGE
             } catch (error) {
                 if (rollback && capturedGeneration === generation && ui.getCurrentFile() === appliedFile) { const modified = waitingForAck ? appliedFile.isModified() : beforeApplyModified; options.applying(() => graph.__trellisLocalView ? graph.__trellisLocalView.apply(rollback) : rollback()); appliedFile.setModified(modified); options.observe?.(); } // CHANGE: rollback preserves unrelated work entered during acknowledgement.
                 renderReview('Refresh failed; changes remain pending. ' + error.message); // NEW
                 options.status('Refresh failed; changes remain pending. ' + error.message);
             } finally { thaw(); saveBarrier?.finish(); busy = false; if (panel) renderReview(); } // CHANGE
         }
+        /** Reuse scoped native patches, rollback and acknowledgement for unobtrusive updates. */ // NEW
+        function updateAutomatically() { // NEW
+            if (automaticTask) return automaticTask; // NEW
+            if (panel || busy || options.blockedTargets?.().includes('*')) return Promise.resolve(); // NEW
+            const ids = groups.filter(group => group.manual === false && group.pendingView !== false).map(group => group.id); // NEW
+            if (!ids.length) return Promise.resolve(); // NEW
+            const task = refresh({ automatic: true, ids }); automaticTask = task; task.finally(() => { if (automaticTask === task) automaticTask = null; }).catch(() => {}); return task; // NEW
+        } // NEW
         function encodeObject(codec, cell) {
             const container = codec.document.createElement('root'); codec.encodeCell(cell, container, false); return container.firstChild;
         }
         function setGroups(next) {
             if (selection) { const keys = new Set(groups.filter(group => selection.includes(group.id)).flatMap(group => group.keys)); selection = next.filter(group => group.keys.some(key => keys.has(key))).map(group => group.id); } // NEW: follow a reviewed dependency group when its membership changes.
             const changed = JSON.stringify(groups) !== JSON.stringify(next); groups = next; render();
+            if (changed && decision && !busy && !decision.notification) { decision.stale = true; renderReview('Changes updated. Refresh the preview before continuing.'); return; } // NEW
             if (changed && panel && !busy) {
                 const captured = generation;
                 review = null; renderReview('Changes updated. Review the latest details before refreshing.');
                 options.coordinate({ kind: 'review', groups: selection || undefined }).then(result => { if (panel && captured === generation) { review = result; renderReview('Changes updated. Review the latest details before refreshing.'); } }).catch(error => options.status(error.message));
             }
+            void updateAutomatically().catch(error => options.status(error.message)); // NEW
         }
         document.addEventListener('pointerdown', event => { if (panel && !panel.contains(event.target) && !event.target.closest?.('[data-incoming-object],[data-incoming-cluster],[data-incoming-toolbar]')) close(); }, true);
         graph.view?.addListener && ['scale', 'translate', 'scaleAndTranslate'].forEach(event => graph.view.addListener(event, render));
         ui.editor.addListener?.('pageSelected', render);
+        root.addEventListener?.('resize', positionPanel); ui.destroyFunctions?.push(() => root.removeEventListener?.('resize', positionPanel)); // NEW
         graph.getModel?.().addListener?.('change', render);
-        return { setGroups, render, reviewAll(anchor) { // CHANGE: menu/native commands ensure the inbox is open; badge clicks still toggle pinned previews.
+        return { setGroups, render, updateAutomatically, showNotification, reviewAll(anchor) { // CHANGE: notification details reuse the same trusted, accessible surface.
             if (panel && pinned && selection === null) { panel.querySelector('button')?.focus(); return Promise.resolve(); }
             return show(anchor || toolbar?.firstElementChild || graph.container, null, true);
         }, reviewTargets(targets, next, anchor) { // CHANGE

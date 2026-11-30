@@ -28,8 +28,8 @@
     }
     function settingsReady(garden, ui) { // NEW
         const geo = garden && (garden.geometry || garden.getGeometry && garden.getGeometry());
-        return !!garden && (root.TrellisProjectLocation && ui ? !!root.TrellisProjectLocation.read(ui) : !!(attr(garden, 'city_id') || attr(garden, 'city_name'))) && ['metric', 'imperial'].includes(attr(garden, 'unit_system')) &&
-            Number(attr(garden, 'default_bed_width_cm')) > 0 && Number(attr(garden, 'default_bed_length_cm')) > 0 &&
+        return !!garden && (root.TrellisProjectLocation && ui ? !!root.TrellisProjectLocation.read(ui) : !!(attr(garden, 'city_id') || attr(garden, 'city_name'))) && // CHANGE: personal defaults do not determine shared setup completeness.
+
             (!geo || geo.width > 0 && geo.height > 0) && attr(garden, 'trellis_reference_pending') !== '1';
     }
     /** A saved crop list without positive demand must not finish the planning milestone. */ // NEW
@@ -58,7 +58,7 @@
         if (!graph || graph.__trellisQuickstart) return;
         let preferences, identity = '', active = false, offering = false, card = null, body = null; // CHANGE
         let cardAnchor = null; // NEW: keep the companion mounted while its stacking anchor stays the same.
-        const sectionChildren = new WeakMap(), buttonActions = new WeakMap(), selectActions = new WeakMap(); // NEW
+        const sectionChildren = new WeakMap(), buttonActions = new WeakMap(), selectActions = new WeakMap(), helpSections = new WeakMap(); // CHANGE: track launcher resolvers on reused native hosts.
         let observer = null, scheduled = null, highlighted = [], highlightedCell = null, cellHighlight = null, surface = null, observedModel = null, generation = 0; // CHANGE: grouped instructions own several highlights.
         let collapseButton = null, utterance = null, speechKey = '', speechWarning = '', guidanceGeneration = 0; // NEW
         let reviewing = false, pendingExit = null, joinHandoff = null; // NEW: session-only navigation and verified project handoffs.
@@ -80,34 +80,28 @@
         const selected = () => graph.getSelectionCell && graph.getSelectionCell();
         const stages = () => preferences.journey === 'invitee' ? INVITEE : CREATOR;
         const stage = () => stages().find(item => item[0] === progress().stage) || stages()[0];
-        const pageId = () => String(ui.currentPage && (ui.currentPage.getId ? ui.currentPage.getId() : ui.currentPage.node && ui.currentPage.node.getAttribute('id')) || 'page');
+        const pageId=() => personalPreferences.context().pageId; // CHANGE
 
         /** Portable identities are global; legacy diagram users cannot alias identities in other files. */ // NEW
-        function userKey() {
-            const user = users()?.getCurrentUser?.();
-            if (portableIdentity) return 'identity:' + portableIdentity; // NEW
-            return user?.portableIdentityId ? 'identity:' + user.portableIdentityId : user ? 'local:' + documentId() + ':' + user.id : 'signed-out';
-        }
-        function documentId() { // NEW
-            const base = model().getCell && model().getCell('1');
-            return attr(base, 'trellis_users_diagram_id') || attr(base, 'trellis_history_id') || file()?.fileObject?.path || file()?.getTitle?.() || 'unsaved';
-        }
-        function readPreferences() { // NEW
-            if (unsavedPreferences.has(identity)) return sessionPreferences.get(identity); // NEW
-            try { const value = JSON.parse(root.localStorage.getItem(STORAGE + identity) || '{}'), data = value && typeof value === 'object' && !Array.isArray(value) ? value : {}; const result = { ...data, sections: objectMap(data.sections), management: objectMap(data.management), workflowPositions: objectMap(data.workflowPositions), contexts: objectMap(data.contexts) }; sessionPreferences.set(identity, result); return result; } // CHANGE
-            catch (_) { storageWarning = 'Quickstart progress cannot be restored on this device. You can continue for this session.'; return sessionPreferences.get(identity) || { contexts: {}, workflowPositions: {} }; } // CHANGE
-        }
-        function persist() { // NEW
-            sessionPreferences.set(identity, preferences); // NEW
-            try { root.localStorage.setItem(STORAGE + identity, JSON.stringify(preferences)); unsavedPreferences.delete(identity); return true; } // CHANGE: successful recovery does not conceal a corrupt-progress warning.
-            catch (_) { unsavedPreferences.add(identity); storageWarning = 'Quickstart progress could not be saved. It is retained for this session; use Close when you are done.'; return false; } // CHANGE
-        }
+        const personalPreferences=root.TrellisPreferences.install(ui); let preferenceBaseline={}; // CHANGE
+        function userKey() { const owner=personalPreferences.context(); return owner.actor==='signed-out' ? 'session:'+owner.rootId : 'identity:'+owner.actor; } // CHANGE
+        function documentId() { const context=personalPreferences.context(); return context.documentId || context.rootId; } // CHANGE
+        function flatten(value,prefix=[],result={}) { for (const [key,item] of Object.entries(value || {})) { if (item && typeof item==='object' && !Array.isArray(item) && Object.keys(item).length) flatten(item,[...prefix,key],result); else result[JSON.stringify([...prefix,key])]=item; } return result; } // NEW
+        function readPreferences() { // CHANGE
+            const bucket=personalPreferences.bucket('quickstart',[],{global:true}), data={}; // CHANGE
+            for (const field of bucket.fields()) { let parts; try { parts=JSON.parse(field); } catch (_) { continue; } if (!Array.isArray(parts) || !parts.length || parts.some(part => typeof part!=='string' || ['__proto__','prototype','constructor'].includes(part))) continue; let target=data; for (const key of parts.slice(0,-1)) target=target[key] ||= {}; const value=bucket.read(field,null); if (value!==null) target[parts.at(-1)]=value; } // NEW
+            preferenceBaseline=flatten(data); return {...data,sections:objectMap(data.sections),management:objectMap(data.management),workflowPositions:objectMap(data.workflowPositions),contexts:objectMap(data.contexts)}; // CHANGE
+        } // CHANGE
+        function persist() { // CHANGE
+            const bucket=personalPreferences.bucket('quickstart',[],{global:true}), current=flatten(preferences), patch={}; for (const field of new Set([...Object.keys(preferenceBaseline),...Object.keys(current)])) if (JSON.stringify(current[field])!==JSON.stringify(preferenceBaseline[field])) patch[field]=current[field] ?? null; // NEW
+            try { const saved=Object.keys(patch).length ? bucket.patch(patch) : true; preferenceBaseline=current; storageWarning=bucket.warning; return saved; } catch (_) { storageWarning='Quickstart preferences could not be saved. Reopen the guide for the active user.'; return false; } // CHANGE
+        } // CHANGE
         function objectMap(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } // NEW
         /** Launcher visibility is independent of guide activity, notification acknowledgement and domain data. */ // NEW
         function getShowHelp() { return preferences.showHelp !== false; }
         function applyShowHelp() {
             document.documentElement.setAttribute('data-trellis-show-help', String(getShowHelp()));
-            for (const button of document.querySelectorAll('[data-trellis-quickstart-help]')) button.hidden = !getShowHelp(); // NEW: native focus traps also exclude hidden launchers.
+            for (const button of document.querySelectorAll('[data-trellis-quickstart-help]')) updateHelp(button); // CHANGE: visibility never revives a retired topic.
             root.dispatchEvent(new root.CustomEvent('trellisQuickstartHelpChanged', { detail: { showHelp: getShowHelp() } }));
         }
         function setShowHelp(value) { if (disposed) return; preferences.showHelp = value !== false; persist(); applyShowHelp(); } // CHANGE
@@ -118,22 +112,34 @@
             if (typeof value.suppressed === 'boolean') { preferences.suppressed = value.suppressed; if (preferences.suppressed && offering) close(); } // NEW
             persist(); schedule(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartPreferencesChanged')); // NEW
         } // NEW
+        /** Reconcile topic eligibility before exposing a launcher on a reused native host. */ // NEW
+        function updateHelp(button, section = helpSections.get(button)) { // NEW
+            helpSections.set(button, section); // NEW
+            const key = typeof section === 'function' ? section() : section, definition = catalog.sections[key]; // NEW
+            if (!definition?.standalone) { button.remove(); return false; } // NEW
+            button.hidden = !getShowHelp(); // NEW
+            const title = 'Help with ' + definition.title; // NEW
+            if (button.title !== title) button.title = title; // NEW
+            if (button.getAttribute('aria-label') !== title) button.setAttribute('aria-label', title); // NEW
+            return true; // NEW
+        } // NEW
         /** Explicit surface registrations avoid guessing a workflow from translated labels or private field values. */ // NEW
         function addHelp(host, section, context = {}) {
             if (disposed || !host) return null; // CHANGE
-            if (helpButtons.has(host) && host.contains(helpButtons.get(host))) return helpButtons.get(host); // CHANGE: native header replacement can remove its previous launcher.
+            const key = typeof section === 'function' ? section() : section, existing = helpButtons.get(host); // NEW
+            if (existing && host.contains(existing)) return updateHelp(existing, section) ? existing : null; // CHANGE
+            if (!catalog.sections[key]?.standalone) return null; // NEW: internal forms only borrow an active guide.
             const button = element('button', '?');
             button.dataset.trellisButtonException = 'help'; // CHANGE: preserve the documented help control geometry.
             button.style.setProperty('border-radius', '6px', 'important'); // CHANGE: keep contextual help rectangular across host toolbar and dialog overrides.
             button.type = 'button'; button.className = 'geBtn trellis-quickstart-help'; button.dataset.trellisQuickstartHelp = '1'; // CHANGE
             button.hidden = !getShowHelp(); // NEW
-            const title = typeof section === 'string' ? catalog.sections[section]?.title : 'this workflow';
-            button.title = 'Help with ' + (title || 'this workflow'); button.setAttribute('aria-label', button.title);
+            updateHelp(button, section); // CHANGE: dynamic launchers use the current topic's accessible name.
             button.addEventListener('pointerdown', event => event.stopPropagation()); // NEW
             button.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); }); // CHANGE: opening help does not blur a native draft field.
             button.addEventListener('click', event => {
                 event.preventDefault(); event.stopPropagation();
-                const key = typeof section === 'function' ? section() : section;
+                const currentSection = helpSections.get(button), key = typeof currentSection === 'function' ? currentSection() : currentSection; // CHANGE: clicks use the same current resolver as the accessible label.
                 const request = typeof context === 'function' ? context() : context, owner = request?.ownerElement || host.closest('[data-quickstart-section],[data-quickstart-surface],[data-quickstart-form]') || host; // NEW
                 show({ section: key, context: { ...helpContext(owner), ...Object.fromEntries(Object.entries(request || {}).filter(([, value]) => value !== undefined)), ownerElement: owner }, launcher: button }); // CHANGE
             });
@@ -146,10 +152,13 @@
         /** Inspect only registered added surfaces. Native forms keep their DOM, listeners and focus. */ // NEW
         function discoverHelp(node) {
             if (!node?.querySelectorAll || card?.contains(node)) return;
+            for (const button of document.querySelectorAll('[data-trellis-quickstart-help]')) updateHelp(button); // NEW: retire explicit dynamic launchers too.
             const selector = '[data-quickstart-section],[data-quickstart-surface],[data-quickstart-form]'; // CHANGE
             for (const host of [...(node.matches?.(selector) ? [node] : []), ...node.querySelectorAll(selector)]) {
                 const sectionFor = () => catalog.resolveSurface(host.dataset.quickstartSection || host.dataset.quickstartForm || (host.dataset.quickstartSurface === 'share' ? host.dataset.quickstartSession : '') || host.dataset.quickstartSurface), section = sectionFor(); // CHANGE
-                if (!catalog.sections[section] || helpButtons.has(host) && host.contains(helpButtons.get(host))) continue; // CHANGE
+                const existing = helpButtons.get(host); // NEW
+                if (existing && host.contains(existing)) { updateHelp(existing, sectionFor); if (host.contains(existing)) continue; } // CHANGE
+                if (!catalog.sections[section]?.standalone) continue; // NEW
                 const heading = [...host.querySelectorAll('[data-quickstart-header],h2,h3,header,[data-trellis-surface="header"]')].find(node => node.closest(selector) === host); // CHANGE: an enclosing workflow cannot borrow a nested form's help button.
                 const button = addHelp(heading || host, sectionFor, () => helpContext(host)); // CHANGE
                 helpButtons.set(host, button); if (!heading && host.firstElementChild !== button) host.insertBefore(button, host.firstChild);
@@ -394,7 +403,7 @@
             const p = progress(), list = gardens();
             if (p.gardenId && list.some(g => id(g) === p.gardenId)) return;
             const candidate = gardenOf(selected(), model()) || (list.length === 1 ? list[0] : null);
-            const candidateId = id(candidate), candidateYear = Number(attr(candidate, 'current_year')); // CHANGE
+            const candidateId = id(candidate), candidateYear = root.TrellisPreferences?.gardenView(ui).getYear(candidate); // CHANGE
             if (candidateId !== p.gardenId) switchBinding(candidateId, candidateYear >= 1900 && candidateYear <= 3000 ? candidateYear : p.year); // CHANGE
         }
         /** Captures are checked again after asynchronous sharing operations and identity changes. */ // NEW
@@ -1177,7 +1186,11 @@
             if (key === 'manual-succession' && preferences.journey !== 'invitee') return successionInstruction(container); // NEW
             const owner = activeOwner(); // NEW
             if (['people', 'community'].includes(key) && ['planting-overlay', 'succession'].includes(owner?.dataset.quickstartSection)) return { text: narration.text('succession-return-garden'), cell: currentGarden() }; // NEW
-            if (owner?.dataset.quickstartSection && !container) return { text: narration.text('finishOrCloseTheOpenWorkflowBefore'), action: () => show({ section: owner.dataset.quickstartSection, context: helpContext(owner) }), label: 'Guide this workflow' }; // CHANGE: native subtopics keep their enclosing workflow's journey instructions.
+            if (owner?.dataset.quickstartSection && !container) { // CHANGE: retired topics retain ownership without offering a dead guide action.
+                const section = owner.dataset.quickstartSection, detail = { text: narration.text('finishOrCloseTheOpenWorkflowBefore') }; // NEW
+                if (catalog.sections[section]?.standalone) Object.assign(detail, { action: () => show({ section, context: helpContext(owner) }), label: 'Guide this workflow' }); // NEW
+                return detail; // NEW
+            } // NEW
             if (container && !workflowMatches(container)) return { text: narration.text('thisWorkflowIsForAnotherGardenOr'), action: () => switchBinding(container.dataset.quickstartGarden || progress().gardenId, container.dataset.quickstartYear || progress().year), label: 'Use this workflow’s garden and year' }; // CHANGE
             if (ui.dialog && !container) return { text: narration.text('finishOrCloseTheOpenDialogThen') }; // CHANGE
             if (preferences.journey === 'invitee') return inviteeInstruction(key, container, values); // CHANGE
@@ -1379,8 +1392,9 @@
         function close() { browser = pendingFocus = null; focusTask = false; disclosures.clear(); pendingExit = null; reviewing = false; modeVisit = null; joinHandoff = null; finishDrag(true); stopSpeech(); focusedDemandLines.clear(); guidanceGeneration++; speechWarning = ''; active = false; offering = false; observer?.disconnect(); observer = null; sizeObserver?.disconnect(); clearHighlight(); root.clearTimeout(scheduled); scheduled = null; card?.remove(); card = body = cardAnchor = null; dragHandle = null; collapseButton = null; surface = null; ownerFrame = null; canvasPlacement = null; placementTarget = null; placementKey = ''; } // CHANGE
         function show(options) { // CHANGE: a named section suspends rather than rewrites the full walkthrough.
             if (disposed) return; // NEW
+            if (options?.section != null && !catalog.sections[options.section]?.standalone) return; // NEW: rejected requests must not restart or replace the active guide.
+            if (!options?.section && !file()) return; // NEW: no-project entry points are absent; a stale unnamed request preserves the current interaction.
             browser = null; focusTask = false; // NEW: explicit help launchers always open task guidance.
-            if (!file() && !options?.section) { show({ section: 'projects' }); return; } // NEW
             if (options?.section && catalog.sections[options.section]) {
                 if (catalog.sections[options.section].group === 'Management') { authorityNeedsServices = true; scheduleAuthority(); } // NEW: explicit help opening retries previously unavailable services.
                 if (contextual?.context.ownerElement?.contains(options.context?.ownerElement) && contextual.context.ownerElement !== options.context.ownerElement) { // NEW
@@ -1439,18 +1453,19 @@
         graph.__trellisQuickstart = api; root.Trellis = root.Trellis || {}; root.Trellis.quickstart = api;
         ui.actions.addAction('trellisQuickstart', show).label = 'Quickstart';
         const help = ui.menus?.get('help') || ui.menus?.get('extras');
-        if (help) { const original = help.funct; help.funct = function (menu, parent) { original.apply(this, arguments); ui.menus.addMenuItems(menu, ['-', 'trellisQuickstart'], parent); }; }
+        if (help) { const original = help.funct; help.funct = function (menu, parent) { original.apply(this, arguments); if (file()) ui.menus.addMenuItems(menu, ['-', 'trellisQuickstart'], parent); }; } // CHANGE: re-evaluate Quickstart availability on every Help/Extras menu opening.
         graph.getSelectionModel?.().addListener('change', schedule);
         watchModel(); graph.view?.addListener('scaleAndTranslate', schedule);
         ui.editor.addListener?.('fileLoaded', opened); ui.addListener?.('pageSelected', contextChanged);
         for (const event of ['trellisUsersSessionChanged', 'trellisUsersStoreChanged']) root.addEventListener(event, () => { if (identity !== userKey()) resetIdentity(); else { schedule(); scheduleAuthority(); } }); // CHANGE
+        subscriptions.push(personalPreferences.subscribe(reason => { if (reason.identity) { if (identity!==userKey()) resetIdentity(); } })); // NEW
         subscriptions.push(root.trellisIdentity?.onStatus(value => { if (disposed) return; identityStatusGeneration++; portableIdentity = value.session?.identityId || null; if (identity !== userKey()) resetIdentity(); })); // CHANGE
         for (const event of ['yearFilterChanged', 'trellisIrrigationModeChanged', 'trellisSharingStatusChanged']) root.addEventListener(event, schedule); // CHANGE
         root.addEventListener('trellisSharingStatusChanged', scheduleAuthority); // NEW
         root.addEventListener('trellisManagementChanged', event => { if (event.detail?.confirmedInvitation) confirmedManagementProjects.set('project:' + documentId(), event.detail.identityId ? 'identity:' + event.detail.identityId : userKey()); authorityNeedsServices = true; scheduleAuthority(); }); // CHANGE
         root.addEventListener('storage', event => { // NEW: matching windows share local choices without touching the mounted host.
             if (disposed) return; // NEW
-            if (event.key !== null && event.key !== STORAGE + identity) return;
+            if (event.key !== null && !event.key.startsWith(personalPreferences.bucket('quickstart',[],{global:true}).key('').slice(0,-2))) return; // CHANGE
             unsavedPreferences.delete(identity); preferences = readPreferences(); applyShowHelp(); schedule(); renderManagementNotice(); // CHANGE: a confirmed write from another window replaces the local display snapshot.
         });
         if (root.ResizeObserver) sizeObserver = new root.ResizeObserver(schedule); // CHANGE: owner and card dimensions may change without style mutations.

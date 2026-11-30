@@ -13,6 +13,7 @@ const stallContent = badgeOnly && process.argv.includes('--stall-content'); // N
 let blockContent = false, releaseContent, enteredContent; let unexpectedDraftRequests = 0; // CHANGE
 const gardenProtocol = Number(process.argv.find(arg => arg.startsWith('--protocol='))?.slice(11) || 5); if (gardenProtocol !== 5) throw Error('Unsupported benchmark protocol.'); // CHANGE
 const requestedMode = process.argv.find(arg => arg.startsWith('--mode='))?.slice(7); // NEW
+const firstSaveOnly = process.argv.includes('--first-save'); // NEW: a first-capture diagnostic does not run unrelated invitation/autosave operations.
 if (requestedMode && !['local','private','shared'].includes(requestedMode)) throw new Error('Invalid benchmark mode.'); // NEW
 const sampleCount = smoke ? 1 : 5, recordCount = Number(process.argv.find(arg => arg.startsWith('--edits='))?.slice(8) ?? (process.argv.includes('--fresh') ? 0 : stress ? 10000 : 1000)); // CHANGE: five operation samples retain genuinely new and accumulated-history workloads.
 const output = process.env.TRELLIS_SAVE_OUTPUT || path.join(project, '.test-artifacts/save-performance'), frozen = process.env.TRELLIS_SAVE_SOURCE_ROOT; // CHANGE
@@ -87,7 +88,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     window.webContents.on('console-message',(_event,...details)=>console.log('RENDERER',...details.filter(value=>typeof value==='string'||typeof value==='number'))); // NEW
     const html = path.join(directory, 'fixture.html'); await fs.writeFile(html, '<!doctype html><body><div id="graph" style="width:950px;height:650px;overflow:auto"></div></body>'); await window.loadFile(html); // NEW
     console.log('SAVE_STAGE', mode, 'loaded'); // NEW
-    await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); await evaluate(await fs.readFile(frozen ? path.join(frozen, 'browser-js/app.min.js') : path.join(webapp, 'js/app.min.js'), 'utf8')); // NEW
+    await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); await evaluate(await fs.readFile(frozen ? path.join(frozen, 'browser-js/trellis-personal-preferences.js') : path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); await evaluate(await fs.readFile(frozen ? path.join(frozen, 'browser-js/app.min.js') : path.join(webapp, 'js/app.min.js'), 'utf8')); // NEW
     console.log('SAVE_STAGE', mode, 'core'); // NEW
     await evaluate(` // NEW
         window.graph=new Graph(document.getElementById('graph'));window.editor=new mxEventSource();Object.setPrototypeOf(editor,Editor.prototype);editor.graph=graph;editor.undoManager=new mxUndoManager(); // NEW
@@ -185,7 +186,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
             if (stallContent) { result.stall = { durationMs: performance.now() - stalledAt, checkpointAttempts: unexpectedDraftRequests }; assert.ok(result.stall.durationMs >= 60000); assert.equal(result.stall.checkpointAttempts, 0, 'Garden edits never create recovery checkpoints.'); blockContent = false; releaseContent(); await evaluate('stalledSave'); assert.equal(await evaluate('current.isModified()'), true, 'An older completion must retain newer pending edits.'); } // NEW
         } finally { blockContent = false; releaseContent(); await peer.close(); } // CHANGE
     } // NEW
-    const operations = badgeOnly ? [] : journal ? ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation'] : ['manual', 'autosave', 'overlap', 'unchanged']; // CHANGE
+    const operations = badgeOnly ? [] : firstSaveOnly ? ['manual'] : journal ? ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation'] : ['manual', 'autosave', 'overlap', 'unchanged']; // CHANGE
     for (const operation of operations) { // NEW
         result.samples[operation] = []; // NEW
         for (let index = 0; index < sampleCount; index++) { // NEW
@@ -205,7 +206,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     if (journal && !badgeOnly) { assert.ok(timings.some(item => item.phase === 'acceptance'), 'Coordinator acceptance was not exercised.'); assert.ok(result.historyRequests.some(item => item.method === 'record'), 'Real history recording was not exercised.'); assert.ok(result.historyRequests.some(item => item.method === 'export'), 'History publication was not exercised.'); assert.equal(archiveAudit.historicalRecordsRead,0); assert.equal(archiveAudit.archiveScans,0); } // CHANGE: independent input/paint diagnostics do not submit content saves.
     result.memory = { main:process.memoryUsage(),renderer:await evaluate('process.getProcessMemoryInfo()') }; // CHANGE: Electron exposes per-process memory on process in its owning process.
     result.timings = timings; result.rendererTimings = await evaluate('rendererTimings'); // CHANGE
-    if (journal && !badgeOnly) assert.equal(result.rendererTimings.filter(item => item.phase === 'save queue' && item.automatic === true).length,sampleCount,'Every autosave sample must execute the native automatic branch.'); // NEW
+    if (journal && !badgeOnly && !firstSaveOnly) assert.equal(result.rendererTimings.filter(item => item.phase === 'save queue' && item.automatic === true).length,sampleCount,'Every autosave sample must execute the native automatic branch.'); // CHANGE: first-save diagnostics intentionally contain no autosave execution.
     result.statuses = await evaluate('statuses'); await service?.stop(); service = null; history?.close(); history = null; await activity?.close(); activity = null; window.destroy(); window = null; await persist(); // CHANGE
 } // NEW
 app.whenReady().then(async () => { // NEW
@@ -236,9 +237,9 @@ app.whenReady().then(async () => { // NEW
         ipcMain.handle('save-performance-invite', (_event, input) => service ? service.createInviteBlock(1,input) : inviteFunction(1, input)); // CHANGE
         ipcMain.handle('save-performance-native', async (_event, input) => { if (input.action === 'saveFile') await writeAtomic(input.fileObject.path, input.data); return { mtimeMs: Date.now() }; }); // NEW
         for (const mode of requestedMode ? [requestedMode] : stress || badgeOnly ? ['private'] : ['local', 'private', 'shared']) await runCase(mode, keys, createCollaborationStore, nativeMethods, inviteFunction); // CHANGE
-        report.complete = true; report.badgeOnly = badgeOnly; report.accepted = !report.suspended && !badgeOnly && !smoke && !stress && report.cases.every(result => Object.values(result.slowestThreeMeanMs).every(value => value <= 5000)); // CHANGE
+        report.complete = true; report.badgeOnly = badgeOnly; report.firstSaveOnly = firstSaveOnly; report.accepted = !report.suspended && !badgeOnly && !firstSaveOnly && !smoke && !stress && report.cases.every(result => Object.values(result.slowestThreeMeanMs).every(value => value <= 5000)); // CHANGE: a first-capture diagnostic cannot qualify the full save workload.
         report.notes = ['Native Graph, desktop save methods, sharing renderer, production sharing service, real SQLite recording and signed history publication; isolated IPC/profile boundaries.', 'Shared has an approved peer; live Syncthing transport, full plugin startup, external mail and rendering responsiveness are separate acceptance checks.', 'Invitation samples commit pending-invitation metadata before preparation; the Users form is tested separately.', 'Autosave explicitly invokes the production automatic branch after quiet preparation; real waits and controlled advances are reported separately, outside real execution timing.', 'Fixed 100-object diagram with notes; both signed collaboration archives and SQLite narrative history contain the reported number of content edits. Covered collaboration archives are unavailable during measurement.']; // CHANGE
-        await persist(); console.log('REPORT', target); exitCode = report.complete && (badgeOnly || smoke || stress || report.accepted) ? 0 : 1; // CHANGE
+        await persist(); console.log('REPORT', target); exitCode = report.complete && (badgeOnly || firstSaveOnly || smoke || stress || report.accepted) ? 0 : 1; // CHANGE
     } catch (error) { console.error('SAVE_FAILURE',error); report.error = error.stack; await persist(); if (window) { try { report.statuses = await evaluate('statuses'); if (report.cases.length) report.cases.at(-1).rendererTimings = await evaluate('rendererTimings'); } catch (_) {} window.destroy(); } await persist(); console.error(error); exitCode = 1; } // CHANGE: retain renderer phase evidence for failed workloads as well as successful ones.
     finally { clearTimeout(watchdog); powerSaveBlocker.stop(sleepBlocker); app.exit(exitCode); } // CHANGE: release the process-scoped blocker on success and failure.
 }); // NEW

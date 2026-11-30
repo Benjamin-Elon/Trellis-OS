@@ -6,6 +6,10 @@ const {
     makePlanCrop
 } = require("./helpers/year-planner-harness.cjs");
 
+/** Seed current per-field preferences through the feature controller, independently of old keys. */ // NEW
+function seedView(h, year, record) { h.api.YearPlanCollapsePreferences.save(h.moduleCell, year, { ...record, ...record.top }); } // NEW
+function readView(h, year=2026) { return JSON.parse(JSON.stringify(h.api.YearPlanCollapsePreferences.load(h.moduleCell, year))); } // NEW
+
 function savePlan(harness, year, configure) {
     const plan = harness.api.PlanSchema.createEmptyPlan(year);
     plan.crops.push(makePlanCrop());
@@ -16,7 +20,7 @@ function savePlan(harness, year, configure) {
 test('the real Year Planner discards unapplied entries after losing its hold', async t => { // CHANGE
     const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); // CHANGE
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window: h.window }); // CHANGE
-    let holds, claim = 0; const target = JSON.stringify(['', h.moduleCell.id]); // CHANGE
+    let holds, claim = 0; const target = JSON.stringify(['fixture-page', h.moduleCell.id]); // CHANGE
     holds = h.window.TrellisEditingHolds.create({ editor: { graph: h.graph } }, { isCollaborative: () => true, status() {}, captureBaseline: () => ({ baseXml: 'saved opening plan', targets: [target] }), claim: async () => { holds.update([{ key: target, sessionId: 'local', claimId: 'claim-' + ++claim, expiresAt: null }], 'local'); return { ok: true }; }, release: async () => {} }); // CHANGE
     h.window.Trellis = { ...(h.window.Trellis || {}), sharing: { registerEditor: config => holds.register(config), getInfo: () => ({ managed: true }) } }; // CHANGE
     const session = await h.openModal(2026), panel = h.document.querySelector('[data-quickstart-surface="plan"]'), saved = h.moduleCell.getAttribute('year_plan_json'); // CHANGE
@@ -2087,7 +2091,7 @@ test("Year Planner collapse preferences persist by garden and year", async t => 
     const channelButtons = findStripDetails(harness.document, "demand").querySelectorAll("[data-demand-channel-id]");
     Array.from(channelButtons[1].querySelectorAll("button")).find(button => button.textContent === "Collapse").click();
     const key = harness.api.YearPlanCollapsePreferences.storageKey(harness.moduleCell, 2026);
-    assert.match(harness.window.localStorage.getItem(key), /collapsedDemandLineIds/);
+    assert.deepEqual(readView(harness).collapsedDemandLineIds, ["demand_1"]); // CHANGE
 
     harness.api.SessionController.close();
     await harness.openModal(2026);
@@ -2109,11 +2113,11 @@ test("Demand validation auto-expands saved-collapsed demand lines", async t => {
     savePlan(harness, 2026, plan => {
         addDemand(plan, { from: "2026-07-01", to: "2026-06-01" });
     });
-    harness.window.localStorage.setItem(harness.api.YearPlanCollapsePreferences.storageKey(harness.moduleCell, 2026), JSON.stringify({
+    seedView(harness, 2026, {
         top: { demandExpanded: false },
         collapsedDemandChannelIds: ["farm_store"],
         collapsedDemandLineIds: ["demand_1"]
-    }));
+    });
 
     await harness.openModal(2026);
 
@@ -2682,7 +2686,7 @@ test("Self Sufficiency lines collapse, persist, expand, and prune on remove", as
     assert.match(collapsedLine.textContent, /Crop\s*Tomato/);
     assert.match(collapsedLine.textContent, /Qty\s*4 kg \/ week/);
     const key = harness.api.YearPlanCollapsePreferences.storageKey(harness.moduleCell, 2026);
-    assert.deepEqual(JSON.parse(harness.window.localStorage.getItem(key)).collapsedSelfSufficiencyLineIds, ["self_1"]);
+    assert.deepEqual(readView(harness).collapsedSelfSufficiencyLineIds, ["self_1"]);
 
     Array.from(collapsedLine.querySelectorAll(".yp-self-line-header button")).find(button => button.textContent === "Expand").click();
     const expandedLine = findSelfLine(harness.document);
@@ -2691,7 +2695,7 @@ test("Self Sufficiency lines collapse, persist, expand, and prune on remove", as
 
     assert.equal(session.plan.selfSufficiency.lines.length, 0);
     assert.equal(findSelfLine(harness.document), null);
-    assert.deepEqual(JSON.parse(harness.window.localStorage.getItem(key)).collapsedSelfSufficiencyLineIds, []);
+    assert.deepEqual(readView(harness).collapsedSelfSufficiencyLineIds, []);
 });
 
 test("Self Sufficiency validation auto-expands saved-collapsed self-use lines", async t => {
@@ -2701,10 +2705,10 @@ test("Self Sufficiency validation auto-expands saved-collapsed self-use lines", 
         plan.selfSufficiency.adults = 1;
         addSelfUse(plan, { from: "2026-07-01", to: "2026-06-01" });
     });
-    harness.window.localStorage.setItem(harness.api.YearPlanCollapsePreferences.storageKey(harness.moduleCell, 2026), JSON.stringify({
+    seedView(harness, 2026, {
         top: { selfSufficiencyExpanded: false },
         collapsedSelfSufficiencyLineIds: ["self_1"]
-    }));
+    });
 
     await harness.openModal(2026);
 
@@ -2950,14 +2954,14 @@ test("Add crop tree ignores legacy expansion and preserves other saved preferenc
     const harness = createYearPlannerHarness(); // CHANGE
     t.after(() => harness.dom.window.close()); // CHANGE
     savePlan(harness, 2026, plan => addDemand(plan)); // CHANGE
-    const key = harness.api.YearPlanCollapsePreferences.storageKey(harness.moduleCell, 2026); // CHANGE
+    const key = 'trellis.yearPlanner.collapse.v1:legacy'; // CHANGE
     const legacy = JSON.stringify({ // CHANGE
         top: { cropPlanExpanded: false, csaExpanded: true }, // CHANGE
         collapsedDemandChannelIds: ["farm_store"], // CHANGE
         collapsedDemandLineIds: ["demand_1"], // CHANGE
         pickerTreeExpanded: { "add-crop": ["addcrop:category:annual-crops", "addcrop:plant:1"], packages: ["package:1"] } // CHANGE
     }); // CHANGE
-    harness.window.localStorage.setItem(key, legacy); // CHANGE
+    harness.window.localStorage.setItem(key, legacy); seedView(harness, 2026, JSON.parse(legacy)); // CHANGE
     await harness.openModal(2026); // CHANGE
     harness.findButton("Add/Remove crops").click(); // CHANGE
     assert.deepEqual(pickerLabels(harness.document), ["Annual crops"]); // CHANGE
@@ -2968,7 +2972,7 @@ test("Add crop tree ignores legacy expansion and preserves other saved preferenc
     assert.equal(harness.window.localStorage.getItem(key), legacy, "tree navigation must not write persistent preferences"); // CHANGE
     closeOpenPicker(harness); // CHANGE
     setStripExpanded(harness.document, "crop-plan", true); // CHANGE
-    const saved = JSON.parse(harness.window.localStorage.getItem(key)); // CHANGE
+    const saved = readView(harness); // CHANGE
     assert.equal(saved.top.cropPlanExpanded, true); // CHANGE
     assert.equal(saved.top.csaExpanded, true); // CHANGE
     assert.deepEqual(saved.collapsedDemandChannelIds, ["farm_store"]); // CHANGE
@@ -3082,10 +3086,9 @@ test("Add crop tree resets in a fresh window with the same persistent preference
     expandPickerRow(harness.document, "Annual crops"); // CHANGE
     const expandedLabels = pickerLabels(harness.document); // CHANGE
     closeOpenPicker(harness); // CHANGE
-    const saved = harness.window.localStorage.getItem(key); // CHANGE
-    assert.equal(Object.hasOwn(JSON.parse(saved).pickerTreeExpanded, "add-crop"), false); // CHANGE
-
-    freshWindow.window.localStorage.setItem(key, saved); // CHANGE
+    const saved = readView(harness); // CHANGE
+    assert.equal(Object.hasOwn(saved.pickerTreeExpanded, "add-crop"), false); // CHANGE
+    for (let index=0; index<harness.window.localStorage.length; index++) { const field=harness.window.localStorage.key(index); freshWindow.window.localStorage.setItem(field,harness.window.localStorage.getItem(field)); } // CHANGE
     await freshWindow.openModal(2026); // CHANGE
     assert.equal(findStripHeader(freshWindow.document, "crop-plan").getAttribute("aria-expanded"), "true"); // CHANGE: only nested Sales sections can collapse.
     freshWindow.findButton("Add/Remove crops").click(); // CHANGE

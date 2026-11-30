@@ -116,9 +116,12 @@ export function validatePermissionChanges(beforeXml, afterXml, actor, at, option
     const afterState = inspectDiagram(afterXml), after = permissionSnapshot(afterState), pageId = afterState.document.pages.length === 1 ? afterState.document.pages[0].container?.getAttribute('id') : null; // CHANGE
     const before = qualifyStandalone(options.before || permissionSnapshot(inspectDiagram(beforeXml)), pageId); // CHANGE
     const policySnapshot = options.policy ? qualifyStandalone(options.policy, pageId) : before; // NEW
+    const remainingPages = new Set(Object.values(after.cells).map(cell => cell.pageId)); // NEW
+    const reviewAdministrator = options.reviewStructural === true && policySnapshot.store.users?.some(user => user.id === actor && user.admin && !user.disabled); // NEW
     return permissions.validateTransition(before, after, actor, at, { // NEW
       ...options, // NEW
       policy: policySnapshot, // NEW: only representation identity is aligned; all authority remains the prior policy.
+      removedReviewPageContainer: effect => reviewAdministrator && !effect.after && (effect.before?.root || effect.before?.layer) && !remainingPages.has(effect.before.pageId), // NEW: an audited admin reversal may remove a deleted page's mechanical containers; its content still passes every ordinary domain rule.
       commentsChangeAllowed, // NEW
       seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && automaticSeedEffects.has(next.key), // NEW: exact derived balances cannot authorize other garden edits.
       referenceChangeAllowed: (old, next, names) => { // CHANGE

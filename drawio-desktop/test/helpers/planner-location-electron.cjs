@@ -16,7 +16,7 @@ app.whenReady().then(async () => { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body><div id="graph" style="height:900px"></div></body>'); await win.loadFile(host); // NEW
         const run = code => win.webContents.executeJavaScript('try {\n' + code + '\n} catch (error) { console.error(error.stack); throw error; }'); // NEW
         const load = name => run(fs.readFileSync(path.join(webapp, name), 'utf8') + '\n;void 0;'); // NEW
-        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;void 0;'); await load('mxgraph/mxClient.js'); console.log('PLANNER_LOCATION_NATIVE graph loaded'); // NEW
+        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;void 0;'); await load('js/trellis-personal-preferences.js'); await load('mxgraph/mxClient.js'); console.log('PLANNER_LOCATION_NATIVE graph loaded'); // NEW
         await run(` // NEW
             window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;graph.convertValueToString=cell=>cell.value?.getAttribute?.('label')||''; // NEW
             graph.setAttributeForCell=(cell,key,value)=>graph.model.execute(new mxCellAttributeChange(cell,key,value)); // NEW

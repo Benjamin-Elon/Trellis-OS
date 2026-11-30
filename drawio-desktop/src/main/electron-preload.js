@@ -7,6 +7,7 @@ const {
 } = require("electron");
 
 let reqId = 1;
+const documentRequestPrefix = 'trellis:' + globalThis.crypto.randomUUID() + ':'; // NEW: a delayed old-document reply must never resolve a new-document request with the same counter.
 let reqInfo = {};
 let fileChangedListeners = {};
 let msgListeners = {};
@@ -38,7 +39,7 @@ ensureMsgListener('isModified'); // Trellis compatibility: startup dialogs still
 
 // (ADD)
 function requestViaIPC(msg, callback, error) {
-  msg.reqId = msg.reqId || (reqId++);
+  msg.reqId = documentRequestPrefix + reqId++; // CHANGE: callback-owned requests always use this document's namespace, including callers supplying an old ID.
   reqInfo[msg.reqId] = { callback, error };
   if (msg.action === 'watchFile') {
     fileChangedListeners[msg.path] = msg.listener;
@@ -54,6 +55,7 @@ function requestViaIPC(msg, callback, error) {
 // Single, merged response handler
 ipcRenderer.on('mainResp', (event, resp) => {
 	try {
+	  if (typeof resp.reqId === 'string' && resp.reqId.startsWith('trellis:') && !resp.reqId.startsWith(documentRequestPrefix)) return; // NEW: do not forward retired identity responses into the replacement document either.
 	  const cbEntry = reqInfo[resp.reqId];
 	  if (cbEntry) {
 		// Classic window.electron.request(...) path (core editor)
@@ -202,7 +204,7 @@ function sharingRequest(method, payload = {}) { // NEW
 }
 /** Fixed identity/library operations reuse the existing request/response transport. */ // NEW
 function identityRequest(action, method, payload = {}) { // NEW
-	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), ['trellisExchange', 'trellisMemberHub'].includes(action) && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve trusted messaging and Exchange delivery classifications across IPC.
+	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), ['trellisExchange', 'trellisMemberHub', 'trellisJournal'].includes(action) && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve trusted messaging and Exchange delivery classifications across IPC.
 }
 contextBridge.exposeInMainWorld('trellisCityData', { // NEW: results contain no credentials or raw daily history.
     lookup: payload => identityRequest('trellisCityData', 'lookup', payload), // NEW
@@ -230,6 +232,10 @@ contextBridge.exposeInMainWorld('trellisApiKeys', { // NEW: deliberately no read
     remove: payload => identityRequest('trellisApiKeys', 'remove', payload)
 });
 contextBridge.exposeInMainWorld('trellisIdentity', {
+    startupSession: typeof ipcRenderer.sendSync === 'function' ? ipcRenderer.sendSync('trellisPreferenceSession') : null, // NEW: a read-only native snapshot also covers source-mode parser initialization.
+    taskReadState: payload => identityRequest('trellisIdentity', 'taskReadState', payload), // NEW
+    onDevicePreferences(listener) { const receive=(_event,value) => listener(value); ipcRenderer.on('trellisNativePreferences',receive); return () => ipcRenderer.removeListener('trellisNativePreferences',receive); }, // NEW
+    devicePreferences: payload => identityRequest('trellisIdentity', 'devicePreferences', payload), // NEW
     getProfileSyncStatus: () => identityRequest('trellisIdentity', 'getProfileSyncStatus'), // NEW
     retryProfileSync: () => identityRequest('trellisIdentity', 'retryProfileSync'), // NEW
     onProfileSyncStatus(listener) { // NEW
@@ -345,6 +351,7 @@ contextBridge.exposeInMainWorld('trellisInventories', { // NEW
     savePlan: payload => identityRequest('trellisInventories', 'savePlan', payload), // CHANGE: the shared annual plan is private accepted owner state.
     csaPreview: payload => identityRequest('trellisInventories', 'csaPreview', payload) // NEW
 }); // NEW
+contextBridge.exposeInMainWorld('trellisJournal', Object.fromEntries(['summary', 'markRead', 'markAllRead', 'read', 'list', 'entry', 'upload', 'media', 'saveDraft', 'publish', 'unpublish', 'remove', 'operationStatus', 'recovery'].map(method => [method, payload => identityRequest('trellisJournal', method, payload)]))); // CHANGE
 contextBridge.exposeInMainWorld('trellisMemberHub', { // NEW: native authority remains behind a narrow method allowlist.
     ...Object.fromEntries(['summary', 'inbox', 'members', 'conversation', 'startConversation', 'send', 'edit', 'beginEdit', 'renewEdit', 'endEdit', 'remove', 'markRead', 'setMuted', 'cancelQueued', 'operationStatus', 'notificationPreferences', 'refresh'].map(method => [method, payload => identityRequest('trellisMemberHub', method, payload)])),
     onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisMemberHubStatus', receive); return () => ipcRenderer.removeListener('trellisMemberHubStatus', receive); },

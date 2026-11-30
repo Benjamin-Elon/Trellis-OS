@@ -26,6 +26,7 @@
     function install(ui) { // NEW
         if (!enabled() || ui.__trellisIdentityGate) return ui.__trellisIdentityGate; // NEW
         const controller = ui.__trellisIdentityGate = { ui, ready: false, session: null, version: 0, busy: false, originalSplash: ui.showSplash.bind(ui) }; // NEW
+        if (ui.editor?.graph?.addListener && ui.addListener) root.TrellisPreferences?.installPageAids(ui); // NEW: retain the existing personal view controller alongside live inherited settings.
         ui.showSplash = function() { const args = arguments; if (controller.ready) return controller.originalSplash(...args); return ensure(ui).then(() => { if (!controller.pendingOpen && !ui.getCurrentFile()) return controller.originalSplash(...args); }); }; // NEW
         if (ui.checkDrafts) { const check = ui.checkDrafts; ui.checkDrafts = function() { const args = arguments; if (controller.ready) return check.apply(ui, args); return ensure(ui).then(() => { if (!controller.pendingOpen && !ui.getCurrentFile()) return check.apply(ui, args); }); }; } // NEW: resumed native startup owns its recovery discovery, even before its pending request releases.
         return controller; // NEW
@@ -39,6 +40,7 @@
     } // NEW
     function removeScreen(controller) { // NEW
         stopLoading(controller); // CHANGE: detached screens must not announce a slow operation later.
+        controller.profileFields?.dispose(); controller.profileFields = null; // NEW: detached setup screens must release crop listeners and drafts.
         controller.wizard?.stopNarration?.(); controller.wizard = null; controller.removeFocus?.(); controller.chrome?.trellisSplashCleanup?.(); controller.overlay?.remove(); controller.overlay = null; controller.chrome = null; // NEW
         if (!controller.ui.dialog?.container?.querySelector('.trellis-splash-root')) controller.ui.container?.classList.remove('trellis-splash-active'); // NEW
     } // NEW
@@ -84,17 +86,21 @@
         controller.body.replaceChildren(); controller.body.removeAttribute('aria-live'); controller.footer.replaceChildren(); // NEW
     } // NEW
     function loadingFailure(controller, error) { // NEW
-        controller.chrome.trellisSplashVisualCleanup?.(); // NEW: a failed read no longer owns pending visual work.
+        controller.chrome?.trellisSplashVisualCleanup?.(); // CHANGE: authentication recovery releases its previous splash resources.
         stopLoading(controller); view(controller, 'loading-error', 'Unable to open Trellis'); controller.heading.removeAttribute('aria-label'); controller.header.querySelector('.trellis-identity-gate-intro').textContent = 'Please retry or quit Trellis.'; // NEW
-        feedback(controller.body, error); controller.footer.replaceChildren(action('Retry', () => refresh(controller), 'neutral'), action('Quit Trellis', () => root.electron.request({ action: 'exit' }), 'close')); // NEW
+        feedback(controller.body, error); controller.footer.replaceChildren(action('Retry', () => refresh(controller), 'neutral'), action('Quit Trellis', () => root.electron.request({ action: 'exit' }), 'close')); // CHANGE
     } // NEW
-    function complete(controller, state) { // NEW
+    async function complete(controller, state) { // NEW
         if (!state.session || state.licenseStatus !== 'accepted') throw new Error('Login and license acceptance must finish before continuing.'); // NEW
-        controller.session = state.session; controller.ready = true; controller.logoutNotice = null; controller.ui.__trellisIdentityLicense = state.license; // NEW
+        if (state.profileRequired) return showProfile(controller, state); // NEW: license acceptance and every startup route share the same profile gate.
+        const version = controller.version, epoch = controller.sessionEpoch; // NEW
+        await root.TrellisPreferences?.prepareSession(controller.ui, state.session); // CHANGE: optional preference failures never retain authentication.
+        if (version !== controller.version || epoch !== controller.sessionEpoch) return; // NEW
+        controller.session = state.session; controller.ready = true; controller.logoutNotice = null; controller.ui.__trellisIdentityLicense = state.license; // CHANGE
         const home = controller.ui.__trellisGardenHome; if (home) home.session = state.session; // NEW
         removeScreen(controller); const resolve = controller.resolve; controller.pending = controller.resolve = null; resolve?.(); // NEW
     } // NEW
-    async function refresh(controller) { // NEW
+    async function refresh(controller) { // CHANGE
         startLoading(controller); const version = controller.version, sessionEpoch = controller.sessionEpoch; // CHANGE
         try { // NEW
             const state = await root.trellisIdentity.getStartupState(); if (version !== controller.version) return; // NEW
@@ -103,7 +109,7 @@
             if (controller.discardError) { showDiscardFailure(controller); return; } // NEW
             if (!state.session) return showLogin(controller, true); // CHANGE: keep loading through the second asynchronous read.
             if (state.licenseStatus !== 'accepted') return showLicense(controller, false); // NEW
-            complete(controller, state); // NEW
+            await complete(controller, state); // NEW
         } catch (error) { if (version === controller.version) loadingFailure(controller, error); } // CHANGE
     } // NEW
     /** Form submission owns navigation; status events cannot erase credentials while awaiting IPC. */ // NEW
@@ -149,7 +155,7 @@
             controller.busy = true; // NEW
             try { // NEW
                 await root.trellisIdentity.acceptLicense({ identityId: owner.identityId, generation: owner.generation, license }); if (version !== controller.version) return; // NEW
-                const state = await root.trellisIdentity.getStartupState(); if (version !== controller.version) return; complete(controller, state); // NEW
+                const state = await root.trellisIdentity.getStartupState(); if (version !== controller.version) return; await complete(controller, state); // NEW
                 if (changing) { controller.ui.hideDialog(); controller.ui.showSplash(true); } // NEW
             } finally { controller.busy = false; } // NEW
         } }); // NEW
@@ -169,18 +175,18 @@
         body.append(form, status); const back = action('Back', () => { if (!controller.busy) { controller.draftUsername = username.control.value; controller.draftKeep = keep.control.checked; password.control.value = confirm.control.value = ''; showLicense(controller, true); } }, 'neutral'), cancel = action('Cancel', () => { if (!controller.busy) { controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; password.control.value = confirm.control.value = ''; showLogin(controller); } }, 'close'); controller.footer.append(back, cancel, create); if (controller.draftKeep != null) keep.control.checked = controller.draftKeep; // CHANGE
         form.addEventListener('submit', event => { // NEW
             event.preventDefault(); if (!form.reportValidity()) return; if (password.control.value !== confirm.control.value) { feedback(status, 'The passwords do not match.'); confirm.control.focus(); return; } // NEW
-            void submit(controller, status, async () => { const result = await root.trellisIdentity.create({ username: username.control.value, password: password.control.value, homeCityId: city.value(), license: controller.draftLicense, keepLoggedIn: keep.control.checked }); password.control.value = confirm.control.value = ''; home.persistenceWarning = result?.persistenceWarning || null; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; controller.session = result?.session || await root.trellisIdentity.getSession(); }, () => root.TrellisProfileUI && root.trellisIdentity.getProfile ? showProfile(controller) : refresh(controller)); // CHANGE: identity creation is committed before the optional profile step.
+            void submit(controller, status, async () => { const result = await root.trellisIdentity.create({ username: username.control.value, password: password.control.value, homeCityId: city.value(), license: controller.draftLicense, keepLoggedIn: keep.control.checked }); password.control.value = confirm.control.value = ''; home.persistenceWarning = result?.persistenceWarning || null; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; controller.session = result?.session || await root.trellisIdentity.getSession(); }, () => refresh(controller)); // CHANGE: committed creation resumes through the same readiness check as a later login.
         }); username.control.focus(); // NEW
     } // NEW
     /** Saving or retrying a profile never calls identity creation again. */ // NEW
-    async function showProfile(controller) { // NEW
-        const body = screen(controller, 'Your personal profile', 'Optional · Save typing when you create or join projects.'), version = controller.version, session = controller.session, status = node('p'); view(controller, 'profile'); status.setAttribute('role', 'status'); body.append(status); // NEW
-        controller.footer.append(action('Skip', () => { if (!controller.busy) void refresh(controller); }, 'neutral')); // NEW
+    async function showProfile(controller, startup) { // CHANGE
+        const body = screen(controller, 'Your personal profile', 'Choose your display name to finish setup. Photo and other details are optional.'), version = controller.version, session = controller.session, status = node('p'); view(controller, 'profile'); status.setAttribute('role', 'status'); body.append(status); // CHANGE
+        controller.footer.append(action('Quit Trellis', () => { if (!controller.busy) root.electron.request({ action: 'exit' }); }, 'close')); // CHANGE
         try { // NEW
-            const initial = await root.TrellisProfileUI.defaults(session); if (version !== controller.version) return; // NEW
-            const fields = root.TrellisProfileUI.editor(body, initial), save = action('Save profile', null, 'add'); // NEW
-            body.append(node('p', 'These details sync to your connected devices. You review them before sharing with a project.')); // NEW
-            save.addEventListener('click', () => { const profile = (() => { try { return fields.value(); } catch (error) { feedback(status, error); } })(); if (!profile) return; void submit(controller, status, () => root.trellisIdentity.saveProfile({ identityId: session.identityId, generation: session.generation, profile }), () => { fields.dispose(); root.TrellisProfileUI.changed(session); return refresh(controller); }); }); controller.footer.append(save); // NEW
+            const initial = await root.TrellisProfileUI.defaults(session), nameChoices = await root.TrellisProfileUI.nameOptions(session, startup); if (version !== controller.version) return; // CHANGE
+            const fields = controller.profileFields = root.TrellisProfileUI.editor(body, initial, { nameChoices }), save = action('Save profile', null, 'add'); // CHANGE
+            body.append(node('p', 'These details sync to your connected devices and are shared with linked projects.')); // CHANGE
+            save.addEventListener('click', () => { if (version !== controller.version) return; const profile = (() => { try { return fields.value(); } catch (error) { feedback(status, error); } })(); if (!profile) return; void submit(controller, status, () => root.trellisIdentity.saveProfile({ identityId: session.identityId, generation: session.generation, profile }), () => { root.TrellisProfileUI.changed(session); return refresh(controller); }); }); controller.footer.append(save); // CHANGE
         } catch (error) { if (version === controller.version) { feedback(status, error); body.append(action('Retry profile', () => showProfile(controller), 'neutral')); } } // NEW
     } // NEW
     function showConnect(controller) { // CHANGE
@@ -199,8 +205,9 @@
         const controller = install(ui); if (controller.ready && !controller.overlay) return resume(); // NEW
         if (!options.path && !options.create) { await ensure(ui); return controller.pendingOpen ? false : resume(); } // NEW: an ordinary startup must not occupy the slot reserved for the first actual file request.
         if (controller.pendingOpen || controller.ready && controller.overlay) { root.TrellisGardenHome.showEditorBusy(); return false; } // NEW
-        controller.pendingOpen = true; // NEW
-        try { await ensure(ui); return await resume(); } finally { controller.pendingOpen = false; } // NEW
+        const openingVersion = controller.openingVersion || 0; // NEW
+        controller.pendingOpen = true; // CHANGE
+        try { await ensure(ui); return openingVersion === (controller.openingVersion || 0) ? await resume() : false; } finally { if (openingVersion === (controller.openingVersion || 0)) { controller.pendingOpen = false; } } // CHANGE
     } // NEW
     /** Forced loss deliberately discards only the active document and its local draft. */ // NEW
     async function discardCurrent(controller) { // NEW
@@ -219,8 +226,9 @@
         const controller = install(ui); if (!controller) return; // NEW
         if (!value.session) controller.sessionEpoch = (controller.sessionEpoch || 0) + 1; // NEW
         if (!value.session && !controller.session && !controller.ready && !ui.getCurrentFile()) return; // NEW: duplicate logged-out transport events cannot erase onboarding drafts.
-        if (value.session) { if (!controller.busy && controller.session && (value.session.identityId !== controller.session.identityId || value.session.generation !== controller.session.generation)) { controller.ready = false; await ensure(ui); } return; } // NEW
+        if (value.session) { if (!controller.busy && controller.session && (value.session.identityId !== controller.session.identityId || value.session.generation !== controller.session.generation)) { controller.openingVersion = (controller.openingVersion || 0) + 1; controller.pendingOpen = false; controller.ready = false; if (controller.pending) await refresh(controller); else await ensure(ui); } return; } // CHANGE: a replacement owner cannot inherit the previous opening request.
         if (controller.losingSession) return controller.losingSession; // NEW
+        controller.openingVersion = (controller.openingVersion || 0) + 1; controller.pendingOpen = false; // NEW: duplicate already-signed-out events above preserve the first login intent; actual identity loss cancels it.
         const hadProject = !!ui.getCurrentFile(); controller.logoutNotice = value.reason === 'logout' ? 'You are logged out.' : (value.reason === 'device-revoked' ? 'This device was removed from your identity.' : value.reason === 'password-changed' ? 'Your identity password changed on another device.' : 'You were logged out.') + (hadProject ? ' Unsaved changes were discarded.' : ' Log in to continue.'); // NEW
         const returnHome = !controller.pending; if (returnHome) { controller.pending = new Promise(resolve => { controller.resolve = resolve; }); void controller.pending.then(() => { if (!controller.pendingOpen && !ui.getCurrentFile()) ui.showSplash(true); }); } // NEW
         controller.ready = false; controller.session = null; controller.draftLicense = controller.draftUsername = null; ui.__trellisIdentityLicense = null; screen(controller, 'Trellis is locked', 'Log in to continue. Unsaved changes have been discarded.'); // NEW

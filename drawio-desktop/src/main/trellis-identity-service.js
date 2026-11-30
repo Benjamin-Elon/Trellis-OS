@@ -23,11 +23,21 @@ async function json(filename, budget) { return readJson(filename, LIMITS.metadat
 /** Services are injected so identity tests never launch a daemon or touch user files. // CHANGE
  * protectSession/unprotectSession wrap strings with device-local OS protection and may be asynchronous. // NEW
  * listCities resolves catalog geography for mandatory homeCityId validation. // NEW
- * They are only required for remembered login; public sessions never expose encrypted or raw credentials. // NEW
+ * OS protection is required for remembered login and API-key storage; public sessions never expose credentials. // CHANGE
  */ // NEW
 export function createIdentityService(options) {
     const root = path.resolve(options.root);
-    const apiKeyStore = createApiKeyStore({ root, protect: options.protectSession, unprotect: options.unprotectSession }); // NEW: reuse the existing OS encryption boundary.
+    const apiKeyStore = createApiKeyStore({ // CHANGE: callbacks run only inside authenticated, serialized key operations.
+        root, // NEW
+        async protect(value, context) { // NEW
+            const envelope = await protocol.seal(value, active.vaultKey, context); // NEW: reuse the password-unlocked identity vault.
+            return options.protectSession(JSON.stringify(envelope)); // NEW: OS protection remains the outer encryption layer.
+        }, // NEW
+        async unprotect(value, context) { // NEW
+            const envelope = JSON.parse(await options.unprotectSession(value)); // NEW
+            return protocol.open(envelope, active.vaultKey, context); // NEW: editable file labels cannot change authenticated ownership.
+        } // NEW
+    }); // CHANGE
     let apiKeyOwner = null, apiKeySessionToken = null; // NEW: bind dialogs to a particular authenticated session, including re-login.
     const events = new EventEmitter();
     const transports = new Map();
@@ -128,22 +138,28 @@ export function createIdentityService(options) {
         return run(async () => { // NEW
             const current = await requireSessionState(); checkProfileSession(input); // NEW
             const profile = globalThis.TrellisPersonalProfile.normalize(input.profile), previous = await readProfile(current); // NEW
+            if (current.genesis.payload.profileSetupVersion === 1 && !profile.displayName) throw new Error('Enter a display name before continuing.'); // NEW: new identities cannot complete or clear their required name through IPC.
             const record = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, author: active.deviceId, kind: 'personal-profile', identityHeads: current.heads, time: Math.max(now(), (previous?.payload.time || 0) + 1), profile }, active.privateKey); // NEW
             await atomic(path.join(metadataRoot(active.identityId), 'profiles', record.payload.id + '.json'), record); // NEW
             notify({ profileChanged: true }); return { ok: true, profile, revision: { time: record.payload.time, recordId: record.payload.id } }; // CHANGE
         }); // NEW
     } // NEW
-    /** Authentication may precede licensing for an existing identity; project access may not. */ // NEW
+    /** Only new desktop identities require a saved name; the signed marker survives restart and pairing. */ // CHANGE
+    async function profileRequired(current) { // NEW
+        if (current.genesis.payload.profileSetupVersion !== 1) return false; // NEW: preserve existing identities without migrating their signed history.
+        const record = await readProfile(current); return !record || !globalThis.TrellisPersonalProfile.normalize(record.payload.profile).displayName; // NEW
+    } // NEW
+    /** Authentication may precede licensing and profile setup; project access may not. */ // CHANGE
     async function getStartupState() { // NEW
         return run(async () => { // NEW
             await initialize(); if (!active) return { session: null, licenseStatus: 'required', license: null }; // NEW
             const current = await requireSessionState(true), record = await readLicense(current); // NEW
-            return { session: session(), licenseStatus: record ? 'accepted' : 'required', license: record ? record.payload.license : null }; // NEW
+            return { session: session(), licenseStatus: record ? 'accepted' : 'required', license: record ? record.payload.license : null, profileRequired: await profileRequired(current) }; // CHANGE
         }); // NEW
     } // NEW
     /** Serialize readiness with logout and revocation, including standalone project entry points. */ // NEW
     async function requireReadySession() { // NEW
-        return run(async () => { const current = await requireSessionState(true); if (!await readLicense(current)) throw new Error('Complete your identity license before opening a project.'); return session(); }); // NEW
+        return run(async () => { const current = await requireSessionState(true); if (!await readLicense(current)) throw new Error('Complete your identity license before opening a project.'); if (await profileRequired(current)) throw new Error('Complete your personal profile before opening a project.'); return session(); }); // CHANGE
     } // NEW
     async function acceptLicense(input) { // NEW
         return run(async () => { // NEW
@@ -244,7 +260,7 @@ export function createIdentityService(options) {
             const daemon = await transport(identityId);
             const info = await daemon.getTransportIdentity();
             const device = { id: deviceId, publicKey: signer.publicKey, syncthingId: info.deviceId, sharingPublicKey: info.publicKey, name: input.deviceName || 'Desktop', kind: 'desktop' }; // NEW
-            const genesis = await protocol.sign({ schema: 1, id: eventId, identityId, kind: 'genesis', author: deviceId, parents: [], username, device, credential, time: now() }, signer.privateKey);
+            const genesis = await protocol.sign({ schema: 1, id: eventId, identityId, kind: 'genesis', author: deviceId, parents: [], username, device, credential, profileSetupVersion: 1, time: now() }, signer.privateKey); // CHANGE: an immutable, signed setup requirement applies only to identities created by this version.
             await writeEvent(identityId, genesis);
             await atomic(path.join(identityRoot(identityId), 'device.json'), { deviceId, vault: await protocol.seal(signer.privateKey, vaultKey, identityId + ':' + deviceId) });
             const home = await protocol.sign({ schema: 1, id: id(), identityId, author: deviceId, kind: 'reference-city', city: matches[0], time: now(), identityHeads: [eventId] }, signer.privateKey); // NEW: city persistence precedes completed account publication.
@@ -437,6 +453,50 @@ export function createIdentityService(options) {
             throw new Error('Unsupported community archive operation.'); // NEW
         }); // NEW
     } // NEW
+    /** Personal task acknowledgements travel only in this identity's metadata folder. */ // NEW
+    async function taskReadState(input = {}) { // NEW
+        return run(async () => { // NEW
+            const current = await requireSessionState(); // NEW
+            if (input.identityId !== active.identityId || input.generation !== loginGeneration) throw new Error('The active identity changed. Reopen the task board.'); // NEW
+            const pendingFile=path.join(identityRoot(active.identityId),'task-read-pending.json'), pending=await json(pendingFile).catch(error => { if (error.code==='ENOENT') return {}; throw error; }); // NEW
+            if (input.subject !== undefined) { validateTaskReadSubject(input.subject); if (!Number.isSafeInteger(input.through) || input.through<0) throw new Error('Invalid task acknowledgement cutoff.'); pending[input.subject]=Math.max(pending[input.subject] || 0,input.through); await atomic(pendingFile,pending); } // NEW
+            const directory = path.join(metadataRoot(active.identityId), 'task-read-state'), names = await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), cutoffs = {}; // NEW
+            const budget = { used: 0, maximum: LIMITS.replay }; // NEW
+            for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { // NEW
+                const record = await json(path.join(directory, name), budget), data = record?.payload, device = current.devices.find(item => item.id === data?.author); // NEW
+                if (!device) continue; // NEW: a revoked device cannot introduce new read state.
+                if (data?.schema !== 1 || data.kind !== 'task-read-state' || data.identityId !== active.identityId || !data.cutoffs || typeof data.cutoffs !== 'object' || !await protocol.verify(record, device.publicKey)) throw new Error('Invalid task acknowledgement metadata.'); // NEW
+                for (const [subject, through] of Object.entries(data.cutoffs)) { validateTaskReadSubject(subject); if (!Number.isSafeInteger(through) || through < 0) throw new Error('Invalid task acknowledgement cutoff.'); cutoffs[subject] = Math.max(cutoffs[subject] || 0, through); } // NEW
+            } // NEW
+            if (Object.keys(pending).length) { // CHANGE
+                for (const [subject,through] of Object.entries(pending)) { validateTaskReadSubject(subject); if (!Number.isSafeInteger(through) || through<0) throw new Error('Invalid pending task acknowledgement.'); cutoffs[subject]=Math.max(cutoffs[subject] || 0,through); } // NEW
+                if (Object.keys(cutoffs).length > 20000) throw new Error('Personal task acknowledgement storage is full.'); // NEW
+                const record = await protocol.sign({ schema: 1, kind: 'task-read-state', identityId: active.identityId, author: active.deviceId, cutoffs }, active.privateKey); // NEW
+                await atomic(path.join(directory, active.deviceId + '.json'), record); await atomic(pendingFile,{}); notify({ taskReadStateChanged: true }); // NEW
+            } // NEW
+            return { identityId: active.identityId, generation: loginGeneration, cutoffs }; // NEW
+        }); // NEW
+    } // NEW
+    function validateTaskReadSubject(subject) { // NEW
+        let parts; try { parts = JSON.parse(subject); } catch (_) { throw new Error('Invalid task acknowledgement subject.'); } // NEW
+        if (!Array.isArray(parts) || parts.length !== 4 || parts.slice(0, 3).some(value => typeof value !== 'string' || !value || value.length > 160) || !/^(?:[12]\d{3}|unscheduled)$/.test(String(parts[3]))) throw new Error('Invalid task acknowledgement subject.'); // NEW
+    } // NEW
+    /** Native preferences are device-local and never placed in synchronized metadata. */ // NEW
+    async function devicePreferences(input = {}) { // NEW
+        return run(async () => { // NEW
+            await requireSessionState(); if (input.identityId !== active.identityId || input.generation !== loginGeneration) throw new Error('The active identity changed. Reopen preferences.'); // NEW
+            const filename = path.join(identityRoot(active.identityId), 'device-preferences.json'); // CHANGE
+            const stored=await json(filename).catch(error => {if (error.code==='ENOENT' || error.code==='INVALID_JSON' || error instanceof SyntaxError) return {}; throw error;}); // NEW: corrupt preferences never prevent identity readiness and are not rewritten by a read.
+            const saved=stored && typeof stored==='object' && !Array.isArray(stored) ? stored : {}; // NEW // NEW
+            const patch = input.patch || {}; if (input.reset === true) { delete saved.spellcheck; delete saved.localGardenProjectsFolder; await atomic(filename,saved); notify({devicePreferencesChanged:true}); } // CHANGE
+            for (const [key, value] of Object.entries(patch)) { // NEW
+                if (key === 'spellcheck' ? typeof value !== 'boolean' : key === 'localGardenProjectsFolder' ? typeof value !== 'string' || !path.isAbsolute(value) || value.length > 4096 : true) throw new Error('Invalid native preference.'); // NEW
+                saved[key] = value; // NEW
+            } // NEW
+            if (Object.keys(patch).length) { await atomic(filename, saved); notify({ devicePreferencesChanged: true }); } // NEW
+            const values={}; if (typeof saved.spellcheck==='boolean') values.spellcheck=saved.spellcheck; if (typeof saved.localGardenProjectsFolder==='string' && path.isAbsolute(saved.localGardenProjectsFolder) && saved.localGardenProjectsFolder.length<=4096) values.localGardenProjectsFolder=saved.localGardenProjectsFolder; return values; // CHANGE: read validation uses defaults for malformed fields.
+        }); // NEW
+    } // NEW
     /** Credential operations share the identity queue so logout/profile changes cannot cross a write. */ // NEW
     async function apiKeys(method, input = {}) { // NEW
         return run(async () => {
@@ -467,5 +527,5 @@ export function createIdentityService(options) {
             return apiKeyStore.read(active.identityId, provider); // NEW
         }); // NEW
     } // NEW
-    return { getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
+    return { taskReadState, devicePreferences, getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
 }

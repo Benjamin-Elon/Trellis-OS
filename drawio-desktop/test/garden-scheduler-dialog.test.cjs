@@ -132,18 +132,13 @@ test('native growth-stage editor validates definitions without runtime schema mi
     assert.match(schedulerSource, /label: stage\.legacy \? `\$\{stage\.stageLabel\} \(saved\)` : stage\.stageLabel/);
 });
 
-test('lifecycle filter control reads and persists the shared crop filter preference', () => {
-    const store = new Map([['trellis.scheduler.cropLifecycleFilter', 'perennial']]);
-    hooks.__testWindow.localStorage = {
-        getItem: key => store.has(key) ? store.get(key) : null,
-        setItem: (key, value) => { store.set(key, value); }
-    };
-    const control = hooks.buildLifecycleFilterControl();
-    assert.equal(control.value, 'perennial');
-    control.value = 'annual';
-    control.dispatchEvent(new hooks.__testWindow.document.defaultView.Event('change'));
-    assert.equal(store.get('trellis.scheduler.cropLifecycleFilter'), 'annual');
-});
+test('lifecycle filter uses the current personal scheduler scope and ignores retired installation state', () => { // CHANGE
+    hooks.__testWindow.localStorage = { getItem: () => 'perennial', setItem() {} }; // CHANGE: retired/raw storage cannot set a signed-out preference.
+    const control = hooks.buildLifecycleFilterControl(); // CHANGE
+    assert.equal(control.value, 'all'); // CHANGE
+    control.value = 'annual'; control.dispatchEvent(new hooks.__testWindow.document.defaultView.Event('change')); // CHANGE
+    assert.equal(hooks.__testWindow.TrellisPreferences.global().bucket('scheduler',[],{global:true}).read('lifecycle','all'),'annual'); // CHANGE
+}); // CHANGE
 
 test('grouped crop options filter by lifecycle and auto-show hidden current selection', () => {
     const crops = [

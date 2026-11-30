@@ -41,6 +41,7 @@ app.whenReady().then(async () => {
         window.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); }); // CHANGE
         const html = path.join(directory, 'fixture.html'); await fs.writeFile(html, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:1080px;height:720px;overflow:auto;border:1px solid #ccc"></div></body>'); await window.loadFile(html); // CHANGE: native persistent preferences need a non-opaque origin.
         await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};');
+        await evaluate(await fs.readFile(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
         await evaluate(await fs.readFile(path.join(webapp, 'js/app.min.js'), 'utf8'));
         await evaluate(await fs.readFile(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8')); // CHANGE: initialize the native garden format before accepted policy captures its first model.
         await evaluate(`
@@ -122,6 +123,8 @@ app.whenReady().then(async () => {
         const recovered = await journal.snapshot(); assert.doesNotMatch(recovered.xml, /Expired local A/); assert.match(recovered.xml, /Surviving local B/); // NEW
         await evaluate('editor.undoManager.undo();void 0;'); assert.notEqual(await evaluate("a.value.getAttribute('label')"), 'Expired local A'); // NEW
         await evaluate('editor.undoManager.redo();void 0;'); assert.notEqual(await evaluate("a.value.getAttribute('label')"), 'Expired local A'); // NEW
+        await require('./incoming-captions-electron.cjs')(window, { directory, project, webapp, output }); // NEW: inspect readable four-object captions, keyboard navigation, and narrow layout after journal reconciliation checks.
+        await require('./scoped-review-electron.cjs')(window, { directory, project, output }); // NEW: real signed Keep/reject actions, author notices, and automatic patching.
         } // NEW
         if (benchmark) for (const changed of [100, 1000]) { // NEW: actual Chromium notification and native patch work are measured separately from journal preparation.
             console.log('Benchmark burst:', changed); // NEW

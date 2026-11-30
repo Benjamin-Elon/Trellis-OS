@@ -53,16 +53,16 @@ test('native scheduler saves, overlay activation and Occupancy row navigation co
     h.undoManager.redo(); await tick(); assert.equal(h.quickstart.getState().completion['manual-succession'], false); h.undoManager.undo(); await tick(); assert.equal(h.quickstart.getState().completion['manual-succession'], true); // NEW: native history always revalidates the saved pair.
 }); // NEW
 
-test('inline Preferences and profile help retain their own guidance and private draft without diagram edits', { timeout: 30000 }, async t => { // NEW
+test('Preferences and profile retain inline guidance and private drafts without standalone help or diagram edits', { timeout: 30000 }, async t => { // CHANGE
     const h = await fixture(t), w = h.window; h.quickstart.close(); const before = h.xml(); // NEW
-    w.trellisIdentity = { getSession: async () => ({ identityId: 'native', generation: 1 }), getProfile: async () => ({ profile: { displayName: 'Native profile' } }), onStatus: () => () => {} }; // NEW
+    w.trellisIdentity = { getSession: async () => ({ identityId: 'native', generation: 1 }), getStartupState: async () => ({ session: { identityId: 'native', generation: 1, username: 'native' } }), getProfile: async () => ({ profile: { displayName: 'Native profile' } }), onStatus: () => () => {} }; // CHANGE: name selection uses the authenticated startup state.
     for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) w.eval(fs.readFileSync(path.join(webapp, 'js', name), 'utf8')); // NEW
     const shell = w.TrellisSettings.create(h.ui, { garden: h.moduleCell }); w.document.body.append(shell.div); shell.activate('preferences'); t.after(() => { shell.dispose(); shell.div.remove(); }); await tick(); // NEW
     const preferences = shell.panels.preferences; h.quickstart.show({ section: 'preferences', context: { ownerElement: preferences } }); await tick(); // NEW
-    assert.match(w.document.querySelector('.trellis-quickstart-card [aria-live]').textContent, /Open Settings, then User Preferences/); // NEW
+    assert.equal(w.document.querySelector('.trellis-quickstart-card'), null); assert.equal(preferences.querySelector('[data-trellis-quickstart-help]'), null); assert.match(preferences.textContent, /save immediately/); // CHANGE
     const input = preferences.querySelector('[data-profile-field="displayName"]'); assert.ok(input); input.value = 'Unsaved personal draft'; // NEW
     const profile = preferences.querySelector('[data-quickstart-section="profile"]'); h.quickstart.show({ section: 'profile', context: { ownerElement: profile } }); await tick(); // NEW
-    assert.match(w.document.querySelector('.trellis-quickstart-card [aria-live]').textContent, /Add an optional photo/); assert.equal(input.value, 'Unsaved personal draft'); assert.equal(h.xml(), before); // NEW
+    assert.equal(w.document.querySelector('.trellis-quickstart-card'), null); assert.equal(profile.querySelector('[data-trellis-quickstart-help]'), null); assert.match(profile.textContent, /shared with all linked projects/); assert.equal(input.value, 'Unsaved personal draft'); assert.equal(h.xml(), before); // CHANGE
     assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
 }); // NEW
 

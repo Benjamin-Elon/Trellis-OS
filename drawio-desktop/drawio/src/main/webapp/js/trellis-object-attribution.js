@@ -15,8 +15,8 @@
         const context = root.TrellisEditContext?.install(ui), users = () => graph.__trellisUsers || root.Trellis?.users;
         let hovered = null, layer = null, timer = null;
         const preferences = new Map(); // NEW: the toggle remains usable when persistent storage is unavailable.
-        const preferenceKey = () => 'trellis.objectAttribution:' + (users()?.getCurrentUser?.()?.id || 'anonymous');
-        function enabled() { const key = preferenceKey(); if (preferences.has(key)) return preferences.get(key); try { return root.localStorage.getItem(key) !== 'false'; } catch (_) { return true; } } // CHANGE
+        const preferenceKey = () => root.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).key('authorship');
+        function enabled() { const key = preferenceKey(); if (preferences.has(key)) return preferences.get(key); try { return root.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).read('authorship', true) !== false; } catch (_) { return true; } } // CHANGE
         function read(cell) { // NEW: retain known historical values; never reconstruct missing facts from the current user.
             const get = key => cell?.getAttribute?.(key) || '';
             const timestamp = key => { const value = Number(get(key)); return Number.isFinite(value) && value > 0 && Number.isFinite(new Date(value).getTime()) ? value : null; }; // CHANGE
@@ -60,10 +60,11 @@
         graph.getSelectionModel?.().addListener('change', render);
         model.addListener?.('change', render);
         for (const event of ['scale', 'translate', 'scaleAndTranslate']) graph.view?.addListener?.(event, render);
+        root.TrellisPreferences.install(ui).subscribe(() => { preferences.clear(); render(); }); // NEW
         for (const event of ['fileLoaded', 'pageSelected']) ui.editor.addListener?.(event, () => { hovered = null; render(); });
         for (const event of ['trellisUsersStoreChanged', 'trellisUsersSessionChanged']) root.addEventListener(event, render); // CHANGE
         root.addEventListener('storage', event => { if (event.key) preferences.delete(event.key); else preferences.clear(); render(); }); // NEW
-        const action = ui.actions?.addAction('trellisShowObjectAttribution', () => { const value = !enabled(), key = preferenceKey(); preferences.set(key, value); try { root.localStorage.setItem(key, String(value)); } catch (_) {} render(); graph.fireEvent(new root.mxEventObject('trellisObjectAttributionChanged')); }); // CHANGE: notify View options after the existing preference and badges have settled.
+        const action = ui.actions?.addAction('trellisShowObjectAttribution', () => { const value = !enabled(), key = preferenceKey(); preferences.set(key, value); try { root.TrellisPreferences.install(ui).bucket('view-controls', [], { global: true }).patch({ authorship: value }); } catch (_) {} render(); graph.fireEvent(new root.mxEventObject('trellisObjectAttributionChanged')); }); // CHANGE: notify View options after the existing preference and badges have settled.
         if (action) { action.label = 'Show authorship'; action.setToggleAction?.(true); action.setSelectedCallback?.(enabled); } // CHANGE: retain the action for compatibility; View options owns its visible checkbox.
         const api = { read, description, render, enabled }; graph.__trellisObjectAttribution = api; render(); // CHANGE: publish the controller before announcing readiness.
         graph.fireEvent(new root.mxEventObject('trellisObjectAttributionChanged')); return api; // NEW: refresh controls regardless of plugin installation order.

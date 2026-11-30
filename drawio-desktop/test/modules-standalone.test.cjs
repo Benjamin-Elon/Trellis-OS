@@ -158,6 +158,8 @@ function makeHarness() {
         container,
         popupMenuHandler: {},
         resizeChildCells() {},
+        cellsResizable: true, // NEW
+        isCellResizable(cell) { return this.cellsResizable && !/(?:^|;)resizable=0(?:;|$)/.test(cell && cell.style || ""); }, // NEW: model native resize restrictions before the plugin installs its role policy.
         view: {
             scale: 1,
             translate: { x: 0, y: 0 },
@@ -312,6 +314,8 @@ function makeHarness() {
         }
     };
 
+    dom.window.Trellis={users:{getCurrentUser:() => ({portableIdentityId:'module-fixture'})}}; // NEW: native image directories use a resolved portable owner.
+    vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-profile.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return {
@@ -1304,11 +1308,11 @@ test("promptSetModuleMargin updates style and reapplies module sizing", async ()
     const child = new TestCell("child", new TestGeometry(20, 30, 220, 80), "");
     child.vertex = true;
     harness.model.add(mod, child);
-    harness.setPromptValue("45");
+    harness.setPromptValue(String(45/90)); // CHANGE: prompt values use metres.
     harness.graph.__trellisModules.promptSetModuleMargin(mod);
     await waitForTimers();
     assert.equal(harness.promptCalls.length, 1);
-    assert.equal(harness.promptCalls[0].value, "12");
+    assert.equal(harness.promptCalls[0].value, "0.133"); // CHANGE
     assert.match(mod.style, /(?:^|;)module_margin=45(?:;|$)/);
     assert.doesNotMatch(mod.style, /(?:^|;)module_margin=12(?:;|$)/);
     assert.equal(mod.geometry.width, 285);
@@ -1318,11 +1322,11 @@ test("promptSetModuleMargin updates style and reapplies module sizing", async ()
 test("module margin prompt can be requested through the fallback graph event", async () => {
     const harness = makeHarness();
     const mod = harness.graph.__trellisModules.createModuleAtPoint({ x: 11, y: 22 }, "regular");
-    harness.setPromptValue("30");
+    harness.setPromptValue(String(30/90)); // CHANGE
     harness.graph.fireEvent(makeEventObject("usl:requestPromptSetModuleMargin", ["cell", mod]));
     await waitForTimers();
     assert.equal(harness.promptCalls.length, 1);
-    assert.equal(harness.promptCalls[0].value, "450"); // CHANGE
+    assert.equal(harness.promptCalls[0].value, "5"); // CHANGE // CHANGE
     assert.match(mod.style, /(?:^|;)module_margin=30(?:;|$)/);
 });
 
@@ -2166,15 +2170,15 @@ test("role overlay margin button opens the combined module margins dialog", () =
     assert.equal(harness.lastDialog.querySelector("div").textContent, "Set Module Margins"); // CHANGE
     const inputs = harness.lastDialog.querySelectorAll("input"); // CHANGE
     assert.equal(inputs.length, 2); // CHANGE
-    inputs[0].value = "65"; // CHANGE
-    inputs[1].value = "25"; // CHANGE
+    inputs[0].value = String(65/90); // CHANGE // CHANGE
+    inputs[1].value = String(25/90); // CHANGE // CHANGE
     Array.from(harness.lastDialog.querySelectorAll("button")).find(button => button.textContent === "OK").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true })); // CHANGE
     assert.match(team.style, /(?:^|;)module_margin=65(?:;|$)/);
     assert.match(team.style, /(?:^|;)module_external_margin=25(?:;|$)/); // CHANGE
     assert.equal(roleOverlay(harness.document).style.display, "none");
 });
 
-test("standalone team module margin dialog uses diagram units", () => {
+test("standalone team module margin dialog uses personal metric display units", () => {
     const harness = makeHarness();
     const team = harness.graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, "team"); // CHANGE
     team.style += ";module_margin=180;module_external_margin=45"; // NEW
@@ -2183,12 +2187,12 @@ test("standalone team module margin dialog uses diagram units", () => {
     roleOverlayButton(harness.document, "Set Module Margins").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true })); // CHANGE
     const labels = Array.from(harness.lastDialog.querySelectorAll("label")).map(label => label.textContent); // NEW
     const inputs = harness.lastDialog.querySelectorAll("input"); // NEW
-    assert.deepEqual(labels, ["Internal margin (diagram units):", "External margin (diagram units):"]); // CHANGE
-    assert.equal(inputs[0].value, "180"); // CHANGE
-    assert.equal(inputs[1].value, "45"); // CHANGE
+    assert.deepEqual(labels, ["Internal margin (m):", "External margin (m):"]); // CHANGE
+    assert.equal(inputs[0].value, "2"); // CHANGE // CHANGE
+    assert.equal(inputs[1].value, "0.5"); // CHANGE // CHANGE
 
-    inputs[0].value = "270"; // CHANGE
-    inputs[1].value = "113"; // CHANGE
+    inputs[0].value = String(270/90); // CHANGE // CHANGE
+    inputs[1].value = String(113/90); // CHANGE // CHANGE
     Array.from(harness.lastDialog.querySelectorAll("button")).find(button => button.textContent === "OK").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true })); // NEW
     assert.match(team.style, /(?:^|;)module_margin=270(?:;|$)/); // NEW
     assert.match(team.style, /(?:^|;)module_external_margin=113(?:;|$)/); // NEW
@@ -2292,6 +2296,52 @@ test("new role cards use v2 compact roster profile geometry", () => {
     assert.match(role.style, /(?:^|;)verticalAlign=top(?:;|$)/);
     assert.match(role.style, /(?:^|;)spacingTop=8(?:;|$)/);
 });
+
+test("role cards and nested fields disable manual resize without changing saved geometry", t => { // NEW
+    const h = makeHarness(); // NEW
+    t.after(() => h.dom.window.close()); // NEW
+    const { role, imageRow, nameRow } = createRoleFixture(h); // NEW
+    const avatar = new TestCell("", new TestGeometry(5, 5, 40, 40), "role_avatar=1;resizable=1;"); // NEW
+    h.model.add(imageRow, avatar); // NEW
+    const nameGeometry = nameRow.geometry.clone(); nameGeometry.width = 210; h.model.setGeometry(nameRow, nameGeometry); // NEW
+    const roleGeometry = role.geometry.clone(); roleGeometry.width = 310; h.model.setGeometry(role, roleGeometry); // NEW
+    for (const cell of [role, ...role.children, avatar]) { // NEW
+        const geometry = cell.geometry, style = cell.style; // NEW
+        assert.equal(h.graph.isCellResizable(cell), false); // NEW
+        assert.equal(cell.geometry, geometry, "resize permission must not replace saved geometry"); // NEW
+        assert.equal(cell.style, style, "resize permission must not rewrite saved styles"); // NEW
+    } // NEW
+    assert.equal(role.geometry.width, 310); // NEW
+    assert.equal(nameRow.geometry.width, 210); // NEW
+    for (const flag of ["role_name", "role_title", "role_imagerow", "role_notes", "role_contact", "role_about_me", "role_email", "role_phone", "role_website"]) { // NEW
+        assert.match(role.children.find(cell => styleHas(cell, flag + "=1")).style, /(?:^|;)resizable=0(?:;|$)/); // NEW
+    } // NEW
+}); // NEW
+
+test("legacy role resize restrictions override saved styles and preserve unrelated resize permissions", t => { // NEW
+    const h = makeHarness(); // NEW
+    t.after(() => h.dom.window.close()); // NEW
+    const team = h.graph.__trellisModules.createModuleAtPoint({ x: 50, y: 60 }, "team"); // NEW
+    for (const style of ["shape=swimlane;role_card=1;resizable=1;", "swimlane;resizable=1;"]) { // NEW
+        const role = new TestCell("Legacy Role", new TestGeometry(10, 20, 330, 275), style); // NEW
+        const field = new TestCell("Legacy Name", new TestGeometry(10, 20, 210, 45), "role_name=1;resizable=1;"); // NEW
+        h.model.add(team, role); h.model.add(role, field); // NEW
+        for (const cell of [role, field]) { // NEW
+            const geometry = cell.geometry; // NEW
+            assert.equal(h.graph.isCellResizable(cell), false); // NEW
+            assert.equal(cell.geometry, geometry); // NEW
+            assert.match(cell.style, /(?:^|;)resizable=1(?:;|$)/); // NEW
+        } // NEW
+    } // NEW
+    const ordinary = new TestCell("Ordinary", new TestGeometry(0, 0, 100, 80), "resizable=1;"); // NEW
+    const fixed = new TestCell("Fixed", new TestGeometry(0, 0, 100, 80), "resizable=0;"); // NEW
+    h.model.add(team, ordinary); h.model.add(team, fixed); // NEW
+    assert.equal(h.graph.isCellResizable(team), true); // NEW
+    assert.equal(h.graph.isCellResizable(ordinary), true); // NEW
+    assert.equal(h.graph.isCellResizable(fixed), false); // NEW
+    h.graph.cellsResizable = false; // NEW
+    assert.equal(h.graph.isCellResizable(ordinary), false, "delegate graph-wide restrictions with the original receiver"); // NEW
+}); // NEW
 
 test("v2 role card summary syncs name and role without prefixing value fields", () => {
     const harness = makeHarness();

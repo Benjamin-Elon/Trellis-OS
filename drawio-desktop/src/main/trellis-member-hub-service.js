@@ -1,3 +1,5 @@
+import { writeAtomic, writeImmutable } from './trellis-file-persistence.js'; // CHANGE
+import { createServiceWork } from './trellis-service-work.js'; // CHANGE
 /** Identity-wide inbox orchestration and durable, device-protected delivery of already submitted chat. */ // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
@@ -12,18 +14,16 @@ const timestamp = value => Number.isFinite(value) ? value : Date.parse(value) ||
 const failure = (message, code = 'MEMBER_MESSAGE_REJECTED') => Object.assign(new Error(message), { code }); // NEW
 const jsonText = value => canonical(JSON.parse(JSON.stringify(value))); // NEW: optional fields must never produce non-JSON persisted state.
 async function optional(filename) { return readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); } // NEW
-async function atomic(filename, value) { // NEW
-    await fs.mkdir(path.dirname(filename), { recursive: true, mode: 0o700 }); const temporary = filename + '.' + crypto.randomUUID() + '.tmp';
-    try { const text = jsonText(value); if (await fs.readFile(filename, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; }) === text) return; await fs.writeFile(temporary, text, { mode: 0o600 }); await fs.rename(temporary, filename); } finally { await fs.rm(temporary, { force: true }); } // CHANGE
-} // NEW
-async function immutable(filename, value, options = {}) { // NEW
-    const text = options.canonicalText ? value : canonical(value); await fs.mkdir(path.dirname(filename), { recursive: true, mode: 0o700 });
-    try { await fs.writeFile(filename, text, { flag: 'wx', mode: 0o600 }); } catch (error) { if (error.code !== 'EEXIST' || await readBounded(filename, LIMITS.record) !== text) throw error; }
-} // NEW
+/** Keep canonical protected JSON and unchanged-content detection while sharing durable publication. */ // CHANGE
+async function persistJson(filename, value, beforeCommit) { // CHANGE
+    const text = jsonText(value); // CHANGE
+    try { if (await readBounded(filename, LIMITS.record) === text) { beforeCommit(); return; } } catch (error) { if (!['ENOENT', 'INPUT_LIMIT'].includes(error.code)) throw error; } // CHANGE
+    await writeAtomic(filename, text, { directoryMode: 0o700, beforeCommit }); // CHANGE
+} // CHANGE
 const rootState = state => ({ ...(state.memberMessagingProtocol ? { memberMessagingProtocol: state.memberMessagingProtocol } : {}), memberMessagesRoot: state.memberMessagesRoot || null, memberConversations: state.memberConversations || [] }); // CHANGE
 
 /** Mirror only newly addressed index nodes. An unchanged root costs no lifetime archive traversal. */ // NEW
-async function mirrorArchive(source, destination, root) { // NEW
+async function mirrorArchive(source, destination, root, immutable) { // NEW
     if (!root || source === destination) return;
     async function copy(kind, address, depth = 0) {
         if (depth > 64 || !/^[a-f0-9]{64}$/.test(address)) throw failure('Invalid message archive address.');
@@ -45,7 +45,10 @@ export function createMemberHubService({ identities, library, communities, excha
     const events = new EventEmitter(), contexts = new Map(), snapshots = new Map(), cursors = new Map(), discoveries = new Map(), adoptionTickets = new Map(), unavailable = new Set(); // CHANGE
     let local, loading, queue = Promise.resolve(), polling, stopped = false, savedText, alertScope; const alerted = new Map(); // CHANGE
     const file = path.join(directory, 'outbox.json');
-    const run = operation => { const work = queue.then(operation); queue = work.catch(() => {}); return work; };
+    const work = createServiceWork('Member messages'); // CHANGE
+    const atomic = (filename, value) => persistJson(filename, value, work.assertActive); // CHANGE
+    const immutable = (filename, value, options = {}) => writeImmutable(filename, options.canonicalText ? value : canonical(value), { ...options, canonicalText: true, directoryMode: 0o700, beforeCommit: work.assertActive }); // CHANGE
+    const run = operation => { const next = work.track(() => queue.then(() => { work.assertActive(); return operation(); })); queue = next.catch(() => {}); return next; }; // CHANGE
     async function load() {
         if (!loading) loading = (async () => {
             const saved = await optional(file); local = saved ? JSON.parse(await unprotect(saved.sealed)) : { version: 1, owners: {} };
@@ -71,7 +74,7 @@ export function createMemberHubService({ identities, library, communities, excha
         if (!current || input.expectedIdentityId && input.expectedIdentityId !== current.identityId) throw failure('Your identity changed. Reopen Member hub.', 'MEMBER_IDENTITY_CHANGED');
         await load(); return { identityId: current.identityId, generation: current.generation };
     }
-    function current(captured) { const value = identities.session(); if (value?.identityId !== captured.identityId || value.generation !== captured.generation) throw failure('Your identity changed. Reopen Member hub.', 'MEMBER_IDENTITY_CHANGED'); }
+    function current(captured) { work.assertActive(); const value = identities.session(); if (value?.identityId !== captured.identityId || value.generation !== captured.generation) throw failure('Your identity changed. Reopen Member hub.', 'MEMBER_IDENTITY_CHANGED'); }
     const cacheKey = (identityId, groupKey) => identityId + ':' + groupKey;
     const mirrorDirectory = (identityId, key) => path.join(identities.metadataRoot(identityId), 'member-messages', safeId(key));
 
@@ -162,7 +165,7 @@ export function createMemberHubService({ identities, library, communities, excha
         const mirror = mirrorDirectory(identityId, key);
         await atomic(path.join(ctx.directory, 'endpoints', own.payload.deviceId + '.json'), own); // NEW
         if (existing && !existing.archived && existing.state.memberMessagesRoot === (ctx.state.memberMessagesRoot || null) && canonical(existing.members) === canonical(ctx.members) && existing.canSend === canSend) return; // CHANGE
-        await mirrorArchive(ctx.directory, mirror, ctx.state.memberMessagesRoot);
+        await mirrorArchive(ctx.directory, mirror, ctx.state.memberMessagesRoot, immutable); // CHANGE
         if (adoptionTickets.get(ticketKey) !== ticket) return; // NEW: a slow old mirror cannot replace a newer source observation.
         const value = { key, group: ctx.group, name: ctx.name || existing?.name || ctx.group.id, members: ctx.members, state: rootState(ctx.state), route: ctx.route, archived: false, canSend, at: now(), deviceId: own.payload.deviceId };
         owner(identityId).groups[key] = value;
@@ -206,7 +209,7 @@ export function createMemberHubService({ identities, library, communities, excha
             if (prior?.payload?.requestHash === requestHash && verifyRecord(prior, ctx.coordinator.publicKey)) continue;
             let receipt;
             try {
-                const value = await ctx.commit(intent); ctx.state = value.state;
+                work.assertActive(); const value = await ctx.commit(intent); ctx.state = value.state; // CHANGE
                 receipt = { kind: 'member-delivery', operationId: intent.payload.operationId, requestHash, state: 'accepted' };
             } catch (error) { // CHANGE: handoff and missing transport dependencies are pending, never terminal rejections.
                 if (['COORDINATOR_UNAVAILABLE', 'COORDINATOR_HANDOFF_PENDING', 'MEMBER_OFFLINE', 'ABORT_ERR', 'EXCHANGE_ARCHIVE_PENDING', 'ENOENT'].includes(error.code)) { onError(error); continue; }
@@ -267,7 +270,7 @@ export function createMemberHubService({ identities, library, communities, excha
     }
 
     async function tick() {
-        await load(); if (stopped) return; const before = jsonText(local), sourceBefore = [...contexts.values()].map(ctx => ctx.state.headHash || ctx.state.hash || ctx.state.memberMessagesRoot || '').join(':'); // CHANGE
+        await load(); if (stopped) return; const before = jsonText(local), sourceBefore = [...contexts.values()].map(ctx => (ctx.state.headHash || ctx.state.hash || ctx.state.memberMessagesRoot || '') + ':' + (ctx.state.changeReviews?.revision || 0)).join(':'); // CHANGE
         const availabilityBefore = [...unavailable].sort().join(':'); // NEW
         const active = identities.session(); if (active) { owner(active.identityId); await discover(active.identityId); } // CHANGE: a newly paired device may have personal history before it has any project folders.
         for (const [identityId, data] of Object.entries(local.owners)) {
@@ -296,9 +299,10 @@ export function createMemberHubService({ identities, library, communities, excha
                 if (scope === alertScope && version > (prior || 0) && row.unread && !row.muted && !row.archived) arrivals.push(row);
                 alerted.set(row.id, version);
             }
-            alertScope = scope; if (arrivals.length) notify({ identityId: active.identityId, generation: active.generation, groupKey: arrivals[0].groupKey, conversationId: arrivals[0].id });
+            for (const saved of Object.values(owner(active.identityId).groups)) for (const row of changeReviewRows(active, saved)) { const version = row.incomingVersion, prior = alerted.get(row.id); if (scope === alertScope && prior === undefined && row.unread) arrivals.push(row); alerted.set(row.id, version); } // CHANGE: one desktop alert per editor/batch, including partial batches whose summary later grows.
+            alertScope = scope; if (arrivals.length) notify({ identityId: active.identityId, generation: active.generation, groupKey: arrivals[0].groupKey, ...(arrivals[0].kind === 'change-rejection' ? { workflow: arrivals[0] } : { conversationId: arrivals[0].id }) }); // CHANGE
         } else { alertScope = null; alerted.clear(); }
-        const sourceAfter = [...contexts.values()].map(ctx => ctx.state.headHash || ctx.state.hash || ctx.state.memberMessagesRoot || '').join(':'); // NEW
+        const sourceAfter = [...contexts.values()].map(ctx => (ctx.state.headHash || ctx.state.hash || ctx.state.memberMessagesRoot || '') + ':' + (ctx.state.changeReviews?.revision || 0)).join(':'); // NEW
         if (jsonText(local) !== before || sourceAfter !== sourceBefore || [...unavailable].sort().join(':') !== availabilityBefore) { await persist(); snapshots.clear(); changed(); } // CHANGE
     }
     function poll() { if (!polling && !stopped) polling = run(tick).catch(onError).finally(() => { polling = null; }); return polling; }
@@ -319,10 +323,18 @@ export function createMemberHubService({ identities, library, communities, excha
         return rows;
     }
 
+    /** Accepted review notices are visible only to their original, currently authorized editor. */ // NEW
+    function changeReviewRows(captured, saved) { // NEW
+        const ctx = contexts.get(cacheKey(captured.identityId, saved.key)); if (saved.archived || saved.group.kind !== 'project' || !ctx?.state?.xml) return []; // NEW
+        const user = inspectDiagram(ctx.state.xml).store.users?.find(item => item.portableIdentityId === captured.identityId && !item.disabled); if (!user) return []; // NEW
+        return (ctx.state.changeReviews?.notifications || []).filter(item => item.userId === user.id).map(item => { const [pageId, scopeCellId] = JSON.parse(item.items[0]?.key || '["",""]'); return { id: 'change-rejection:' + saved.key + ':' + item.id + ':' + user.id, kind: 'change-rejection', groupKey: saved.key, label: 'Changes rejected', detail: item.reviewerName + ': ' + (item.reason || 'No reason provided'), unread: !item.readAt, needsAction: false, incomingVersion: item.decisionIds.length, at: item.at, route: { diagramId: saved.group.id, notificationId: item.id, pageId, scopeCellId } }; }); // NEW
+    } // NEW
+
     /** Existing domain services retain authority; this adapter supplies stable routing and attention metadata. */ // NEW
     async function workflowRows(captured) {
         const rows = [], data = owner(captured.identityId); let complete = true;
         for (const saved of Object.values(data.groups)) {
+            rows.push(...changeReviewRows(captured, saved)); // NEW
             const ctx = contexts.get(cacheKey(captured.identityId, saved.key)); if (saved.archived || !ctx || saved.group.kind !== 'project') continue;
             const document = inspectDiagram(ctx.state.xml), pageId = cell => document.document.pages.find(page => page.doc === cell?.node.ownerDocument)?.container?.getAttribute('id') || '', user = document.store.users.find(user => user.portableIdentityId === captured.identityId && !user.disabled);
             if (!user) continue;
@@ -477,5 +489,7 @@ export function createMemberHubService({ identities, library, communities, excha
     async function cancelQueued(input) { const captured = await session(input); return run(async () => { current(captured); const data = owner(captured.identityId), job = data.outbox[input.operationId]; if (!job || !(job.state === 'rejected' || job.state === 'queued' && !job.intent)) throw failure('Check the original send outcome before changing this message.'); job.state = 'cancelled'; job.text = undefined; await finishCompleted(captured.identityId, data); await persist(); changed(); return { state: 'cancelled' }; }); } // CHANGE
     async function operationStatus(input) { const captured = await session(input), job = owner(captured.identityId).outbox[input.operationId]; if (!job) return await terminal(captured.identityId, input.operationId) || { state: 'unknown' }; return { state: job.receiptAccepted ? 'accepted' : job.state, reason: job.reason, messageId: job.messageId, acceptedAt: job.acceptedAt }; } // CHANGE
     async function notificationPreferences(input = {}) { const captured = await session(input); if (input.desktop !== undefined && typeof input.desktop !== 'boolean') throw failure('Invalid notification preference.'); return run(async () => { current(captured); const data = owner(captured.identityId); if (input.desktop !== undefined) data.desktop = input.desktop; await persist(); return { desktop: data.desktop }; }); } // NEW
-    return { summary, inbox, members, startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate: identityId => { discoveries.delete(identityId); snapshots.clear(); }, refresh: async input => { const captured = await session(input); await run(tick); current(captured); return summary({ expectedIdentityId: captured.identityId, refresh: true }); }, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: async () => { stopped = true; await polling; await queue; } }; // CHANGE
+    const api = { summary, inbox, members, startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate: identityId => { discoveries.delete(identityId); snapshots.clear(); }, refresh: async input => { const captured = await session(input); await run(tick); current(captured); return summary({ expectedIdentityId: captured.identityId, refresh: true }); }, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
+    for (const name of Object.keys(api)) if (!['onStatus', 'invalidate', 'stop'].includes(name)) { const action = api[name]; api[name] = (...args) => work.track(() => action(...args)); } // CHANGE: exported reads can also publish keys, endpoints and archives.
+    return api; // CHANGE
 } // NEW

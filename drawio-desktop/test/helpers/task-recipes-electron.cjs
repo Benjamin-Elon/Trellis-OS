@@ -14,6 +14,7 @@ app.whenReady().then(async () => { // CHANGE
     try { // CHANGE
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="width:100%;height:100vh"></div></body>')); // CHANGE
         await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // CHANGE
+        await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // CHANGE
         await win.webContents.executeJavaScript(String.raw` // CHANGE
             window.urlParams={};window.Editor={crossImage:''};window.TRELLIS_NATIVE_DIALOG_Z=1999999999; // CHANGE

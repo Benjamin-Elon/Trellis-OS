@@ -17,7 +17,7 @@ app.whenReady().then(async () => { // CHANGE
         win.webContents.on('console-message', event => { if (event.level === 'error' || event.message.startsWith('CLUSTER_STAGE:')) console.log(event.message); }); // CHANGE
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0"></div></body>'); await win.loadFile(host); // CHANGE
         const run = source => win.webContents.executeJavaScript(source), load = name => run(fs.readFileSync(path.join(webapp, name), 'utf8') + '\n;void 0;'); // CHANGE
-        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); console.log('NATIVE_STAGE: app runtime'); await load('js/app.min.js'); // CHANGE
+        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); console.log('NATIVE_STAGE: app runtime'); await load('js/trellis-personal-preferences.js'); await load('js/app.min.js'); await load('js/trellis-local-view.js'); // CHANGE
         await run(` // CHANGE
             window.graph=new Graph(document.getElementById('graph'));window.nativeUndo=new mxUndoManager();graph.model.addListener(mxEvent.UNDO,(_sender,event)=>nativeUndo.undoableEditHappened(event.getProperty('edit'))); // CHANGE
             window.smokeUi={editor:Object.assign(new mxEventSource(),{graph,undoManager:nativeUndo,setStatus(text){this.status=text;},getStatus(){return this.status||'';}}),actions:{get(){return null;},addAction(){return{};}},menus:{get(){return null;}},hideDialog(){},alert(){},watchFile:async()=>{},getFileData:()=>mxUtils.getXml(new mxCodec().encode(graph.model))}; // CHANGE

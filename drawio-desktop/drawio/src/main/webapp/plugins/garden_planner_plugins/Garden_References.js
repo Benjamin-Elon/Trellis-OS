@@ -246,9 +246,9 @@
             return true;
         }
         const SETTINGS = [ // CHANGE: templates cannot own or replace the project's city.
-             'unit_system', 'default_bed_width_cm', 'default_bed_length_cm', 'module_external_margin', 'path_width_presets_json']; // CHANGE: templates never carry user/device performance limits.
+             'module_external_margin']; // CHANGE: templates never carry user/device performance limits.
         function settings(cell) {
-            const result = {}; for (const item of Array.from(cell.value?.attributes || [])) if (SETTINGS.includes(item.name) || /^default_path_.+_(?:width_cm|enabled)$/.test(item.name)) result[item.name] = item.value; // CHANGE
+            const result = {}; for (const item of Array.from(cell.value?.attributes || [])) if (SETTINGS.includes(item.name)) result[item.name] = item.value; // CHANGE
             const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(model.getStyle?.(cell) || cell.style || ''); if (margin) result.module_external_margin = margin[1]; // NEW
             const geometry = model.getGeometry(cell); if (geometry) result.geometry = { width: geometry.width, height: geometry.height }; return result;
         }

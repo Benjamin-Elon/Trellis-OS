@@ -28,6 +28,45 @@ async function refresh(views, actor, current, ids) {
     return views.action(actor, { kind: 'ack-refresh', receipt: prepared.receipt }, current);
 }
 
+test('incoming captions describe source objects without changing identities, groups, tokens or exact details', async t => { // NEW
+    const { views, actor } = await fixture(t); // NEW
+    const before = '<mxGraphModel><root><mxCell id="0" style="fillColor=#ffffff;"/><mxCell id="1" parent="0" style="fillColor=#ffffff;"/>' + // NEW
+        '<mxCell id="group" parent="1" vertex="1" style="fillColor=#ffffff;"/><mxCell id="child" parent="group" vertex="1" style="fillColor=#ffffff;"/>' + // NEW
+        '<mxCell id="shape" parent="1" vertex="1" style="fillColor=#ffffff;"/><mxCell id="edge" parent="1" edge="1" source="child" target="shape" style="fillColor=#ffffff;"/>' + // NEW
+        '<mxCell id="unknown" parent="group" style="fillColor=#ffffff;"/>' + // NEW
+        '<object id="html" label="&lt;div&gt;Barney&lt;/div&gt;&lt;div&gt;Project Admin&lt;/div&gt;"><mxCell parent="1" vertex="1" style="html=1;fillColor=#ffffff;"/></object>' + // NEW
+        '<mxCell id="literal" parent="1" vertex="1" value="&lt;b&gt;literal&lt;/b&gt;" style="fillColor=#ffffff;"/></root></mxGraphModel>'; // NEW
+    const latest = before.replaceAll('#ffffff', '#eeeeee'); // NEW
+    await views.action(actor, { kind: 'open-view' }, state(before)); // NEW
+    const current = state(latest), indexed = objects(latest), review = await views.action(actor, { kind: 'review' }, current); // NEW
+    const entries = new Map(review.groups.flatMap(group => group.objects).map(object => [JSON.parse(object.key)[1], object])); // NEW
+    for (const [id, type] of [['0', 'Root'], ['1', 'Layer'], ['group', 'Unnamed group'], ['child', 'Unnamed shape'], ['shape', 'Unnamed shape'], ['edge', 'Unnamed connector'], ['unknown', 'Unnamed object']]) { // NEW
+        assert.deepEqual(entries.get(id).presentation, { label: '', html: false, fallback: type + ' (' + id + ')' }); // NEW
+        assert.equal(entries.get(id).label, indexed.get(key(id)).label); // NEW
+    } // NEW
+    assert.deepEqual(entries.get('html').presentation, { label: '<div>Barney</div><div>Project Admin</div>', html: true, fallback: 'Unnamed shape (html)' }); // NEW
+    assert.equal(entries.get('literal').presentation.label, '<b>literal</b>'); assert.equal(entries.get('literal').presentation.html, false); // NEW
+    assert.deepEqual(review.groups.map(group => ({ id: group.id, keys: group.keys, targets: group.targets })), incomingGroups(before, current).map(group => ({ id: group.id, keys: group.keys, targets: group.targets }))); // NEW
+    assert.equal((await views.action(actor, { kind: 'review' }, current)).token, review.token); // NEW
+    assert.equal(review.details.find(detail => detail.key === key('html')).fields.find(field => field.name === 'style').after, 'html=1;fillColor=#eeeeee;'); // NEW
+    const prepared = await views.action(actor, { kind: 'prepare-refresh', token: review.token }, current); assert.notEqual(prepared.ok, false); // NEW
+    const contentChanges = changes => changes.map(({ key, before, xml }) => ({ key, before, xml })).sort((a, b) => a.key.localeCompare(b.key)); // NEW: native patches also carry sibling ordering independent of caption metadata.
+    assert.deepEqual(contentChanges(prepared.changes), contentChanges(diffObjects(before, latest).changes)); // NEW
+}); // NEW
+
+test('added and deleted captions use the correct index, including deleted group membership', async t => { // NEW
+    const { views, actor } = await fixture(t); // NEW
+    const before = xml().replace('</root>', '<mxCell id="gone" parent="1" vertex="1"/><mxCell id="gone-child" parent="gone" vertex="1"/></root>'); // NEW
+    const latest = xml().replace('</root>', '<object id="new" label="&lt;b&gt;New person&lt;/b&gt;"><mxCell parent="1" vertex="1" style="html=1;"/></object></root>'); // NEW
+    await views.action(actor, { kind: 'open-view' }, state(before)); // NEW
+    const review = await views.action(actor, { kind: 'review' }, state(latest)); // NEW
+    const entries = new Map(review.groups.flatMap(group => group.objects).map(object => [JSON.parse(object.key)[1], object])); // NEW
+    assert.equal(entries.get('gone').operation, 'deleted'); assert.equal(entries.get('gone').presentation.fallback, 'Unnamed group (gone)'); // NEW
+    assert.equal(entries.get('gone-child').presentation.fallback, 'Unnamed shape (gone-child)'); // NEW
+    assert.equal(entries.get('new').operation, 'added'); assert.equal(entries.get('new').presentation.label, '<b>New person</b>'); // NEW
+    assert.equal(review.details.find(detail => detail.key === key('new')).fields.find(field => field.name === 'label').after, '<b>New person</b>'); // NEW
+}); // NEW
+
 test('saving A2 keeps B0 displayed and remembered while B1 is accepted elsewhere', async t => {
     const { views, actor, make } = await fixture(t);
     await views.action(actor, { kind: 'open-view' }, state(xml()));

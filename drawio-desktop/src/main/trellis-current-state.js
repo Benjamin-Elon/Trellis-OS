@@ -18,11 +18,13 @@ import { applyProjectDeparture } from './trellis-project-departure.js'; // CHANG
 import { applyCommunityAccess } from './trellis-community-access.js'; // CHANGE
 import { applyBackupPolicy } from './trellis-backup-policy.js'; // CHANGE
 import { applyInventoryCommand, applyInventoryMaintenance } from './trellis-inventory-commands.js'; // CHANGE
+import { applyJournalRecord, validateJournalState, createJournalArchive, projectJournalScope, projectJournalManagers } from './trellis-journal.js'; // NEW
 import { applyExchangeRecord } from './trellis-exchange-records.js'; // NEW
 import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState, memberProjectGroup } from './trellis-member-messages.js'; // NEW
 import { seedRequestApprovalId, seedRequestDeliveryId } from './trellis-seed-request.js'; // CHANGE
 import { applyExchangeSubmission, completeExchangeSubmission, validateExchangeSubmissionWire, withdrawExchangeSubmission } from './trellis-exchange-submissions.js'; // NEW
 import { validateWorkspaceIntent, validateOwnerBindings, applyWorkspaceEffects } from './trellis-owner-workspace.js'; // CHANGE
+import { captureReview, prepareReviewDecision, finishReviewDecision, validateReviewState } from './trellis-change-reviews.js'; // NEW: the same pure review rules run during acceptance and signed-tail replay.
 
 export const CURRENT_PROTOCOL = SYNC_PROTOCOL.garden; // NEW
 export const CHECKPOINT_INTERVAL = 30; // NEW
@@ -67,7 +69,7 @@ export function validateCurrentEdit(state, proposal, context = { at: proposal.at
     const bootstrap = state.holds.some(hold => proposal.claimIds?.includes(hold.claimId) && hold.usersPolicyAction) && invitationPolicyAction(state.xml, proposed, proposal.userId, proposal.at, proposal.targets); // NEW
     if (!Array.isArray(proposal.targets) || !proposal.targets.length || proposal.targets.some(key => !state.holds.some(hold => hold.key === key && sameActor(hold, proposal) && proposal.claimIds?.includes(hold.claimId)) || !bootstrap && authorityFor(state.xml, key, proposal.userId, context) < 1)) throw new Error('The editing hold expired or another editor has priority.'); // NEW
     if (diffObjects(state.xml, proposed).targets.some(key => !proposal.targets.includes(key))) throw new Error('The group edit did not acquire every dependent object.'); // NEW
-    const decision = validatePermissionChanges(state.xml, proposed, proposal.userId, proposal.at, { legacyInventoryAuthority: context.legacyInventoryAuthority === true }); // CHANGE: historical verification retains the accepted authority rules. // NEW
+    const decision = validatePermissionChanges(state.xml, proposed, proposal.userId, proposal.at, { legacyInventoryAuthority: context.legacyInventoryAuthority === true, reviewStructural: context.reviewReversal === true && proposal.changes.some(change => change.key === '*') }); // CHANGE: only verified review commands can remove reversed page containers; all content-domain checks remain mandatory.
     if (!decision.allowed) throw new Error(decision.reason);
     if (proposal.personalProfileProtocol !== undefined && (proposal.personalProfileProtocol !== 1 || !permissions.selfProfilePublication(permissionSnapshot(inspectDiagram(state.xml)), permissionSnapshot(inspectDiagram(proposed)), proposal.userId, proposal.at))) throw new Error('Invalid shared personal-profile publication.'); // NEW // NEW
     validateProjectNameChange(state.xml, proposed, proposal.userId); // NEW
@@ -78,8 +80,13 @@ export function validateCurrentEdit(state, proposal, context = { at: proposal.at
 
 /** Apply exactly one authorized coordinator decision without consulting prior journal records. */ // NEW
 function applyEvent(previous, proposal, context) { // CHANGE
-    if (!proposal || !['claim', 'release', 'request', 'view', 'activity', 'edit', 'save', 'community-command', 'inventory-command', 'exchange-submission', 'exchange-submission-complete', 'workspace-command', 'workspace-maintenance'].includes(proposal.kind) || typeof proposal.userId !== 'string' || !proposal.userId || !Number.isFinite(proposal.at)) throw new Error('Invalid current-state proposal.'); // CHANGE
+    if (!proposal || !['claim', 'release', 'request', 'view', 'activity', 'edit', 'save', 'change-review', 'community-command', 'inventory-command', 'exchange-submission', 'exchange-submission-complete', 'workspace-command', 'workspace-maintenance'].includes(proposal.kind) || typeof proposal.userId !== 'string' || !proposal.userId || !Number.isFinite(proposal.at)) throw new Error('Invalid current-state proposal.'); // CHANGE: review commands are authenticated current-state events.
     safeId(proposal.id); safeId(proposal.sessionId); safeId(proposal.deviceId); // NEW
+    if (proposal.kind === 'change-review') { // NEW: clients select verified evidence; they never supply an inverse patch.
+        const state = expireState(previous, proposal.at, context), prepared = prepareReviewDecision(state, proposal); // NEW
+        const next = prepared.changes?.length ? applyEvent(state, { ...proposal, kind: 'save', changes: prepared.changes, targets: prepared.targets }, { ...context, reviewReversal: true }) : state; // NEW
+        return finishReviewDecision(state, next, proposal, prepared); // NEW
+    } // NEW
     if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-command') throw new Error('Use the private owner-workspace stock command.'); // CHANGE: the former public garden path cannot publish private seed terms or balances.
     if (proposal.kind === 'workspace-maintenance') { // CHANGE
         const maintenance = proposal.maintenance; // CHANGE
@@ -142,13 +149,16 @@ function applyEvent(previous, proposal, context) { // CHANGE
             else delete attribution[key]; // NEW: resident attribution is bounded by current objects, never lifetime deletions.
             if (index.has(key)) objectVersions[key] = { version: (state.sequence || 0) + 1, hash: index.get(key).hash }; // NEW
         } // NEW
-        state = { ...state, xml, ...(proposal.personalProfileProtocol === 1 ? { personalProfileProtocol: 1 } : {}), ...(proposal.ownerInventoryProtocol === 1 && /(?:trellis_seeds_json|equipment_inventory_json)=/.test(xml) ? { ownerInventoryProtocol: 1 } : {}), attribution, objectVersions, lastEditId: proposal.id }; // CHANGE
+        state = captureReview(state, { ...state, xml, ...(proposal.personalProfileProtocol === 1 ? { personalProfileProtocol: 1 } : {}), ...(proposal.ownerInventoryProtocol === 1 && /(?:trellis_seeds_json|equipment_inventory_json)=/.test(xml) ? { ownerInventoryProtocol: 1 } : {}), attribution, objectVersions, lastEditId: proposal.id }, proposal, context.reviewReversal === true); // CHANGE: new accepted edits retain exact, independently reviewable evidence.
     } else throw new Error('Unsupported protocol 5 transaction.'); // CHANGE
     return expireState(state, proposal.at, context); // CHANGE: policy revocation ends holds at the accepted policy change, never at a later observer's clock.
 } // NEW
 
 /** Scope parsed policy to exactly one accepted event; XML changes invalidate authorityFor's existing context. */ // NEW
-export function applyCurrentEvent(previous, proposal, canvas, legacyInventoryAuthority = false) { return applyEvent(previous, proposal, { at: proposal?.at, canvas, legacyInventoryAuthority }); } // CHANGE
+export function applyCurrentEvent(previous, proposal, canvas, legacyInventoryAuthority = false) { // CHANGE
+    const next = applyEvent(previous, proposal, { at: proposal?.at, canvas, legacyInventoryAuthority }); // NEW
+    return next.xml !== previous.xml && !['save', 'edit', 'change-review'].includes(proposal.kind) ? captureReview(previous, next, { ...proposal, changeReviewProtocol: 0 }) : next; // NEW: other accepted graph-changing domains also invalidate old finalization and pending provenance.
+} // NEW
 
 /** Present only active claims and current object attribution to existing review code. */ // NEW
 export function currentSnapshot(state, time) { // NEW
@@ -171,7 +181,9 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     if (saved.kind !== 'checkpoint' || saved.deviceId !== canvas.coordinatorDeviceId || value?.sequence !== incoming.checkpointSequence || value.epoch !== incoming.epoch || value.snapshotHash !== genesisHash || !hash(value.headHash) || !Number.isSafeInteger(saved.membershipVersion) || saved.membershipVersion < 0 || !Array.isArray(saved.members) || new Set(saved.members.map(member => member?.deviceId)).size !== saved.members.length) throw new Error('Invalid checkpoint position or membership.'); // NEW
     if (value.sequence === incoming.sequence && value.headHash !== incoming.hash) throw new Error('Invalid checkpoint head hash.'); // NEW
     if (['personalProfileProtocol', 'ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
+    validateJournalState(value); // NEW
     validateMemberMessageState(value); // CHANGE
+    validateReviewState(value); // NEW
     if (value.exchangeArchiveRoot !== undefined && (value.exchangeProtocol !== 1 || !hash(value.exchangeArchiveRoot))) throw new Error('Invalid encrypted Exchange archive root.'); // NEW
     if (value.sequence === 0 && digest(value.xml) !== genesisHash) throw new Error('Invalid checkpoint initial content.'); // NEW
     const index = objects(value.xml), map = candidate => candidate && typeof candidate === 'object' && !Array.isArray(candidate); // NEW
@@ -256,7 +268,7 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
         const signedProposal = verify(decision.proposal, key), proposal = signedProposal.kind === 'reconciliation' ? reconciliationProposal(signedProposal, canvas) : signedProposal; // CHANGE
         if (proposal.kind === 'community-command' && !verifyRecord(proposal.command, key)) throw new Error('Invalid original garden association signature.'); // CHANGE
         if (proposal.changes) await hydrate(applyChanges(next.xml, proposal.changes)); // NEW
-        const base = proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'member-message-record' ? applyMemberMessageRecord(next, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(next, canvas, 'project'), decision.acceptedAt) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE
+        const base = proposal.kind === 'journal-record' ? applyJournalRecord(next, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(next, canvas)) : proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'member-message-record' ? applyMemberMessageRecord(next, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(next, canvas, 'project'), decision.acceptedAt) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE
         const changed = applyWorkspaceEffects(next, base, proposal, decision.workspaceEffects, canvas, decision.acceptedAt); // CHANGE: replay the coordinator-attested private effects in the same accepted decision.
         if (digest(changed.xml) !== decision.contentHash) throw new Error('Accepted content hash mismatch.'); // NEW
         next = { ...changed, sequence, headHash: digest(canonical(envelope)) }; // NEW
@@ -374,7 +386,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     } // NEW
     /** Reuse the exact original author signature when an unaccepted save is retried. */ // NEW
     async function prepareProposal(request) { // NEW
-        if (!['save', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'member-message-record', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
+        if (!['save', 'change-review', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'member-message-record', 'journal-record', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
         const pending = await readJson(pendingFile(request.id), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
         if (pending) { // NEW
             const previous = verify(pending, keys.publicKey); // NEW
@@ -395,6 +407,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     /** Validate time-sensitive rules at the coordinator's accepted time, retaining signed author attribution. */ // NEW
     function applyDecision(previous, proposal, acceptedAt) { // NEW
         if (!Number.isFinite(acceptedAt)) throw new Error('Invalid coordinator acceptance time.'); // NEW
+        if (proposal.kind === 'journal-record') return applyJournalRecord(previous, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(previous, canvas)); // NEW
         if (proposal.kind === 'member-message-record') return applyMemberMessageRecord(previous, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(previous, canvas, 'project'), acceptedAt); // NEW
         if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-maintenance') throw new Error('Use private owner-workspace maintenance.'); // CHANGE
         if (proposal.kind === 'inventory-maintenance') return applyInventoryMaintenance(previous, { ...proposal, at: acceptedAt }, canvas); // NEW
@@ -520,7 +533,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     async function append(actor, kind, fields = {}) { // NEW
         if (!state || needsRecovery) await read(); // CHANGE
         if (canvas.coordinatorDeviceId !== deviceId && !capabilities.peerProposals) throw Object.assign(new Error('Waiting for the coordinator to accept this proposal.'), { code: 'COORDINATOR_REQUIRED' }); // CHANGE
-        const request = { ...fields, schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), deviceId, userId: actor.userId, sessionId: actor.sessionId, kind, at: now(), ...(['save', 'edit', 'inventory-command', 'inventory-maintenance'].includes(kind) ? { ownerInventoryProtocol: 1 } : {}) }; // CHANGE: caller fields cannot override the authenticated scope or actor.
+        const request = { ...fields, schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), deviceId, userId: actor.userId, sessionId: actor.sessionId, kind, at: now(), ...(['save', 'edit', 'inventory-command', 'inventory-maintenance'].includes(kind) ? { ownerInventoryProtocol: 1 } : {}), ...(['save', 'edit'].includes(kind) ? { changeReviewProtocol: 1 } : {}) }; // CHANGE: authenticated new edits opt into evidence capture; historical edits remain unchanged.
         const accepted = await receipt(request.id); // CHANGE
         if (accepted) { // CHANGE
             if (accepted.requestHash !== requestHash(request)) throw new Error('Proposal ID was reused with different contents (' + request.kind + ': ' + request.id + ').'); // CHANGE
@@ -537,6 +550,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const accepted = await receipt(proposal.payload.id); // NEW
         if (accepted) { if (canonical(accepted.proposal) !== canonical(proposal)) throw new Error('Proposal ID was reused with different contents (' + proposal.payload.kind + ': ' + proposal.payload.id + ').'); return accepted.proposal.payload; } // CHANGE: exact replay is already accepted; peer delivery timing is recorded by the submitter.
         await assertAccepting(proposal.payload); // CHANGE: a planned handoff fences both local and remote acceptance.
+        if (['save', 'edit'].includes(proposal.payload.kind) && proposal.payload.changeReviewProtocol !== 1) throw new Error('Update Trellis before submitting changes without review evidence.'); // NEW: peer authors cannot silently bypass new capture by omitting the extension.
         if (checkpointDue) await checkpoint(); // NEW
         const acceptedAt = now(); // NEW
         const validationStarted = performance.now(); // NEW
@@ -647,6 +661,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const candidate = coordinatorCandidates(canvas, state.xml, canvas.backupConsents || []).find(candidate => candidate.deviceId === deviceId); // CHANGE
         if (!candidate) throw new Error('This device is not eligible to coordinate the project.'); // NEW
         if (Object.entries(requiredCoordinatorExtensions(state, canvas)).some(([name, version]) => !Object.hasOwn(SYNC_PROTOCOL.coordinatorExtensions, name) || SYNC_PROTOCOL.coordinatorExtensions[name] !== version)) throw new Error('This coordinator does not implement the project’s required domain extensions.'); // CHANGE
+        if (state.journalProtocol) { const archive = createJournalArchive({ directory: path.join(canvas.folderPath, '.trellis', 'journals'), writeImmutable }); await archive.assertRoot(state.journalRoot); await archive.assertRoot(state.journalPublishedRoot); } // NEW
         if (state.memberMessagingProtocol) await createMemberMessageArchive({ directory: path.join(canvas.folderPath, '.trellis', 'member-messages'), writeImmutable }).assertRoot(state.memberMessagesRoot); // NEW
         if (state.exchangeProtocol) { // NEW: a version claim cannot replace possession of the accepted private keys.
             if (typeof beforeCoordinatorReady !== 'function') throw new Error('Private Exchange coordinator key readiness is unavailable.'); // NEW

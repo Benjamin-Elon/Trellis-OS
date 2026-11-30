@@ -71,7 +71,7 @@ app.whenReady().then(async () => { // NEW
     } // NEW
     async function loadYear(name, dark = false) { // CHANGE
         await win.loadFile(path.join(output, name + '.html')); // NEW
-        await run('window.Draw={loadPlugin(){}};' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8')); // NEW
+        await run('window.Draw={loadPlugin(){}};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'))); // NEW
         await run('Trellis.ui.dialogTheme.setNightMode(false);void 0;'); // NEW
         await run(`const nativeStyle=document.createElement('style');nativeStyle.textContent=${JSON.stringify(fs.readFileSync(path.join(webapp, 'styles/grapheditor.css'), 'utf8'))};document.head.prepend(nativeStyle);document.body.className='geEditor${dark ? ' geDarkMode' : ''}';document.documentElement.style.colorScheme=document.body.style.colorScheme='${dark ? 'dark' : 'light'}';const scroll=document.querySelector('.yp-scroll-body'),demand=document.querySelector('[data-year-plan-strip="demand"]');scroll.scrollTop+=demand.getBoundingClientRect().top-scroll.getBoundingClientRect().top-12;`); // NEW
     } // NEW
@@ -107,7 +107,7 @@ app.whenReady().then(async () => { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#eef0f3"><div id="graph" style="width:100vw;height:100vh"></div></body>')); // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
-        await run('window.Draw={loadPlugin(){}};' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8')); // NEW
+        await run('window.Draw={loadPlugin(){}};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'))); // NEW
         await run(`window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;const actions=new Map();window.ui=Object.assign(new mxEventSource(),{editor:Object.assign(new mxEventSource(),{graph}),actions:{addAction(id,fn){const action={funct:fn};actions.set(id,action);return action;},get:id=>actions.get(id)},menus:{get(){return null;}},getCurrentFile:()=>({getTitle:()=> 'Layered surfaces'}),handleError(error){throw error;}});window.Draw={loadPlugin:fn=>fn(ui)};window.Editor={moveImage:''};window.TrellisContextMenu={install(){},register(){}};const value=mxUtils.createXmlDocument().createElement('object');for(const [key,val]of Object.entries({garden_module:'1',label:'Market garden',garden_name:'Market garden',city_id:'1',unit_system:'metric',default_bed_width_cm:'80',default_bed_length_cm:'300'}))value.setAttribute(key,val);window.garden=graph.insertVertex(graph.getDefaultParent(),'garden',value,300,100,600,550);graph.setSelectionCell(garden);void 0;`); // NEW
         await run(fs.readFileSync(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8')); // CHANGE: the production catalog builders require native garden definitions.
         await run(`window.referenceId=0;window.referenceStore=TrellisReferenceCore.capture({schema:{},tables:{}},null,{},()=> 'surface-reference-'+ ++referenceId);garden.value.setAttribute(TrellisReferenceCore.ATTR,JSON.stringify(referenceStore));graph.__trellisReferences={isDraftReady:()=>true,read:()=>referenceStore,catalog:(_scope,key)=>TrellisReferenceCore.catalog(referenceStore,key),scopeForConsumer:()=>garden,gardenFor:()=>garden,activeGarden:()=>garden};void 0;`); // CHANGE: isolated read-only catalogs exercise the real UI without a defaults database or secure-context UUID dependency.
@@ -139,7 +139,7 @@ app.whenReady().then(async () => { // NEW
         await verifyPalette(); // NEW
         for (const name of ['scheduler', 'object-details', 'task-manager', 'inventories']) { // NEW
             await win.loadFile(path.join(output, name + '.html')); // NEW
-            await run('window.Draw={loadPlugin(){}};' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8')); // NEW
+            await run('window.Draw={loadPlugin(){}};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'))); // NEW
             await capturePair(name); // NEW
         } // NEW
         console.log('SURFACE_RENDER_OK ' + JSON.stringify({ hierarchy, quickstart, screenshots: output })); // NEW
@@ -190,3 +190,5 @@ function collectContrastPairs() { // NEW
     } // NEW
     return result; // NEW
 } // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

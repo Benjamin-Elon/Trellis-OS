@@ -63,7 +63,8 @@
                 saved.drafts[saved.active] = { id: item.id, html: item.html, isAlert: item.isAlert, baseline: JSON.stringify(item) }; commandError = ''; loadDraft(); persist(); refresh(); // CHANGE
             } catch (error) { commandError = error.message; updateMessage(); } // CHANGE
         }); // CHANGE
-        reload.dataset.commentAction = 'reload'; actions.append(newComment, copy, reload); composer.append(heading, editor, alertLabel, actions); container.append(list, composer, message); // CHANGE
+        const audienceNote = document.createElement('p'); audienceNote.textContent = 'Posted comments are shared project content. Keep private information out of comments; an unsent draft remains private.'; audienceNote.style.fontSize = '11px'; // NEW: explain audience beside the composer instead of in a separate guide.
+        reload.dataset.commentAction = 'reload'; actions.append(newComment, copy, reload); composer.append(heading, audienceNote, editor, alertLabel, actions); container.append(list, composer, message); // CHANGE
 
         function actor() { // CHANGE
             const policy = options.users(), user = policy && policy.getCurrentUser && policy.getCurrentUser(); // CHANGE

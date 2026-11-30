@@ -7,7 +7,7 @@ const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'), output =
 fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(output, 'profile-' + process.pid)); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE
 const source = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js'), 'utf8'); // CHANGE
 const layoutCode = source.slice(source.indexOf('    function installTaskPanelPreferences()'), source.indexOf('    /** Clamp shared popovers;')); // CHANGE
-const cleanup = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'), quote = String.fromCharCode(96); // CHANGE
+const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')), quote = String.fromCharCode(96); // CHANGE
 const surfaceCSS = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')).split('style.textContent = ' + quote)[1].split(quote + ';')[0]; // CHANGE
 
 /** Keep actual form values and inline visibility while moving the production DOM into Chromium. */ // CHANGE
@@ -62,3 +62,5 @@ app.whenReady().then(async () => { // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } // CHANGE
     finally { while (f.stack.length) f.ui.hideDialog(); f.close(); win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

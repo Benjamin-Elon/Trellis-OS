@@ -276,7 +276,7 @@ Draw.loadPlugin(function (ui) {
 
     function getModuleMarginUnitSystem(moduleCell) {
         const gardenCell = getLinkedGardenModule(moduleCell); // NEW
-        const units = String(getValueAttr(gardenCell, "unit_system") || "").trim(); // NEW
+        const units = window.TrellisPreferences?.units(ui) || 'metric'; // NEW
         return units === "metric" || units === "imperial" ? units : ""; // NEW
     }
 
@@ -894,7 +894,7 @@ Draw.loadPlugin(function (ui) {
         const v = cell && cell.value;                                                         
         if (!(v && v.nodeType === 1)) return false;                                           
         const city = window.TrellisProjectLocation ? window.TrellisProjectLocation.read(ui)?.city.city_name : (v.getAttribute("city_id") || v.getAttribute("city_name") || "").trim(); // CHANGE: configured projects do not require a module city override.
-        const units = (v.getAttribute("unit_system") || "").trim();                           
+        const units = window.TrellisPreferences?.units(ui) || 'metric'; // CHANGE
         return !!(city && units);                                                             
     }                                                                                         
 
@@ -982,6 +982,15 @@ Draw.loadPlugin(function (ui) {
         const p = model.getParent(cell);
         return /(^|;)swimlane(;|$)/.test(st) && !!p && isModule(p) && isTeamModule(p);
     }
+
+    /** Role layout owns card and field dimensions; keep manual resize controls disabled, including on legacy cards. */ // NEW
+    const previousIsCellResizable = graph.isCellResizable; // NEW
+    graph.isCellResizable = function (cell) { // NEW
+        for (let cursor = cell; cursor; cursor = model.getParent(cursor)) { // NEW
+            if (isRoleCard(cursor)) return false; // NEW
+        } // NEW
+        return previousIsCellResizable.apply(this, arguments); // NEW: preserve native and other plugin restrictions outside role cards.
+    }; // NEW
 
     function isTeamSection(cell) {
         return !!cell && (getValueAttr(cell, ATTR_TEAM_SECTION) === "1" || /(?:^|;)trellis_team_section=1(?:;|$)/.test(getStyle(cell))); // NEW
@@ -1691,11 +1700,11 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function getStoredRoleImageDirectory() {
-        try { return window.localStorage ? (window.localStorage.getItem(".trellisRoleImageDir") || "") : ""; } catch (e) { return ""; }
+        try { return window.localStorage ? (window.localStorage.getItem(window.TrellisPreferences.pathKey(".trellisRoleImageDir")) || "") : ""; } catch (e) { return ""; }
     } // NEW
 
-    function setStoredRoleImageDirectory(path) {
-        try { if (window.localStorage && path) window.localStorage.setItem(".trellisRoleImageDir", path); } catch (e) { }
+    function setStoredRoleImageDirectory(path, owner) {
+        try { if (window.localStorage && path) window.localStorage.setItem(window.TrellisPreferences.pathKey(".trellisRoleImageDir", owner), path); } catch (e) { }
     } // NEW
 
     async function roleImageDefaultDirectory() {
@@ -1712,6 +1721,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     async function selectRoleImageFromNativePicker(ui, roleCard) {
+        const preferenceOwner=window.TrellisPreferences.global().context(); // NEW
         const defaultPath = await roleImageDefaultDirectory();
         const paths = await electronRequest({
             action: "showOpenDialog",
@@ -1726,7 +1736,7 @@ Draw.loadPlugin(function (ui) {
         if (!filePath) return false;
         try {
             const dir = await electronRequest({ action: "dirname", path: filePath });
-            setStoredRoleImageDirectory(dir);
+            setStoredRoleImageDirectory(dir, preferenceOwner);
         } catch (e) { }
         const data = await electronRequest({ action: "readFile", filename: filePath, encoding: "base64" });
         const imageSource = "data:" + mimeTypeForRoleImagePath(filePath) + ";base64," + data;
@@ -1744,7 +1754,7 @@ Draw.loadPlugin(function (ui) {
 
     function createRoleValueCell(value, x, y, width, height, extraStyle) {
         const cell = new mxCell(value, new mxGeometry(x, y, width, height),
-            "shape=rectangle;align=left;verticalAlign=middle;whiteSpace=wrap;html=1;overflow=hidden;fillColor=#ffffff;strokeColor=#CBD5E1;fontSize=12;fontColor=#111827;spacingLeft=6;spacingRight=6;connectable=0;" + (extraStyle || "")); // CHANGE
+            "shape=rectangle;align=left;verticalAlign=middle;whiteSpace=wrap;html=1;overflow=hidden;fillColor=#ffffff;strokeColor=#CBD5E1;fontSize=12;fontColor=#111827;spacingLeft=6;spacingRight=6;connectable=0;resizable=0;" + (extraStyle || "")); // CHANGE: field dimensions are managed by role layout.
         cell.vertex = true;
         return cell;
     }

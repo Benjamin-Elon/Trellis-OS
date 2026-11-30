@@ -18,6 +18,7 @@ app.whenReady().then(async () => { // CHANGE
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:900px;height:650px;overflow:auto"></div></body>'); await win.loadFile(host); // CHANGE: captured native definitions use the application's secure file-origin crypto API.
         await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // CHANGE
         const webapp = path.join(root, 'drawio/src/main/webapp'); // CHANGE
+        await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // CHANGE
         await win.webContents.executeJavaScript('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;'); // CHANGE: expose measurements without returning an unclonable function over Electron IPC.
         await win.webContents.executeJavaScript(` // CHANGE

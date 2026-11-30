@@ -78,6 +78,26 @@ export async function readExchangeArchiveIndex(root, key, loadNode) { // NEW
     return { value: verifyExchangeArchiveProof(root, key, proof), proof }; // NEW
 } // NEW
 
+/** Authenticated, route-ordered page. Skip earlier subtrees and read one lookahead entry. */ // NEW
+export async function readExchangeArchivePage(root, { after = null, limit = 30 } = {}, loadNode) { // NEW
+    rootHash(root); requireThat(Number.isInteger(limit) && limit > 0 && limit <= 100); // NEW
+    if (after !== null) keyRoute(after); // NEW
+    const route = after === null ? null : keyRoute(after), entries = [], nodes = new Map(); // NEW
+    async function visit(address, depth, prefix) { // NEW
+        if (!address || entries.length > limit || route !== null && prefix < route.slice(0, prefix.length)) return; // NEW
+        requireThat(depth <= MAX_DEPTH); const node = await loadNode(address); // NEW
+        requireThat(digest(canonical(node)) === address); validateNode(node, depth, prefix); nodes.set(address, node); // NEW
+        if (node.kind === 'bucket') { // NEW
+            for (const entry of [...node.entries].sort((a, b) => compare(keyRoute(a[0]), keyRoute(b[0])) || compare(a[0], b[0]))) { // NEW
+                if (route !== null && (keyRoute(entry[0]) < route || keyRoute(entry[0]) === route && entry[0] <= after)) continue; // NEW
+                entries.push(entry); if (entries.length > limit) break; // NEW
+            } // NEW
+        } else for (const [nibble, child] of node.children) { await visit(child, depth + 1, prefix + nibble); if (entries.length > limit) break; } // NEW
+    } // NEW
+    await visit(root, 0, ''); const more = entries.length > limit; // NEW
+    return { entries: entries.slice(0, limit), next: more ? entries[limit - 1][0] : null, nodes: [...nodes.values()] }; // NEW
+} // NEW
+
 /** Storage has no mutable head or transaction queue: the source garden's accepted root selects every read. */ // NEW
 export function createExchangeArchive({ directory, writeImmutable }) { // NEW
     const location = (kind, address) => { requireThat(hash(address)); return path.join(directory, kind, address + '.json'); }; // NEW

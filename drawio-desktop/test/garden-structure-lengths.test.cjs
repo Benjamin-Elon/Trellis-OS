@@ -8,17 +8,17 @@ function preferences(f) { // NEW
     const values = new Map(); // NEW
     Object.defineProperty(f.w, 'localStorage', { configurable: true, value: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) } }); // NEW
     let actor = 'a', diagram = 'diagram-a'; // NEW
-    f.w.Trellis.users = { getCurrentUser: () => ({ id: actor }), getDiagramKey: options => { assert.equal(options.create, false); return diagram; } }; // NEW
+    f.w.Trellis.users = { getCurrentUser: () => ({ id:'project-member',portableIdentityId:actor }), getDiagramKey: options => { assert.equal(options.create, false); return diagram; } }; // NEW
     f.ui.currentPage = { id: 'page-a' }; // NEW
     return { values, actor(value) { actor = value; }, diagram(value) { diagram = value; } }; // NEW
 } // NEW
 
-test('page-wide labels default hidden, survive deselection, use each garden’s units, and never edit XML/history/export', async t => { // NEW
+test('page-wide labels default hidden, survive deselection, use personal display units across gardens, and never edit XML/history/export', async t => { // NEW
     const f = fixture(t, { plugins: ['Garden_Scale.js'] }); preferences(f); // NEW
     const first = f.api.create(f.garden), otherGarden = f.graph.insertVertex(null, 'other-garden', f.value({ garden_module: '1', unit_system: 'imperial' }), 1200, 100, 600, 600); // NEW
     f.api.create(otherGarden); f.graph.clearSelection(); await f.tick(); assert.equal(labels(f).length, 0); // NEW
     const before = f.serialized(); f.undo.clear(); f.graph.setEnabled(false); f.api.setShowSideLengths(true); // NEW
-    assert.equal(labels(f).length, 8); assert.equal(labels(f)[0].textContent, '2.00 m'); assert.equal(labels(f)[4].textContent, '6 ft 7 in'); // NEW
+    assert.equal(labels(f).length, 8); assert.equal(labels(f)[0].textContent, '2.00 m'); assert.equal(labels(f)[4].textContent, '2.00 m'); // NEW
     assert.equal(f.api.getShowSideLengths(), true); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     const doc = f.w.mxUtils.createXmlDocument(), svg = doc.createElementNS(f.w.mxConstants.NS_SVG, 'svg'); doc.appendChild(svg); // NEW
     new f.w.mxImageExport().drawState(f.graph.view.getState(first), new f.w.mxSvgCanvas2D(svg)); assert.doesNotMatch(f.w.mxUtils.getXml(svg), /2\.00 m|trellis-structure-length/); // NEW
@@ -78,7 +78,7 @@ test('annotations follow visibility, removal, unit edits and suppression, while 
     f.graph.__trellisOverlayVisibility.end('gesture'); await f.tick(); await f.api.editFootprint(cell); // NEW
     f.graph.__trellisOverlayVisibility.begin('gesture'); assert.ok(labels(f).every(node => node.style.display !== 'none')); // NEW
     f.graph.__trellisOverlayVisibility.end('gesture'); await f.api.cancel(); // NEW
-    const value = f.garden.value.cloneNode(true); value.setAttribute('unit_system', 'imperial'); f.model.setValue(f.garden, value); await f.tick(); assert.equal(labels(f)[0].textContent, '6 ft 7 in'); // NEW
+    f.w.TrellisPreferences.install(f.ui).bucket('display',[],{global:true}).patch({units:'imperial'}); await f.tick(); assert.equal(labels(f)[0].textContent, '6 ft 7 in'); // NEW
     f.model.setVisible(cell, false); await f.tick(); assert.equal(labels(f).length, 0); f.model.setVisible(cell, true); await f.tick(); assert.equal(labels(f).length, 4); // NEW
     const invalid = cell.value.cloneNode(true); invalid.setAttribute('structure_footprint_json', 'bad'); f.model.setValue(cell, invalid); await f.tick(); assert.equal(labels(f).length, 0); // NEW
     f.graph.removeCells([cell]); await f.tick(); assert.equal(labels(f).length, 0); // NEW

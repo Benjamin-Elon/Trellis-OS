@@ -11,15 +11,41 @@
         const result = await root.trellisIdentity.getProfile(auth(session)); await assertSession(session); // NEW
         return core.normalize(result.profile || { avatar: legacyAvatar(session) }); // NEW
     } // NEW
+    /** Source names must come from the same authenticated login as the profile draft. */ // NEW
+    async function nameOptions(session, startup) { // NEW
+        const state = startup || await root.trellisIdentity.getStartupState(); await assertSession(session); // NEW
+        if (state.session?.identityId !== session.identityId || state.session?.generation !== session.generation) throw new Error('The active identity changed. Reopen this form.'); // NEW
+        return { username: state.session.username || '', signerName: state.license?.name || '' }; // NEW
+    } // NEW
+    let nameSequence = 0; // NEW
+    /** Keep source names read-only and retain a nickname draft when another choice is previewed. */ // NEW
+    function nameSelector(wrap, input, choices, readOnly) { // NEW
+        const values = { username: choices.username.trim(), signer: choices.signerName.trim() }, group = node('fieldset'), radios = [], radioName = 'trellis-profile-name-' + (++nameSequence); // NEW
+        const usable = value => { try { return !!core.normalize({ displayName: value }).displayName; } catch (_) { return false; } }; // NEW
+        let selected = 'nickname', nickname = input.value; // CHANGE
+        if ((!input.value || input.value === values.username) && usable(values.username)) selected = 'username'; // NEW: username wins when both sources have the same text.
+        else if (input.value === values.signer && usable(values.signer)) selected = 'signer'; // NEW
+        if (selected !== 'nickname') nickname = ''; // NEW
+        group.className = 'trellis-profile-name-options'; group.append(node('legend', 'Name to display')); // NEW
+        function show() { input.value = selected === 'nickname' ? nickname : values[selected]; input.readOnly = readOnly || selected !== 'nickname'; radios.forEach(radio => { radio.checked = radio.value === selected; }); } // NEW
+        for (const [key, label] of [['username', 'Username'], ['signer', 'Signer’s name'], ['nickname', 'Nickname']]) { // NEW
+            const option = node('label'), radio = node('input'); radio.type = 'radio'; radio.name = radioName; radio.value = key; radio.dataset.profileName = key; radio.disabled = readOnly || key !== 'nickname' && !usable(values[key]); // NEW
+            option.append(radio, node('span', label)); group.append(option); radios.push(radio); // NEW
+            radio.addEventListener('change', () => { if (!radio.checked || radio.disabled) return; if (selected === 'nickname') nickname = input.value; selected = key; show(); if (key === 'nickname') input.focus(); }); // NEW
+        } // NEW
+        if (!usable(values.signer)) group.append(node('p', values.signer ? 'Signer’s name cannot be used as a display name. Use a nickname of at most 120 characters.' : 'Signer’s name is unavailable.')); // NEW
+        group.append(node('p', 'Your display name is shared with linked projects.')); wrap.before(group); input.required = true; show(); // NEW
+        return () => { const value = selected === 'nickname' ? input.value : values[selected]; if (!value.trim()) throw new Error('Enter a display name before continuing.'); return value; }; // NEW
+    } // NEW
     /** Project setup uses the verified profile directly and never opens an editable project-specific review. */ // NEW
     async function current() { const session = await root.trellisIdentity.getSession(); if (!session) throw new Error('Log in before sharing your profile.'); const result = await root.trellisIdentity.getProfile(auth(session)); await assertSession(session); return core.snapshot(result.profile || {}); } // NEW
     /** Avatar Save commits only this form's draft; the enclosing form owns persistence and consent. */ // NEW
-    function editor(host, initial = {}, { photoMode = 'edit', readOnly = false } = {}) { // CHANGE
+    function editor(host, initial = {}, { photoMode = 'edit', readOnly = false, nameChoices, onChange } = {}) { // CHANGE
         const profile = core.normalize(initial), controls = {}, form = node('div'); form.className = 'trellis-profile-form trellis-home-form'; // NEW
-        let avatar = profile.avatar; // NEW
+        let avatar = profile.avatar, displayName; // CHANGE
         if (avatar && !avatar.editing) avatar = { ...avatar, editing: { sourceDataUrl: avatar.dataUrl, centerX: 0.5, centerY: 0.5, zoom: 1, shape: avatar.shape || 'rounded' } }; // NEW: shared thumbnails still retain their chosen mask when edited.
         const initialAvatar = JSON.stringify(avatar); // NEW
-        const photo = photoMode === 'edit' ? root.TrellisSplashEnhancements?.createAvatarControl(document, { read: () => avatar, write: value => { avatar = value; return true; }, clear: () => { avatar = null; return true; } }) : null; // CHANGE
+        const photo = photoMode === 'edit' ? root.TrellisSplashEnhancements?.createAvatarControl(document, { read: () => avatar, write: value => { avatar = value; onChange?.(); return true; }, clear: () => { avatar = null; onChange?.(); return true; } }) : null; // CHANGE
         if (photo) { const label = node('div', 'Photo (optional)'); label.className = 'trellis-profile-photo'; label.append(photo); form.append(label); } // CHANGE
         const linkedPhoto = photoMode === 'linked' ? node('div') : null; // NEW
         function renderLinkedPhoto() { // CHANGE
@@ -34,7 +60,8 @@
             const wrap = node('label'), input = node(type === 'textarea' ? 'textarea' : 'input'); wrap.className = 'trellis-home-field'; // NEW
             if (type !== 'textarea') input.type = type; else input.rows = 4; // NEW
             if (key === 'website') { input.inputMode = 'url'; input.placeholder = 'example.com'; } // NEW: browser URL validation must not require a scheme.
-            input.value = profile[key]; input.readOnly = readOnly; input.maxLength = core.limits[key]; input.dataset.profileField = key; input.setAttribute('aria-label', label); wrap.append(node('span', label + ' (optional)'), input); form.append(wrap); controls[key] = input; // NEW
+            input.value = profile[key]; input.readOnly = readOnly; input.maxLength = core.limits[key]; input.dataset.profileField = key; input.setAttribute('aria-label', label); wrap.append(node('span', label + (key === 'displayName' && nameChoices ? '' : ' (optional)')), input); form.append(wrap); controls[key] = input; // CHANGE
+            if (key === 'displayName' && nameChoices) displayName = nameSelector(wrap, input, nameChoices, readOnly); // NEW
         } // NEW
         host.append(form); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'profile-fields': form }); // NEW
@@ -43,7 +70,7 @@
         let savedSnapshot = snapshot(); // CHANGE
         return { controls, snapshot, acknowledge(value) { savedSnapshot = value; }, isDirty: () => !!photo?.querySelector('.trellis-avatar-control')?.trellisAvatarEdit || snapshot() !== savedSnapshot, setAvatar(value) { if (photoMode === 'linked') { avatar = core.snapshot({ avatar: value }).avatar; renderLinkedPhoto(); } }, photoChanged: () => JSON.stringify(avatar) !== initialAvatar, value() { // CHANGE
             if (photo?.querySelector('.trellis-avatar-control')?.trellisAvatarEdit) throw new Error('Save or cancel the photo crop before continuing.'); // NEW
-            return core.normalize({ ...Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value])), avatar }); // NEW
+            return core.normalize({ ...Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value])), ...(displayName ? { displayName: displayName() } : {}), avatar }); // CHANGE
         }, dispose() { const control = photo?.querySelector('.trellis-avatar-control'); if (control) root.TrellisSplashEnhancements.finishAvatarEditing(control, false); } }; // NEW
     } // NEW
     /** Returning null means cancel; omissions are intentional and must never be filled from the private profile. */ // NEW
@@ -67,17 +94,27 @@
         }); // NEW
     } // NEW
     /** A settings section keeps its draft on failure and discards it when the identity changes. */ // NEW
-    function mountSettings(host, { focusPhoto = false, focusField, ui, onController } = {}) { // CHANGE
+    function mountSettings(host, { focusPhoto = false, focusField, ui, onController, layout = 'inline' } = {}) { // CHANGE
         host.dataset.quickstartInline = '1'; // NEW: the inline profile editor has independent help without replacing User Preferences guidance.
         host.classList.add('trellis-profile-editor'); // NEW
-        let disposed = false, version = 0, publicationVersion = 0, fields, unsubscribe, savingPromise, saveCurrent = async () => false; // CHANGE
+        host.dataset.profileLayout = layout; // CHANGE: standalone hosts constrain the body while the footer remains visible.
+        let disposed = false, version = 0, publicationVersion = 0, editVersion = 0, fields, unsubscribe, savingPromise, content, footer, status, publicationState, savedSnapshot, saveCurrent = async () => false; // CHANGE
         onController?.({ isDirty: () => !!fields?.isDirty(), isSaving: () => !!savingPromise, save: () => saveCurrent() }); // CHANGE
+        /** A successful result belongs to the submitted draft, never to subsequent edits. */ // CHANGE
+        function clearSuccess() { editVersion++; if (savedSnapshot !== undefined) { savedSnapshot = undefined; status.textContent = ''; renderPublication(); } } // CHANGE
+        function edited(event) { if (event.target.closest('.trellis-profile-form')) clearSuccess(); } // CHANGE
+        host.addEventListener('input', edited); host.addEventListener('change', edited); // CHANGE
         async function load() { // NEW
-            const request = ++version; fields?.dispose(); host.replaceChildren(); const status = node('p', 'Loading personal profile…'); status.setAttribute('role', 'status'); host.append(status); // NEW
+            const request = ++version; publicationVersion++; fields?.dispose(); fields = null; savedSnapshot = undefined; publicationState = null; retryPublication.disabled = false; pendingDetails.open = false; saveCurrent = async () => false; host.replaceChildren(); // CHANGE
+            content = node('div'); content.className = 'trellis-profile-content'; footer = node('footer'); footer.className = 'trellis-profile-footer'; // CHANGE
+            const loading = node('p', 'Loading personal profile…'); loading.setAttribute('role', 'status'); content.append(loading); host.append(content); // CHANGE
+            const saveStatus = node('p'); saveStatus.className = 'trellis-profile-save-status'; saveStatus.setAttribute('role', 'status'); status = saveStatus; // CHANGE
             try { // NEW
                 const session = await root.trellisIdentity.getSession(); if (!session) throw new Error('Log in to edit your personal profile.'); // NEW
-                const initial = await defaults(session); if (disposed || request !== version) return; // NEW
-                status.textContent = ''; fields = editor(host, initial); host.append(node('p', 'Your personal details and photo are shared with all linked projects. Edit them here to update your linked role cards.')); // CHANGE
+                const initial = await defaults(session), nameChoices = await nameOptions(session); if (disposed || request !== version) return; // CHANGE
+                loading.remove(); fields = editor(content, initial, { nameChoices, onChange: clearSuccess }); fields.controls.aboutMe.rows = 3; // CHANGE
+                const explanation = node('p', 'Your personal details and photo are shared with all linked projects. Edit them here to update your linked role cards.'); explanation.className = 'trellis-profile-sharing'; content.append(explanation); // CHANGE
+                footer.append(saveStatus, publication, syncStatus, retry); host.append(footer); renderPublication(); showSyncStatus(); // CHANGE
                 if (focusField && fields.controls[focusField]) fields.controls[focusField].focus(); // NEW
                 if (focusPhoto) host.querySelector('.trellis-avatar-edit:not([hidden]),.trellis-avatar-control')?.focus(); // NEW
                 const save = button('Save profile', () => void saveProfile(), 'add'); // CHANGE
@@ -85,35 +122,45 @@
                 const saveProfile = () => { // CHANGE
                     if (disposed || request !== version) return Promise.resolve(false); // CHANGE
                     if (savingPromise) return savingPromise; // CHANGE
-                    save.disabled = true; save.dataset.profileSaving = '1'; // CHANGE
+                    clearSuccess(); saveStatus.textContent = ''; save.disabled = true; save.dataset.profileSaving = '1'; // CHANGE
                     const currentFields = fields; // CHANGE
                     savingPromise = (async () => { // CHANGE
                         try { // CHANGE
-                            const value = currentFields.value(), submitted = currentFields.snapshot(); await assertSession(session); // CHANGE
+                            const value = currentFields.value(), submitted = currentFields.snapshot(), submittedEdit = editVersion; await assertSession(session); // CHANGE
                             if (disposed || request !== version) return false; // CHANGE
                             const result = await root.trellisIdentity.saveProfile({ ...auth(session), profile: value }); await assertSession(session); // CHANGE
                             if (disposed || request !== version) return false; // CHANGE
-                            currentFields.acknowledge(submitted); changed(session, result?.profile || value, result?.revision); status.textContent = 'Profile saved.'; return true; // CHANGE
-                        } catch (error) { if (!disposed && request === version) status.textContent = error.message; return false; } // CHANGE
+                            currentFields.acknowledge(submitted); changed(session, result?.profile || value, result?.revision); // CHANGE
+                            if (editVersion === submittedEdit && currentFields.snapshot() === submitted && !currentFields.isDirty()) { savedSnapshot = submitted; saveStatus.textContent = 'Profile saved.'; } // CHANGE
+                            renderPublication(); void showPublication().catch(() => {}); return true; // CHANGE
+                        } catch (error) { if (!disposed && request === version) saveStatus.textContent = error.message; return false; } // CHANGE
                         finally { save.disabled = false; delete save.dataset.profileSaving; } // CHANGE
                     })().finally(() => { savingPromise = null; }); return savingPromise; // CHANGE
                 }; // CHANGE
                 saveCurrent = saveProfile; // CHANGE
-                host.append(save); root.TrellisQuickstartCatalog?.bindSurface(host, 'profile'); root.TrellisQuickstartCatalog?.bindControls({ 'profile-save': save }); // CHANGE
+                footer.prepend(save); root.TrellisQuickstartCatalog?.bindSurface(host, 'profile'); root.TrellisQuickstartCatalog?.bindControls({ 'profile-save': save }); // CHANGE
                 unsubscribe?.(); unsubscribe = root.trellisIdentity.onStatus?.(value => { if (value.session?.identityId !== session.identityId || value.session?.generation !== session.generation) void load(); }); // NEW
-            } catch (error) { if (!disposed && request === version) { status.textContent = error.message; host.append(button('Retry profile', load, 'neutral')); } } // NEW
+                void showPublication().catch(() => {}); // CHANGE
+            } catch (error) { if (!disposed && request === version) { loading.textContent = error.message; content.append(button('Retry profile', load, 'neutral')); } } // CHANGE
         } // NEW
-        const publication = node('section'), publicationText = node('p'), pendingList = node('ul'); publication.setAttribute('role', 'status'); // NEW
-        const retryPublication = button('Retry pending updates', async () => { retryPublication.disabled = true; try { showPublication(await root.trellisIdentity.retryProfileSync()); } catch (error) { publicationText.textContent = error.message; } finally { retryPublication.disabled = false; } }, 'neutral'); publication.append(publicationText, pendingList, retryPublication); // NEW
+        const publication = node('section'), publicationText = node('p'), pendingDetails = node('details'), pendingList = node('ul'); publication.className = 'trellis-profile-publication'; publicationText.setAttribute('role', 'status'); pendingDetails.append(node('summary', 'Show details'), pendingList); // CHANGE
+        const retryPublication = button('Retry pending updates', async () => { const request = version; retryPublication.disabled = true; try { const value = await root.trellisIdentity.retryProfileSync(); if (!disposed && request === version) await showPublication(value); } catch (error) { if (!disposed && request === version) { publication.hidden = false; publicationText.textContent = error.message; retryPublication.hidden = false; } } finally { if (!disposed && request === version) retryPublication.disabled = false; } }, 'neutral'); publication.append(publicationText, pendingDetails, retryPublication); // CHANGE
+        /** Pending work is persistent; successful counts require an unchanged, saved draft in this editor. */ // CHANGE
+        function renderPublication() { // CHANGE
+            const state = publicationState, success = savedSnapshot !== undefined && fields?.snapshot() === savedSnapshot, pending = state?.pending || []; // CHANGE
+            publication.hidden = !state || !success && !pending.length && !(retryPublication.disabled && state.running); if (!state) return; // CHANGE
+            publicationText.textContent = state.running ? 'Updating linked projects...' : success ? 'Updated ' + state.updated + ' projects; ' + pending.length + ' pending.' : pending.length + ' project update' + (pending.length === 1 ? '' : 's') + ' pending.'; // CHANGE
+            pendingList.replaceChildren(...pending.map(item => node('li', item.name + ': ' + item.reason))); pendingDetails.hidden = !pending.length; retryPublication.hidden = !pending.length || state.running; // CHANGE
+        } // CHANGE
         async function showPublication(value) { // NEW
-            const reading = ++publicationVersion; if (disposed || !root.trellisIdentity.getProfileSyncStatus) return; const active = await root.trellisIdentity.getSession(); if (disposed || !active || value?.identityId && value.identityId !== active.identityId || value?.generation !== undefined && value.generation !== active.generation) return; // NEW
-            const state = value || await root.trellisIdentity.getProfileSyncStatus(); await assertSession(active); if (disposed || reading !== publicationVersion || state.identityId && state.identityId !== active.identityId) return; // NEW
-            publicationText.textContent = state.running ? 'Updating linked projects...' : 'Updated ' + state.updated + ' projects; ' + state.pending.length + ' pending.'; pendingList.replaceChildren(...state.pending.map(item => node('li', item.name + ': ' + item.reason))); retryPublication.hidden = !state.pending.length || state.running; if (!publication.isConnected) host.append(publication); // NEW
+            const request = version; if (disposed || !value && !root.trellisIdentity.getProfileSyncStatus) return; const active = await root.trellisIdentity.getSession(); if (disposed || request !== version || !active || value?.identityId && value.identityId !== active.identityId || value?.generation !== undefined && value.generation !== active.generation) return; // CHANGE
+            const reading = ++publicationVersion, state = value || await root.trellisIdentity.getProfileSyncStatus(); await assertSession(active); if (disposed || request !== version || reading !== publicationVersion || state.identityId && state.identityId !== active.identityId || state.generation !== undefined && state.generation !== active.generation) return; // CHANGE
+            publicationState = state; renderPublication(); // CHANGE
         } // NEW
         const unsubscribePublication = root.trellisIdentity.onProfileSyncStatus?.(value => { void showPublication(value).catch(() => {}); }); // NEW
         const syncStatus = node('p'), retry = button('Retry profile synchronization', () => root.TrellisRoleAvatars?.get(ui)?.refresh(), 'neutral'); syncStatus.setAttribute('role', 'status'); // NEW
-        function showSyncStatus(event) { if (disposed) return; const error = event?.detail?.error || root.TrellisRoleAvatars?.get(ui)?.getStatus()?.error; syncStatus.textContent = error ? 'Project profile update pending: ' + error : ''; syncStatus.hidden = retry.hidden = !error; retry.style.display = error ? 'inline-flex' : 'none'; if (!syncStatus.isConnected) host.append(syncStatus, retry); } // NEW
-        root.addEventListener('trellisRoleAvatarSyncStatusChanged', showSyncStatus); void load().then(() => { showSyncStatus(); void showPublication().catch(() => {}); }); return () => { unsubscribePublication?.(); disposed = true; version++; unsubscribe?.(); root.removeEventListener('trellisRoleAvatarSyncStatusChanged', showSyncStatus); fields?.dispose(); }; // CHANGE
+        function showSyncStatus(event) { if (disposed) return; const error = event?.detail?.error || root.TrellisRoleAvatars?.get(ui)?.getStatus()?.error; syncStatus.textContent = error ? 'Project profile update pending: ' + error : ''; syncStatus.hidden = retry.hidden = !error; retry.style.display = error ? 'inline-flex' : 'none'; } // CHANGE
+        root.addEventListener('trellisRoleAvatarSyncStatusChanged', showSyncStatus); void load(); return () => { unsubscribePublication?.(); disposed = true; version++; unsubscribe?.(); root.removeEventListener('trellisRoleAvatarSyncStatusChanged', showSyncStatus); host.removeEventListener('input', edited); host.removeEventListener('change', edited); fields?.dispose(); host.classList.remove('trellis-profile-editor'); delete host.dataset.profileLayout; }; // CHANGE
     } // NEW
     function changed(session, profile, revision) { root.dispatchEvent(new CustomEvent('trellisPersonalProfileChanged', { detail: { ...auth(session), ...(profile ? { profile: core.snapshot(profile), avatar: core.snapshot(profile).avatar, ...(revision === undefined ? {} : { revision }) } : {}) } })); } // CHANGE: confirmed saves carry only the public thumbnail, including an explicit removal.
     /** Read local avatar storage only as an identity-scoped migration draft; all subsequent saves are native. */ // NEW
@@ -147,5 +194,5 @@
         if (root.TrellisMemberHub && root.trellisMemberHub) return root.TrellisMemberHub.open(ui, { view: 'profile', focusPhoto, focusField }); // NEW
         return root.TrellisGardenHome?.showAccount(ui, { view: 'profile', focusPhoto, focusField }); // NEW
     } // NEW
-    root.TrellisProfileUI = Object.freeze({ editor, review, current, defaults, mountSettings, bindSplashAvatar, changed, openProfile }); // CHANGE
+    root.TrellisProfileUI = Object.freeze({ editor, review, current, defaults, nameOptions, mountSettings, bindSplashAvatar, changed, openProfile }); // CHANGE
 })(window); // NEW

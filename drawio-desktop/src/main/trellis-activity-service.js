@@ -19,6 +19,8 @@ export function createActivityService({ canvas, deviceId, keys, sessionFor, writ
     const directory = path.join(canvas.folderPath, '.trellis', 'activity-v' + (SYNC_PROTOCOL.garden)), entries = new Map(), local = new Map(), departing = new Set(); // CHANGE
     const expired = new Map(), witnesses = new Map(), dirtyWitnesses = new Set(); // CHANGE: terminal claim generations and their signed maintenance snapshots are independent of human session heartbeats.
     let watcher, timer, scanTask, scanAgain = false, closed = false, fingerprint = '', notifyTimer, initializing, expiryTask, closing; // CHANGE
+    let publicationDeadline = Infinity; // CHANGE: a timed-out close cannot publish through a later resumed filesystem callback.
+    const assertPublishable = () => { if (Date.now() >= publicationDeadline) throw Object.assign(new Error('Activity publication was retired during shutdown.'), { code: 'ABORT_ERR' }); }; // CHANGE
     const keyFor = value => value.deviceId + ':' + value.sessionId; // NEW
     function targets(values = []) { // NEW
         if (!Array.isArray(values) || values.length > MAX_TARGETS) throw new Error('Invalid activity targets.'); // NEW
@@ -189,7 +191,7 @@ export function createActivityService({ canvas, deviceId, keys, sessionFor, writ
         entries.set(keyFor(value), { value: structuredClone(payload), confirmed: true, receivedAt: monotonic() }); announce(); // NEW
         // Each session has its own write chain; replace pending snapshots instead of queuing heartbeats. // NEW
         value.pendingText = text; // NEW
-        if (!value.writeTask) value.writeTask = Promise.resolve().then(async () => { try { while (value.pendingText) { const next = value.pendingText; value.pendingText = null; await writeAtomic(path.join(directory, digest(keyFor(value)) + '.json'), next); } } finally { value.writeTask = null; } }); // CHANGE: trailing publications cannot attach after the writer has drained but before its slot is released.
+        if (!value.writeTask) value.writeTask = Promise.resolve().then(async () => { try { while (value.pendingText) { const next = value.pendingText; value.pendingText = null; await writeAtomic(path.join(directory, digest(keyFor(value)) + '.json'), next, { beforeCommit: assertPublishable }); } } finally { value.writeTask = null; } }); // CHANGE: trailing publications cannot attach after the writer has drained but before its slot is released.
         await value.writeTask; // NEW
     } // NEW
     async function action(callerId, userId, input) { // NEW
@@ -241,13 +243,14 @@ export function createActivityService({ canvas, deviceId, keys, sessionFor, writ
             endSession(value); const task = publish(value).catch(() => {}).finally(() => departing.delete(task)); departing.add(task); local.delete(key); // CHANGE
         } // CHANGE
     } // CHANGE
-    function close() { // CHANGE: shutdown is idempotent, including after a failed terminal-witness flush.
+    function close({ deadline = Date.now() + 10000 } = {}) { // CHANGE: shutdown is idempotent, including after a failed terminal-witness flush.
         if (closing) return closing; // CHANGE
+        publicationDeadline = deadline; // CHANGE
         closed = true; clearInterval(timer); clearTimeout(notifyTimer); watcher?.close(); observeExpiry(); // CHANGE
         closing = (async () => { // CHANGE
             try { await persistExpiries(); } finally { // CHANGE: a storage error must not leave watchers or pending session writers running.
                 await Promise.allSettled([...local.values(), ...witnesses.values(), ...dirtyWitnesses].map(value => value.writeTask).concat([...departing])); // CHANGE
-                await scanTask?.catch(() => {}); // CHANGE
+                await scanTask?.catch(() => {}); publicationDeadline = -Infinity; // CHANGE
             } // CHANGE
         })(); // CHANGE
         return closing; // CHANGE

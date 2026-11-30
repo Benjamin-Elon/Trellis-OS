@@ -117,6 +117,7 @@ function loadPlugin(options = {}) {
         register(contributor) { contributors.push(contributor); }
     };
 
+    vm.runInNewContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH),'../../js/trellis-personal-preferences.js'),'utf8'),context); // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return { api: dom.window.TrellisGardenBeds, legacyApi: dom.window.TrellisBedConditions, contributors, graph, model, root, moduleCell, bed, bed2, ui, document, mouseListeners, window: dom.window }; // CHANGE
 }
@@ -285,23 +286,23 @@ test("bed identity dialog saves metric height and user name", () => {
     assert.equal(bed.getAttribute("label"), "Hugelkultur (60 cm) - North berm");
 });
 
-test("bed identity follows imperial module units without changing stored centimeters", () => {
+test("bed identity displays personal imperial units without changing stored centimeters", () => {
     const { api, moduleCell, bed, model, ui } = loadPlugin();
-    moduleCell.value.setAttribute("unit_system", "imperial");
+    ui.editor.graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket("display",[],{global:true}).patch({units:"imperial"}); // CHANGE
     api.writeBedConditions(bed, { bedType: "raised_bed", bedHeightCm: 45.72, userBedName: "East tomatoes" });
-    assert.equal(bed.getAttribute("label"), "Raised bed (18 in) - East tomatoes");
+    assert.equal(ui.editor.graph.convertValueToString(bed), "Raised bed (18 in) - East tomatoes"); // CHANGE
 
     api._test.showConditionEditorDialog(bed);
     assert.equal(getDialogFieldControl(ui, "Height (in)").value, "18");
     getDialogFieldControl(ui, "Height (in)").value = "24";
     getDialogButton(ui, "Save").click();
     assert.equal(JSON.parse(bed.getAttribute("bed_conditions_json")).bedHeightCm, 60.96);
-    assert.equal(bed.getAttribute("label"), "Raised bed (24 in) - East tomatoes");
+    assert.equal(ui.editor.graph.convertValueToString(bed), "Raised bed (24 in) - East tomatoes"); // CHANGE
 
-    moduleCell.value.setAttribute("unit_system", "metric");
+    ui.editor.graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket("display",[],{global:true}).patch({units:"metric"}); // CHANGE
     model.fire("change");
     assert.equal(JSON.parse(bed.getAttribute("bed_conditions_json")).bedHeightCm, 60.96);
-    assert.equal(bed.getAttribute("label"), "Raised bed (61 cm) - East tomatoes");
+    assert.equal(ui.editor.graph.convertValueToString(bed), "Raised bed (61 cm) - East tomatoes"); // CHANGE
 });
 
 test("existing labels are not migrated into bed identity by default", () => {
@@ -314,7 +315,7 @@ test("existing labels are not migrated into bed identity by default", () => {
 });
 
 test("legacy module default attributes are ignored", () => {
-    const { api, moduleCell, bed, model, document } = loadPlugin();
+    const { api, moduleCell, bed, model, document, ui } = loadPlugin();
     moduleCell.value.setAttribute("default_bed_conditions_json", JSON.stringify({
         schemaVersion: 1,
         sunExposure: "full_sun",
@@ -872,7 +873,7 @@ test("advanced season extension UI is conditional and saves metric overrides", (
 
 test("advanced season extension UI converts imperial display temperatures to stored Celsius", () => {
     const { api, moduleCell, bed, ui } = loadPlugin();
-    moduleCell.value.setAttribute("unit_system", "imperial");
+    ui.editor.graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket("display",[],{global:true}).patch({units:"imperial"}); // CHANGE
     api._test.showConditionEditorDialog(bed);
     const advanced = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']");
     chooseSeasonExtension(ui, "heated_greenhouse");
@@ -1010,7 +1011,7 @@ test("saving closed disclosures retains optional details and custom scheduling e
 test("effect summaries track edits, blank fallbacks, module defaults and extension changes in both units", () => { // CHANGE
     for (const units of ["metric", "imperial"]) { // CHANGE
         const { api, moduleCell, bed, ui, window } = loadPlugin(); // CHANGE
-        moduleCell.value.setAttribute("unit_system", units); // CHANGE
+        ui.editor.graph.container.ownerDocument.defaultView.TrellisPreferences.install(ui).bucket("display",[],{global:true}).patch({units}); // CHANGE // CHANGE
         api._test.showConditionEditorDialog(bed); // CHANGE
         chooseSeasonExtension(ui, "heated_greenhouse"); // CHANGE
         const advanced = ui.lastDialog.querySelector("[data-bed-season-extension-advanced='1']"); // CHANGE

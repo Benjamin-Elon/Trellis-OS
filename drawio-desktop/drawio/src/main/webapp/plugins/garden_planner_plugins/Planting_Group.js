@@ -686,10 +686,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     function getCurrentGardenYear(moduleCell) {
-        const moduleYear = getXmlAttr(moduleCell, MODULE_CURRENT_YEAR_ATTR, "");
-        if (isValidGardenYear(moduleYear)) return Math.trunc(Number(moduleYear));
+        return window.TrellisPreferences?.gardenView(ui).getYear(moduleCell) ?? getCurrentCalendarYear(); // CHANGE: capture only this user's selected year.
 
-        return getCurrentCalendarYear();
     }
 
     function findTilerGroupAncestor(graph, cell) {
@@ -1444,6 +1442,8 @@ Draw.loadPlugin(function (ui) {
 
     // ---------- helpers --------------------------
     function getXmlAttr(cell, name, def = "") {
+        if (name === 'unit_system') return window.TrellisPreferences?.units(ui) || 'metric'; // NEW
+        if (/^default_(?:bed_(?:width|length)_cm|path_.+_(?:width_cm|enabled))$/.test(name) && window.TrellisPreferences) return String(window.TrellisPreferences.gardenDefaults(ui, cell)[name] ?? def); // NEW
         return cell && cell.getAttribute ? cell.getAttribute(name) || def : def;
     }
 
@@ -1715,7 +1715,7 @@ Draw.loadPlugin(function (ui) {
     function hasGardenSettingsSet(moduleCell) {
         if (!(moduleCell && moduleCell.getAttribute)) return false;
         const city = window.TrellisProjectLocation ? window.TrellisProjectLocation.read(ui)?.city.city_name : String(moduleCell.getAttribute("city_id") || moduleCell.getAttribute("city_name") || "").trim(); // CHANGE: setup inherits the project city.
-        const units = String(moduleCell.getAttribute("unit_system") || "").trim();
+        const units = window.TrellisPreferences.units(ui);
         return !!(city && units && getSavedDefaultBedDimensionsCm(moduleCell));
     }
 
@@ -1736,7 +1736,11 @@ Draw.loadPlugin(function (ui) {
         return match ? parseInt(match[1], 10) : 40; // NEW
     }
 
+    /** Retain exact physical values while a rounded display is converted between unit systems. */ // NEW
+    function rememberPhysicalInput(input, physical, units) { input.dataset.physicalValue=String(physical); input.dataset.displayValue=input.value; input.dataset.displayUnits=units; } // NEW
+    function preciseInputValue(input, units, convert) { const data=input.dataset; return data?.displayValue===input.value && data.displayUnits===units ? Number(data.physicalValue) : convert(input.value, data?.displayUnits || units); } // NEW
     function readModuleMarginInput(inputEl, units) {
+        if (inputEl.dataset?.displayValue===inputEl.value && inputEl.dataset.displayUnits===units) return Number(inputEl.dataset.physicalValue); // NEW
         const raw = String(inputEl && inputEl.value || "").trim();
         if (!units || raw === "") return null; // CHANGE
         const cm = nonNegativeLengthDisplayToCm(raw, units); // CHANGE
@@ -2003,6 +2007,7 @@ Draw.loadPlugin(function (ui) {
         }
 
         cityDataEditor = window.TrellisCityData?.installEditor({ // NEW: the shared controller also supports initial setup and project-only Settings.
+            ui, // NEW: missing-key links open the existing dialog above this city editor.
             container: div, before: gddAnnualInput.parentNode, context: referenceContext, read: readForm, fill: row => fillForm(row, editingExistingId != null), existingId: () => editingExistingId, button: tilerButton, showError, clearError, // CHANGE
             fields: { city_id: idInput, city_name: nameInput, country_name: countryNameInput, country_code: countryCodeInput, region_name: regionNameInput, region_code: regionCodeInput, latitude: latInput, longitude: lonInput, timezone: tzInput, gdd_annual: gddAnnualInput, gdd_base_c: gddBaseInput, // NEW
                 last_spring_frost_p90_doy: springP90Input, last_spring_frost_p50_doy: springP50Input, last_spring_frost_p10_doy: springP10Input, first_fall_frost_p90_doy: fallP90Input, first_fall_frost_p50_doy: fallP50Input, first_fall_frost_p10_doy: fallP10Input, // NEW
@@ -2048,10 +2053,14 @@ Draw.loadPlugin(function (ui) {
     async function showGardenSettingsDialog(ui, graph, moduleCell, onClose, transitionResolved = false, starter = null, options = {}) { // CHANGE: optional garden context supports project-only settings.
         if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter, options)); // CHANGE
         const model = graph.getModel();
+        const formOwner=window.TrellisPreferences.install(ui).bucket('garden-settings-form',[],{cell:moduleCell}); // NEW: capture before asynchronous reference preparation.
         const references = graph.__trellisReferences, creating = !!moduleCell && getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
+        const sharedReadOnly = !creating && moduleCell && (ui.getCurrentFile?.()?.isEditable?.() === false || window.Trellis?.users?.canEditCell?.(moduleCell) === false); // NEW
         if (!references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
         if (moduleCell && !creating) window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
+        starter?.onPreparationStage?.('settings-references:waiting'); // NEW
         let preparedReferences = creating ? await references.initialize(moduleCell) : null; // NEW
+        starter?.onPreparationStage?.('settings-references:ready'); // NEW
         starter?.assertCurrent(); // NEW: a late defaults result cannot prepare a stale starter form.
         let settingsReferenceContext = moduleCell ? references.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}) : null, templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
         starter?.registerPreparationCleanup?.(() => { settingsReferenceContext?.release().catch(() => {}); }); // NEW: release a captured context even if its pending query never returns.
@@ -2074,10 +2083,10 @@ Draw.loadPlugin(function (ui) {
         const curModuleExternalMargin = moduleCell ? getGardenModuleExternalMargin(moduleCell) : 40; // CHANGE // NEW
         const savedBedDimsCm = getSavedDefaultBedDimensionsCm(moduleCell);
         const savedPathPresetsCm = hasSavedPathWidthPresetAttrs(moduleCell) ? getSavedPathWidthPresetsCm(moduleCell) : null; // NEW
-        let activeMarginDisplayUnits = curUnits || ""; // CHANGE
+        let activeMarginDisplayUnits = ""; // CHANGE: the first render materializes the saved physical margin. // CHANGE
         let activeBedDisplayUnits = curUnits || "";
-        let activePathDisplayUnits = curUnits || ""; // NEW
-        let bedDimensionsEdited = false;
+        let activePathDisplayUnits = ""; // CHANGE: load saved presets before reading the initially empty path controls.
+        let bedDimensionsEdited = false, sharedApplied=false, personalApplied=false; // CHANGE
         let pathWidthsEdited = false; // NEW
         let closeNotified = false, starterApplied = false, starterComplete = false, discardingSettings = false; // CHANGE
 
@@ -2094,7 +2103,9 @@ Draw.loadPlugin(function (ui) {
             const savedCatalog = L.readCatalog(ui); // NEW
             const defaults = savedCatalog || settingsReferenceContext?.store || C.capture((await references.request('defaults')).snapshot, null, { source: 'local-defaults' }); // NEW
             await refreshCityContext(L.prepareCatalog(ui, defaults)); // NEW
+            starter?.onPreparationStage?.('settings-cities:waiting'); // NEW
             cities = await loadCities(cityReferenceContext); // NEW: a foreign template cannot relabel the inherited project city. // CHANGE
+            starter?.onPreparationStage?.('settings-cities:ready'); // NEW
             starter?.assertCurrent(); // CHANGE
             // CHANGE: an empty setup catalog can be populated through Edit city data.
         } catch (e) {
@@ -2109,7 +2120,7 @@ Draw.loadPlugin(function (ui) {
         const projectScope = document.createElement('p'); projectScope.className = 'trellis-settings-note'; projectScope.textContent = 'Applies to every garden in this project.'; shell.panels.project.append(projectScope); // NEW
         const generalSection = shell.section('project', 'General'), projectSection = shell.section('project', 'Garden project'); // NEW
         const gardenScope = document.createElement('p'); gardenScope.textContent = 'Editing: ' + curGardenName; gardenScope.className = 'trellis-settings-note'; shell.panels.garden.append(gardenScope); // NEW
-        const gardenSection = shell.section('garden', 'Garden'), layoutSection = shell.section('garden', 'Layout defaults'); // CHANGE: performance controls belong to personal preferences.
+        const gardenSection = shell.section('garden', 'Shared garden settings'), unitSection = shell.section('garden', 'Display units'), layoutSection = shell.section('garden', 'Your layout defaults'); // CHANGE: display units immediately precede personal layout defaults.
         let rowParent = gardenSection; // NEW
 
         function row(labelText, controlEl) {
@@ -2190,7 +2201,7 @@ Draw.loadPlugin(function (ui) {
         if (window.TrellisProjectLocation && !window.TrellisProjectLocation.canEdit(ui)) { citySel.disabled = true; citySel.inert = true; manageCityBtn.disabled = true; cityControl.setAttribute("aria-label", "Project city (administrator controlled)"); } // NEW
 
         rowParent = gardenSection; // NEW
-        // Units (mandatory)
+        // CHANGE: display units save immediately across this user's gardens on this device.
         const unitsSel = document.createElement("select");
         unitsSel.style.flex = "1";
 
@@ -2209,7 +2220,9 @@ Draw.loadPlugin(function (ui) {
                 if (v === curUnits) o.selected = true;
                 unitsSel.appendChild(o);
             });
-        row("Units:", unitsSel);
+        unitsSel.value = curUnits; unitsSel.setAttribute('aria-label', 'Display units'); unitSection.appendChild(unitsSel); // CHANGE: reuse the garden form's unit conversion control.
+        const unitNote = document.createElement('p'); unitNote.className = 'trellis-settings-note'; unitNote.textContent = 'Only you, on this device. Used across your gardens. Changes save immediately. Cancel does not undo them.'; unitSection.appendChild(unitNote); // CHANGE
+        const personalNote = document.createElement('p'); personalNote.className = 'trellis-settings-note'; personalNote.textContent = 'Only you · This device · ' + curGardenName + '. OK saves these defaults; Cancel discards pending changes.'; layoutSection.appendChild(personalNote); // NEW
 
         rowParent = layoutSection; // NEW
         const bedWidthInput = document.createElement("input");
@@ -2258,6 +2271,7 @@ Draw.loadPlugin(function (ui) {
         moduleExternalMarginInput.step = "0.1"; // CHANGE
         moduleExternalMarginInput.min = "0"; // NEW
         moduleExternalMarginInput.style.flex = "1"; // NEW
+        rowParent = gardenSection; // CHANGE: physical margin remains shared.
         const moduleExternalMarginRow = row("External margin:", moduleExternalMarginInput); // NEW
 
         function setModuleMarginInputFromUnits(inputEl, marginUnits, units) {
@@ -2265,13 +2279,13 @@ Draw.loadPlugin(function (ui) {
                 inputEl.value = ""; // CHANGE
                 return;
             }
-            inputEl.value = formatBedDisplayValue(lengthCmToDisplay(graphUnitsToCm(marginUnits), units)); // CHANGE
+            inputEl.value = formatBedDisplayValue(lengthCmToDisplay(graphUnitsToCm(marginUnits), units)); rememberPhysicalInput(inputEl,marginUnits,units); // CHANGE // CHANGE
         }
 
         function readBedInputsAsCm(units) {
             if (!units) return null;
-            const widthCm = bedDimensionDisplayToCm(bedWidthInput.value, units);
-            const lengthCm = bedDimensionDisplayToCm(bedLengthInput.value, units);
+            const widthCm = preciseInputValue(bedWidthInput, units, bedDimensionDisplayToCm);
+            const lengthCm = preciseInputValue(bedLengthInput, units, bedDimensionDisplayToCm);
             return widthCm && lengthCm ? { widthCm, lengthCm } : null;
         }
 
@@ -2281,8 +2295,8 @@ Draw.loadPlugin(function (ui) {
                 bedLengthInput.value = "";
                 return;
             }
-            bedWidthInput.value = formatBedDisplayValue(bedDimensionCmToDisplay(dimsCm.widthCm, units));
-            bedLengthInput.value = formatBedDisplayValue(bedDimensionCmToDisplay(dimsCm.lengthCm, units));
+            bedWidthInput.value = formatBedDisplayValue(bedDimensionCmToDisplay(dimsCm.widthCm, units)); rememberPhysicalInput(bedWidthInput,dimsCm.widthCm,units); // CHANGE
+            bedLengthInput.value = formatBedDisplayValue(bedDimensionCmToDisplay(dimsCm.lengthCm, units)); rememberPhysicalInput(bedLengthInput,dimsCm.lengthCm,units); // CHANGE
         }
 
         function pathPresetById(presets, id) {
@@ -2294,7 +2308,7 @@ Draw.loadPlugin(function (ui) {
             const defaults = defaultPathWidthPresetsCmForUnits(units); // NEW
             return pathPresetRows.map(function (item) { // NEW
                 const defaultPreset = pathPresetById(defaults, item.preset.id) || item.preset; // NEW
-                const current = positiveLengthDisplayToCm(item.widthInput.value, units); // NEW
+                const current = preciseInputValue(item.widthInput, units, positiveLengthDisplayToCm); // NEW
                 if (item.enabledInput.checked && !current) return null; // NEW
                 return {
                     id: item.preset.id,
@@ -2311,19 +2325,20 @@ Draw.loadPlugin(function (ui) {
                 const preset = pathPresetById(presets, item.preset.id) || pathPresetById(defaults, item.preset.id); // NEW
                 const enabled = !preset || preset.enabled !== false; // NEW
                 item.enabledInput.checked = enabled; // NEW
-                item.widthInput.disabled = !enabled || !units; // NEW
-                item.widthInput.value = preset && units ? formatBedDisplayValue(lengthCmToDisplay(preset.widthCm, units)) : ""; // NEW
+                item.widthInput.disabled = !enabled || !units || personalApplied; // NEW
+                item.widthInput.value = preset && units ? formatBedDisplayValue(lengthCmToDisplay(preset.widthCm, units)) : ""; if (preset && units) rememberPhysicalInput(item.widthInput,preset.widthCm,units); // CHANGE // NEW
             }); // NEW
         } // NEW
 
         function syncModuleExternalMarginInput(nextUnits) {
             const priorExternalMargin = activeMarginDisplayUnits ? readModuleMarginInput(moduleExternalMarginInput, activeMarginDisplayUnits) : null; // NEW
+            if (activeMarginDisplayUnits && priorExternalMargin == null) { showError('Your unfinished external margin has been kept in its previous display units.'); return; } // NEW
             const nextExternalMargin = priorExternalMargin == null ? curModuleExternalMargin : priorExternalMargin; // NEW
             const enabled = !!nextUnits; // CHANGE
             const unitLabel = enabled ? bedDisplayUnitLabel(nextUnits) : ""; // CHANGE
             activeMarginDisplayUnits = nextUnits || ""; // CHANGE
             moduleExternalMarginRow.label.textContent = enabled ? `External margin (${unitLabel}):` : "External margin:"; // NEW
-            moduleExternalMarginInput.disabled = !enabled; // NEW
+            moduleExternalMarginInput.disabled = !enabled || sharedApplied || sharedReadOnly; // NEW
             if (enabled) { // CHANGE
                 setModuleMarginInputFromUnits(moduleExternalMarginInput, nextExternalMargin, nextUnits); // NEW
             } else {
@@ -2332,27 +2347,29 @@ Draw.loadPlugin(function (ui) {
         }
 
         function syncBedDimensionInputs(nextUnits) {
-            const priorDims = activeBedDisplayUnits && bedDimensionsEdited ? readBedInputsAsCm(activeBedDisplayUnits) : null;
+            const priorDims = activeBedDisplayUnits ? readBedInputsAsCm(activeBedDisplayUnits) : null;
+            if (activeBedDisplayUnits && (bedWidthInput.value || bedLengthInput.value) && !priorDims) { showError('Your unfinished bed dimensions have been kept in their previous display units.'); return; } // NEW
             const nextDims = priorDims || savedBedDimsCm || defaultBedDimensionsCmForUnits(nextUnits);
             const enabled = !!nextUnits;
             const unitLabel = enabled ? bedDisplayUnitLabel(nextUnits) : "";
             activeBedDisplayUnits = nextUnits || "";
             bedWidthRow.label.textContent = enabled ? `Default bed width (${unitLabel}):` : "Default bed width:";
             bedLengthRow.label.textContent = enabled ? `Default bed length (${unitLabel}):` : "Default bed length:";
-            bedWidthInput.disabled = !enabled;
-            bedLengthInput.disabled = !enabled;
+            bedWidthInput.disabled = !enabled || personalApplied;
+            bedLengthInput.disabled = !enabled || personalApplied;
             setBedInputsFromCm(enabled ? nextDims : null, nextUnits);
         }
 
         function syncPathWidthInputs(nextUnits) {
-            const priorPresets = activePathDisplayUnits && pathWidthsEdited ? readPathWidthInputsAsCm(activePathDisplayUnits) : null; // NEW
+            const priorPresets = activePathDisplayUnits ? readPathWidthInputsAsCm(activePathDisplayUnits) : null; // NEW
+            if (activePathDisplayUnits && pathWidthsEdited && priorPresets?.length !== DEFAULT_PATH_WIDTH_PRESETS.length) { showError('Your unfinished path widths have been kept in their previous display units.'); return; } // NEW
             const nextPresets = priorPresets || savedPathPresetsCm || defaultPathWidthPresetsCmForUnits(nextUnits); // NEW
             const enabled = !!nextUnits; // NEW
             const unitLabel = enabled ? bedDisplayUnitLabel(nextUnits) : ""; // NEW
             activePathDisplayUnits = nextUnits || ""; // NEW
             pathPresetRows.forEach(function (item) { // NEW
                 item.row.label.textContent = enabled ? `${item.preset.label} path width (${unitLabel}):` : `${item.preset.label} path width:`; // NEW
-                item.enabledInput.disabled = !enabled; // NEW
+                item.enabledInput.disabled = !enabled || personalApplied; // NEW
             }); // NEW
             setPathWidthInputsFromCm(enabled ? nextPresets : null, nextUnits); // NEW
         } // NEW
@@ -2362,6 +2379,7 @@ Draw.loadPlugin(function (ui) {
             syncModuleExternalMarginInput(nextUnits); // CHANGE
             syncBedDimensionInputs(nextUnits); // CHANGE
             syncPathWidthInputs(nextUnits); // NEW
+            window.TrellisPreferences.install(ui).bucket('display', [], { global: true }).patch({ units: nextUnits }); graph.refresh(); // CHANGE: unit changes retain their immediate personal save boundary.
         });
         syncModuleExternalMarginInput(curUnits); // CHANGE
         syncBedDimensionInputs(curUnits);
@@ -2379,22 +2397,39 @@ Draw.loadPlugin(function (ui) {
                     if (version !== templateVersion) { await nextContext.release(); return; } // NEW
                     const previousContext = settingsReferenceContext; preparedReferences = prepared; settingsReferenceContext = nextContext; await previousContext?.release(); // CHANGE
                     activeBedDisplayUnits = activePathDisplayUnits = activeMarginDisplayUnits = ''; bedDimensionsEdited = pathWidthsEdited = false; // CHANGE: reset form units without changing garden geometry.
-                    unitsSel.value = source?.settings.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
+                    unitsSel.value = window.TrellisPreferences.units(ui); unitsSel.dispatchEvent(new Event('change')); // CHANGE: template selection retains the current personal display units.
                     err.style.display = 'none'; // CHANGE
                     if (source) { // CHANGE: reflect all copied settings in the editable creation form.
-                        const saved = source.settings; unitsSel.value = saved.unit_system || curUnits; unitsSel.dispatchEvent(new Event('change')); // NEW
-                        if (saved.default_bed_width_cm && saved.default_bed_length_cm) setBedInputsFromCm({ widthCm: Number(saved.default_bed_width_cm), lengthCm: Number(saved.default_bed_length_cm) }, unitsSel.value); // NEW
-                        pathPresetRows.forEach(item => { item.enabledInput.checked = saved[pathPresetEnabledAttr(item.preset.id)] !== '0'; item.widthInput.disabled = !item.enabledInput.checked; const width = saved[pathPresetWidthAttr(item.preset.id)]; if (width != null) item.widthInput.value = formatBedDisplayValue(lengthCmToDisplay(Number(width), unitsSel.value)); }); // NEW
+                        const saved = source.settings; unitsSel.value = window.TrellisPreferences.units(ui); unitsSel.dispatchEvent(new Event('change')); // CHANGE: template settings cannot reset personal display units.
+                        // CHANGE: template application preserves personal creation defaults. // NEW
                         if (saved.module_external_margin != null) setModuleMarginInputFromUnits(moduleExternalMarginInput, Number(saved.module_external_margin), unitsSel.value); // NEW
                     } // NEW
                 } catch (error) { if (version === templateVersion) { templateError = error.message; showError(templateError); } } finally { if (version === templateVersion) templateLoading = false; } // CHANGE
             }); // NEW
         } // NEW
 
+        formOwner.assertOwner(); // NEW
         function showError(msg, target) { // CHANGE: hidden-tab validation must reveal its field before focus.
             err.textContent = msg; err.hidden = false; err.style.display = 'block'; if (target) shell.reveal(target); // CHANGE
         }
 
+        const personalBucket = moduleCell ? window.TrellisPreferences.install(ui).bucket('garden-creation', [String(moduleCell.id)], { cell: moduleCell }) : null; // NEW
+        const personalBaseline=moduleCell ? window.TrellisPreferences.gardenDefaults(ui,moduleCell) : {}; // CHANGE
+        const licenseChanged=() => (creating || projectReviewed) && projectLicense?.changed(); // NEW
+        function climateChanged() { if (!projectReviewed || !L.canEdit(ui)) return false; if (String(citySel.value)!==curCityId) return true; try { return !L.sameClimate(projectLocation,L.capture(citySel.value,projectCatalog)); } catch (_) { return true; } } // NEW
+        function hasSharedChanges() { return !sharedApplied && (creating || licenseChanged() || climateChanged() || moduleCell && (gardenNameInput.value.trim() !== curGardenName || readModuleMarginInput(moduleExternalMarginInput, activeMarginDisplayUnits) !== curModuleExternalMargin)); } // NEW
+        function savePersonalDefaults() { // NEW
+            if (!personalBucket || personalApplied) return; // NEW
+            const dimensions = readBedInputsAsCm(activeBedDisplayUnits), paths = readPathWidthInputsAsCm(activePathDisplayUnits); // NEW
+            if (!dimensions || paths?.length !== DEFAULT_PATH_WIDTH_PRESETS.length) throw new Error('Personal bed dimensions and enabled path widths must be positive numbers.'); // NEW
+            const values = { default_bed_width_cm: dimensions.widthCm, default_bed_length_cm: dimensions.lengthCm }; // NEW
+            paths.forEach(item => { values[pathPresetWidthAttr(item.id)] = item.widthCm; values[pathPresetEnabledAttr(item.id)] = item.enabled ? '1' : '0'; }); // NEW
+            const changed=Object.fromEntries(Object.entries(values).filter(([field,value]) => JSON.stringify(value)!==JSON.stringify(personalBaseline[field]) || (creating || gardenReviewed) && !personalBucket.has(field))); // NEW
+            if (Object.keys(changed).length) personalBucket.patch(changed,{strict:true}); personalApplied = true; for (const row of pathPresetRows) { row.enabledInput.disabled=true; row.widthInput.disabled=true; } bedWidthInput.disabled=bedLengthInput.disabled=true; // NEW
+        } // NEW
+        const removeUnitsSubscription = window.TrellisPreferences.install(ui).subscribe(reason => { if (reason.identity) { if (personalBucket) try { personalBucket.assertOwner(); } catch (_) { for (const input of div.querySelectorAll('input,select,button')) if (input.textContent!=='Cancel') input.disabled=true; showError('The active user changed. Close and reopen Settings.'); return; } } const units = window.TrellisPreferences.units(ui); if (unitsSel.value !== units) { unitsSel.value = units; unitsSel.dispatchEvent(new Event('change')); } }); // NEW
+        if (unitsSel.value!==window.TrellisPreferences.units(ui)) { unitsSel.value=window.TrellisPreferences.units(ui); unitsSel.dispatchEvent(new Event('change')); } // NEW
+        const disposePreferences = shell.dispose; shell.dispose = () => { removeUnitsSubscription(); disposePreferences(); }; // NEW
         const btnRow = shell.footer; // CHANGE
 
         const cancelBtn = tilerButton("Cancel", () => ui.hideDialog(), "close"); // CHANGE: garden settings cancellation uses the red outline.
@@ -2411,9 +2446,13 @@ Draw.loadPlugin(function (ui) {
                 showError(error.message || String(error)); // CHANGE
                 okBtn.textContent = "Retry"; // CHANGE
                 return false; // CHANGE
-            } finally { okBtn.disabled = false; } // CHANGE
+            } finally { okBtn.disabled = false; if (!starterComplete && div.isConnected && starter.isCurrent()) okBtn.focus({ preventScroll: true }); } // CHANGE: the save cover restores the existing form; focus Retry only after enabling it and checking ownership.
         } // CHANGE
         async function commitGardenSettings(saveOptions = {}) { // CHANGE
+            { try { formOwner.assertOwner(); } catch(error) { showError(error.message); return false; } } // NEW
+            if (sharedApplied || !starter && !hasSharedChanges()) { // NEW: personal-only edits need no project claims or shared validation.
+                try { savePersonalDefaults(); if (starter) { starterApplied=true; return finishStarterSettings(); } settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } catch (error) { showError((sharedApplied ? 'Shared garden changes saved. ' : '') + error.message); return false; } // NEW
+            } // NEW
             if (!starter && !projectReviewed && !gardenReviewed) { settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } // CHANGE: personal controls save themselves; an untouched document form has nothing to commit.
             if (starter && saveOptions.confirmStarter !== starter) return false; // CHANGE: editor transitions cannot authorize the first save.
             starter?.assertCurrent(); // CHANGE
@@ -2430,12 +2469,12 @@ Draw.loadPlugin(function (ui) {
             const chosenCityId = chosenCityRow?.city_id != null ? String(chosenCityRow.city_id) : "";
             const chosenUnits = (unitsSel.value || "").trim();
             const initialGardenDimsCm = creating ? defaultGardenDimensionsCmForUnits(chosenUnits) : null; // CHANGE: templates and pre-setup resizing do not override the first-save preset.
-            const chosenBedDimsCm = readBedInputsAsCm(chosenUnits);
-            const chosenPathPresetsCm = readPathWidthInputsAsCm(chosenUnits); // NEW
-            const chosenModuleExternalMargin = readModuleMarginInput(moduleExternalMarginInput, chosenUnits); // NEW
+            const chosenBedDimsCm = readBedInputsAsCm(activeBedDisplayUnits);
+            const chosenPathPresetsCm = readPathWidthInputsAsCm(activePathDisplayUnits); // NEW
+            const chosenModuleExternalMargin = readModuleMarginInput(moduleExternalMarginInput, activeMarginDisplayUnits); // NEW
             if (!chosenCity && (moduleCell || projectLicense?.changed())) { showError("City is required.", citySel); citySel.focus(); return false; } // CHANGE
             if (moduleCell && !chosenUnits) { showError("Units are required.", unitsSel); unitsSel.focus(); return false; } // CHANGE
-            try { projectLicense?.validate(); } catch (error) { showError(error.message, generalSection); return false; } // CHANGE
+            try { if (licenseChanged()) projectLicense.validate(); } catch (error) { showError(error.message, generalSection); return false; } // CHANGE
             if (moduleCell && !chosenBedDimsCm) { showError("Default bed width and length must be positive numbers.", bedWidthInput); bedWidthInput.focus(); return false; } // CHANGE
             if (moduleCell && (!chosenPathPresetsCm || chosenPathPresetsCm.length !== DEFAULT_PATH_WIDTH_PRESETS.length)) { showError("Enabled path widths must be positive numbers.", pathPresetRows[0].widthInput); pathPresetRows[0].widthInput.focus(); return false; } // NEW
             if (moduleCell && chosenModuleExternalMargin == null) { showError("External margin must be a non-negative number.", moduleExternalMarginInput); moduleExternalMarginInput.focus(); return false; } // NEW
@@ -2457,23 +2496,17 @@ Draw.loadPlugin(function (ui) {
                     model.setGeometry(moduleCell, nextGeo); // CHANGE
                 } // CHANGE
                 if (locationChanged && nextLocation) window.TrellisProjectLocation.write(ui, nextLocation); // NEW
-                projectLicense?.apply(); // NEW: category, city and garden settings share native undo and rollback.
+                if (licenseChanged()) projectLicense.apply(); // NEW: category, city and garden settings share native undo and rollback.
                 preparedReferences?.apply(); // CHANGE: complete initialization after sizing, within the same undoable transaction.
                 if (moduleCell) { // NEW: project-only entry never writes garden defaults.
                 setCellAttrsNoTxn(model, moduleCell, {
                     garden_name: chosenGardenName,
                     label: chosenGardenName,
                     // CHANGE: the project metadata owns the city; modules keep only their own settings.
-                    unit_system: chosenUnits,
-                    [DEFAULT_BED_WIDTH_CM_ATTR]: formatBedCmAttr(chosenBedDimsCm.widthCm),
-                    [DEFAULT_BED_LENGTH_CM_ATTR]: formatBedCmAttr(chosenBedDimsCm.lengthCm),
+                    // CHANGE: display units and creation presets are saved only in the personal bucket.
                 });
-                const pathAttrs = {}; // NEW
-                chosenPathPresetsCm.forEach(function (preset) { // NEW
-                    pathAttrs[pathPresetEnabledAttr(preset.id)] = preset.enabled ? "1" : "0"; // NEW
-                    pathAttrs[pathPresetWidthAttr(preset.id)] = formatBedCmAttr(preset.widthCm); // NEW
-                }); // NEW
-                setCellAttrsNoTxn(model, moduleCell, pathAttrs); // NEW
+                // CHANGE: personal path defaults are persisted after the shared transaction.
+                // CHANGE: path snap presets are personal; the actual authored paths remain shared. // NEW
                 setGardenModuleExternalMargin(moduleCell, chosenModuleExternalMargin); // NEW
                 } // NEW
             } finally {
@@ -2481,8 +2514,10 @@ Draw.loadPlugin(function (ui) {
             }
             }; // CHANGE
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-            const settingsCells = moduleCell ? [moduleCell] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (projectLicense?.changed()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
-            try { if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } } catch (error) { showError(error.message); return false; } // CHANGE
+            const settingsCells = moduleCell ? [moduleCell] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (licenseChanged()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
+            try { if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } } catch (error) { let status='Shared garden settings could not be saved: '+error.message; try { savePersonalDefaults(); status+=' Your layout defaults saved.'; } catch(personalError) { status+=' '+personalError.message; } showError(status); return false; } // CHANGE
+            sharedApplied = true; for (const section of [generalSection,projectSection,gardenSection]) for (const input of section.querySelectorAll('input,select,button')) input.disabled=true; // NEW
+            try { savePersonalDefaults(); } catch (error) { showError('Shared garden changes saved. ' + error.message); return false; } // NEW
             if (starter) { // CHANGE
                 starterApplied = true; // CHANGE
                 for (const control of div.querySelectorAll("input,select,button")) if (control !== okBtn) control.disabled = true; // CHANGE
@@ -2497,14 +2532,16 @@ Draw.loadPlugin(function (ui) {
         btnRow.appendChild(okBtn);
         // CHANGE: the shared shell already owns its footer.
 
+        if (sharedReadOnly) for (const input of gardenSection.querySelectorAll('input,select,button')) input.disabled=true; // NEW: personal drafts remain usable in readable gardens.
         const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
         starter?.assertCurrent(); // CHANGE: reference and template loading cannot publish a form for a stale document or account.
-        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({  title: 'Settings', element: div, targets: () => { const targets = moduleCell ? [JSON.stringify([pageId, String(moduleCell.id)])] : []; if (projectReviewed && window.TrellisProjectLocation?.canEdit(ui) && (!projectLocation || String(citySel.value) !== curCityId || !L.sameClimate(projectLocation, L.capture(citySel.value, projectCatalog)))) { const entry = window.TrellisProjectLocation.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } if (projectLicense?.changed()) { const entry = window.TrellisProjectLicense.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } return targets; }, save: commitGardenSettings, discard: () => { discardingSettings = true; try { ui.hideDialog(); } finally { discardingSettings = false; } } }); // CHANGE: confirmed access loss can cancel required setup. // CHANGE
+        settingsHold = window.Trellis?.sharing?.registerObjectForm?.({  title: 'Settings', element: div, targets: () => { formOwner.assertOwner(); const targets = moduleCell && hasSharedChanges() && !sharedApplied ? [JSON.stringify([pageId, String(moduleCell.id)])] : []; if (!sharedApplied && projectReviewed && window.TrellisProjectLocation?.canEdit(ui) && (!projectLocation || String(citySel.value) !== curCityId || !L.sameClimate(projectLocation, L.capture(citySel.value, projectCatalog)))) { const entry = window.TrellisProjectLocation.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } if (!sharedApplied && licenseChanged()) { const entry = window.TrellisProjectLicense.metadata(ui); targets.push(JSON.stringify([entry.page?.getId?.() || entry.page?.node?.getAttribute('id') || pageId, String(entry.cell.id)])); } return targets; }, save: commitGardenSettings, discard: () => { discardingSettings = true; try { ui.hideDialog(); } finally { discardingSettings = false; } } }); // CHANGE: confirmed access loss can cancel required setup. // CHANGE
 
         ui.showDialog(div, 700, Math.min(730, window.innerHeight - 120), true, !starter, notifyClose); // CHANGE: keep the shared tabbed form and footer within the viewport.
         elevateTrellisDialog();
         div.dataset.quickstartSurface = 'settings'; div.dataset.quickstartGarden = moduleCell ? String(moduleCell.id) : ''; // NEW
         for (const [key, node] of Object.entries({ 'settings-source': templateSelect, 'settings-name': gardenNameInput, 'settings-city': citySel, 'settings-units': unitsSel, 'settings-bed-width': bedWidthInput, 'settings-bed-length': bedLengthInput, 'settings-save': okBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // CHANGE: garden dimensions are canvas-only.
+        starter?.onPreparationStage?.('settings:mounted'); // NEW
         starter?.onSettingsReady?.(); // NEW: mounted and populated; release the opaque cover before focusing native input.
         shell.activate(options.tab || (!projectLocation || !moduleCell ? 'project' : 'garden')); // NEW
         if (shell.tab === 'garden') gardenNameInput.focus(); else shell.panels[shell.tab].querySelector('input,button,select')?.focus(); // CHANGE
@@ -8968,7 +9005,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE: migrated planting overlay.
 
         function isOverlayCardVisibilityEligible(card) { // CHANGE: migrated planting overlay.
-            return getAttr(card, 'year_hidden') !== '1' && getAttr(card, 'repeat_hidden') !== '1'; // CHANGE: migrated planting overlay.
+            return !window.TrellisPreferences?.gardenView(ui).isYearHidden(card) && getAttr(card, 'repeat_hidden') !== '1'; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
         function getLaneOrderIndex(lane) { // CHANGE: migrated planting overlay.
@@ -9028,7 +9065,7 @@ Draw.loadPlugin(function (ui) {
 
             const recordsByLaneAndSeries = new Map(); // CHANGE: migrated planting overlay.
             for (const card of cards || []) { // CHANGE: migrated planting overlay.
-                if (!card || getAttr(card, 'year_hidden') === '1') continue; // CHANGE: migrated planting overlay.
+                if (!card || window.TrellisPreferences?.gardenView(ui).isYearHidden(card)) continue; // CHANGE: migrated planting overlay.
                 const group = getGroup(card); // CHANGE: migrated planting overlay.
                 const seriesKey = buildRepeatSeriesKeyForOverlay(card); // CHANGE: migrated planting overlay.
 
@@ -9379,16 +9416,9 @@ Draw.loadPlugin(function (ui) {
             return String(group && (group.laneKey || group.label || group.laneId) || 'UNLANED'); // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function isLaneGroupCollapsed(group) { // CHANGE: migrated planting overlay.
-            loadLaneCollapseState(); // CHANGE: migrated planting overlay.
-            return laneCollapseState.get(laneCollapseKey(group)) === true; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
+        function isLaneGroupCollapsed(group) { return window.TrellisPreferences.install(ui).bucket('planting-task-lanes', [String(group.sourceId || group.plantingId || ''), laneCollapseKey(group)], { windowLocal: true }).read('collapsed', false) === true; } // CHANGE // CHANGE: migrated planting overlay.
 
-        function setLaneGroupCollapsed(group, collapsed) { // CHANGE: migrated planting overlay.
-            loadLaneCollapseState(); // CHANGE: migrated planting overlay.
-            laneCollapseState.set(laneCollapseKey(group), !!collapsed); // CHANGE: migrated planting overlay.
-            saveLaneCollapseState(); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
+        function setLaneGroupCollapsed(group, collapsed) { window.TrellisPreferences.install(ui).bucket('planting-task-lanes', [String(group.sourceId || group.plantingId || ''), laneCollapseKey(group)], { windowLocal: true }).patch({ collapsed: !!collapsed }); } // CHANGE // CHANGE: migrated planting overlay.
 
         function normalizeBadgeText(text) { // CHANGE: migrated planting overlay.
             return stripHtmlAndPlaceholders(String(text || '')).trim(); // CHANGE: migrated planting overlay.
@@ -9717,7 +9747,7 @@ Draw.loadPlugin(function (ui) {
                 for (const card of cards) { // CHANGE: migrated planting overlay.
                     const hidden = !taskDateRangeOverlapsYear(card, selectedYear); // CHANGE: migrated planting overlay.
                     const nextValue = hidden ? '1' : null; // CHANGE: migrated planting overlay.
-                    if (getAttr(card, 'year_hidden') !== (nextValue || null)) setCellAttrUndoable(card, 'year_hidden', nextValue); // CHANGE: migrated planting overlay.
+                    window.TrellisPreferences?.gardenView(ui).override(card, selectedYear); // CHANGE: personal overlay filter never edits a task.
                 } // CHANGE: migrated planting overlay.
             } finally { // CHANGE: migrated planting overlay.
                 model.endUpdate(); // CHANGE: migrated planting overlay.
@@ -9740,7 +9770,7 @@ Draw.loadPlugin(function (ui) {
                 for (const card of cards) { // CHANGE: migrated planting overlay.
                     const hidden = !taskDateRangeOverlapsYear(card, restoreYear); // CHANGE: migrated planting overlay.
                     const nextValue = hidden ? '1' : null; // CHANGE: migrated planting overlay.
-                    if (getAttr(card, 'year_hidden') !== (nextValue || null)) setCellAttrUndoable(card, 'year_hidden', nextValue); // CHANGE: migrated planting overlay.
+                    window.TrellisPreferences?.gardenView(ui).override(card, null); // CHANGE: restore the garden's local filter.
                 } // CHANGE: migrated planting overlay.
             } finally { // CHANGE: migrated planting overlay.
                 model.endUpdate(); // CHANGE: migrated planting overlay.
@@ -10721,6 +10751,7 @@ Draw.loadPlugin(function (ui) {
 
         function renderCardView(entry, body, groups) { // CHANGE: migrated planting overlay.
             for (const group of groups) { // CHANGE: migrated planting overlay.
+                group.sourceId = entry.sourceId || entry.source?.id || ''; // NEW: disclosure belongs to this planting.
                 const collapsed = isLaneGroupCollapsed(group); // CHANGE: migrated planting overlay.
                 body.appendChild(createLaneHeader(entry, group, collapsed)); // CHANGE: migrated planting overlay.
                 if (collapsed) continue; // CHANGE: migrated planting overlay.
@@ -11364,7 +11395,7 @@ Draw.loadPlugin(function (ui) {
             } else { // CHANGE: migrated planting overlay.
                 entry.selectedYear = null; // CHANGE: migrated planting overlay.
             } // CHANGE: migrated planting overlay.
-            const visibleCards = cards.filter(card => getAttr(card, 'year_hidden') !== '1'); // CHANGE: migrated planting overlay.
+            const visibleCards = cards.filter(card => !window.TrellisPreferences?.gardenView(ui).isYearHidden(card)); // CHANGE: migrated planting overlay.
             const groups = groupLinkedTasksForOverlay(visibleCards); // CHANGE: migrated planting overlay.
 
             if (!entry.panel) { // CHANGE: migrated planting overlay.

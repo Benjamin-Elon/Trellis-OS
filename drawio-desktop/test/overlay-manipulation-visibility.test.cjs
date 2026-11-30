@@ -16,6 +16,7 @@ function fixture(t, pluginNames = []) { // NEW
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null; // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
     const source = fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(source.slice(0, source.indexOf('\nDraw.loadPlugin'))); // NEW
     const graph = new w.mxGraph(w.document.getElementById('graph')); // NEW
     graph.isSpecialColor = () => false; graph.getCompositeParent = cell => cell; // NEW

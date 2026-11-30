@@ -4,7 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { applyChanges, diffObjects, objects, targetsForChange, objectContentHash, envelope, documentContentHash } from './trellis-collaboration-protocol.js'; // CHANGE
-import { canonical, digest, inspectDiagram, makeId } from './trellis-share-protocol.js';
+import { canonical, digest, inspectDiagram, makeId, parseXml } from './trellis-share-protocol.js'; // CHANGE
+import { reviewPresentation as presentation, previewReviews, reviewPolicy, reviewedObjects } from './trellis-change-reviews.js'; // NEW
+import { permissionSnapshot } from './trellis-permission-policy.js'; // NEW
 
 const serialize = node => new XMLSerializer().serializeToString(node);
 
@@ -84,38 +86,61 @@ export function createObjectViews({ profile, canvas, writeAtomic, now = Date.now
             const record = { schema: 1, diagramId: canvas.diagramId, userId: actor.userId, xml: state.xml, hash: digest(state.xml), sequence: ++sequence, floor: sequence, versions: {} }; // CHANGE
             await writeAtomic(filename(actor.userId), JSON.stringify(record)); await writeAtomic(filename(actor.userId) + '.initialized', '1'); remembered.set(actor.userId, record); // CHANGE
         }
-        if (reset || !sessions.has(key)) sessions.set(key, { xml: (await load(actor.userId, state.xml)).xml });
+        if (reset || !sessions.has(key)) sessions.set(key, { xml: (await load(actor.userId, state.xml)).xml, userId: actor.userId }); // CHANGE: review policy belongs to the authenticated view owner.
         return sessions.get(key);
     }
 
     function summaries(view, state) {
         const analysis = analyze(view, state); if (analysis.summaries) return analysis.summaries; // NEW
         const { before, after, groups } = analysis, accepted = new Set(state.accepted || []); // CHANGE
+        const beforeParents = new Set([...before.values()].filter(object => object.parent).map(object => JSON.stringify([object.pageId, object.parent]))); // NEW: index group membership once, including deleted children.
+        const afterParents = new Set([...after.values()].filter(object => object.parent).map(object => JSON.stringify([object.pageId, object.parent]))); // NEW
         const names = new Map((inspectDiagram(state.xml).store.users || []).map(user => [user.id, user.name]));
-        return analysis.summaries = groups.map(group => { // CHANGE
+        const policy = permissionSnapshot(inspectDiagram(state.xml)), oldFacts = Object.values(permissionSnapshot(inspectDiagram(view.xml)).cells); // NEW
+        const pending = state.changeReviews ? previewReviews(state, view.userId, {}, now()).groups : [], represented = new Set(); // NEW
+        const summaries = groups.map(group => { // CHANGE
             const authors = [...new Set((state.records || []).filter(record => accepted.has(record.id) && record.changes?.some(change => change.key === '*' || group.keys.includes(change.key))).map(record => names.get(record.userId) || record.userId))];
-            return { id: group.id, version: digest(canonical(group.changes)), keys: group.keys, targets: group.targets, structural: group.structural, authors, // CHANGE
-                objects: group.keys.filter(key => before.get(key)?.hash !== after.get(key)?.hash).map(key => ({ key, parent: after.get(key)?.parent || before.get(key)?.parent || '', label: after.get(key)?.label || before.get(key)?.label || key, operation: !after.has(key) ? 'deleted' : !before.has(key) ? 'added' : 'modified' })) }; // CHANGE: new descendants can roll up to an existing visible cluster without renderer decoding.
+            const related = pending.filter(item => item.keys.some(key => group.keys.includes(key)) || item.targets.some(key => key === '*' || group.targets.includes(key))); // NEW
+            related.forEach(item => represented.add(item.id)); // NEW
+            const access = reviewPolicy(state.xml, view.userId, { ...group, facts: oldFacts }, now(), policy); // NEW
+            const own = related.length ? related.every(item => item.authorUserIds.every(id => id === view.userId)) : authors.length > 0 && authors.every(name => name === (names.get(view.userId) || view.userId)); // NEW
+            return { id: group.id, version: digest(canonical(group.changes)), keys: group.keys, targets: group.targets, structural: group.structural, authors: [...new Set([...authors, ...related.flatMap(item => item.authorUserIds.map(id => names.get(id) || id))])], pendingView: true, manual: access.manual && !own && !reviewedObjects(state, group.keys), reviewIds: [...new Set(related.flatMap(item => item.reviewIds))], canKeep: related.length > 0 && related.every(item => item.canKeep), canReject: related.some(item => item.eligible), rejectionReason: related.length ? related.find(item => item.reason)?.reason || '' : 'Rejection is unavailable: this older change has no complete review evidence.', authorUserIds: [...new Set(related.flatMap(item => item.authorUserIds))], // NEW
+                objects: group.keys.filter(key => before.get(key)?.hash !== after.get(key)?.hash).map(key => ({ key, parent: after.get(key)?.parent || before.get(key)?.parent || '', label: after.get(key)?.label || before.get(key)?.label || key, operation: !after.has(key) ? 'deleted' : !before.has(key) ? 'added' : 'modified', presentation: after.has(key) ? presentation(after.get(key), after, afterParents) : presentation(before.get(key), before, beforeParents) })) }; // CHANGE: additive captions use incoming content, or the previous object for deletions; transaction identities remain unchanged.
         });
+        for (const group of pending) if (!represented.has(group.id) && group.manual && group.canKeep && !group.authorUserIds.every(id => id === view.userId)) summaries.push({ ...group, authors: group.authorUserIds.map(id => names.get(id) || id), objects: group.items, pendingView: false, manual: true, canReject: group.eligible, rejectionReason: group.reason }); // NEW: an owner's shared review survives a local-only refresh.
+        for (const group of summaries) group.authorNames = Object.fromEntries((group.authorUserIds || []).map(id => [id, names.get(id) || id])); // NEW
+        return analysis.summaries = summaries; // NEW
     }
 
     function analyze(view, state) { // NEW
         const previous = analysisCache.get(view), accepted = (state.accepted || []).join(','); // CHANGE
-        if (previous?.viewXml === view.xml && previous.stateXml === state.xml && previous.accepted === accepted) return previous; // CHANGE
-        const analysis = { viewXml: view.xml, stateXml: state.xml, accepted, before: objects(view.xml), after: objects(state.xml) }; // CHANGE
+        const reviewRevision = state.changeReviews?.revision || 0, holds = canonical([state.holds || [], state.reservations || []]); // NEW
+        if (previous?.viewXml === view.xml && previous.stateXml === state.xml && previous.accepted === accepted && previous.reviewRevision === reviewRevision && previous.holds === holds) return previous; // CHANGE
+        const analysis = { viewXml: view.xml, stateXml: state.xml, accepted, reviewRevision, holds, before: objects(view.xml), after: objects(state.xml) }; // CHANGE
         analysis.groups = incomingGroups(view.xml, state, analysis); analysisCache.set(view, analysis); return analysis;
     }
 
     function review(view, state, ids) {
-        const analysis = analyze(view, state), all = analysis.groups, groups = ids ? all.filter(group => ids.includes(group.id)) : all; // CHANGE
+        const analysis = analyze(view, state), all = summaries(view, state), groups = ids ? all.filter(group => ids.includes(group.id)) : all; // CHANGE: shared review groups can remain after the local view is current.
         const { before, after } = analysis; // CHANGE
-        const token = digest(canonical(groups.map(group => ({ id: group.id, targets: group.targets, changes: group.changes }))));
+        const token = digest(canonical(groups.map(group => ({ id: group.id, targets: group.targets, changes: analysis.groups.find(item => item.id === group.id)?.changes || [], reviewIds: group.reviewIds, manual: group.manual })))); // CHANGE: a scope-policy change also invalidates an automatic refresh preview.
         const details = groups.flatMap(group => group.keys.map(key => {
             const a = fields(before.get(key)), b = fields(after.get(key));
             return { key, fields: [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(name => a[name] !== b[name]).map(name => ({ name, before: a[name] ?? '', after: b[name] ?? '' })) }; // CHANGE
         })); // CHANGE
         if (groups.some(group => group.structural)) details.push({ key: '*', fields: [{ name: 'Pages and page settings', before: JSON.stringify(JSON.parse(envelope(view.xml)), null, 2), after: JSON.stringify(JSON.parse(envelope(state.xml)), null, 2) }] }); // NEW
-        return { token, groups: summaries(view, state).filter(group => groups.some(selected => selected.id === group.id)), details };
+        for (const group of groups) for (const id of group.reviewIds || []) { // NEW: exact evidence is still inspectable after a local refresh.
+            const record = state.changeReviews?.entries.find(item => item.id === id); if (!record || !record.changes.length) continue; // NEW
+            for (const change of record.changes) { // NEW
+                if (change.key === '*') continue; // NEW
+                const detail = details.find(item => item.key === change.key); if (detail?.fields.length) continue; // NEW
+                const decode = xml => { if (!xml) return null; const node = parseXml(xml).documentElement; return { node, model: node.nodeName === 'mxCell' ? node : node.getElementsByTagName('mxCell')[0] }; }; // NEW
+                const a = fields(decode(record.undo.find(item => item.key === change.key)?.xml)), b = fields(decode(change.xml)); // NEW
+                const value = { key: change.key, fields: [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(name => a[name] !== b[name]).map(name => ({ name, before: a[name] ?? '', after: b[name] ?? '' })) }; // NEW
+                if (detail) detail.fields = value.fields; else details.push(value); // NEW
+            } // NEW
+        } // NEW
+        return { token, groups, details }; // CHANGE
     }
 
     /** Merge only acknowledged objects; a later acknowledgement cannot regress another window's newer review. */ // NEW
@@ -174,6 +199,7 @@ export function createObjectViews({ profile, canvas, writeAtomic, now = Date.now
         if (input.kind === 'review') return review(view, state, input.groups);
         if (input.kind === 'prepare-refresh') {
             const prepared = review(view, state, input.groups);
+            if (input.automatic && prepared.groups.some(group => group.manual !== false)) return { ok: false, reason: 'An affected scope now requires manual review.', review: prepared }; // NEW
             if (prepared.token !== input.token) return { ok: false, reason: 'The available changes changed. Review them and click Refresh again.', review: prepared };
             const blocked = new Set(input.blockedTargets || []), groups = analyze(view, state).groups.filter(group => prepared.groups.some(item => item.id === group.id)); // CHANGE
             const safe = groups.filter(group => !group.targets.some(key => blocked.has(key) || blocked.has('*')) && !group.keys.some(key => blocked.has(key)));

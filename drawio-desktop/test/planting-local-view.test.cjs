@@ -6,10 +6,10 @@ const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness
 function fixture(t) { // NEW
     const h = loadPlantTilerMxGraph(), { graph, ui, window: w } = h; // NEW
     t.after(h.close); // NEW
-    let user = 'alice', page = 'page-a', path = 'C:/garden.drawio'; // NEW
+    let user = 'alice', page = 'page-a', documentId='document-a', path = 'C:/garden.drawio'; // NEW
     ui.getCurrentFile = () => ({ fileObject: { path }, isEditable: () => false }); // NEW
     ui.currentPage = { getId: () => page }; // NEW
-    graph.__trellisUsers = { getCurrentUser: () => ({ id: user }) }; // NEW
+    graph.__trellisUsers = { getCurrentUser: () => ({ id: user, portableIdentityId:user }), getDiagramKey:() => documentId }; // NEW
     const value = attrs => { const node = w.mxUtils.createXmlDocument().createElement('object'); Object.entries(attrs).forEach(([key, entry]) => node.setAttribute(key, String(entry))); return node; }; // NEW
     const group = (id = 'crop', width = 180, height = 130, attrs = {}) => { // NEW
         graph.model.beginUpdate(); // NEW
@@ -22,7 +22,7 @@ function fixture(t) { // NEW
     const xml = () => w.mxUtils.getXml(ui.getXmlFileData()); // NEW
     const circles = cell => graph.getChildVertices(cell).filter(child => child.getAttribute('plant_tiler') === '1'); // NEW
     const folded = cell => cell.getAttribute('lod_collapsed') === '1'; // NEW
-    const context = values => { user = values.user ?? user; page = values.page ?? page; path = values.path ?? path; graph.__trellisLocalView.apply(() => {}); }; // NEW
+    const context = values => { user = values.user ?? user; page = values.page ?? page; path = values.path ?? path; documentId=values.documentId ?? documentId; graph.__trellisLocalView.apply(() => {}); }; // NEW
     return { ...h, w, group, attrs, xml, circles, folded, context }; // NEW
 } // NEW
 
@@ -81,8 +81,8 @@ test('local preferences restore across reopen and isolate users, pages, and diag
     h.context({ user: 'bob' }); assert.equal(h.folded(group), false); // NEW
     h.context({ user: 'alice' }); assert.equal(h.folded(group), true); // NEW
     h.context({ page: 'page-b' }); assert.equal(h.folded(group), false); // NEW
-    h.context({ page: 'page-a', path: 'C:/other.drawio' }); assert.equal(h.folded(group), false); // NEW
-    h.context({ path: 'C:/garden.drawio' }); assert.equal(h.folded(group), true); // NEW
+    h.context({page:'page-a',path:'C:/renamed.drawio'}); assert.equal(h.folded(group),true); h.context({documentId:'copy'}); assert.equal(h.folded(group),false); // CHANGE: rename retains context, duplication changes it. // NEW
+    h.context({ path: 'C:/garden.drawio',documentId:'document-a' }); assert.equal(h.folded(group), true); // NEW
     h.graph.__trellisLocalView.apply(() => { const doc = h.w.mxUtils.parseXml(saved); new h.w.mxCodec(doc).decode(doc.documentElement, h.graph.model); }); // NEW
     assert.equal(h.folded(h.graph.model.getCell('crop')), true); // CHANGE
     const before = new h.w.mxGraphModel(), after = new h.w.mxGraphModel(); // NEW

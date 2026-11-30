@@ -6,6 +6,8 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8');
 const homes = new Set();
+const retiredTopics = 'garden project-settings preferences profile task-guide module details view api-keys updates database activity task-card access-request orientation view-plan view-plantings projects history structures roadmap'.split(' '); // NEW: retired standalone help still marks native ownership.
+const internalTopics = ['crop-picker', 'package-picker', 'share-delivery', 'sync-device']; // NEW: available only inside an active parent guide.
 test.afterEach(() => { for (const dom of homes) { dom.__quickstart?.dispose(); dom.window.close(); } homes.clear(); }); // CHANGE: dispose background registrations before tearing down their native DOM.
 
 function emitter() { // NEW
@@ -28,13 +30,13 @@ function fixture(options = {}) { // NEW
     const model = Object.assign(emitter(), { getChildren: cell => cell.children, getParent: cell => cell.parent, getCell(id) { const find = node => node.id === id ? node : node.children.map(find).find(Boolean); return find(parent); } });
     let selection = null, enabled = true, currentFile = { getTitle: () => 'Apple project', fileObject: { path: 'apple.drawio' } }, user = { id: 'u1', portableIdentityId: 'alice' };
     const selectionModel = emitter(), view = Object.assign(emitter(), { getState: cell => ({ cell }) });
-    const graph = { container: w.document.querySelector('#graph'), getModel: () => model, getDefaultParent: () => parent, getSelectionModel: () => selectionModel, getSelectionCell: () => selection, view, isEnabled: () => enabled, scrollCellToVisible() {}, __trellisUsers: { getCurrentUser: () => user, isLoggedIn: () => !!user, canEditCell: () => enabled, listPendingInvites: () => [] } };
+    const graph = { container: w.document.querySelector('#graph'), getModel: () => model, getDefaultParent: () => parent, getSelectionModel: () => selectionModel, getSelectionCell: () => selection, view, refresh() {}, isEnabled: () => enabled, scrollCellToVisible() {}, __trellisUsers: { getCurrentUser: () => user, isLoggedIn: () => !!user, canEditCell: () => enabled, listPendingInvites: () => [] } };
     const actions = new Map(), editor = Object.assign(emitter(), { graph });
-    const ui = { editor, getCurrentFile: () => currentFile, actions: { addAction(name, funct) { const action = { funct }; actions.set(name, action); return action; }, get: name => actions.get(name) }, menus: { get: () => null }, addListener() {} };
+    const ui = { editor, currentPage:{getId:() => 'page'}, getCurrentFile: () => currentFile, actions: { addAction(name, funct) { const action = { funct }; actions.set(name, action); return action; }, get: name => actions.get(name) }, menus: options.menus || { get: () => null }, addListener() {} };
     if (options.portable) ui.__trellisGardenHome = { session: { identityId: 'alice' } }; // NEW
     if (options.communities) w.trellisGardenCommunities = options.communities; // NEW
     if (options.inventories) w.trellisInventories = options.inventories; // NEW
-    if (options.identityBridge) w.trellisIdentity = options.identityBridge; // NEW
+    if (options.identityBridge) { const bridge=options.identityBridge, listeners=new Set(); let installed=false; w.trellisIdentity={...bridge,onStatus(listener) { listeners.add(listener); if (!installed) { installed=true; bridge.onStatus(value => { for (const receive of [...listeners]) receive(value); }); } return () => listeners.delete(listener); }}; } // NEW
     let highlighted = null, plan = null;
     w.mxCellHighlight = class { highlight(state) { highlighted = state.cell; } destroy() { highlighted = null; } };
     w.Draw = { loadPlugin: fn => fn(ui) }; w.__TRELLIS_QUICKSTART_TEST__ = true;
@@ -42,7 +44,7 @@ function fixture(options = {}) { // NEW
     w.mxClient = { IS_POINTER: options.pointer !== false, IS_TOUCH: !!options.touch }; // NEW: exercise native gesture registration rather than a drag-specific mock.
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/mxgraph/src/util/mxEvent.js'), 'utf8')); // NEW
     w.Editor = { moveImage: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }; // NEW
-    for (const name of ['trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE
+    for (const name of ['trellis-personal-preferences.js', 'trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE
     w.eval(source);
     const api = graph.__trellisQuickstart;
     dom.__quickstart = api; // NEW
@@ -157,7 +159,7 @@ test('native scheduler groups navigate without saving or completing the successi
     let revealed = 0; node.__trellisQuickstartView = { revealTargets() { revealed++; } }; // NEW
     for (const name of ['schedule-crop', 'schedule-method', 'schedule-dates', 'schedule-season', 'schedule-tasks', 'schedule-recipe', 'schedule-preview', 'schedule-save']) { const input = f.target(name, 'input', node); input.value = 'Unchanged native draft'; } // NEW
     await f.flush(); for (let step = 1; step < 5; step++) { assert.match(f.text(), new RegExp('Step ' + step + ' of 5')); f.press('Next'); await f.flush(); } // NEW
-    assert.match(f.text(), /Choose Save/); assert.ok(revealed); assert.ok([...node.querySelectorAll('input')].every(input => input.value === 'Unchanged native draft')); assert.equal(f.state().completion['manual-succession'], false); // NEW
+    assert.match(f.text(), /Save commits/); assert.ok(revealed); assert.ok([...node.querySelectorAll('input')].every(input => input.value === 'Unchanged native draft')); assert.equal(f.state().completion['manual-succession'], false); // NEW
     node.remove(); await f.flush(); assert.match(f.text(), /Add Turnover/); // NEW
 }); // NEW
 
@@ -175,13 +177,13 @@ test('succession credit stays with its source pair and stops accepting actions a
 test('a reused Messages host reports a topic change instead of silently adopting profile controls', async () => { // NEW
     const f = fixture(), native = contextualSurface(f, 'messages'); await f.flush(); native.help().click(); await f.flush(); // NEW
     f.w.TrellisQuickstartCatalog.bindSurface(native.owner, 'profile'); f.api.refresh(); await f.flush(); assert.match(f.text(), /workflow now refers to a different object/); // NEW
-    native.help().click(); await f.flush(); assert.equal(f.state().section, 'profile'); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+    assert.equal(native.help(), null); f.api.show({ section: 'profile' }); await f.flush(); assert.equal(f.state().section, 'messages'); assert.equal(native.draft.value, 'Unsaved native text'); // CHANGE: retired profiles cannot replace the bound topic. // NEW
 }); // NEW
 
 test('help categories contain every topic exactly once without changing management authority', async () => { // NEW
     const f = fixture(), catalog = f.w.TrellisQuickstartCatalog; // NEW
     const keys = catalog.browserCategories.flatMap(category => category.sections); // NEW
-    assert.equal(new Set(keys).size, keys.length); assert.deepEqual([...keys].sort(), Object.keys(catalog.sections).sort()); // NEW
+    assert.equal(new Set(keys).size, keys.length); assert.deepEqual([...keys].sort(), Object.values(catalog.sections).filter(section => section.standalone).map(section => section.key).sort()); // NEW
     assert.equal(catalog.browserCategories.length, 7); assert.equal(catalog.sections.inventory.group, 'Management'); // NEW
     await f.flush(); f.press('Browse help'); await f.flush(); // NEW
     assert.equal(f.state().offering, true); assert.equal(f.state().active, false); // NEW
@@ -224,7 +226,7 @@ test('browsing from a walkthrough suspends only on topic selection and resumes t
     const details = f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); details.open = false; // NEW
     assert.match(f.text(), /Plan your year · Stage 4 of 8/); f.press('Browse help'); await f.flush(); // CHANGE
     assert.equal(f.state().section, null); assert.equal(JSON.stringify(f.state().preferences.contexts), before); // NEW
-    f.w.document.querySelector('[data-quickstart-topic="crop-picker"]').focus(); f.press('Crop selection'); await f.flush(); assert.equal(f.state().section, 'crop-picker'); // NEW
+    f.w.document.querySelector('[data-quickstart-topic="scheduler"]').focus(); f.press('Planting schedules'); await f.flush(); assert.equal(f.state().section, 'scheduler'); // NEW
     assert.equal(f.w.document.activeElement.getAttribute('aria-live'), 'polite'); // NEW
     assert.equal(JSON.stringify(f.state().preferences.contexts), before); f.press('Resume walkthrough'); await f.flush(); // NEW
     assert.equal(f.state().section, null); assert.equal(f.state().progress.stage, 'plan'); // NEW
@@ -252,8 +254,8 @@ test('a browser respects native owner dismissal and explicit help launches and i
     const f = fixture(); await start(f); const native = contextualSurface(f); await f.flush(); native.help().click(); await f.flush(); // NEW
     f.press('Browse help'); await f.flush(); native.owner.remove(); await f.flush(); // NEW
     assert.equal(f.state().section, null); assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), null); // NEW
-    f.press('Browse help'); await f.flush(); f.api.show({ section: 'projects' }); await f.flush(); // NEW
-    assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), null); assert.equal(f.state().section, 'projects'); // NEW
+    f.press('Browse help'); await f.flush(); f.api.show({ section: 'accounts' }); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), null); assert.equal(f.state().section, 'accounts'); // NEW
     f.press('Browse help'); await f.flush(); f.user({ id: 'bob', portableIdentityId: 'bob' }); await f.flush(); // NEW
     assert.equal(f.w.document.querySelector('.trellis-quickstart-card'), null); // NEW
 }); // NEW
@@ -291,7 +293,7 @@ for (const [reason, disappear] of [ // NEW
     ['ancestor removal', (_, parent) => { parent.remove(); }], // NEW
     ['collapsed disclosure', (_, parent) => { parent.open = false; }] // NEW
 ]) test('contextual help dismisses before measuring ' + reason, async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.close(); const native = contextualSurface(f, 'module'); // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const native = contextualSurface(f, 'layout'); // NEW
     const parent = f.w.document.createElement('details'); parent.open = true; parent.append(f.w.document.createElement('summary'), native.owner); f.w.document.body.append(parent); // NEW
     const style = f.w.document.createElement('style'); style.textContent = '.workflow-hidden{display:none}'; f.w.document.head.append(style); // NEW
     await f.flush(); native.help().click(); await f.flush(); f.press('Next'); await f.flush(); // NEW
@@ -305,7 +307,7 @@ for (const [reason, disappear] of [ // NEW
     native.owner.removeAttribute('style'); native.owner.hidden = false; native.owner.removeAttribute('aria-hidden'); native.owner.className = ''; // NEW
     parent.removeAttribute('style'); parent.hidden = false; parent.removeAttribute('aria-hidden'); parent.className = ''; parent.open = true; // NEW
     parent.append(native.owner); f.w.document.body.append(parent); await f.flush(); assert.equal(f.text(), '', 'showing the workflow does not reopen help'); // NEW
-    native.help().click(); await f.flush(); assert.equal(f.state().section, 'module'); assert.match(f.text(), /Step 2 of 3/); // NEW
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'layout'); assert.match(f.text(), /Step 2 of 3/); // NEW
 }); // NEW
 
 test('collapsed contextual help dismisses and an interrupted walkthrough resumes without taking native focus', async () => { // NEW
@@ -340,31 +342,31 @@ test('settled hide/show, reparenting, field visibility and highlight classes ret
 }); // NEW
 
 test('visible session children outlive hidden or removed parents and return through the nearest visible ancestor', async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'module'); parent.owner.dataset.quickstartSession = 'root-session'; // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'layout'); parent.owner.dataset.quickstartSession = 'root-session'; // NEW
     await f.flush(); parent.help().click(); await f.flush(); f.press('Next'); await f.flush(); // NEW
     const child = contextualSurface(f, 'tasks'); Object.assign(child.owner.dataset, { quickstartParentSession: 'root-session', quickstartSession: 'child-session' }); await f.flush(); // NEW
     assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, 'Task boards'); parent.owner.hidden = true; await f.flush(); assert.equal(f.api.getCompanion(child.owner)?.isConnected, true); // NEW
     parent.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(child.owner)?.isConnected, true); // NEW
-    const grandchild = contextualSurface(f, 'roadmap'); grandchild.owner.dataset.quickstartParentSession = 'child-session'; await f.flush(); // NEW
-    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, 'Roadmaps'); child.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(grandchild.owner)?.isConnected, true); // NEW
+    const grandchild = contextualSurface(f, 'recipes'); grandchild.owner.dataset.quickstartParentSession = 'child-session'; await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, 'Task recipes'); child.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(grandchild.owner)?.isConnected, true); // NEW
     f.w.document.body.append(parent.owner); parent.owner.hidden = false; await f.flush(); grandchild.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(parent.owner)?.isConnected, true); assert.match(f.text(), /Step 2 of 3/); // NEW
     parent.owner.remove(); await f.flush(); assert.equal(f.state().active, false); // NEW
 }); // NEW
 
 test('explicit nested help skips unavailable parent guides and does not adopt unrelated surfaces', async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'module'); await f.flush(); parent.help().click(); await f.flush(); // NEW
+    const f = fixture(); await f.flush(); f.api.close(); const parent = contextualSurface(f, 'layout'); await f.flush(); parent.help().click(); await f.flush(); // NEW
     const child = contextualSurface(f, 'tasks'); parent.owner.append(child.owner); await f.flush(); child.help().click(); await f.flush(); // NEW
-    const grandchild = contextualSurface(f, 'roadmap'); child.owner.append(grandchild.owner); await f.flush(); grandchild.help().click(); await f.flush(); // NEW
+    const grandchild = contextualSurface(f, 'recipes'); child.owner.append(grandchild.owner); await f.flush(); grandchild.help().click(); await f.flush(); // NEW
     f.w.document.body.append(grandchild.owner); child.owner.hidden = true; grandchild.owner.remove(); await f.flush(); // NEW
-    assert.equal(f.state().section, 'module'); assert.equal(f.api.getCompanion(parent.owner)?.isConnected, true); // NEW
+    assert.equal(f.state().section, 'layout'); assert.equal(f.api.getCompanion(parent.owner)?.isConnected, true); // NEW
     const unrelated = contextualSurface(f, 'equipment'); unrelated.owner.dataset.quickstartParentSession = 'different-session'; await f.flush(); // NEW
     parent.owner.hidden = true; await f.flush(); assert.equal(f.text(), ''); assert.equal(f.state().active, false); // NEW
 }); // NEW
 
 test('ownerless section help retains its independent lifecycle', async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.close(); f.api.show({ section: 'module' }); await f.flush(); // NEW
-    const native = contextualSurface(f, 'module'); await f.flush(); native.owner.hidden = true; await f.flush(); // NEW
-    assert.equal(f.state().active, true); assert.equal(f.state().section, 'module'); // NEW
+    const f = fixture(); await f.flush(); f.api.close(); f.api.show({ section: 'layout' }); await f.flush(); // NEW
+    const native = contextualSurface(f, 'layout'); await f.flush(); native.owner.hidden = true; await f.flush(); // NEW
+    assert.equal(f.state().active, true); assert.equal(f.state().section, 'layout'); // NEW
 }); // NEW
 
 test('Show help hides only launchers, applies to future surfaces and keeps an open guide and manual entry usable', async () => { // NEW
@@ -379,14 +381,12 @@ test('Show help hides only launchers, applies to future surfaces and keeps an op
 });
 
 test('local help choices restore per identity, synchronize windows and do not replace contextual progress', async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.setShowHelp(false); const stored = f.w.localStorage.getItem('trellis.quickstart.v1:identity:alice');
+    const f = fixture(); await f.flush(); f.api.setShowHelp(false); const savedBucket=f.w.TrellisPreferences.install(f.ui).bucket('quickstart',[],{global:true}), stored=JSON.stringify({showHelp:savedBucket.read(JSON.stringify(['showHelp']),true)});
     assert.equal(JSON.parse(stored).showHelp, false);
     f.user({ id: 'u2', portableIdentityId: 'bob' }); await f.flush(); assert.equal(f.api.getShowHelp(), true);
     f.api.setShowHelp(false); f.user({ id: 'u1', portableIdentityId: 'alice' }); await f.flush(); assert.equal(f.api.getShowHelp(), false);
     f.api.show({ section: 'plan', context: { gardenId: f.garden.id } }); await f.flush(); f.press('Next'); await f.flush();
-    const preferences = JSON.parse(f.w.localStorage.getItem('trellis.quickstart.v1:identity:alice')); preferences.showHelp = true;
-    f.w.localStorage.setItem('trellis.quickstart.v1:identity:alice', JSON.stringify(preferences));
-    f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: 'trellis.quickstart.v1:identity:alice' })); await f.flush();
+    const key=savedBucket.key(JSON.stringify(['showHelp'])); f.w.localStorage.setItem(key,'true'); f.w.dispatchEvent(new f.w.StorageEvent('storage',{key})); await f.flush(); // CHANGE
     assert.equal(f.api.getShowHelp(), true); assert.equal(f.state().section, 'plan'); assert.match(f.text(), /Step 2 of/);
     f.user(null); await f.flush(); assert.equal(f.api.getShowHelp(), true); assert.equal(f.state().section, null);
 });
@@ -396,19 +396,57 @@ test('invalid preferences default help on and unavailable storage retains the se
     assert.equal(f.api.getShowHelp(), true);
     const original = f.w.Storage.prototype.setItem; f.w.Storage.prototype.setItem = () => { throw new Error('Blocked'); };
     f.api.setShowHelp(false); await f.flush(); assert.equal(f.api.getShowHelp(), false);
-    f.api.show({ section: 'view' }); await f.flush(); assert.match(f.text(), /could not be saved/);
+    f.api.show({ section: 'equipment' }); await f.flush(); assert.match(f.text(), /could not be saved/);
     f.open(); await f.flush(); assert.equal(f.api.getShowHelp(), false); // NEW: a project opening must not discard a session-only choice.
     f.w.Storage.prototype.setItem = original;
 });
 
 test('contextual help works without a diagram and retains native headers when they are rebuilt', async () => { // NEW
-    const f = fixture(); await f.flush(); f.file(null); await f.flush(); const native = contextualSurface(f, 'projects'); await f.flush();
-    native.help().click(); await f.flush(); assert.equal(f.state().section, 'projects');
+    const f = fixture(); await f.flush(); f.file(null); await f.flush(); const native = contextualSurface(f, 'accounts'); await f.flush();
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'accounts');
     f.api.close(); await f.flush(); assert.equal(f.w.document.activeElement, native.help());
     native.heading.replaceChildren(f.w.document.createTextNode('Rebuilt header')); await f.flush();
     assert.equal(native.owner.querySelectorAll('[data-trellis-quickstart-help]').length, 1);
-    native.help().click(); await f.flush(); assert.equal(f.state().section, 'projects');
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'accounts');
 });
+
+for (const menuName of ['help', 'extras']) test(menuName + ' menu reevaluates Quickstart availability as projects open and close', async () => { // NEW
+    const native = { funct(menu, parent) { menu.push('native:' + parent); } }; // NEW
+    const f = fixture({ menus: { get: name => name === menuName ? native : null, addMenuItems(menu, items) { menu.push(...items); } } }); await f.flush(); // NEW
+    const build = () => { const menu = []; native.funct(menu, 'parent'); return menu; }; // NEW
+    assert.deepEqual(build(), ['native:parent', '-', 'trellisQuickstart']); // NEW
+    f.file(null); await f.flush(); assert.deepEqual(build(), ['native:parent']); // NEW
+    f.file({ getTitle: () => 'Opened project' }); await f.flush(); assert.deepEqual(build(), ['native:parent', '-', 'trellisQuickstart']); // NEW
+    f.file(null); await f.flush(); assert.deepEqual(build(), ['native:parent']); // NEW
+}); // NEW
+
+test('unnamed no-project opens preserve an active contextual browser, focus and saved preferences', async () => { // NEW
+    const f = fixture(); await f.flush(); f.file(null); await f.flush(); f.api.show(); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-card'), null); // NEW
+    const native = contextualSurface(f, 'accounts'); await f.flush(); native.help().click(); await f.flush(); // NEW
+    assert.equal(f.state().section, 'accounts'); f.press('Browse help'); await f.flush(); // NEW
+    const browser = f.w.document.querySelector('.trellis-quickstart-browsing'), focus = f.w.document.activeElement, preferences = JSON.stringify(f.state().preferences), xml = f.parent.value.outerHTML; // NEW
+    f.api.show(); await f.flush(); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), browser); assert.equal(f.w.document.activeElement, focus); // NEW
+    assert.equal(f.state().section, 'accounts'); assert.equal(JSON.stringify(f.state().preferences), preferences); assert.equal(f.parent.value.outerHTML, xml); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+}); // NEW
+
+for (const topic of ['projects', 'history', 'structures', 'roadmap']) test('retired ' + topic + ' owners lose rebuilt launchers without offering a dead walkthrough link', async () => { // NEW
+    const f = fixture(), native = contextualSurface(f, 'equipment'); await f.flush(); const button = native.help(); // NEW
+    f.w.TrellisQuickstartCatalog.bindSurface(native.owner, topic); native.heading.replaceChildren(f.w.document.createTextNode('Rebuilt native heading')); await f.flush(); // NEW
+    assert.equal(button.isConnected, false); assert.equal(native.help(), null); assert.equal(native.owner.dataset.quickstartSection, topic); // NEW
+    f.api.setShowHelp(false); f.api.setShowHelp(true); await f.flush(); assert.equal(native.help(), null); // NEW
+    await start(f); await stage(f, 'plan'); // NEW
+    assert.ok(f.text().includes(f.w.TrellisNarrationCatalog.text('finishOrCloseTheOpenWorkflowBefore'))); // NEW
+    assert.equal([...f.w.document.querySelectorAll('.trellis-quickstart-card button')].some(node => node.textContent === 'Guide this workflow'), false); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+}); // NEW
+
+test('equipment remains a standalone guide in the pruned catalog and its native launcher still works', async () => { // NEW
+    const f = fixture(), native = contextualSurface(f, 'equipment'); await f.flush(); native.help().click(); await f.flush(); // NEW
+    assert.equal(f.state().section, 'equipment'); f.press('Browse help'); await f.flush(); // NEW
+    assert.ok(f.w.document.querySelector('[data-quickstart-topic="equipment"]')); assert.equal(f.w.TrellisQuickstartCatalog.browserCategories.flatMap(category => category.sections).length, 32); // NEW
+    f.press('Equipment planning'); await f.flush(); assert.equal(f.state().section, 'equipment'); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+}); // NEW
 
 test('management notices announce grouped expansions despite hidden help or suppressed onboarding and preserve drafts', async () => { // NEW
     const f = fixture(); let scopes = [{ key: 'a', id: 'a', pageId: 'page', label: 'Area A' }];
@@ -508,7 +546,7 @@ test('initial identity discovery cannot replace a newer authenticated status', a
 test('management notices wait for blocking dialogs but ordinary module controls do not suppress them', async () => { // NEW
     const f = fixture(); let scopes = [];
     f.graph.__trellisUsers.getManagementSummary = () => ({ complete: true, admin: false, scopes, ownedGardens: [] }); await f.flush(); f.api.close();
-    const toolbar = contextualSurface(f, 'module'); await f.flush();
+    const toolbar = contextualSurface(f, 'layout'); await f.flush();
     scopes = [{ key: 'a', id: 'a', label: 'Area A' }]; f.model.emit('change'); await f.flush(); assert.ok(f.w.document.querySelector('.trellis-management-notice'));
     const modal = f.w.document.createElement('section'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); f.w.document.body.append(modal); f.ui.dialog = { container: modal };
     scopes.push({ key: 'b', id: 'b', label: 'Area B' }); f.model.emit('change'); await f.flush(); assert.equal(f.w.document.querySelector('.trellis-management-notice'), null);
@@ -527,7 +565,7 @@ test('every contextual section opens from its declared native host and reviews w
     const f = fixture({ portable: true, communities: { list: async () => ({ ok: true, communities: [{ id: 'c', name: 'Community', canAdminister: true }], errors: [] }) }, inventories: { list: async () => ({ inventories: [{ diagramId: 'diagram-a', ownerIdentityId: 'alice', name: 'My inventory' }], gardens: [{ diagramId: 'diagram-a', pageId: 'page', gardenId: 'garden-a', name: 'Garden', canTrade: true, canManageCsa: true }], errors: [] }) } });
     f.graph.__trellisUsers.getManagementSummary = () => ({ complete: true, admin: true, scopes: [], ownedGardens: [] }); await f.flush(); f.api.close();
     const before = JSON.stringify(f.state().preferences.contexts);
-    for (const definition of Object.values(f.w.TrellisQuickstartCatalog.sections)) {
+    for (const definition of Object.values(f.w.TrellisQuickstartCatalog.sections).filter(section => section.standalone)) { // CHANGE: child definitions have no standalone entry.
         const native = contextualSurface(f, definition.key); await f.flush(); assert.ok(native.help(), definition.key);
         native.help().click(); await f.flush(); assert.equal(f.state().section, definition.key);
         assert.ok(f.w.document.querySelector('.trellis-quickstart-card p[aria-live]').textContent, definition.key); // CHANGE
@@ -541,9 +579,9 @@ test('every contextual section opens from its declared native host and reviews w
 test('registered workflow identifiers and both complete journeys resolve to maintained contextual definitions', () => { // NEW
     const f = fixture(), catalog = f.w.TrellisQuickstartCatalog, directory = path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins'); let registered = 0;
     const files = fs.readdirSync(directory).filter(name => name.endsWith('.js')).map(name => path.join(directory, name)); files.push(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-garden-home.js'));
-    for (const filename of files) for (const match of fs.readFileSync(filename, 'utf8').matchAll(/bindSurface\([^,\n]+,\s*['"]([^'"]+)['"]/g)) { registered++; assert.ok(catalog.sections[match[1]], path.basename(filename) + ': unknown section ' + match[1]); }
+    for (const filename of files) for (const match of fs.readFileSync(filename, 'utf8').matchAll(/bindSurface\([^,\n]+,\s*['"]([^'"]+)['"]/g)) { registered++; assert.ok(catalog.sections[match[1]] || retiredTopics.includes(match[1]), path.basename(filename) + ': unknown native owner ' + match[1]); } // CHANGE
     assert.ok(registered >= 15, 'Native workflow registrations must remain present');
-    for (const journey of Object.values(catalog.journeys)) for (const [key] of journey) assert.ok(catalog.sections[key], key);
+    for (const journey of Object.values(catalog.journeys)) for (const [key] of journey) assert.ok(catalog.sections[key] || ['orientation', 'view-plan', 'view-plantings'].includes(key), key); // CHANGE: invitee stages use journey-only prompts.
     for (const key of ['share', 'source-create', 'source-edit', 'bed-setup', 'share-invite', 'community-create', 'community-admit', 'delivery', 'device']) assert.ok(catalog.sections[catalog.resolveSurface(key)], key);
     assert.equal(catalog.resolveSurface('__proto__'), undefined); assert.equal(catalog.resolveSurface('toString'), undefined); // NEW
 });
@@ -633,10 +671,79 @@ test('every contextual group declares semantic targets, dynamic resolution or an
 }); // NEW
 
 test('disposing a graph releases background registrations and prevents late UI work', async () => { // NEW
-    const f = fixture(); await f.flush(); f.api.show({ section: 'projects' }); await f.flush(); f.api.dispose();
+    const f = fixture(); await f.flush(); f.api.show({ section: 'accounts' }); await f.flush(); f.api.dispose();
     const native = contextualSurface(f); f.model.emit('change'); f.open(); await f.flush();
     assert.equal(native.help(), null); assert.equal(f.w.document.querySelector('.trellis-quickstart-card'), null); assert.equal(f.state().active, false);
 });
+
+test('retired and internal topics have no launcher or browser entry and rejected opens preserve the current interaction', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'plan'); // NEW
+    f.press('Browse help'); await f.flush(); // NEW
+    const browser = f.w.document.querySelector('.trellis-quickstart-browsing'), focus = f.w.document.activeElement, before = JSON.stringify(f.state().preferences), xml = f.parent.value.outerHTML; // NEW
+    for (const key of [...retiredTopics, ...internalTopics, 'missing', '__proto__', 'toString']) { // NEW
+        const native = contextualSurface(f, key); await f.flush(); // NEW
+        assert.equal(native.help(), null, key); assert.equal(native.owner.dataset.quickstartSection, key); // NEW
+        assert.equal(browser.querySelector('[data-quickstart-topic="' + key + '"]'), null, key); // NEW
+        assert.equal(f.api.addHelp(native.heading, key), null, key); // NEW
+        f.api.show({ section: key, context: { ownerElement: native.owner } }); await f.flush(); // NEW
+        assert.equal(f.w.document.querySelector('.trellis-quickstart-browsing'), browser); assert.equal(f.w.document.activeElement, focus); // NEW
+        assert.equal(f.state().section, null); assert.equal(f.state().progress.stage, 'plan'); // NEW
+        assert.equal(JSON.stringify(f.state().preferences), before); assert.equal(f.parent.value.outerHTML, xml); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+        native.owner.remove(); // NEW
+    } // NEW
+}); // NEW
+
+test('reused panels remove retired launchers and rebuild one accessible launcher when a supported topic returns', async () => { // NEW
+    const f = fixture(), native = contextualSurface(f, 'messages'); await f.flush(); const previous = native.help(); // NEW
+    f.w.TrellisQuickstartCatalog.bindSurface(native.owner, 'profile'); await f.flush(); assert.equal(previous.isConnected, false); assert.equal(native.help(), null); // NEW
+    native.heading.replaceChildren(f.w.document.createTextNode('Rebuilt profile')); f.api.setShowHelp(false); f.api.setShowHelp(true); await f.flush(); assert.equal(native.help(), null); // NEW
+    f.w.TrellisQuickstartCatalog.bindSurface(native.owner, 'messages'); await f.flush(); // NEW
+    assert.equal(native.owner.querySelectorAll('[data-trellis-quickstart-help]').length, 1); assert.equal(native.help().getAttribute('aria-label'), 'Help with Messages and conversations'); // NEW
+    native.help().click(); await f.flush(); assert.equal(f.state().section, 'messages'); assert.equal(native.draft.value, 'Unsaved native text'); // NEW
+}); // NEW
+
+for (const [parent, child] of [['plan', 'crop-picker'], ['plan', 'package-picker'], ['people', 'share-delivery'], ['accounts', 'sync-device']]) test('internal ' + child + ' borrows its parent companion without an independent entry point', async () => { // NEW
+    const f = fixture(), native = contextualSurface(f, parent); await f.flush(); native.help().click(); await f.flush(); // NEW
+    const companion = f.api.getCompanion(native.owner), journey = JSON.stringify(f.state().preferences.contexts), nested = contextualSurface(f, child); native.owner.append(nested.owner); await f.flush(); // NEW
+    assert.equal(nested.help(), null); assert.equal(f.api.getCompanion(nested.owner), companion); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, f.w.TrellisQuickstartCatalog.sections[child].title); // NEW
+    f.api.show({ section: child, context: { ownerElement: nested.owner } }); await f.flush(); assert.equal(f.state().section, parent); // NEW
+    nested.owner.remove(); await f.flush(); assert.equal(f.api.getCompanion(native.owner), companion); // NEW
+    assert.equal(f.w.document.querySelector('.trellis-quickstart-body > strong').textContent, f.w.TrellisQuickstartCatalog.sections[parent].title); // NEW
+    assert.equal(native.draft.value, 'Unsaved native text'); assert.equal(JSON.stringify(f.state().preferences.contexts), journey); // NEW
+}); // NEW
+
+test('explicit launchers refresh their label and click resolver together and retire unsupported topics', async () => { // NEW
+    const f = fixture(); await f.flush(); const host = f.w.document.createElement('header'); f.w.document.body.append(host); // NEW
+    const button = f.api.addHelp(host, 'messages'); assert.equal(f.api.addHelp(host, 'accounts'), button); // NEW
+    assert.equal(button.getAttribute('aria-label'), 'Help with Accounts and devices'); button.click(); await f.flush(); assert.equal(f.state().section, 'accounts'); // NEW
+    assert.equal(f.api.addHelp(host, 'profile'), null); assert.equal(button.isConnected, false); assert.equal(f.state().section, 'accounts'); // NEW
+}); // NEW
+
+test('participant guides remain available without owner responsibilities', async () => { // NEW
+    const f = fixture(); await f.flush(); f.press('Browse help'); await f.flush(); // NEW
+    for (const key of ['exchange-overview', 'csa-overview']) assert.ok(f.w.document.querySelector('[data-quickstart-topic="' + key + '"]')); // NEW
+    for (const key of ['exchange', 'csa', 'inventory', 'seed-listing', 'csa-publication']) assert.equal(f.w.document.querySelector('[data-quickstart-topic="' + key + '"]'), null); // NEW
+    f.press('Request seeds'); await f.flush(); assert.equal(f.state().section, 'exchange-overview'); assert.match(f.text(), /requesting seeds/); // NEW
+    f.api.show({ section: 'csa-overview' }); await f.flush(); assert.match(f.text(), /Before enrolling/); // NEW
+}); // NEW
+
+test('obsolete contextual groups and retired topic progress do not reset journey or personal preferences', async () => { // NEW
+    const f = fixture(); await start(f); await stage(f, 'plan'); f.api.setPreferences({ readAloud: false, suppressed: true }); // NEW
+    f.api.show({ section: 'layout' }); await f.flush(); const saved = Object.values(f.state().preferences.sections).find(value => value.groupId === 'beds'); // NEW
+    saved.groupId = 'removed-group'; f.state().preferences.sections.retired = { format: 2, groupId: 'old', reviewed: true, positions: {} }; // NEW
+    const journey = JSON.stringify(f.state().preferences.contexts); f.api.refresh(); await f.flush(); // NEW
+    assert.equal(saved.groupId, 'beds'); assert.equal(f.state().preferences.sections.retired.reviewed, true); // NEW
+    assert.equal(JSON.stringify(f.state().preferences.contexts), journey); assert.equal(f.api.getPreferences().suppressed, true); // NEW
+}); // NEW
+
+test('invitee viewing stages remain journey-only and never open copied authoring groups', async () => { // NEW
+    const f = fixture(); await start(f); f.choose('Journey', 'invitee'); await f.flush(); // NEW
+    assert.deepEqual(Array.from(f.w.TrellisQuickstartCatalog.journeys.invitee, item => item[0]), ['access', 'orientation', 'view-plan', 'view-plantings']); // NEW
+    await stage(f, 'orientation'); const journey = JSON.stringify(f.state().preferences.contexts); // NEW
+    for (const key of ['orientation', 'view-plan', 'view-plantings']) { f.api.show({ section: key }); await f.flush(); assert.equal(f.w.TrellisQuickstartCatalog.sections[key], undefined); } // NEW
+    assert.equal(JSON.stringify(f.state().preferences.contexts), journey); assert.doesNotMatch(f.text(), /Save commits|Demand setup|Planning for/); // NEW
+}); // NEW
 
 /** A semantic planner fixture includes hidden lines, matching the production view contract. */ // NEW
 async function planner(f) { // NEW
@@ -970,7 +1077,7 @@ test('invitees acknowledge missing content without modifying the diagram', async
 }); // CHANGE
 
 test('corrupt progress is recoverable and failed storage reports session-only progress', async () => { // NEW
-    const f = fixture({ storage: { 'trellis.quickstart.v1:identity:alice': '{broken' } }); await start(f); assert.match(f.text(), /cannot be restored/);
+    const f=fixture({storage:{'trellis.quickstart.v1:identity:alice':'{broken'}}); await start(f); assert.doesNotMatch(f.text(),/cannot be restored/); // CHANGE: retired progress keys are ignored.
     Object.defineProperty(Object.getPrototypeOf(f.w.localStorage), 'setItem', { value() { throw new Error('full'); } }); // NEW
     f.press('Collapse'); await f.flush(); f.press('Expand'); await f.flush(); assert.match(f.text(), /could not be saved/); // CHANGE
 });
@@ -979,8 +1086,8 @@ test('irrigation can highlight source and bed cells before their contextual cont
     const f = fixture(); await start(f); f.select(f.garden); await stage(f, 'irrigation');
     const bed = f.cell('bed', { garden_bed: '1' }, f.garden), sourceCell = f.cell('source', { irrigation_assembly_type: 'source' }, f.garden);
     const hud = f.w.document.createElement('div'); hud.dataset.quickstartSurface = 'irrigation'; hud.dataset.quickstartGarden = f.garden.id; f.w.document.body.appendChild(hud); await f.flush();
-    assert.equal(f.highlighted(), sourceCell); assert.match(f.text(), /water source/);
-    f.press('Next'); await f.flush(); assert.equal(f.highlighted(), bed); assert.match(f.text(), /create its irrigation assembly/);
+    assert.equal(f.highlighted(), sourceCell); assert.match(f.text(), /source with a compatible connector/);
+    f.press('Next'); await f.flush(); assert.equal(f.highlighted(), bed); assert.match(f.text(), /Configure the bed/);
     f.press('Next'); await f.flush(); assert.match(f.text(), /Complete the previous action/);
 });
 
@@ -1160,9 +1267,9 @@ test('mode introductions play before the instruction and stop with the old promp
     const read = f.w.document.querySelector('[data-quickstart-focus="read-aloud"]'); // NEW
     read.checked = true; read.dispatchEvent(new f.w.Event('change')); await f.flush(); // NEW
     assert.match(requests[0].text, /^In Year Planner/); // NEW
-    requests[0].onEnd(); assert.match(requests[1].text, /^Check the planning year/); // NEW
+    requests[0].onEnd(); assert.match(requests[1].text, /^The planning year/); // NEW
     f.press('Next'); await f.flush(); // NEW
-    assert.match(requests[2].text, /^Check the planting method/); // NEW
+    assert.match(requests[2].text, /^Growing method/); // NEW
     requests[1].onEnd(); assert.equal(requests.length, 3); // NEW
 }); // NEW
 
@@ -1189,7 +1296,7 @@ test('irrigation source groups retain typing and restore the parent step after t
     assert.equal(requests.length, readings); assert.equal(f.w.document.activeElement, controls.flow); // NEW
     f.press('Back'); await f.flush(); assert.equal(controls.flow.value, '7.5'); // NEW
     form.remove(); await f.flush(); assert.equal(f.state().progress.positions.irrigationGroup, 'irrigation-source'); // NEW
-    assert.match(f.text(), /In Build, create or select/); // NEW
+    assert.match(f.text(), /source with a compatible connector/); // NEW
     f.state().progress.positions.irrigation = 2; delete f.state().progress.positions.irrigationGroup; f.api.refresh(); await f.flush(); // NEW
     assert.equal(f.state().progress.positions.irrigationGroup, 'irrigation-connect'); // NEW
 }); // NEW
@@ -1216,9 +1323,9 @@ test('person sharing groups recipient and access while optional coordination fol
     const recipient = f.target('share-create', 'input', form), role = f.target('share-role', 'fieldset', form), coordination = f.target('share-coordination', 'input', form), areas = f.target('share-areas', 'section', form), submit = f.target('share-submit', 'button', form); // NEW
     coordination.hidden = true; areas.hidden = true; await f.flush(); assert.ok(recipient.classList.contains('trellis-quickstart-target')); // NEW
     recipient.value = 'friend@example.test'; f.press('Next'); await f.flush(); assert.ok(role.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
-    assert.doesNotMatch(f.text(), /Optionally allow/); // NEW
-    coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Optionally allow/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
-    coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Optionally allow/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.doesNotMatch(f.text(), /Coordination lets/); // NEW
+    coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Coordination lets/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
+    coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Coordination lets/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
     f.press('Back'); await f.flush(); assert.equal(recipient.value, 'friend@example.test'); assert.equal(f.state().completion.people, false); // NEW
 }); // NEW
 
@@ -1235,7 +1342,7 @@ test('community forms guide their own fields and keep submission tied to the cur
     assert.match(f.text(), /name for the new garden/); assert.match(f.text(), /Choose this walkthrough/); // NEW
     name.value = 'Retained draft'; form.remove(); await f.flush(); assert.doesNotMatch(f.text(), /name for the new garden/); // NEW
     form.dataset.quickstartForm = 'community-admit'; projects.appendChild(form); garden.value = 'diagram-a'; newName.hidden = true; await f.flush(); // NEW
-    assert.match(f.text(), /Request admission/); assert.equal(name.classList.contains('trellis-quickstart-target'), false); assert.equal(name.value, 'Retained draft'); // NEW
+    assert.match(f.text(), /requesting admission/); assert.equal(name.classList.contains('trellis-quickstart-target'), false); assert.equal(name.value, 'Retained draft'); // NEW
 }); // NEW
 
 test('invitee request and approval groups include visible optional fields and preserve their positions', async () => { // NEW
@@ -1245,7 +1352,7 @@ test('invitee request and approval groups include visible optional fields and pr
     const details = f.target('join-details', 'div', guide), name = f.target('join-name', 'input', guide), sender = f.target('join-sender', 'input', guide), submit = f.target('join-request', 'button', guide); // NEW
     await f.flush(); assert.ok(details.classList.contains('trellis-quickstart-target') && name.classList.contains('trellis-quickstart-target')); // NEW
     f.press('Next'); await f.flush(); assert.ok(sender.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
-    assert.match(f.text(), /Optionally enter/); f.press('Back'); await f.flush(); name.hidden = true; await f.flush(); assert.match(f.text(), /details for this computer/); // NEW
+    assert.match(f.text(), /submitted request remains pending/); f.press('Back'); await f.flush(); name.hidden = true; await f.flush(); assert.match(f.text(), /details for this computer/); // NEW
     Object.assign(guide.dataset, { quickstartJoin: 'waiting', quickstartForm: 'join-waiting' }); // NEW
     const reply = f.target('join-reply-text', 'textarea', guide); reply.readOnly = true; reply.value = 'approval'; f.target('join-reply', 'button', guide); // NEW
     const address = f.target('join-reply-sender', 'input', guide), email = f.target('join-email', 'button', guide); // NEW

@@ -4982,7 +4982,7 @@ EditorUi.prototype.refresh = function(sizeDidChange)
 
 	this.sidebarContainer.style.width = this.hsplitPosition + 'px';
 	this.formatContainer.style.width = (this.format != null &&
-		this.formatWidth > 0) ? '' : '0';
+		this.formatWidth > 0) ? this.formatWidth + 'px' : '0'; // CHANGE: honor the exact live formatting-panel width.
 	
 	if (sizeDidChange ||
 		sw != this.sidebarContainer.style.width ||

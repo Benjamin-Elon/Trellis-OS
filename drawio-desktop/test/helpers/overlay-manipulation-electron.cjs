@@ -123,7 +123,7 @@ app.whenReady().then(async () => { // NEW
         const run = script => win.webContents.executeJavaScript(script).catch(error => { throw new Error(error.message + '\nRenderer script:\n' + script, { cause: error }); }); // CHANGE: surface the failing browser step when a native regression fails.
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
-        const cleanup = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
+        const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await run(cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))); // NEW
         await run(`
             window.graph=new mxGraph(document.getElementById('graph')); graph.setHtmlLabels(true); graph.setDropEnabled(true);
@@ -265,3 +265,5 @@ app.whenReady().then(async () => { // NEW
         console.log('Chromium overlay visibility, hit-testing, native move/handle/resize/rotation/library, occupied-bed toggling and restoration checks passed'); // CHANGE
     } finally { win.destroy(); } // NEW
 }).then(() => app.quit()).catch(error => { console.error(error.stack || error); app.exit(1); }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

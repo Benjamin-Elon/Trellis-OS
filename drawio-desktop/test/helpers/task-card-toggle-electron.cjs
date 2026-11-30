@@ -14,8 +14,9 @@ app.whenReady().then(async () => { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;left:40px;top:40px;width:1000px;height:700px;overflow:auto"></div></body>')); // NEW
         const run = script => win.webContents.executeJavaScript(script); // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
-        await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
-        const cleanup = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // NEW
+        await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
+        await run(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); await run(fs.readFileSync(path.join(webapp,'js/trellis-local-view.js'),'utf8')); // NEW: mirror the task presentation dependencies loaded by index.html. // NEW
+        const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await run(cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))); // NEW
         await run(` // NEW
             window.errors=[];window.addEventListener('error',event=>errors.push(event.message)); // NEW
@@ -36,7 +37,8 @@ app.whenReady().then(async () => { // NEW
             graph.view.validate(); // NEW
             void 0; // NEW
         `); // NEW
-        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Task_Manager.js'), 'utf8')); // NEW
+        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Task_Manager.js'), 'utf8'));
+        await run("graph.__trellisTaskManager.views.patch(board,{task_visible_lane_keys_json:JSON.stringify({schemaVersion:1,FULL:['TODO']})});graph.view.validate();void 0;"); // NEW: keep the test's deliberately selected personal lane inside its viewport. // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Deep_Click_Through.js'), 'utf8')); // NEW
         await run(` // NEW
             window.panel=document.querySelector('.trellis-task-selected-card-actions'); // NEW
@@ -82,3 +84,5 @@ app.whenReady().then(async () => { // NEW
     } finally { win.destroy(); } // NEW
     app.quit(); // NEW
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

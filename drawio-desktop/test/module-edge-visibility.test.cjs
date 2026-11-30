@@ -13,7 +13,7 @@ function fixture(t, install = true) { // CHANGE
     const w = dom.window; w.mxLoadResources = false; w.mxLoadStylesheets = false; w.urlParams = {}; // CHANGE
     w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, getImageData: () => ({ data: [0, 0, 0, 255] }) }); // CHANGE
     w.HTMLCanvasElement.prototype.toDataURL = () => ''; w.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 24 }); // CHANGE
-    w.HTMLElement.prototype.scrollIntoView = function () {}; w.eval(runtime); // CHANGE
+    w.HTMLElement.prototype.scrollIntoView = function () {}; w.eval(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); w.eval(runtime); // CHANGE: load the same prerequisite as the production shell. // CHANGE
     const graph = new w.Graph(w.document.getElementById('graph')), model = graph.model, editor = new w.mxEventSource(), undo = new w.mxUndoManager(); // CHANGE
     editor.graph = graph; editor.undoManager = undo; // CHANGE
     const ui = { editor, actions: { get: () => null, addAction: () => ({}) }, menus: { get: () => null }, hoverIcons: new w.HoverIcons(graph) }; // CHANGE

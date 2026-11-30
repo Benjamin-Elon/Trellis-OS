@@ -15,6 +15,7 @@ const output = path.join(project, '.test-artifacts/layered-surfaces'); // NEW
 
 /** Load the entire shared plugin while leaving editor installation to its normal host. */ // NEW
 function install(window) { // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(project,'drawio/src/main/webapp/js/trellis-personal-preferences.js'),'utf8'),{window}); // NEW
     vm.runInNewContext(sharedSource, { window, document: window.document, Draw: { loadPlugin() {} } }); // NEW
 } // NEW
 

@@ -11,7 +11,7 @@ app.whenReady().then(async () => { // CHANGE
         fs.mkdirSync(output, { recursive: true }); // CHANGE
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><style>body{margin:0;background:#f5f0e7;font:13px Arial}#dashboard-host{width:100%;height:calc(100vh - 28px);position:relative}</style><input id="outside" aria-label="Outside toolbar"><div id="dashboard-host"></div>')); // CHANGE
         await run(`window.Draw={loadPlugin(){}}; window.ui={editor:{graph:{destroy(){},removeListener(){},getSelectionCells:()=>[{id:'selected'}]}},removeListener(){},getCurrentFile:()=>({isModified:()=>false})};window.mxEvent={addListener:(node,type,handler)=>node.addEventListener(type,handler),consume(event){event.preventDefault();event.stopPropagation();}};void 0;`); // CHANGE
-        await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
+        await run((fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'))); // CHANGE
         await run(`window.Trellis.users={isEnabled:()=>true,isLoggedIn:()=>true,getEligibleShareScopes:()=>({ok:true}),canInviteScopes:()=>({ok:true})};window.Trellis.sharing={getInfo:()=>({managed:true})};window.contextualBoards=[{id:'one',label:'One'},{id:'two',label:'Two'}];`); // CHANGE
         await run(contextualDashboardSource()); await run(`window.toolbar=exchangeDashboard.mount();exchangeDashboard.render('garden');void 0;`); await capture('garden-desktop'); // CHANGE
         win.webContents.focus(); await run('toolbar.workspaceTasksBtn.focus()'); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await settle(); // CHANGE
@@ -25,3 +25,5 @@ app.whenReady().then(async () => { // CHANGE
         console.log('CONTEXTUAL_CONTROLS_RESULT: desktop, narrow, keyboard, and focus passed'); // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } finally { win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }).catch(error => { console.error(error); process.exitCode = 1; app.exit(1); }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

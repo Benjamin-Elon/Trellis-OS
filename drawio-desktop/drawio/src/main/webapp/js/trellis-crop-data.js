@@ -4,7 +4,7 @@
     const C = root.TrellisCropDataCore, contract = root.TrellisCropContract;
 
     /** The adapter owns existing form mechanics; this controller owns only generation state. */
-    function installEditor({ container, form, context, adapter, saveButton, button, showError, clearError = () => {} }) { // CHANGE
+    function installEditor({ ui, container, form, context, adapter, saveButton, button, showError, clearError = () => {} }) { // CHANGE
         const bridge = root.trellisCropData;
         if (!bridge || !context?.definitionEditor || !C) return null;
         const doc = container.ownerDocument, node = (tag, text, parent) => { const el = doc.createElement(tag); if (text != null) el.textContent = text; parent?.appendChild(el); return el; };
@@ -13,7 +13,7 @@
         node('strong', 'Crop data generator', panel);
         node('p', 'Generate data, review editable results, then save. Estimates need review; linked pages are not fetched.', panel);
         const controls = node('div', null, panel); controls.className = 'trellis-crop-controls';
-        let mode = 'single', entries = [], selected = null, single = null, busy = false, saving = false, disposed = false, stale = false, requestId = null, epoch = 0, identitySession;
+        let mode = 'single', entries = [], selected = null, single = null, busy = false, saving = false, disposed = false, stale = false, requestId = null, epoch = 0, identitySession, keyNotice = null; // CHANGE
         const comparisons = new Map(); let singleForm = adapter.capture(); // CHANGE: switching modes retains the current manual crop form.
         const tabSingle = button('Single crop', () => changeMode('single'), 'open'), tabBatch = button('Batch', () => changeMode('batch'), 'open'); controls.append(tabSingle, tabBatch);
         tabSingle.setAttribute('aria-pressed', 'true'); tabBatch.setAttribute('aria-pressed', 'false');
@@ -69,7 +69,9 @@
             }
         }
         function enable() {
-            generate.disabled = busy || saving || stale; suggest.disabled = busy || saving || stale; retry.disabled = busy || saving || stale || !entries.some(entry => entry.error && !entry.exists);
+            const generationBlocked = busy || saving || stale || !!keyNotice && !keyNotice.canGenerate(); // NEW: manual editing, list review and saving do not depend on credentials.
+            generate.disabled = suggest.disabled = generationBlocked; retry.disabled = generationBlocked || !entries.some(entry => entry.error && !entry.exists); // CHANGE
+            for (const control of review.querySelectorAll('[data-crop-generation-action]')) control.disabled = generationBlocked; // NEW
             reviewList.disabled = busy || saving || stale; // NEW
             cancel.disabled = !busy || saving; tabSingle.disabled = tabBatch.disabled = busy || saving || stale;
             for (const el of [request, names, sources, notes, templates]) el.disabled = busy || saving || stale;
@@ -85,6 +87,7 @@
         function stop() { epoch++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); }
         /** Versioned responses cannot overwrite a different crop, login, or cancelled request. */
         async function perform(method, payload, apply) {
+            if (keyNotice && !keyNotice.canGenerate()) return; // NEW
             stop(); guard(); clearError(); const version = epoch; busy = true; requestId = root.crypto.randomUUID(); enable(); // CHANGE
             try { const value = await bridge[method]({ ...payload, requestId }); if (version !== epoch) return; guard(); await apply(value); }
             catch (error) { if (version === epoch && !disposed) { status.textContent = error.message; showError(error.message); } }
@@ -109,7 +112,7 @@
                 const open = button(entry.name, () => select(entry), 'open'); label.appendChild(open);
                 const state = entry.saved ? 'Saved' : entry.exists ? 'Already exists — use single crop to update' : entry.running ? 'Generating…' : entry.error ? `Failed: ${entry.error}` : entry.bundle ? entry.bundle.warnings.length ? 'Ready · warnings' : 'Ready' : 'Waiting';
                 node('div', state, row);
-                if (entry.error && !busy && !entry.exists) row.appendChild(button('Retry', () => runEntries([entry]), 'open'));
+                if (entry.error && !busy && !entry.exists) { const again = button('Retry', () => runEntries([entry]), 'open'); again.dataset.cropGenerationAction = 'true'; row.appendChild(again); } // CHANGE
             }
             enable();
         }
@@ -175,7 +178,7 @@
                 fields(nutrition, bundle.nutrition.mapping, undefined, { fdc_id: { type: ['integer', 'null'] }, match_confidence: { enum: ['low', 'medium', 'high', 'reviewed'] }, match_status: { enum: ['pending', 'reviewed', 'missing'] } }); // CHANGE
                 for (const value of bundle.nutrition.values) { const group = node('fieldset', null, nutrition); node('legend', contract.nutrients.find(item => item.nutrient_key === value.nutrient_key)?.nutrient_name || value.nutrient_key, group); fields(group, value, ['amount_per_100g', 'source_fdc_id'], { source_fdc_id: { type: ['integer', 'null'] } }); }
             }
-            nutrition.appendChild(button('Retry nutrition', () => retryExtra(entry, 'nutrition'), 'open'));
+            const retryNutrition = button('Retry nutrition', () => retryExtra(entry, 'nutrition'), 'open'); retryNutrition.dataset.cropGenerationAction = 'true'; nutrition.appendChild(retryNutrition); // CHANGE
             const task = details(bundle.templates.length ? `Task templates — ${bundle.templates.length}` : 'Task templates — not requested');
             for (const item of bundle.templates) for (const rule of item.template.rules) {
                 const group = node('fieldset', null, task); node('legend', `${item.method_id}: ${rule.title}`, group); // CHANGE
@@ -183,7 +186,7 @@
                 fields(group, rule, Object.keys(rule).filter(key => key !== 'id' && key !== 'instructionProvenance'), contract.templateSchema.properties.rules.items.properties); // CHANGE
                 const original = rule.instructions; group.addEventListener('input', () => { if (rule.instructions !== original) rule.instructionProvenance = { ...(rule.instructionProvenance || {}), status: 'customized' }; }); // NEW
             }
-            task.appendChild(button('Generate / retry task instructions', () => retryExtra(entry, 'templates'), 'open'));
+            const retryInstructions = button('Generate / retry task instructions', () => retryExtra(entry, 'templates'), 'open'); retryInstructions.dataset.cropGenerationAction = 'true'; task.appendChild(retryInstructions); // CHANGE
         }
         function entry(name, plantId = null, baseline = null) { return { name, plantId, baseline, sources: [], notes: '', checked: true, bundle: null }; }
         async function prepareList() { // NEW
@@ -196,6 +199,7 @@
             batchSummary.textContent = `Crop list — ${entries.length} crops (edit)`; // NEW
         } // NEW
         async function generateAll(retryOnly = false) {
+            if (keyNotice && !keyNotice.canGenerate()) return; // NEW
             try {
                 guard(); if (adapter.isVariety()) throw new Error('Select the base plant before generating crop data.'); saveActive();
                 if (mode === 'single') {
@@ -211,11 +215,11 @@
             } catch (error) { showError(error.message); }
         }
         async function runEntries(targets) {
-            if (busy || saving) return;
+            if (busy || saving || keyNotice && !keyNotice.canGenerate()) return; // CHANGE
             try {
                 guard(); saveActive(); clearError(); stop(); const version = epoch; busy = true; enable(); // CHANGE
                 for (const item of targets) {
-                    if (version !== epoch) break;
+                    if (version !== epoch || keyNotice && !keyNotice.canGenerate()) break; // CHANGE: a key removed during a batch cannot start another provider request.
                     guard(); item.running = true; item.error = ''; renderQueue(); requestId = root.crypto.randomUUID();
                     const before = new Map(adapter.fields().map(field => [field, field.type === 'checkbox' ? String(field.checked) : field.value]));
                     try {
@@ -238,7 +242,7 @@
             finally { for (const item of targets) item.running = false; enable(); }
         }
         async function retryExtra(item, step) {
-            if (busy || saving || !item.bundle) return;
+            if (busy || saving || !item.bundle || keyNotice && !keyNotice.canGenerate()) return; // CHANGE
             try { // CHANGE
                 if (step === 'nutrition' && !['NutritionNutrients', 'PlantNutritionMappings', 'PlantNutritionValues'].every(table => context.store.schema[table])) throw new Error('Use a current garden catalog to add nutrition.'); // NEW
                 saveActive(); await perform('generate', { name: item.bundle.crop.row.plant_name, sources: [...item.bundle.provenance.sources, ...item.sources], notes: [item.bundle.provenance.notes, item.notes].join('\n'), methods: adapter.methods, crop: item.bundle.crop, templates: item.bundle.templates, only: step, includeTemplates: step === 'templates' }, result => { // CHANGE: retries retain the reviewed crop name.
@@ -247,11 +251,12 @@
             }); } catch (error) { showError(error.message); }
         }
         const offProgress = bridge.onProgress(value => { if (!disposed && value.requestId === requestId) status.textContent = value.message; });
-        function invalidate() { if (disposed || stale) return; stale = true; stop(); status.textContent = 'Profile or editing authority changed. Reopen the crop editor.'; enable(); }
+        function invalidate() { if (disposed || stale) return; stale = true; keyNotice?.dispose(); stop(); status.textContent = 'Profile or editing authority changed. Reopen the crop editor.'; enable(); } // CHANGE
         function checkSession(session) { const key = session ? JSON.stringify([session.identityId, session.generation]) : null; if (key === null || identitySession !== undefined && key !== identitySession) invalidate(); identitySession = key; }
         const offIdentity = root.trellisIdentity?.onStatus?.(value => checkSession(value.session)), offLock = root.trellisIdentity?.onLocked?.(invalidate);
         root.trellisIdentity?.getSession?.().then(checkSession).catch(invalidate);
         const timer = root.setInterval(() => { if (!disposed && container.isConnected) try { context.guard(); adapter.guard?.(); } catch { invalidate(); } }, 500);
+        keyNotice = ui?.actions?.get?.('trellisApiKeys') && ui.__trellisApiKeysUI?.installNotice({ container: panel, kind: 'crop', isActive: () => { guard(); return true; }, onChange: enable, focusTarget: () => generate }); // NEW
         enable();
         return {
             handlesSave: () => mode === 'batch' || !!single?.bundle,
@@ -263,7 +268,7 @@
                 finally { saving = false; enable(); }
             },
             load() { stop(); if (mode === 'single') { single = null; clearComparisons(); extras.replaceChildren(); } },
-            dispose() { disposed = true; stop(); root.clearInterval(timer); offProgress?.(); offIdentity?.(); offLock?.(); clearComparisons(); } // CHANGE
+            dispose() { disposed = true; keyNotice?.dispose(); stop(); root.clearInterval(timer); offProgress?.(); offIdentity?.(); offLock?.(); clearComparisons(); } // CHANGE
         };
     }
     root.TrellisCropData = Object.freeze({ installEditor });

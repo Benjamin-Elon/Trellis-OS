@@ -14,39 +14,15 @@ Draw.loadPlugin(function (ui) { // NEW
     const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b); // NEW
     const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); // NEW
 
-    const lengthPreferences = new Map(), sessionLengthPreferences = new WeakMap(), lengthLabels = new Map(); // NEW: personal view state never enters the diagram model.
-    const LENGTH_KEY = 'trellis.structureSideLengths.v1:'; // NEW
+    const preferences=window.TrellisPreferences.install(ui), lengthLabels = new Map(); // NEW: personal view state never enters the diagram model.
     const lengthPrintStyle = document.createElement('style'); lengthPrintStyle.textContent = '@media print{[data-trellis-structure-length]{display:none!important}}'; document.head.appendChild(lengthPrintStyle); disposers.push(() => lengthPrintStyle.remove()); // NEW: DOM-based host printing must also omit editor-only labels.
 
-    /** Reuse the existing non-creating diagram identity and isolate anonymous pages by root object. */ // NEW
-    function lengthPreferenceIdentity() { // NEW
-        const users = window.Trellis?.users, user = users?.getCurrentUser?.(), actor = user?.id ? 'user:' + user.id : 'anonymous'; // NEW
-        const root = model.getRoot(), page = (ui.pages || []).find(candidate => candidate.root === root) || ui.currentPage; // NEW
-        const pageId = page?.getId?.() || page?.id || page?.node?.getAttribute('id') || 'default-page'; // NEW
-        const diagram = users?.getDiagramKey?.({ create: false }); // NEW
-        return { root, actor, key: diagram ? LENGTH_KEY + JSON.stringify([actor, String(diagram), String(pageId)]) : '' }; // NEW
-    } // NEW
-
-    function getShowSideLengths() { // NEW
-        const { root, actor, key } = lengthPreferenceIdentity(); // NEW
-        if (!key) return sessionLengthPreferences.get(root)?.get(actor) === true; // NEW
-        if (!lengthPreferences.has(key)) { // NEW
-            let enabled = false; try { enabled = JSON.parse(window.localStorage.getItem(key) || 'false') === true; } catch (_) { /* Optional or corrupt storage defaults to hidden. */ } // NEW
-            lengthPreferences.set(key, enabled); // NEW
-        } // NEW
-        return lengthPreferences.get(key); // NEW
-    } // NEW
-
-    function setShowSideLengths(enabled) { // NEW
-        const { root, actor, key } = lengthPreferenceIdentity(), value = !!enabled; // NEW
-        if (key) { // NEW
-            lengthPreferences.set(key, value); try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* Retain the session preference if storage is unavailable. */ } // NEW
-        } else { // NEW
-            if (!sessionLengthPreferences.has(root)) sessionLengthPreferences.set(root, new Map()); // NEW
-            sessionLengthPreferences.get(root).set(actor, value); // NEW
-        } // NEW
-        refresh(); graph.fireEvent(new mxEventObject('trellisStructureLengthsChanged')); // NEW
-    } // NEW
+    /** Page annotations reuse portable ownership and non-creating document/page context. */ // CHANGE
+    function getShowSideLengths() { return preferences.bucket('structure-view').read('sideLengths',false)===true; } // CHANGE
+    function setShowSideLengths(enabled) { // CHANGE
+        preferences.bucket('structure-view').patch({sideLengths:enabled===true}); // CHANGE
+        refresh(); graph.fireEvent(new mxEventObject('trellisStructureLengthsChanged')); // CHANGE
+    } // CHANGE
 
     /** Keep edge text upright and outside the polygon, with bounded local collision adjustments. */ // NEW
     function positionLengthLabels(cell, points, nodes, annotations) { // CHANGE
@@ -478,8 +454,7 @@ Draw.loadPlugin(function (ui) { // NEW
     const validateView = graph.view.validate; // NEW
     graph.view.validate = function () { const result = validateView.apply(this, arguments); scheduleRefresh(); return result; }; // NEW: refresh after native states reflect folding, visibility, and page roots.
     function reloadLengthPreferences(event) { // NEW
-        if (event?.type === 'storage' && event.key != null && !event.key.startsWith(LENGTH_KEY)) return; // NEW
-        if (event?.type === 'storage') lengthPreferences.clear(); scheduleRefresh(); graph.fireEvent(new mxEventObject('trellisStructureLengthsChanged')); // CHANGE: identity switches retain session preferences when storage has failed.
+        scheduleRefresh(); graph.fireEvent(new mxEventObject('trellisStructureLengthsChanged')); // CHANGE: identity switches retain session preferences when storage has failed.
     } // NEW
     for (const event of ['storage', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged']) { window.addEventListener(event, reloadLengthPreferences); disposers.push(() => window.removeEventListener(event, reloadLengthPreferences)); } // NEW
     let clickStart = null; // NEW
@@ -530,6 +505,7 @@ Draw.loadPlugin(function (ui) { // NEW
     for (const event of ['trellisInteractionModeChanged', 'trellisTeamPermissionModeChanged']) { window.addEventListener(event, modeChanged); disposers.push(() => window.removeEventListener(event, modeChanged)); } // NEW
     const destroy = graph.destroy; // NEW
     graph.destroy = function () { destroyed = true; if (timer != null) clearTimeout(timer); session?.dismissConfirmation?.(); session?.preview?.destroy(); const previous = session; session = null; if (previous) { unregisterHistory(previous); window.Trellis?.interactionModes?.release(MODE, previous.ownerId); } panel?.remove(); lengthLabels.forEach(nodes => nodes.forEach(node => node.remove())); lengthLabels.clear(); disposers.forEach(dispose => dispose()); return destroy.apply(this, arguments); }; // CHANGE: release annotations along with the existing editor resources.
+    disposers.push(preferences.subscribe(reason => { if (reason.identity || 'storage' in reason || reason.changed?.includes('structure-view') || reason.changed?.includes('\"display\"')) { scheduleRefresh(); graph.fireEvent(new mxEventObject('trellisStructureLengthsChanged')); } })); // NEW
     graph.__trellisStructures = { create, editFootprint, done, cancel, moveCorner, insertCorner, removeCorner, isStructure, validPolygon, footprint, getShowSideLengths, setShowSideLengths, getDraft: () => session && ({ cell: session.cell, points: copy(session.points), error: draftError(session) }) }; // CHANGE
     graph.fireEvent(new mxEventObject('trellisStructuresReady')); scheduleRefresh(); // NEW: notify a toolbar installed before the structures plugin.
 }); // NEW

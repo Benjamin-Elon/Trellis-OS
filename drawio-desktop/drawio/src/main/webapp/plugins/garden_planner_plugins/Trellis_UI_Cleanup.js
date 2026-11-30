@@ -121,13 +121,12 @@
 
         /** Match the existing workspace preference scope, including a separate signed-out choice. */ // NEW
         function scopeKey() { // NEW
-            const user = window.Trellis.users?.getCurrentUser?.(); // NEW
-            return prefix + (user?.id ? 'user:' + user.id : 'shared'); // NEW
+            return window.TrellisPreferences.global().bucket('appearance', [], { global: true }).key('night'); // CHANGE
         } // NEW
         function readPreference(key) { // NEW
             if (!preferences.has(key)) { // NEW
                 let value = false; // NEW
-                try { value = window.localStorage.getItem(key) === '1'; } catch (_) { /* Local storage can be unavailable. */ } // NEW
+                try { value = window.TrellisPreferences.global().bucket('appearance', [], { global: true }).read('night', false) === true; } catch (_) { /* Local storage can be unavailable. */ } // NEW
                 preferences.set(key, value); // NEW
             } // NEW
             return preferences.get(key); // NEW
@@ -149,7 +148,7 @@
             /** Persist locally when possible; retain an independent in-memory value otherwise. */ // NEW
             setNightMode(enabled) { // NEW
                 const key = scopeKey(), value = enabled === true; preferences.set(key, value); // NEW
-                try { window.localStorage.setItem(key, value ? '1' : '0'); } catch (_) { /* Keep the session preference. */ } // NEW
+                try { window.TrellisPreferences.global().bucket('appearance', [], { global: true }).patch({ night: value }); } catch (_) { /* Keep the session preference. */ } // NEW
                 refresh(); // NEW
             }, // NEW
             /** Shared styles may also be installed in a separate owner document. */ // NEW
@@ -162,6 +161,7 @@
             if (event.key == null) preferences.clear(); else preferences.delete(event.key); // NEW
             refresh(); // NEW
         }); // NEW
+        window.TrellisPreferences.global().subscribe(() => { preferences.clear(); refresh(); }); // NEW
         controller.registerDocument(window.document); // NEW
         return controller; // NEW
     } // NEW
@@ -1168,9 +1168,7 @@ Draw.loadPlugin(function (ui) {
             ui.toggleShapesPanel(false);
         }
 
-        if (typeof ui.toggleFormatPanel === 'function') {
-            ui.toggleFormatPanel(false);
-        }
+        ui.__trellisRightSidebar?.restore(); // CHANGE: restore personal tabs and visibility instead of forcing the sidebar closed.
 
         pruneToolbar();
 

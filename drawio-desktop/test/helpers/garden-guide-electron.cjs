@@ -18,6 +18,7 @@ app.whenReady().then(async () => {
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0;background:#f1f5f9"><div id="graph" style="width:100%;height:100vh"></div></body>'));
         await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;');
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
+        for (const file of ['js/trellis-personal-preferences.js','js/trellis-local-view.js']) await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,file),'utf8')); // NEW
         const editor = fs.readFileSync(path.join(webapp, 'js/grapheditor/Editor.js'), 'utf8');
         await win.webContents.executeJavaScript(String.raw`
             window.urlParams={}; window.Editor={crossImage:''}; window.TRELLIS_NATIVE_DIALOG_Z=1999999999;

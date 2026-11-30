@@ -88,7 +88,7 @@ window.mxLanguage = window.mxLanguage || (function()
 		{
 			try
 			{
-				var value = localStorage.getItem('.drawio-config');
+				var value = window.TrellisPreferences.startupRead();
 				
 				if (value != null)
 				{
@@ -289,7 +289,7 @@ window.uiTheme = window.uiTheme || (function()
 	{
 		try
 		{
-			var value = localStorage.getItem('.drawio-config');
+			var value = window.TrellisPreferences.startupRead();
 			
 			if (value != null)
 			{
@@ -333,7 +333,7 @@ window.uiTheme = window.uiTheme || (function()
 			try
 			{
 				var key = (urlParams['sketch'] == '1') ? '.sketch-config' : '.drawio-config';
-				var value = localStorage.getItem(key);
+				var value = window.TrellisPreferences.startupRead(); // CHANGE
 				var showSplash = false;
 				
 				if (value != null)

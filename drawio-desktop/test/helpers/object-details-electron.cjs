@@ -115,6 +115,7 @@ app.whenReady().then(async () => { // NEW
         const fixture = path.join(output, 'fixture.html'); // NEW
         fs.writeFileSync(fixture, '<!doctype html><html><head><meta charset="utf-8"><base href="' + pathToFileURL(webapp + path.sep).href + '"><script></script></head><body style="margin:0;background:#f8fafc"><div class="geToolbarContainer" id="toolbar" style="position:relative;height:36px;background:#fff;border-bottom:1px solid #ccc"></div><div id="graph" style="position:relative;width:100%;height:calc(100vh - 37px);overflow:auto;background:#f8fafc"></div></body></html>'); // CHANGE: match production's bounded canvas so focusing a label cannot scroll the toolbar offscreen.
         await win.loadFile(fixture); await evaluate('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); // NEW
+        await evaluate(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8') + '\n;void 0;'); // NEW
         await evaluate(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8') + '\n;void 0;'); // NEW
         await evaluate(` // NEW
             mxResources.parse(${JSON.stringify(fs.readFileSync(path.join(webapp, 'resources/dia.txt'), 'utf8'))}); // NEW

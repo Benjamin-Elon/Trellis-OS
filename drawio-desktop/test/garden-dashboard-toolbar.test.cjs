@@ -10,10 +10,24 @@ const { exchangeDashboardSource } = require('./helpers/exchange-dashboard-harnes
 const PROJECT_ROOT = path.join(__dirname, "..");
 const DASHBOARD_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Dashboard.js");
 
+test('Sync keeps its label and indicator mounted while accessible status and popover actions change', t => { // NEW
+    const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); const { window } = dom; // NEW
+    window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; window.mxEvent = { addListener: (node, type, callback) => node.addEventListener(type, callback) }; // NEW
+    let summary = { tone: 'white', statusText: 'Working locally' }, opened = null, closed = 0, activations = 0; // NEW
+    window.Trellis = { sharing: { getSyncSummary: () => summary, toggleSyncPopover(anchor) { opened = anchor; activations++; }, closeSyncPopover() { closed++; } } }; // NEW
+    window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), button = toolbar.syncBtn, dot = button.querySelector('[data-sync-dot]'); // NEW
+    for (const [tone, statusText] of [['green', 'Syncing normally'], ['yellow', 'Sync paused'], ['red', 'Local save failed'], ['white', 'Working locally']]) { // NEW
+        summary = { tone, statusText }; window.exchangeDashboard.refreshSync(); assert.equal(button.textContent, 'Sync'); assert.equal(button.querySelector('[data-sync-dot]'), dot); assert.equal(dot.dataset.syncDot, tone); assert.equal(button.getAttribute('aria-label'), 'Sync: ' + statusText); // NEW
+    } // NEW
+    button.click(); assert.equal(opened, button); assert.equal(button.getAttribute('aria-haspopup'), 'dialog'); window.exchangeDashboard.hide(); assert.ok(closed > 0); // NEW
+    for (const key of ['Enter', ' ']) { const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); button.dispatchEvent(event); assert.equal(event.defaultPrevented, true); } assert.equal(activations, 3); // NEW
+}); // NEW
+
 test('workspace navigation uses shared joined segments and retains the inline Tasks notification', t => { // CHANGE
     const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom; window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // CHANGE
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
+    window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), group = toolbar.workspaceWrap, segments = [...group.querySelectorAll('button')], badge = toolbar.workspaceTasksBtn.__trellisTaskBadge; // CHANGE
     assert.ok(group.classList.contains('trellis-mode-toggle')); assert.equal(group.getAttribute('role'), 'group'); assert.equal(group.getAttribute('aria-label'), 'Workspace'); // CHANGE
@@ -46,6 +60,7 @@ test('garden and inventory dropdowns coordinate toggles, focus, and owner lifecy
     const { window } = dom, document = window.document; // NEW
     window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // NEW
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
+    window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), garden = { id: 'first' }; window.exchangeDashboard.setGarden(garden); // NEW
     const picker = toolbar.gardenPickerBtn, inventory = toolbar.equipmentBtn, outside = document.querySelector('#outside'), settle = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
@@ -77,8 +92,9 @@ test('Grand Exchange toolbar resolves current garden, dismisses on hide, and dis
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
     window.trellisIdentity = { getSession: async () => ({ identityId: 'alice' }), onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }, onLocked() {} }; // NEW
     window.trellisExchange = { status: async () => finish === null ? new Promise(resolve => { finish = resolve; }) : { qualified, reason: 'Exchange is not ready.' } }; // NEW
+    window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
-    const permanentListeners = new Set(listeners); assert.equal(permanentListeners.size, 1); // NEW: the window-lifetime draft identity guardian survives graph disposal.
+    const permanentListeners = new Set(listeners); assert.equal(permanentListeners.size, 2); // NEW: the window-lifetime draft identity guardian survives graph disposal.
     const original = window.TrellisInventories, optionReads = []; window.TrellisInventories = { ...original, bindExchangeButton(button, getOptions) { return original.bindExchangeButton(button, () => { const options = getOptions(); optionReads.push(options); return options; }); } }; // CHANGE: tooltip reads are not Exchange openings.
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), button = [...toolbar.wrap.querySelectorAll('button')].find(node => node.textContent === 'The Grand Exchange'); // NEW
     button.getClientRects = () => toolbar.wrap.style.display === 'none' ? [] : [{}]; await toolbar.exchangeControl.refresh(); button.focus(); assert.match(window.document.querySelector('[role="tooltip"]').textContent, /not ready/); // NEW
@@ -138,7 +154,7 @@ function dashboardContextHarness() {
         graph, model, document: {}, GARDEN_PICKER_NO_CITY: "No city",
         dashboardDisposed: false, MODULE_CURRENT_YEAR_ATTR: "current_year", // NEW
         ui: { getCurrentFile() { return {}; } },
-        window: { Trellis: { users: { getEligibleShareScopes(cells) {
+        window: { TrellisPreferences: { gardenView: () => ({ getYear: garden => Number(garden.attrs.fixturePersonalYear || 2026) }) }, Trellis: { users: { getEligibleShareScopes(cells) {
             shareSelections.push(cells);
             return { ok: cells.length > 0, reason: cells.length ? "" : "Select a scope" };
         } } } },
@@ -778,9 +794,10 @@ test("garden dashboard applies selected year to linked task module cards", () =>
     assert.match(text, /api\.listBoardsForGarden\(moduleCell\)/);
     assert.match(text, /getDescendants\(board\)\.forEach\(function \(cell\)/);
     assert.match(text, /if \(!isKanbanCard\(cell\) \|\| \(id && seen\.has\(id\)\)\) return;/);
-    assert.match(text, /const cards = all\.filter\(isKanbanCard\)\.concat\(collectLinkedTaskBoardCards\(moduleCell\)\);/);
-    assert.match(text, /const show = shouldRenderTaskCard\(c, selectedYear\);[\s\S]*setYearHidden\(c, !show\);/);
-    assert.match(text, /graph\.refresh\(moduleCell\);[\s\S]*notifyYearFilterChanged\(moduleCell, selectedYear\);/);
+    assert.match(text, /TrellisPreferences\.gardenView\(ui\)\.setFilter/); // CHANGE
+    assert.match(text, /!shouldRenderTaskCard\(cell, year\)/); // CHANGE
+    assert.match(text, /notifyYearFilterChanged\(moduleCell, selectedYear\)/); // CHANGE
+    assert.doesNotMatch(text.slice(text.indexOf('function applyYearVisibility'), text.indexOf('function applyYearVisibility')+1400), /setYearHidden|setVisible/); // CHANGE
 });
 
 test("garden dashboard derives active workspace from selection", () => {
@@ -1005,7 +1022,7 @@ test("rendered garden toolbar omits the retired table and relocated export", t =
     const labels = [...wrap.querySelectorAll("button")].map(button => button.textContent.trim());
     assert.equal(labels.some(label => ["Export", "Export Garden Data", "Table", "Hide Table"].includes(label)), false);
     assert.equal(wrap.querySelector(".trellis-garden-dashboard-table"), null);
-    assert.deepEqual([...rightActions.children].map(button => button.textContent.trim()), ["Messages", "Share", "Sync: Checking"]);
+    assert.deepEqual([...rightActions.children].map(button => button.textContent.trim()), ["Messages", "Share", "Sync"]); // CHANGE: synchronization detail is no longer part of the visible button label.
 });
 
 test("garden data export resolves the current garden and year at activation", () => { // NEW
@@ -1028,7 +1045,7 @@ test("garden data export resolves the current garden and year at activation", ()
     graph.selection = [first];
     assert.equal(context.resolveGardenDataExportModule(), first);
     graph.selection = [second];
-    second.attrs.current_year = "2028";
+    second.attrs.fixturePersonalYear = "2028"; // CHANGE
     context.exportGardenData();
     assert.equal(exported.length, 1);
     assert.equal(exported[0].name, "Second_Garden_2028_dashboard.csv");
@@ -1054,11 +1071,13 @@ test("legacy dashboard cell code is removed from the viewport dashboard plugin",
 /** Render the actual toolbar through every workspace rather than asserting the old disabling source. */ // CHANGE
 test('contextual dashboard hides irrelevant tools, keeps sharing and messages, and preserves focus', t => { // CHANGE
     const { contextualDashboardSource } = require('./helpers/contextual-dashboard-fixture.cjs'), dom = new JSDOM('<!doctype html><input id="outside"><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
-    const w = dom.window; w.Draw = { loadPlugin() {} }; w.ui = { editor: { graph: { destroy() {}, removeListener() {}, getSelectionCells: () => [{ id: 'selected' }] } }, removeListener() {}, getCurrentFile: () => ({ isModified: () => false }) }; // CHANGE
+    let selection = [{ id: 'selected' }]; // CHANGE: exercise empty selection without replacing the production selection reader.
+    const w = dom.window; w.Draw = { loadPlugin() {} }; w.ui = { editor: { graph: { destroy() {}, removeListener() {}, getSelectionCells: () => selection } }, removeListener() {}, getCurrentFile: () => ({ isModified: () => false }) }; // CHANGE
     w.mxEvent = { addListener: (node, type, handler) => node.addEventListener(type, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
+    w.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
     let eligible = true, allowed = true, enabled = true, open = false, closed = 0; // CHANGE
-    w.Trellis.users = { isEnabled: () => enabled, isLoggedIn: () => true, getEligibleShareScopes: () => ({ ok: eligible, reason: 'Select eligible areas.' }), canInviteScopes: () => ({ ok: allowed, reason: 'Invitation access denied.' }) }; w.Trellis.sharing = { getInfo: () => ({ managed: true }) }; // CHANGE
+    w.Trellis.users = { isEnabled: () => enabled, isLoggedIn: () => true, getEligibleShareScopes: cells => cells.length ? { ok: eligible, reason: 'Select only module(s), task board(s), or garden bed(s).' } : { ok: false, reason: 'Select at least one module, task board, or garden bed to share.' }, canInviteScopes: () => ({ ok: allowed, reason: 'Invitation access denied.' }) }; w.Trellis.sharing = { getInfo: () => ({ managed: true }) }; // CHANGE: distinguish empty and invalid selections in tooltip updates.
     w.TrellisInventories = { bindExchangeButton: () => ({ dismiss() {}, dispose() {} }), showMenu() { open = true; }, closeMenu() { if (open) { open = false; closed++; } } }; w.contextualBoards = [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }]; // CHANGE
     w.eval(contextualDashboardSource()); const toolbar = w.exchangeDashboard.mount(), tools = [toolbar.planBtn, toolbar.equipmentBtn, toolbar.irrigationBtn, toolbar.recipesBtn, toolbar.allocateBtn]; // CHANGE
     for (const mode of ['garden', 'tasks', 'team', 'roadmap']) { // CHANGE
@@ -1069,6 +1088,14 @@ test('contextual dashboard hides irrelevant tools, keeps sharing and messages, a
     w.exchangeDashboard.render('garden'); toolbar.equipmentBtn.click(); assert.equal(open, true); toolbar.planBtn.focus(); w.exchangeDashboard.render('tasks'); assert.equal(open, false); assert.equal(closed, 1); assert.notEqual(w.document.activeElement, toolbar.planBtn); // CHANGE
     const outside = w.document.getElementById('outside'); outside.focus(); w.exchangeDashboard.render('garden'); w.exchangeDashboard.render('team'); assert.equal(w.document.activeElement, outside); // CHANGE
     w.exchangeDashboard.render('garden'); toolbar.planBtn.focus(); w.exchangeDashboard.render('blank'); assert.equal(w.document.activeElement, toolbar.createGardenBtn); assert.equal(toolbar.prev.style.display, 'none'); assert.equal(toolbar.shareBtn.disabled, false); // CHANGE
-    allowed = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, true); assert.match(toolbar.availabilityNote.textContent, /Invitation access denied/); // CHANGE
-    enabled = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, false, 'first-share setup remains reachable'); eligible = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, true); // CHANGE
+    allowed = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, true); assert.equal(toolbar.shareBtn.title, 'Invitation access denied.'); assert.equal(toolbar.availabilityNote.textContent, ''); assert.equal(toolbar.availabilityNote.hidden, true); // CHANGE: a blocked Share contributes only its tooltip.
+    enabled = false; w.exchangeDashboard.render('tasks'); assert.equal(toolbar.shareBtn.disabled, false, 'first-share setup remains reachable'); assert.equal(toolbar.shareBtn.title, 'Invite someone to selected areas'); // CHANGE: replace stale permission explanations when Share becomes available.
+    for (const mode of ['tasks', 'blank']) { // CHANGE: both render paths preserve tooltip reasons without duplicating Share inline.
+        selection = []; w.exchangeDashboard.render(mode); assert.equal(toolbar.shareBtn.disabled, true); assert.equal(toolbar.shareBtn.title, 'Select at least one module, task board, or garden bed to share.'); // CHANGE
+        assert.doesNotMatch(toolbar.availabilityNote.textContent, /Share:|Select at least one/); // CHANGE
+        selection = [{ id: 'invalid' }]; eligible = false; w.exchangeDashboard.render(mode); assert.equal(toolbar.shareBtn.disabled, true); assert.equal(toolbar.shareBtn.title, 'Select only module(s), task board(s), or garden bed(s).'); // CHANGE
+        assert.doesNotMatch(toolbar.availabilityNote.textContent, /Share:|Select only/); assert.equal(toolbar.availabilityNote.hidden, mode !== 'blank'); // CHANGE
+        if (mode === 'blank') assert.equal(toolbar.availabilityNote.textContent, 'Messages: Select a garden to review access messages.'); // CHANGE: other controls retain their inline explanations.
+    } // CHANGE
+    eligible = true; allowed = true; enabled = true; selection = [{ id: 'selected' }]; w.exchangeDashboard.render('garden'); assert.equal(toolbar.shareBtn.disabled, false); assert.equal(toolbar.shareBtn.title, 'Invite someone to selected areas'); assert.equal(toolbar.availabilityNote.hidden, true); // CHANGE: restore the normal tooltip after invalid selection clears.
 }); // CHANGE

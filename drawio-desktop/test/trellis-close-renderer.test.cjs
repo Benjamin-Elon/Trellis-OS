@@ -70,10 +70,11 @@ function desktopSaveFixture(editable = true) { // NEW
     traverse(parser.parse(source), { noScope: true, AssignmentExpression(entry) { if (/^LocalFile\.prototype\.(save|saveFile|saveAs)$/.test(source.slice(entry.node.left.start, entry.node.left.end))) methods.set(entry.node.left.property.name, source.slice(entry.node.right.start, entry.node.right.end)); } }); // NEW
     const events = [], writes = [], storage = new Map(), pendingWrites = []; let destination = null, failure = null, deferWrites = false; // CHANGE
     function LocalFile() {} // NEW
-    const context = { window: {}, LocalFile, LocalLibrary: function() {}, DrawioFile: { prototype: { save(_revision, success) { this.data = '<mxfile><diagram>one</diagram><diagram>two</diagram></mxfile>'; success(); } } }, autoSaveEnabled: false, EditorUi: { enableDrafts: true }, // CHANGE: standalone Save As still runs in a browser window.
+    const context = { window: {Trellis:{users:{getCurrentUser:() => ({portableIdentityId:'save-fixture'})}}}, LocalFile, LocalLibrary: function() {}, DrawioFile: { prototype: { save(_revision, success) { this.data = '<mxfile><diagram>one</diagram><diagram>two</diagram></mxfile>'; success(); } } }, autoSaveEnabled: false, EditorUi: { enableDrafts: true }, // CHANGE: standalone Save As still runs in a browser window.
         mxUtils: { bind: (scope, callback) => callback.bind(scope) }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }, // NEW
         requestSync: async input => input === 'getDocumentsFolder' ? '/documents' : input.action === 'showSaveDialog' ? destination : '/documents', // NEW
         electron: { request(input, success, error) { writes.push(input); const complete = () => failure ? error('permission', failure) : success({ mtimeMs: writes.length }); if (deferWrites) pendingWrites.push(complete); else complete(); } } }; // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(root,'drawio/src/main/webapp/js/trellis-personal-preferences.js'),'utf8'),context); // NEW
     for (const [name, method] of methods) LocalFile.prototype[name] = vm.runInNewContext('(' + method + ')', context); // NEW
     const file = new LocalFile(); Object.assign(file, { title: 'Untitled.drawio', modified: true, editable, draft: 'recovery', isEditable() { return this.editable; }, setEditable(value) { this.editable = value; }, getTitle() { return this.title; }, getData() { return this.data; }, // NEW
         setShadowModified() {}, getShadowModified: () => false, setModified(value) { this.modified = value; }, fileSaved(_data, _stat, success) { success(); }, contentChanged() {}, addToRecent() {}, removeDraft() { this.draft = null; }, // NEW
@@ -247,12 +248,32 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
 /** Execute the actual resource-stop adapter with independent failure points and a real disposal controller. */ // NEW
 function shutdownFixture(overrides = {}) { // NEW
     const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
-    const context = { process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
-        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, // NEW
+    const context = { waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
+        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, journalService: null, // CHANGE: match the existing resource-stop adapter's optional journal dependency.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
     return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW
 } // NEW
+
+test('stalled journal and messaging drains cannot suppress transport Stop or remaining cleanup', async () => { // CHANGE
+    const starts = [], cleaned = []; // CHANGE
+    const f = shutdownFixture({ memberHubService: { stop: () => { starts.push('messages'); return new Promise(() => {}); } }, journalService: { stop: () => { starts.push('journals'); return new Promise(() => {}); } }, sharingService: { stop: async () => { starts.push('transport'); } }, identityTransports: new Map([['identity', { stop: async () => { starts.push('identity'); } }]]), windowsRegistry: [{}], fileWatchRegistry: { unwatchWindow: () => cleaned.push('watch') }, historyService: { close: () => cleaned.push('history') }, dbRegistry: new Map([['db', { close: () => cleaned.push('database') }]]) }); // CHANGE
+    const stopping = f.stop({ deadline: Date.now() + 40 }); // CHANGE
+    await assert.rejects(stopping, error => error.name === 'AggregateError' && error.errors.length === 2 && error.errors.every(failure => failure.code === 'SERVICE_STOP_TIMEOUT')); // CHANGE
+    assert.deepEqual(starts.sort(), ['identity', 'journals', 'messages', 'transport']); assert.deepEqual(cleaned.sort(), ['database', 'history', 'watch']); // CHANGE
+}); // CHANGE
+
+test('a rejected local drain still stops every transport and closes the remaining resources', async () => { // CHANGE
+    let stopped = 0, closed = 0; // CHANGE
+    const f = shutdownFixture({ journalService: { stop: async () => { throw Error('Journal drain failure'); } }, sharingService: { stop: async () => { stopped++; } }, historyService: { close: () => { closed++; } } }); // CHANGE
+    await assert.rejects(f.stop({ deadline: Date.now() + 1000 }), /cleanup failure/); assert.equal(stopped, 1); assert.equal(closed, 1); // CHANGE
+}); // CHANGE
+
+test('shutdown diagnostics cannot prevent remaining cleanup when a logger also fails', async () => { // CHANGE
+    let closed = 0; // CHANGE
+    const f = shutdownFixture({ journalService: { stop: async () => { throw Error('Journal failure'); } }, log: { info() {}, warn() {}, error() { throw Error('Logger failure'); } }, historyService: { close: () => { closed++; } } }); // CHANGE
+    await assert.rejects(f.stop({ deadline: Date.now() + 1000 }), /cleanup failure/); assert.equal(closed, 1); assert.ok(f.events.includes('transport')); // CHANGE
+}); // CHANGE
 
 test('committed shutdown removes the tray before any failing local or asynchronous cleanup', async () => { // NEW
     for (const overrides of [{ inviteMailService: { clear() { throw Error('Mail failure'); } } }, { memberHubService: { stop: async () => { throw Error('Hub failure'); } } }, { windowsRegistry: [{}], fileWatchRegistry: { unwatchWindow() { throw Error('Watch failure'); } } }, { historyService: { close() { throw Error('History failure'); } } }]) { // NEW
@@ -275,7 +296,7 @@ test('tray cleanup failure neither masks a transport error nor prevents final-ex
 
 test('a stalled service cannot retain an icon after Quit commits', async () => { // NEW
     let finish; const f = shutdownFixture({ sharingService: { stop: () => new Promise(resolve => { finish = resolve; }) } }); // NEW
-    const pending = f.stop({ deadline: Date.now() + 10000 }); await Promise.resolve(); assert.equal(f.context.sharingTray, null); // NEW
+    const pending = f.stop({ deadline: Date.now() + 10000 }); assert.equal(f.context.sharingTray, null); await new Promise(resolve => setImmediate(resolve)); assert.equal(typeof finish, 'function'); // CHANGE: optional asynchronous resource owners may precede the transport; tray disposal must still be immediate.
     finish(); await pending; // NEW
 }); // NEW
 

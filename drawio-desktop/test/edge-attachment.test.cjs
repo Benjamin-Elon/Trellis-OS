@@ -15,7 +15,7 @@ function harness(t, install = true) { // NEW
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.urlParams = {}; // NEW
     w.HTMLCanvasElement.prototype.getContext = () => ({ fillStyle: '#000', fillRect() {}, getImageData: () => ({ data: [0, 0, 0, 255] }) }); // NEW
     w.HTMLCanvasElement.prototype.toDataURL = () => ''; w.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 24 }); // NEW
-    w.eval(runtime); // NEW
+    w.eval(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); w.eval(runtime); // CHANGE: load the same prerequisite as the production shell. // NEW
     const graph = new w.Graph(w.document.getElementById('graph')), model = graph.model; // NEW
     const ui = { editor: { graph }, menus: { get: () => null }, actions: { get: () => null }, hoverIcons: new w.HoverIcons(graph) }; // CHANGE
     w.Draw = { loadPlugin: callback => callback(ui) }; // NEW

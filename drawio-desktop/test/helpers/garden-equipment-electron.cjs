@@ -30,7 +30,8 @@ app.whenReady().then(async () => { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;background:#eef3ef;overflow:hidden"><div id="graph" style="width:100%;height:100vh"></div></body>'); await win.loadFile(host); // CHANGE: native references require the secure file origin used by the application.
         win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // CHANGE: focus hidden Chromium for native keyboard input.
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
-        await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
+        await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
+        await run(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); await run(fs.readFileSync(path.join(webapp,'js/trellis-local-view.js'),'utf8')); // NEW: mirror the task presentation dependencies loaded by index.html. // NEW
         await run(String.raw`
             window.graph=new mxGraph(document.getElementById('graph')); graph.setHtmlLabels(true);graph.isSpecialColor=()=>false;
             graph.convertValueToString=cell=>cell.value?.getAttribute?cell.value.getAttribute('label')||cell.value.getAttribute('title')||'':String(cell.value||'');
@@ -50,7 +51,7 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         for (const name of ['Garden_Equipment.js', 'Garden_Task_Manager.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
         await initializeNativeGarden(win); // CHANGE: task types, tools and capabilities come from a real accepted native catalog.
-        await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
+        await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')) + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         await run(`const equipment=graph.__trellisEquipment, inventory=equipment.readEquipmentInventory(garden);inventory.forEach(item=>{if(item.status==='owned')item.skillLevelRequired='none';});equipment.writeEquipmentInventory(garden,inventory);equipment.openDialog(garden);[...document.querySelectorAll('.trellis-eq-table tbody tr')].find(row=>row.textContent.includes('Bypass Pruners')).click();void 0;`); // NEW
         const desktop = await run(`({tabs:document.querySelectorAll('.trellis-eq-editor-tab').length,maintenance:document.querySelector('[data-section="maintenance"]').open,tasks:document.querySelector('[data-section="plannedTasks"]').textContent})`); // NEW
         assert.equal(desktop.tabs, 0); assert.equal(desktop.maintenance, false); assert.match(desktop.tasks, /Harvest tomatoes/); // NEW
@@ -130,3 +131,5 @@ app.whenReady().then(async () => { // NEW
         win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); try { await capture('failure'); } catch (_) {} win.destroy(); app.exit(1); } // NEW
 }); // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

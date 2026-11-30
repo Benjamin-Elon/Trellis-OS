@@ -2461,7 +2461,7 @@ App.prototype.addRecent = function(entry, type, max)
 			max = (max != null) ? max : 10;
 			recent.unshift(entry);
 			recent = recent.slice(0, max);
-			localStorage.setItem('.recent' + type, JSON.stringify(recent));
+			localStorage.setItem(window.TrellisPreferences.pathKey('.recent' + type), JSON.stringify(recent));
 		}
 	}
 };
@@ -2477,7 +2477,7 @@ App.prototype.getRecent = function(type)
 
 		try
 		{
-			var recent = localStorage.getItem('.recent' + type);
+			var recent = localStorage.getItem(window.TrellisPreferences.pathKey('.recent' + type));
 			
 			if (recent != null)
 			{
@@ -2504,7 +2504,7 @@ App.prototype.resetRecent = function(type)
 
 		try
 		{
-			localStorage.removeItem('.recent' + type);
+			localStorage.removeItem(window.TrellisPreferences.pathKey('.recent' + type));
 		}
 		catch (e)
 		{
@@ -6022,6 +6022,7 @@ App.prototype.getLibraryStorageHint = function(file)
  */
 App.prototype.restoreLibraries = function()
 {
+	if (window.TrellisPreferences?.applyEditorPreferences) { window.TrellisPreferences.applyEditorPreferences(this); return; } // NEW: personal library restoration is incremental and identity-fenced.
 	var checked = [];
 
 	function addLibs(libs)
@@ -6044,8 +6045,9 @@ App.prototype.restoreLibraries = function()
 /**
  * Updates action states depending on the selection.
  */
-App.prototype.loadLibraries = function(libs, done)
+App.prototype.loadLibraries = function(libs, done, options) // CHANGE
 {
+	options = options || {}; const failures = []; // NEW
 	if (this.sidebar != null)
 	{
 		if (this.loadedLibraries == null)
@@ -6056,12 +6058,12 @@ App.prototype.loadLibraries = function(libs, done)
 		// Ignores this library next time
 		var ignore = mxUtils.bind(this, function(id, keep)
 		{
-			if (!keep)
+			if (!keep && options.persist !== false) // CHANGE: unavailable personal libraries remain configured for Retry.
 			{
 				mxSettings.removeCustomLibrary(id);
 			}
 
-			delete this.loadedLibraries[id];
+			if (this.loadedLibraries[id] === options) delete this.loadedLibraries[id]; // CHANGE: an obsolete load cannot remove a newer owner's marker.
 		});
 
 		var waiting = 0;
@@ -6077,16 +6079,16 @@ App.prototype.loadLibraries = function(libs, done)
 				{
 					for (var i = libs.length - 1; i >= 0; i--)
 					{
-						if (files[i] != null)
+						if (files[i] != null && (!options.isCurrent || options.isCurrent())) // CHANGE
 						{
-							this.loadLibrary(files[i], i <= idx);
+							try { if (options.apply) options.apply(() => this.loadLibrary(files[i], i <= idx)); else this.loadLibrary(files[i], i <= idx); } catch (_) { failures.push(libs[i]); ignore(libs[i], true); } // CHANGE
 						}
 					}
 				}
 				
 				if (done != null)
 				{
-					done();
+					done(failures); // CHANGE
 				}
 			}
 		});
@@ -6103,18 +6105,20 @@ App.prototype.loadLibraries = function(libs, done)
 						this.sidebar.palettes[id] == null)
 					{
 						// Waits for all libraries to load
-						this.loadedLibraries[id] = true;
+						this.loadedLibraries[id] = options; // CHANGE: preserve ownership of this asynchronous load.
 						waiting++;
 						
 						var onload = mxUtils.bind(this, function(file)
 						{
-							files[index] = file;
-							waiting--;
-							checkDone();
+							options.fetched?.(libs[index]); // NEW: optional I/O deadlines exclude time spent waiting for an active editor interaction.
+							if (options.apply) { // CHANGE: optional libraries load independently; a busy interaction defers only its UI commit.
+								Promise.resolve().then(() => { if (!options.isCurrent || options.isCurrent()) return options.apply(() => this.loadLibrary(file, index <= idx, {persist:false})); }).then(() => { if (!options.isCurrent || options.isCurrent()) options.loaded?.(libs[index]); }, () => { failures.push(libs[index]); ignore(id, true); }).finally(() => { waiting--; checkDone(); }); // NEW
+							} else { files[index] = file; waiting--; checkDone(); } // CHANGE
 						});
 						
 						var onerror = mxUtils.bind(this, function(keep)
 						{
+							options.fetched?.(libs[index]); failures.push(libs[index]); // CHANGE
 							ignore(id, keep);
 							waiting--;
 							checkDone();
@@ -7662,13 +7666,14 @@ App.prototype.updateHeader = function()
 /**
  * Adds the listener for automatically saving the diagram for local changes.
  */
-App.prototype.setCompactMode = function(active, remember, delay)
+App.prototype.setCompactMode = function(active, remember, delay, immediate) // CHANGE
 {
 	var node = (mxUtils.isAncestorNode(document.body, this.container) ||
 		this.editor == null) ? this.container : this.editor.graph.container;
 	delay = (delay != null) ? delay : 0;
 	
-	window.setTimeout(mxUtils.bind(this, function()
+	const schedule = immediate ? fn => fn() : (fn, ms) => window.setTimeout(fn, ms); // CHANGE: live restoration is synchronous; ordinary transitions retain their existing timing.
+	schedule(mxUtils.bind(this, function() // CHANGE
 	{
 		mxUtils.setPrefixedStyle(this.menubarContainer.style, 'transition', 'all ' + delay + 's ease-in-out');
 		mxUtils.setPrefixedStyle(this.toolbarContainer.style, 'transition', 'all ' + delay + 's ease-in-out');
@@ -7682,7 +7687,7 @@ App.prototype.setCompactMode = function(active, remember, delay)
 			node.classList.remove('geCompactMode');
 		}
 
-		window.setTimeout(mxUtils.bind(this, function()
+		schedule(mxUtils.bind(this, function() // CHANGE
 		{
 			mxUtils.setPrefixedStyle(this.menubarContainer.style, 'transition', null);
 			mxUtils.setPrefixedStyle(this.toolbarContainer.style, 'transition', null);
@@ -7695,8 +7700,8 @@ App.prototype.setCompactMode = function(active, remember, delay)
 				mxSettings.settings.compactMode = this.compactMode;
 				mxSettings.save();
 			}
-		}), delay * 1000);
-	}), 0);
+		}), delay * 1000); // CHANGE
+	}), 0); // CHANGE
 };
 
 /**

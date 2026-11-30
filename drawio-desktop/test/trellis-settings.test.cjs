@@ -17,6 +17,7 @@ test('User Preferences works without a project and immediate choices survive Can
     const h = fixture(t), before = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.graph.model)); h.undoManager.clear(); // NEW
     await h.w.TrellisSettings.open(h.ui, { tab: 'preferences' }); await tick(); const dialog = h.dialogs.at(-1); // NEW
     assert.equal(dialog.dataset.settingsTab, 'preferences'); assert.deepEqual([...dialog.querySelectorAll('[role=tab]')].map(tab => tab.disabled), [true, true, false]); // NEW
+    assert.equal(dialog.querySelector('[aria-label="Display units"]'), null); // CHANGE: the unit selector is available from Garden settings.
     const check = label => [...dialog.querySelectorAll('label')].find(node => node.textContent === label).querySelector('input'); // NEW
     for (const [label, value] of [['Night mode', true], ['Show contextual help', false], ['Hide Quickstart offers', true], ['Read guidance aloud', true]]) { const input = check(label); input.checked = value; input.dispatchEvent(new h.w.Event('change')); } // NEW
     assert.deepEqual(h.state(), { night: true, help: false, narration: true, suppressed: true }); assert.match(dialog.textContent, /Cancel does not undo them/); // NEW
@@ -43,4 +44,5 @@ test('Performance controls save immediately, reject invalid input and survive Ca
     groups.value = '11'; groups.dispatchEvent(new h.w.Event('change')); assert.equal(groups.getAttribute('aria-invalid'), 'true'); assert.equal(h.w.TrellisPerformance.install(h.ui).get().expandedGroups, 2); // NEW
     [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); // NEW
     assert.equal(h.w.TrellisPerformance.install(h.ui).get().total, 250); assert.equal(h.w.mxUtils.getXml(h.ui.getXmlFileData()), before); assert.equal(h.undoManager.canUndo(), false); // NEW
+    const updates = [], performance = h.w.TrellisPerformance.install(h.ui), unsubscribe = performance.subscribe(value => updates.push(value.total)); h.w.TrellisPreferences.resetCurrent(); unsubscribe(); assert.equal(performance.get().total, 1000); assert.deepEqual(updates, [1000]); assert.equal(h.w.mxUtils.getXml(h.ui.getXmlFileData()), before); assert.equal(h.undoManager.canUndo(), false); // NEW: reset updates the existing performance controller without broadcasting an identity switch.
 }); // NEW

@@ -29,9 +29,19 @@ test('one resolver projects linked photos and shapes without rewriting card cell
 test('replacement, crop, shape and removal refresh consistently while unchanged notifications do no work', async t => { // NEW
     const f = fixture(t); await f.controller.refresh(); const initial = f.controller.resolve(f.role).imageSource, count = f.refreshes.length, published = f.publications.length; await f.controller.refresh(); assert.equal(f.refreshes.length, count); assert.equal(f.publications.length, published); // NEW
     f.setPhoto(f.photo('square')); await f.controller.refresh(); assert.notEqual(f.controller.resolve(f.role).imageSource, initial); f.setPhoto(f.photo('square', 'DDDD')); await f.controller.refresh(); assert.match(decodeURIComponent(f.controller.resolve(f.role).imageSource), /DDDD/); // NEW
-    f.setPhoto(null); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); assert.equal(f.graph.getCellStyle(f.role).image, 'initials'); assert.equal(f.graph.getCellStyle(f.row).image, ''); assert.match(f.graph.getLabel(f.row), /profile photo/); assert.equal(f.members[0].projectProfile.avatar, null); // NEW
-    f.failRead(); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); assert.match(f.controller.getStatus().error, /unavailable/); f.openProject('second'); await tick(); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); // NEW
+    f.setPhoto(null); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); assert.equal(f.graph.getCellStyle(f.role).image, 'initials'); assert.equal(f.graph.getCellStyle(f.row).image, null); assert.match(f.graph.getLabel(f.row), /profile photo/); assert.equal(f.members[0].projectProfile.avatar, null); // CHANGE: only the graph presentation normalizes absence to null.
+    f.failRead(); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); assert.match(f.controller.getStatus().error, /unavailable/); f.openProject('second'); await tick(); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, ''); assert.equal(f.graph.getCellStyle(f.row).image, null); // CHANGE: reopening cannot revive an empty image URL.
 }); // NEW
+
+test('empty linked photos suppress graph images without changing labels, authored cells or unlinked cards', async t => { // CHANGE
+    const f = fixture(t); f.setPhoto(null); f.members[1].projectProfile = f.core.snapshot({}); await f.controller.refresh(); // CHANGE
+    const otherRow = { style: 'role_imagerow=1;', parent: f.otherRole, value: f.w.document.createElement('object'), image: 'old-card-image' }; // CHANGE
+    const before = JSON.stringify(f.cells); // CHANGE
+    assert.equal(f.graph.getCellStyle(f.row).image, null); assert.equal(f.graph.getLabel(f.row), 'click to add profile photo'); // CHANGE
+    assert.equal(f.graph.getCellStyle(otherRow).image, null); assert.equal(f.graph.getLabel(otherRow), 'No photo'); // CHANGE
+    f.graph.__trellisModules.getRoleFallbackImageSource = () => ''; assert.equal(f.graph.getCellStyle(f.otherRole).image, null); // CHANGE
+    assert.equal(f.graph.getCellStyle(f.independentAvatar).image, 'old-card-image'); assert.equal(JSON.stringify(f.cells), before); // CHANGE
+}); // CHANGE
 test('failed reads retain the last verified image and retry updates only the currently open project', async t => { // NEW
     const f = fixture(t); await f.controller.refresh(); const verified = f.controller.resolve(f.role).imageSource; f.failRead(); await f.controller.refresh(); assert.equal(f.controller.resolve(f.role).imageSource, verified); // NEW
     f.openProject('second'); f.resumeReads(); f.setPhoto(f.photo('hexagon', 'EEEE')); await f.controller.refresh(); assert.equal(f.publications.at(-1).diagram, 'second'); assert.equal(f.controller.getStatus().error, ''); // NEW

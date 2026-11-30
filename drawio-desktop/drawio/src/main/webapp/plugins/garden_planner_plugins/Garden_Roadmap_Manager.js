@@ -295,13 +295,20 @@ Draw.loadPlugin(function (ui) {
         return objects.length ? { start: Math.min(dates.start, ...objects.map(item => item.start)), end: Math.max(dates.end, ...objects.map(item => item.end)) } : dates; // NEW
     } // NEW
 
-    const VIEW_PREF_PREFIX = 'trellis.roadmap.view.v2'; // CHANGE: reset incompatible v1 per-user scale preferences.
-    /** Preference identity does not create a diagram ID as a side effect of viewing. // NEW */
-    function preferenceKey(board) {
-        const api = users(), user = api && api.getCurrentUser ? api.getCurrentUser() : null;
-        const diagram = api && api.getDiagramKey ? api.getDiagramKey({ create: false }) : '';
-        return [VIEW_PREF_PREFIX, diagram || attr(board, 'roadmap_document_key') || 'document', pageIdFor(board), user && user.id || 'anonymous', id(board)].join(':'); // CHANGE
-    }
+    /** Reuse portable ownership and session-only root isolation without creating metadata. */ // CHANGE
+    function viewBucket(board) { return window.TrellisPreferences.install(ui).bucket('roadmap-view',[id(board)],{cell:board,pageId:pageIdFor(board),windowLocal:true}); } // CHANGE
+    function preferenceKey(board) { const bucket=viewBucket(board); return bucket.key('view')+':'+bucket.owner.rootId+':'+bucket.owner.generation; } // CHANGE
+    /** Column scales are independently addressed; a resized column cannot overwrite another window's scale. */ // NEW
+    function viewFields(view) { // NEW
+        const fields={}; // NEW
+        for (const [key,value] of Object.entries(view)) { // NEW
+            if (key==='today' || key==='inception') for (const [field,item] of Object.entries(value)) { // NEW
+                if (field==='scales') item.forEach((scale,index) => { fields[JSON.stringify([key,field,String(index)])]=scale; }); // NEW
+                else fields[JSON.stringify([key,field])]=item; // NEW
+            } else fields[JSON.stringify([key])]=value; // NEW
+        } // NEW
+        return fields; // NEW
+    } // NEW
 
     /** Cell IDs are page-local; use the existing page identity without creating metadata. */ // NEW
     const isolatedPageIds = new WeakMap(); // NEW: export-only roots never enter live page state.
@@ -314,7 +321,17 @@ Draw.loadPlugin(function (ui) {
     function getViewState(board) {
         const key = preferenceKey(board);
         if (!preferences.has(key)) {
-            let value = null; try { value = JSON.parse(window.localStorage.getItem(key) || 'null'); } catch (_) { /* Local storage is optional. // NEW */ }
+            const bucket=viewBucket(board), value=core.normalizeView(); // CHANGE
+            for (const field of bucket.fields()) { // NEW
+                let subject; try {subject=JSON.parse(field);} catch (_) {continue;} // NEW
+                if (!Array.isArray(subject) || subject.some(part => typeof part!=='string' || ['__proto__','prototype','constructor'].includes(part))) continue; // NEW
+                const saved=bucket.read(field,undefined); // NEW
+                if (subject.length===1 && Object.hasOwn(value,subject[0]) && !['today','inception'].includes(subject[0])) value[subject[0]]=saved; // NEW
+                else if (['today','inception'].includes(subject[0]) && Object.hasOwn(value[subject[0]],subject[1])) { // NEW
+                    if (subject.length===2 && subject[1]!=='scales') value[subject[0]][subject[1]]=saved; // NEW
+                    else if (subject.length===3 && subject[1]==='scales' && /^[0-7]$/.test(subject[2])) value[subject[0]].scales[Number(subject[2])]=saved; // NEW
+                } // NEW
+            } // NEW
             const normalized = core.normalizeView(value); // CHANGE
             ['today', 'inception'].forEach(mode => { try { core.buildTimeline({ anchor: 0, minDay: -4000000, maxDay: 4000000, view: normalized[mode] }); } catch (_) { normalized[mode] = core.normalizeView()[mode]; } }); // NEW
             preferences.set(key, normalized);
@@ -331,7 +348,8 @@ Draw.loadPlugin(function (ui) {
         try { ['today', 'inception'].forEach(mode => core.buildTimeline({ anchor: 0, minDay: -4000000, maxDay: 4000000, view: next[mode] })); } catch (_) { return previous; } // NEW
         preferences.set(key, next); invalidateLayouts(); invalidateRoadmapViewStates(board); // CHANGE
         try { personalProjection(cellRoot(board)); } catch (error) { preferences.set(key, previous); invalidateLayouts(); alertError(error); return previous; } // NEW: an unresolved view arrangement does not partially apply preferences.
-        try { window.localStorage.setItem(key, JSON.stringify(next)); } catch (_) { /* Keep the session view if persistence is unavailable. // NEW */ }
+        const before=viewFields(previous), after=viewFields(next), patch={}; for (const [field,value] of Object.entries(after)) if (JSON.stringify(value)!==JSON.stringify(before[field])) patch[field]=value; // CHANGE
+        try { if (Object.keys(patch).length) viewBucket(board).patch(patch); } catch (error) { preferences.set(key,previous); invalidateLayouts(); refresh(); alertError(error); return previous; } // CHANGE
         invalidateLayouts(); invalidateRoadmapViewStates(board); refresh(); return getViewState(board); // CHANGE
     }
 
@@ -1822,6 +1840,7 @@ Draw.loadPlugin(function (ui) {
     if (graph.container && document) { // CHANGE: only non-gesture lifecycle events belong to Roadmap.
         listenDom(graph.container, 'scroll', renderControls); // NEW
         listenDom(graph.container, 'click', setPricingCheckpointFromClick); // NEW
+        const unsubscribePreferences=window.TrellisPreferences.install(ui).subscribe(reason => { if (reason.identity) { if (gesture) { graph.escape?.(); clearGesture(); } invalidateLayouts(); refresh(); } }); graph.addListener(mxEvent.DESTROY || 'destroy',unsubscribePreferences); // NEW
         listenDom(window, 'trellisUsersSessionChanged', () => { if (gesture) { if (graph.escape) graph.escape(); clearGesture(); } invalidateLayouts(); refresh(); }); // NEW
         listenDom(window, 'trellisUsersStoreChanged', () => { invalidateLayouts(); refresh(); }); // NEW
         listenDom(window, 'focus', checkToday); listenDom(document, 'visibilitychange', checkToday); // NEW

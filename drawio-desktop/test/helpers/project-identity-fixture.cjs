@@ -25,7 +25,7 @@ function seedProject(users, name) { // CHANGE
     users.getDiagramKey({ create: true }); // CHANGE: identify the standalone fixture before enabling managed membership guards.
     const metadata = state.graph?.getDefaultParent(); if (!metadata) throw new Error('Register the fixture graph before loading accepted membership.'); // CHANGE
     const value = metadata.value?.nodeType === 1 ? metadata.value.cloneNode(true) : state.window.document.implementation.createDocument('', '', null).createElement('object'); // CHANGE
-    value.setAttribute('trellis_users_json', JSON.stringify({ schemaVersion: 1, usersEnabled: true, users: [user], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] })); metadata.value = value; // CHANGE: fixture genesis is trusted native data, not a user-authored roster bootstrap.
+    value.setAttribute('trellis_users_json', JSON.stringify({ schemaVersion: 1, usersEnabled: true, users: [user], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] })); const seed=() => {metadata.value=value;}; if (state.graph.__trellisLocalView) state.graph.__trellisLocalView.apply(seed); else seed(); // CHANGE: trusted fixture genesis enters the authored boundary before any personal projection refresh.
     signIn(users, name); return { ok: true, enabled: true, user: users.getCurrentUser() }; // CHANGE
 } // CHANGE
 

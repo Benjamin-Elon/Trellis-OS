@@ -15,6 +15,7 @@ function harness(t, plugins = ['Trellis_UI_Cleanup.js']) { // NEW
     w.HTMLCanvasElement.prototype.toDataURL = () => ''; // NEW
     w.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 24 }); // NEW
     w.HTMLElement.prototype.scrollIntoView = function () {}; w.document.execCommand = () => false; // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8')); // NEW
     const graph = new w.Graph(w.document.getElementById('graph')); // NEW
     const ui = { editor: { graph }, menus: { get: () => null }, actions: { get: () => null } }; // NEW

@@ -35,7 +35,7 @@ async function waitForLayout(window, expression) { // NEW
 /** Exercise the production color palette without depending on OS input delivery. */ // NEW
 async function verifyWarningColors(window, webapp) { // NEW
     const pluginPath = name => path.join(webapp, 'plugins/garden_planner_plugins', name); // NEW
-    const theme = fs.readFileSync(pluginPath('Trellis_UI_Cleanup.js'), 'utf8').split('Draw.loadPlugin(')[0]; // NEW: use the production palette without launching the dashboard.
+    const theme = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(pluginPath('Trellis_UI_Cleanup.js'), 'utf8')).split('Draw.loadPlugin(')[0]; // NEW: use the production palette without launching the dashboard.
     await window.webContents.executeJavaScript(theme + '\nvoid 0;'); // NEW
     const irrigation = fs.readFileSync(pluginPath('Garden_Irrigation_Planner.js'), 'utf8'); // NEW
     const equipment = fs.readFileSync(pluginPath('Garden_Equipment.js'), 'utf8'); // NEW
@@ -292,3 +292,5 @@ app.whenReady().then(async () => {
         app.exit(1);
     }
 });
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

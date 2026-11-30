@@ -10,12 +10,29 @@ import { createMemberMessageArchive, applyMemberMessageRecord, memberGroupKey, m
 import { createCommunityTransport } from '../src/main/trellis-community-transport.js'; // NEW
 import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // NEW
 
+test('an interrupted private message mirror remains retryable without publishing partial archive bytes', async t => { // CHANGE
+    const f = await fixture(t), [alice, bob] = f.profiles; await alice.service.summary(); await bob.service.summary(); // CHANGE
+    const conversation = await alice.service.startConversation({ groupKey: f.groupKey, participants: ['bob'] }); // CHANGE
+    await alice.service.send({ groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants, text: 'Retry this exact message' }); // CHANGE
+    f.online(); await alice.service.poll(); await alice.service.poll(); // CHANGE
+    const prefix = path.join(f.root, 'bob-metadata', 'member-messages'), write = fs.writeFile; let fail = true, damaged; // CHANGE
+    t.mock.method(fs, 'writeFile', async (filename, data, options) => { // CHANGE
+        if (fail && String(filename).startsWith(prefix) && String(filename).includes(path.sep + 'archive' + path.sep) && String(filename).endsWith('.tmp')) { // CHANGE
+            fail = false; damaged = String(filename).replace(/\.[^.]+\.tmp$/, ''); await write(filename, String(data).slice(0, 4), options); throw Object.assign(new Error('Interrupted mirror write'), { code: 'EIO' }); // CHANGE
+        } // CHANGE
+        return write(filename, data, options); // CHANGE
+    }); // CHANGE
+    await bob.service.poll(); assert.equal(fail, false); await assert.rejects(fs.stat(damaged), { code: 'ENOENT' }); // CHANGE
+    await bob.service.poll(); const page = await bob.service.conversation({ groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants }); // CHANGE
+    assert.equal(page.messages.length, 1); assert.equal(page.messages[0].text, 'Retry this exact message'); // CHANGE
+}); // CHANGE
+
 async function fixture(t, paired = false) { // CHANGE // NEW
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-member-hub-'));
-    t.after(() => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-member-hub-')); return fs.rm(root, { recursive: true, force: true }); });
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-member-hub-')), profiles = []; // CHANGE
+    t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-member-hub-')); return fs.rm(root, { recursive: true, force: true }); });
     const group = { kind: 'project', id: 'garden', anchor: 'trusted-genesis' }, groupKey = memberGroupKey(group), shared = path.join(root, 'shared');
     let state = { xml: '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>' }, members = [], available = false, clock = Date.now(); // CHANGE
-    const archive = createMemberMessageArchive({ directory: shared, writeImmutable }), profiles = [];
+    const archive = createMemberMessageArchive({ directory: shared, writeImmutable }); // CHANGE
     for (const id of ['alice', 'bob', 'admin', ...(paired ? ['alice-phone'] : [])]) { // CHANGE
         const identityId = id === 'alice-phone' ? 'alice' : id;
         const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }, profile = path.join(root, id), aes = crypto.randomBytes(32);
@@ -35,7 +52,7 @@ async function fixture(t, paired = false) { // CHANGE // NEW
         profiles.push({ id, identityId, keys, native, options, notices, service: createMemberHubService(options), lock() { current = null; }, unlock() { current = { identityId, username: identityId, generation: (current?.generation || 1) + 1 }; } });
     }
     t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); }); // NEW
-    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE
+    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, setReviews: changeReviews => { state = { ...state, changeReviews }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE: review notices share the verified context fixture.
 } // NEW
 
 test('offline queue is encrypted, survives restart, and sends while its UI identity is locked', async t => { // NEW
@@ -108,6 +125,21 @@ test('management and workflow attention come from accepted Users policy and unre
     assert.equal(manager.canManageAccess, true); assert.equal(member.canManageAccess, false);
     assert.equal(manager.count, 2); assert.equal(manager.rows.filter(row => row.kind === 'reference').length, 1); assert.equal(manager.rows.find(row => row.kind === 'access').route.pageId, 'garden-page');
     assert.equal(member.count, 1); assert.equal(member.rows.find(row => row.kind === 'access').id.endsWith(':response'), true);
+}); // NEW
+
+test('rejection notices survive reconnection, respect editor identity, and use one desktop alert per batch', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); // NEW
+    const users = { usersEnabled: true, users: [{ id: 'a', portableIdentityId: 'alice', name: 'Alice' }, { id: 'b', portableIdentityId: 'bob', name: 'Bob', admin: true }] }; // NEW
+    const xml = '<mxfile><diagram id="garden-page"><mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + JSON.stringify(users).replaceAll('"', '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel></diagram></mxfile>'; f.setXml(xml); // NEW
+    await alice.service.summary(); await bob.service.summary(); await alice.service.notificationPreferences({ desktop: true }); await alice.service.poll(); // NEW
+    const notice = { id: 'review-batch', userId: 'a', reviewerName: 'Bob', reason: 'Keep the original planting.', at: f.time(), readAt: 0, decisionIds: ['decision-1'], reviewIds: ['edit-1'], items: [{ key: '["garden-page","planting"]' }] }; // NEW
+    f.setReviews({ version: 1, revision: 1, notifications: [notice] }); await alice.service.poll(); // NEW
+    const inbox = await alice.service.inbox(); const row = inbox.rows.find(row => row.kind === 'change-rejection'); assert.ok(row); assert.ok(row.unread); assert.equal(row.detail, 'Bob: Keep the original planting.'); assert.equal(row.route.notificationId, notice.id); // NEW
+    assert.equal((await bob.service.inbox()).rows.some(row => row.kind === 'change-rejection'), false); assert.equal(alice.notices.length, 1); assert.equal(alice.notices[0].workflow.kind, 'change-rejection'); // NEW
+    f.setReviews({ version: 1, revision: 2, notifications: [{ ...notice, decisionIds: ['decision-1', 'decision-2'] }] }); await alice.service.poll(); assert.equal(alice.notices.length, 1); // NEW
+    alice.lock(); f.setReviews({ version: 1, revision: 3, notifications: [{ ...notice, readAt: f.time() }] }); alice.unlock(); await alice.service.refresh(); // NEW
+    assert.equal((await alice.service.inbox()).rows.find(row => row.kind === 'change-rejection').unread, false); // NEW
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options); const reopened = await alice.service.inbox({ refresh: true }); assert.equal(reopened.rows.find(row => row.kind === 'change-rejection').detail, row.detail); // NEW
 }); // NEW
 
 test('desktop alerts default off, announce a new conversation, and respect muting without clearing unread', async t => { // NEW

@@ -2743,8 +2743,8 @@ test('task rule anchor order rejects starts after end or cutoff anchors', async 
 
 test('task editor placement and visibility rules stay wired', () => {
     const source = fs.readFileSync(schedulerPath, 'utf8');
-    assert.match(source, /const editBtn = mxUtils\.button\("Edit",\s*\(\) => openTaskEditor\(rule,\s*originalIndex,\s*wrap,\s*\{ reveal: true \}\)\)/); // CHANGE: the current editor action also reveals its focused rule.
-    assert.match(source, /function placeTaskEditorAfter\(anchorEl\)[\s\S]*anchorEl\.parentNode\.insertBefore\(taskEditorDiv,\s*anchorEl\.nextSibling\)/);
+    assert.match(source, /const summary = mxUtils\.button\('', \(\) => \{ void openTaskEditor\(rule, originalIndex, wrap, \{ reveal: true \}\); \}\)/); // CHANGE: the retained row is the editor action.
+    assert.match(source, /taskEditorPanel\.appendChild\(taskEditorDiv\)/); // CHANGE: the established editor remains mounted beside its task rows.
     assert.match(source, /function setTaskEditorRowVisible\(rowEl,\s*visible\)[\s\S]*rowEl\.style\.setProperty\("display",\s*visible \? "flex" : "none",\s*"important"\)/);
     assert.match(source, /setTaskEditorRowVisible\(durationRow,\s*endMode === "fixed_days"\)/);
     assert.match(source, /setTaskEditorRowVisible\(repeatTimesRow,\s*repeating && untilMode === "x_times"\)/);
@@ -3669,7 +3669,7 @@ test('done-lane repeats collapse and both hidden flags are excluded from renderi
     assert.equal(donePlan.find(item => item.id === 'done-b').repeatHidden, true);
     assert.equal(taskHooks.isCardVisibilityEligible({}), true);
     assert.equal(taskHooks.isCardVisibilityEligible({ repeat_hidden: '1' }), false);
-    assert.equal(taskHooks.isCardVisibilityEligible({ year_hidden: '1' }), false);
+    assert.equal(taskHooks.isCardVisibilityEligible({ year_hidden: '1' }), true); // CHANGE: a retired shared flag cannot control personal year visibility.
 });
 
 test('completion logic remains independent from renderability', () => {
@@ -4073,7 +4073,7 @@ test('task manager isolates no-undo planning view reflow', () => {
     assert.match(source, /function runKanbanViewNoUndo\(fn\)/);
     assert.match(source, /kanbanViewReflowDepth/);
     assert.match(source, /isKanbanViewReflowing\(\)/);
-    assert.match(source, /undoManager\.history\.splice\(beforeLength\)/);
+    assert.doesNotMatch(source, /undoManager\.history\.splice\(beforeLength\)/); // CHANGE: reversible presentation must preserve existing Undo history.
     assert.match(source, /runKanbanViewNoUndo\(function \(\) \{/);
 });
 

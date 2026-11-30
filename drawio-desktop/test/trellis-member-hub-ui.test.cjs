@@ -12,7 +12,7 @@ function fixture(t, { profiles = false } = {}) { // NEW
     const identityListeners = new Set(); listeners.identity = (value = { session: identity }) => Promise.all([...identityListeners].map(listener => listener(value))); // NEW
     w.trellisIdentity = { getSession: async () => identity, onLocked: fn => { listeners.lock = fn; }, onStatus: fn => { identityListeners.add(fn); return () => identityListeners.delete(fn); }, lock: async () => { identity = null; listeners.lock(); } }; // CHANGE
     let personalProfile = { displayName: 'Alex', aboutMe: 'Original introduction' }; // NEW
-    if (profiles) { w.trellisIdentity.getProfile = async () => ({ profile: personalProfile }); w.trellisIdentity.saveProfile = async input => { calls.push(['profile', input]); personalProfile = input.profile; return { profile: personalProfile }; }; for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); } // NEW
+    if (profiles) { w.trellisIdentity.getStartupState = async () => ({ session: identity, license: { name: 'Alex Gardener' } }); w.trellisIdentity.getProfile = async () => ({ profile: personalProfile }); w.trellisIdentity.saveProfile = async input => { calls.push(['profile', input]); personalProfile = input.profile; return { profile: personalProfile }; }; for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); } // CHANGE
     w.trellisMemberHub = {
         summary: async () => ({ identityId: identity?.identityId, groups: [group], count, complete: true, canManageAccess: false }),
         inbox: async () => ({ identityId: identity?.identityId, groups: [group], rows: [item], count, complete: true }),
@@ -24,6 +24,7 @@ function fixture(t, { profiles = false } = {}) { // NEW
         notificationPreferences: async () => ({ desktop: false }), send: async args => { calls.push(['send', args]); return { state: 'queued' }; }, onStatus: fn => { listeners.status = fn; }, onOpen: fn => { listeners.open = fn; },
         members: async () => [{ id: 'alex', name: 'Alex' }, { id: 'maya', name: 'Maya' }], startConversation: async () => ({ id: 'conversation', participants: item.participants })
     };
+    w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.Draw = { loadPlugin() {} }; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE: exercise the real shared style contract.
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-quickstart-catalog.js'), 'utf8')); // NEW
     w.eval(source); const ui = { getCurrentFile: () => null }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);

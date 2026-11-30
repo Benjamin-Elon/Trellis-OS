@@ -16,7 +16,7 @@ app.whenReady().then(async () => { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;font:14px Arial,sans-serif;background:#F6F2EA"><div id="graph" style="position:absolute;inset:0;overflow:auto"></div></body>'); await win.loadFile(host); // NEW
         await run("document.head.appendChild(document.createElement('style')).textContent=" + JSON.stringify(fs.readFileSync(path.join(webapp, 'styles/trellis-splash.css'), 'utf8')) + ';void 0;'); // CHANGE: exercise the actual shared picker geometry.
         win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // NEW
-        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.Draw={loadPlugin(){}};void 0;'); await load('mxgraph/mxClient.js'); await load('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
+        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.Draw={loadPlugin(){}};void 0;'); await load('js/trellis-personal-preferences.js'); await load('mxgraph/mxClient.js'); await load('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
         await run(` // NEW
             window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;graph.setHtmlLabels(true);graph.convertValueToString=cell=>cell.value?.getAttribute?.('label')||''; // NEW
             const actions=new Map();window.ui=Object.assign(new mxEventSource(),{editor:Object.assign(new mxEventSource(),{graph}),actions:{addAction(id,fn){const action={funct:fn};actions.set(id,action);return action},get:id=>actions.get(id)},menus:{get:()=>null},getCurrentFile:()=>({getTitle:()=> 'Settings fixture',isEditable:()=>true}),handleError(error){throw error},setStatus(){},dialogs:[]}); // NEW
@@ -38,6 +38,7 @@ app.whenReady().then(async () => { // NEW
             TrellisProjectLocation.write(ui,TrellisProjectLocation.capture(projectCity.city_id,graph.__trellisReferences.read(garden)));TrellisProjectLicense.write(ui,{version:1,category:'personal',organization:''});graph.setSelectionCell(garden);await graph.__trellisSettings.open({garden,tab:'project'}); // NEW
         })()`); // NEW
         fs.mkdirSync(output, { recursive: true }); // NEW
+        assert.deepEqual(await run("[...document.querySelector('[data-trellis-quickstart=settings-bed-width]').closest('section').querySelectorAll('input[type=checkbox]')].map(input=>[input.checked,input.nextElementSibling.disabled,input.nextElementSibling.value])"), [[true,false,'0.45'],[true,false,'0.75'],[true,false,'1']]); // CHANGE: fresh forms load enabled presets before reading draft controls.
         assert.equal(await run("document.querySelectorAll('[aria-label=\"Project use\"] button').length"), 2); assert.equal(await run("document.querySelector('[aria-label=\"Project use\"]').getAttribute('role')"), 'group'); // CHANGE
         await run("window.commercialConfirmations=[];ui.confirm=(message,yes,no)=>commercialConfirmations.push({message,yes,no});window.commercialButtons=[...document.querySelector('[aria-label=\"Project use\"]').querySelectorAll('button')];commercialButtons[1].focus();void 0;"); // CHANGE
         assert.deepEqual(await run("commercialButtons.map(button=>[button.dataset.trellisButtonVariant,button.getAttribute('aria-pressed')])"), [['mode', 'true'], ['mode', 'false']]); // NEW
@@ -52,8 +53,9 @@ app.whenReady().then(async () => { // NEW
         for (const tab of ['project', 'garden', 'preferences', 'project']) { // NEW
             await run(`document.querySelector('[role=tab][data-settings-tab=${tab}]').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`); // NEW
             if (tab === 'preferences') { for (let i = 0; i < 100 && !await run("!!document.querySelector('.trellis-settings-location')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(await run("!!document.querySelector('.trellis-settings-location')"), true); } // NEW
-            if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Garden', 'Layout defaults']); // NEW
+            if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Shared garden settings', 'Display units', 'Your layout defaults']); // CHANGE
             if (tab === 'preferences') { // NEW
+                assert.equal(await run("!!document.querySelector('[role=tabpanel]:not([hidden]) [aria-label=\"Display units\"]')"), false); // CHANGE: units live only in Garden.
                 assert.deepEqual(await run("[...document.querySelectorAll('[data-performance-setting]')].map(input=>[input.dataset.performanceSetting,input.value,input.disabled])"), [['perPlanting','200',false],['total','1000',false],['expandedGroups','2',false]]); // NEW
                 assert.equal(await run("document.querySelector('[data-performance-setting]').closest('section').querySelector('h3').textContent"), 'Performance'); // NEW
             } // NEW
@@ -93,6 +95,57 @@ app.whenReady().then(async () => { // NEW
         await win.setSize(1500, 1000); // NEW
         await run(`document.querySelector('[role=tab][data-settings-tab=project]').click();document.querySelector('[data-trellis-quickstart=settings-city]').value='';document.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;`); // NEW
         assert.equal(await run("document.querySelector('.trellis-settings-dialog').dataset.settingsTab"), 'project'); assert.match(await run("document.querySelector('.trellis-settings-error').textContent"), /City is required/); // NEW
+        await run(`(async()=>{ // CHANGE: exercise the moved control through real Garden forms and preference persistence.
+            ui.hideDialog();await graph.__trellisSettings.open({garden,tab:'garden'}); // CHANGE
+            window.layoutPaths=()=>[...document.querySelector('[data-trellis-quickstart=settings-bed-width]').closest('section').querySelectorAll('input[type=checkbox]')]; // CHANGE
+            window.pathState=()=>layoutPaths().map(input=>[input.checked,input.nextElementSibling.disabled,input.nextElementSibling.value]); // CHANGE
+            window.unitsControl=()=>document.querySelector('[aria-label="Display units"]'); // CHANGE
+            window.settingsBefore=mxUtils.getXml(new mxCodec().encode(graph.model));window.settingsUndo=new mxUndoManager();graph.model.addListener(mxEvent.UNDO,(_sender,event)=>settingsUndo.undoableEditHappened(event.getProperty('edit'))); // CHANGE
+        })()`); // CHANGE
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
+        await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await new Promise(resolve=>setTimeout(resolve,100)); // CHANGE: flush the hidden compositor before retaining the initial Garden form.
+        fs.writeFileSync(path.join(output,'garden-defaults.png'),(await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG()); // CHANGE
+        await run(` // CHANGE
+            const paths=layoutPaths();paths[0].nextElementSibling.value='0.6';paths[0].nextElementSibling.dispatchEvent(new Event('input'));paths[1].checked=false;paths[1].dispatchEvent(new Event('change')); // CHANGE
+            window.bedWidthControl=document.querySelector('[data-trellis-quickstart=settings-bed-width]');bedWidthControl.value='1.25';bedWidthControl.dispatchEvent(new Event('input')); // CHANGE
+            window.marginControl=[...document.querySelectorAll('label')].find(label=>label.textContent.startsWith('External margin')).parentElement.querySelector('input');marginControl.value='0.6'; // CHANGE
+            unitsControl().value='imperial';unitsControl().dispatchEvent(new Event('change')); // CHANGE
+        void 0;`); // CHANGE
+        assert.equal(await run('TrellisPreferences.units(ui)'), 'imperial'); // CHANGE
+        assert.deepEqual(await run('pathState()'), [[true,false,'1.969'],[false,true,'2.461'],[true,false,'3.281']]); // CHANGE
+        assert.deepEqual(await run('[bedWidthControl.value,marginControl.value]'), ['4.101','1.969']); // CHANGE
+        await run("unitsControl().value='metric';unitsControl().dispatchEvent(new Event('change'));void 0;"); // CHANGE
+        assert.deepEqual(await run('pathState()'), [[true,false,'0.6'],[false,true,'0.75'],[true,false,'1']]); // CHANGE
+        assert.deepEqual(await run('[bedWidthControl.value,marginControl.value]'), ['1.25','0.6']); // CHANGE
+        for (const night of [false,true]) { // CHANGE: the extra section must remain usable in both themes and narrow windows.
+            await run('Trellis.ui.dialogTheme.setNightMode('+night+');void 0;'); // CHANGE
+            win.setSize(850,760);await run("unitsControl().scrollIntoView({block:'center'});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))"); // CHANGE
+            assert.equal(await run("(()=>{const d=document.querySelector('.trellis-settings-dialog'),body=d.querySelector('.trellis-settings-body'),footer=d.querySelector('.trellis-settings-footer').getBoundingClientRect(),u=unitsControl().getBoundingClientRect();return d.scrollWidth<=d.clientWidth+1&&body.scrollWidth<=body.clientWidth+1&&footer.bottom<=innerHeight&&u.top>=0&&u.bottom<=footer.top;})()"),true); // CHANGE
+            fs.writeFileSync(path.join(output,'garden-'+(night?'night':'day')+'-narrow.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG()); // CHANGE
+        } // CHANGE
+        win.setSize(1500,1000);await run('Trellis.ui.dialogTheme.setNightMode(false);void 0;'); // CHANGE
+        await run("layoutPaths()[0].nextElementSibling.value='';layoutPaths()[0].nextElementSibling.dispatchEvent(new Event('input'));unitsControl().value='imperial';unitsControl().dispatchEvent(new Event('change'));void 0;"); // CHANGE
+        assert.equal(await run('layoutPaths()[0].nextElementSibling.value'),''); // CHANGE
+        assert.match(await run("document.querySelector('.trellis-settings-error').textContent"),/unfinished path widths/); // CHANGE
+        assert.deepEqual(await run('layoutPaths().map(input=>input.checked)'),[true,false,true]); // CHANGE
+        assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))===settingsBefore&&!settingsUndo.canUndo()'),true); // CHANGE
+        await run("[...document.querySelector('.trellis-settings-footer').querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();void 0;"); // CHANGE
+        assert.equal(await run('TrellisPreferences.units(ui)'),'imperial'); // CHANGE
+        assert.equal(await run("TrellisPreferences.gardenDefaults(ui,garden).default_path_medium_enabled"),'1'); // CHANGE: Cancel discards the unchecked layout draft.
+        await run("TrellisPreferences.install(ui).bucket('display',[],{global:true}).patch({units:'metric'});graph.__trellisSettings.open({garden,tab:'garden'})"); // CHANGE
+        assert.deepEqual(await run('pathState()'),[[true,false,'0.45'],[true,false,'0.75'],[true,false,'1']]); // CHANGE
+        await run("layoutPaths()[0].nextElementSibling.value='0.6';layoutPaths()[0].nextElementSibling.dispatchEvent(new Event('input'));layoutPaths()[1].checked=false;layoutPaths()[1].dispatchEvent(new Event('change'));layoutPaths()[2].nextElementSibling.value='1.2';layoutPaths()[2].nextElementSibling.dispatchEvent(new Event('input'));document.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;"); // CHANGE
+        for(let i=0;i<100&&await run("!!document.querySelector('.trellis-settings-dialog')");i++)await new Promise(resolve=>setTimeout(resolve,20)); // CHANGE
+        assert.equal(await run("!!document.querySelector('.trellis-settings-dialog')"),false); // CHANGE
+        assert.deepEqual(await run("(()=>{const saved=TrellisPreferences.gardenDefaults(ui,garden);return[saved.default_path_small_width_cm,saved.default_path_medium_enabled,saved.default_path_large_width_cm]})()"),[60,'0',120]); // CHANGE
+        assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))===settingsBefore&&!settingsUndo.canUndo()'),true); // CHANGE
+        await run("graph.__trellisSettings.open({garden,tab:'garden'})"); // CHANGE
+        assert.deepEqual(await run('pathState()'),[[true,false,'0.6'],[false,true,'0.75'],[true,false,'1.2']]); // CHANGE
+        await run("TrellisPreferences.install(ui).bucket('display',[],{global:true}).patch({units:'imperial'});void 0;"); // CHANGE: preference subscriptions also preserve saved choices and physical widths.
+        assert.equal(await run('unitsControl().value'),'imperial'); // CHANGE
+        assert.deepEqual(await run('pathState()'),[[true,false,'1.969'],[false,true,'2.461'],[true,false,'3.937']]); // CHANGE
+        await run('ui.hideDialog();void 0;'); // CHANGE
+        await require('./first-save-feedback.cjs')({ run, win, output }); // NEW: native focus and failure recovery run against the production initial-save controller and Settings form.
         console.log('TABBED_SETTINGS:passed'); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'layout-failure.png'), (await win.webContents.capturePage()).toPNG()); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(1); } // NEW
 }).catch(error => { console.error(error); app.exit(1); }); // NEW

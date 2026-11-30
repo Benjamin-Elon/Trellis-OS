@@ -147,7 +147,7 @@
         async function render() {
             if (!visible || exitPrompt) return; if (view !== 'profile') disposeProfile(); if (view === 'account' || view === 'manage' || view === 'profile') expanded = false; create(); renderHeader(); position(); panel.hidden = false; status.textContent = ''; body.classList.remove('trellis-member-columns'); // CHANGE: confirmation preserves the mounted form and its controls.
             if (!identity) { body.replaceChildren(node('p', 'Log in to see your messages.'), button('Log in', login, undefined, "open")); return; } // CHANGE: shared button contract.
-            if (view === 'profile') { if (!profileCleanup) { body.replaceChildren(); profileCleanup = root.TrellisProfileUI.mountSettings(body, { ui, focusPhoto: !!options.focusPhoto, focusField: options.focusField, onController: controller => { profileController = controller; } }); } } // CHANGE
+            if (view === 'profile') { if (!profileCleanup) { body.replaceChildren(); profileCleanup = root.TrellisProfileUI.mountSettings(body, { ui, layout: 'panel', focusPhoto: !!options.focusPhoto, focusField: options.focusField, onController: controller => { profileController = controller; } }); } } // CHANGE
             else if (view === 'account') renderAccount(); else if (view === 'manage') renderManage(); else if (view === 'conversation') await loadConversation(); else await loadInbox();
         }
         function login() { void leave(() => { hideNow(); root.TrellisGardenHome?.showProjects(ui); const home = ui.__trellisGardenHome; if (home) { home.showIdentity = true; if (home.panel) home.panel.hidden = false; } }); } // CHANGE
@@ -213,7 +213,7 @@
                 const group = result.groups.find(group => group.key === options.groupKey);
                 if (group?.canSend && !archiveView) controls.append(button('New private conversation', () => void perform(chooseMembers), undefined, "open")); // CHANGE: shared button contract.
                 if (result.next) controls.append(button('More', () => void loadInbox(result.next), undefined, "open")); // CHANGE: shared button contract.
-                const alert = node('label'), checkbox = node('input'); checkbox.type = 'checkbox'; alert.append(checkbox, document.createTextNode(' Desktop chat alerts on this computer')); controls.append(alert);
+                const alert = node('label'), checkbox = node('input'); checkbox.type = 'checkbox'; alert.append(checkbox, document.createTextNode(' Desktop message alerts on this computer')); controls.append(alert);
                 void service.notificationPreferences(credentials()).then(value => { if (token === request) checkbox.checked = value.desktop; }).catch(report);
                 checkbox.addEventListener('change', () => void perform(() => service.notificationPreferences(credentials({ desktop: checkbox.checked })))); body.append(controls);
                 if (!result.complete) status.textContent = 'Some activity is unavailable. Counts may be incomplete.';
@@ -412,6 +412,7 @@
             else if (row.kind === 'community') root.TrellisGardenHome?.showProjects(ui, { section: 'requests' });
             else {
                 await openProject(row.route.diagramId);
+                if (row.kind === 'change-rejection') { const sharing = ui.editor.graph.__trellisSharing || root.Trellis?.sharing; if (!sharing?.reviewNotification) throw Error('Reopen this project in a compatible Trellis build to view the rejection.'); await sharing.reviewNotification(row.route.notificationId); options.restore = saved; return; } // NEW: details and read acknowledgement belong to the authenticated project review service.
                 selectScope(row.route); const graph = ui.editor.graph, cell = graph.getModel().getCell(row.route.scopeCellId); if (cell) graph.setSelectionCell(cell); // CHANGE
                 root.Trellis?.users?.openWorkflowMessagesDialog?.({ scopeCell: cell });
             }
@@ -460,7 +461,7 @@
         document.addEventListener('keydown', guardKeys, true); document.addEventListener('keydown', containGuideTab, true); document.addEventListener('pointerdown', outsidePointer, true); document.addEventListener('click', outsideClick, true); document.addEventListener('focusin', rememberEditingFocus, true); // CHANGE
         (ui.destroyFunctions ||= []).push(() => { disposed = true; reset(); clearTimeout(timer); root.removeEventListener('resize', position); root.removeEventListener('focus', schedule); document.removeEventListener('keydown', guardKeys, true); document.removeEventListener('keydown', containGuideTab, true); document.removeEventListener('pointerdown', outsidePointer, true); document.removeEventListener('click', outsideClick, true); document.removeEventListener('focusin', rememberEditingFocus, true); }); // CHANGE
         service.onStatus(schedule); root.trellisIdentity.onLocked(reset); root.trellisIdentity.onStatus(() => void identityChanged()); root.addEventListener('resize', position); root.addEventListener('focus', schedule);
-        service.onOpen?.(target => { if (identity?.identityId === target.identityId) void open({ ...target, view: 'conversation' }); }); // NEW
+        service.onOpen?.(target => { if (identity?.identityId === target.identityId) { if (target.workflow?.kind === 'change-rejection') void perform(() => openWorkflow(target.workflow)); else void open({ ...target, view: 'conversation' }); } }); // CHANGE
         const controller = { open, bind, hide, subscribeSummary, refresh: refreshSummary, getState: () => ({ view, expanded, visible, conversationId: selected?.id }) }; instances.set(ui, controller); // CHANGE
         void identityChanged(); return controller;
     }

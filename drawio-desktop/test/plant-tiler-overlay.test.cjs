@@ -157,7 +157,7 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.match(source, /function getGardenModuleMargin\(moduleCell\) \{[\s\S]*return 0; \/\/ CHANGE: garden modules no longer expose or honor internal margins\./); // CHANGE
     assert.match(source, /const curModuleExternalMargin = moduleCell \? getGardenModuleExternalMargin\(moduleCell\) : 40;/); // NEW
     assert.doesNotMatch(source, /chosenModuleMargin/); // CHANGE
-    assert.match(source, /const chosenModuleExternalMargin = readModuleMarginInput\(moduleExternalMarginInput, chosenUnits\);/); // NEW
+    assert.match(source, /const chosenModuleExternalMargin = readModuleMarginInput\(moduleExternalMarginInput, activeMarginDisplayUnits\);/); // NEW
     assert.doesNotMatch(source, /Internal margin must be a non-negative number\./); // CHANGE
     assert.match(source, /External margin must be a non-negative number\./); // NEW
     assert.doesNotMatch(dialogSource, /setGardenModuleMargin\(moduleCell,/); // CHANGE
@@ -179,9 +179,9 @@ test('Garden Settings exposes fixed path width presets with explicit enablement'
     assert.match(dialogSource, /const pathPresetRows = DEFAULT_PATH_WIDTH_PRESETS\.map\(function \(preset\)/); // NEW
     assert.match(dialogSource, /enabledInput\.type = "checkbox";[\s\S]*widthInput\.type = "number";/); // NEW
     assert.match(dialogSource, /function syncPathWidthInputs\(nextUnits\)[\s\S]*item\.row\.label\.textContent = enabled \? `\$\{item\.preset\.label\} path width \(\$\{unitLabel\}\):`/); // NEW
-    assert.match(dialogSource, /const chosenPathPresetsCm = readPathWidthInputsAsCm\(chosenUnits\);/); // NEW
+    assert.match(dialogSource, /const chosenPathPresetsCm = readPathWidthInputsAsCm\(activePathDisplayUnits\);/); // NEW
     assert.match(dialogSource, /Enabled path widths must be positive numbers\./); // NEW
-    assert.match(dialogSource, /pathAttrs\[pathPresetEnabledAttr\(preset\.id\)\] = preset\.enabled \? "1" : "0";[\s\S]*pathAttrs\[pathPresetWidthAttr\(preset\.id\)\] = formatBedCmAttr\(preset\.widthCm\);/); // NEW
+    assert.match(dialogSource, /personalBucket\.patch\(changed,\{strict:true\}\)/); // CHANGE: personal presets never enter shared attributes. // NEW
     assert.match(dialogSource, /ui\.showDialog\(div, 700, Math\.min\(730, window\.innerHeight - 120\), true, !starter, notifyClose\);/); // CHANGE: shorter settings retain required setup behavior.
 }); // NEW
 
@@ -335,6 +335,7 @@ test('allocation hides bed controls across lifecycle and view changes while pres
     graph.graphHandler.isPropagateSelectionCell = () => false; // CHANGE: select nested beds directly without the separate click-through plugin.
     graph.convertValueToString = cell => cell.getAttribute('label') || ''; // CHANGE
     window.Draw = { loadPlugin: callback => callback({ editor: { graph }, actions: { get: () => null }, hideDialog() {} }) }; // CHANGE
+    window.eval(fs.readFileSync(path.join(path.dirname(plantTilerPath),'../../js/trellis-personal-preferences.js'),'utf8')); // NEW
     window.eval(readPlantTilerSource()); // CHANGE: exercise the complete production plugin rather than duplicating its visibility logic.
     const xmlValue = attrs => { // CHANGE
         const value = window.mxUtils.createXmlDocument().createElement('object'); // CHANGE
@@ -416,6 +417,7 @@ function loadBedPanelFixture(t, pluginOrder = ['Planting_Group.js', 'Garden_Beds
     graph.convertValueToString = cell => cell.getAttribute('label') || ''; // CHANGE
     const ui = { editor: { graph }, actions: { get: () => null }, hideDialog() {}, showDialog() {} }; // CHANGE
     window.Draw = { loadPlugin: callback => callback(ui) }; // CHANGE
+    window.eval(fs.readFileSync(path.join(pluginRoot,'../../js/trellis-personal-preferences.js'),'utf8')); // NEW
     for (const name of [...pluginOrder, ...(clickThrough ? ['Deep_Click_Through.js'] : [])]) window.eval(fs.readFileSync(path.join(pluginRoot, name), 'utf8')); // CHANGE
     const xml = attrs => { const value = window.mxUtils.createXmlDocument().createElement('object'); for (const [key, text] of Object.entries(attrs)) value.setAttribute(key, text); return value; }; // CHANGE
     const moduleCell = graph.insertVertex(null, 'garden', xml({ garden_module: '1', label: 'Garden' }), 0, 0, 2000, 2000, 'swimlane;module=1;'); // CHANGE

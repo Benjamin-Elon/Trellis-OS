@@ -55,8 +55,8 @@
         const getCellStyle = graph.getCellStyle; // NEW
         if (getCellStyle) graph.getCellStyle = function (cell) { // NEW
             const original = getCellStyle.apply(this, arguments); if (disposed) return original; const role = roleFor(cell); if (!role) return original; const result = resolve(role); if (!result.linked) return original; // NEW
-            if (cell === role) return { ...original, image: imageSource(role, { summary: true }) }; // NEW
-            if (flag(cell, 'role_imagerow')) return { ...original, shape: 'label', image: result.imageSource, imageWidth: 40, imageHeight: 40, imageAlign: 'center', imageVerticalAlign: 'middle', imageAspect: 1 }; // NEW
+            if (cell === role) return { ...original, image: imageSource(role, { summary: true }) || null }; // CHANGE: mxGraph paints empty strings as images; absent presentation images must be null.
+            if (flag(cell, 'role_imagerow')) return { ...original, shape: 'label', image: result.imageSource || null, imageWidth: 40, imageHeight: 40, imageAlign: 'center', imageVerticalAlign: 'middle', imageAspect: 1 }; // CHANGE: an empty profile keeps its label without drawing a rejected image.
             return original; // NEW
         }; // NEW
         const getLabel = graph.getLabel; // NEW
@@ -110,7 +110,7 @@
                 const doc = root.mxUtils.createXmlDocument(), node = doc.createElement('root'); doc.appendChild(node); new root.mxCodec(doc).encodeCell(role, node, true); // NEW
                 for (const encoded of Array.from(node.childNodes).filter(value => value.nodeType === 1)) { // NEW
                     const data = encoded.nodeName === 'mxCell' ? encoded : encoded.getElementsByTagName('mxCell')[0], cell = model.getCell(encoded.getAttribute('id') || data.getAttribute('id')); if (!cell) continue; // NEW
-                    encoded.setAttribute(encoded === data ? 'value' : 'label', graph.getLabel(cell)); data.setAttribute('style', Object.entries(graph.getCellStyle(cell)).map(([key, value]) => key + '=' + value).join(';') + ';'); // NEW
+                    encoded.setAttribute(encoded === data ? 'value' : 'label', graph.getLabel(cell)); data.setAttribute('style', Object.entries(graph.getCellStyle(cell)).filter(([key, value]) => key !== 'image' || value != null && value !== '').map(([key, value]) => key + '=' + value).join(';') + ';'); // CHANGE: detached exports omit absent images instead of serializing null as a URL.
                     data.setAttribute('visible', graph.isCellVisible(cell) ? '1' : '0'); if (cell === role) data.removeAttribute('parent'); // NEW
                 } // NEW
                 rows.push({ id: role.id, xml: root.mxUtils.getXml(node) }); // NEW

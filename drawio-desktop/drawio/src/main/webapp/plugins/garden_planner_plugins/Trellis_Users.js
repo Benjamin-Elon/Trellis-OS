@@ -1431,15 +1431,14 @@ Draw.loadPlugin(function (ui) {
     /** Capture plain graph facts; native changes are reversed only in private copies. */ // NEW
     function permissionCellKey(cell) { return JSON.stringify([permissionPageId(), String(cellStableId(cell))]); } // NEW: identity queries must never serialize object content or reference catalogs.
     let operationFacts = null; // CHANGE: transaction-local memoization cannot outlive a direct model mutation.
-    function permissionFacts(cell) { // NEW
-        if (operationFacts?.has(cell)) return operationFacts.get(cell); // CHANGE
-        const pageId = permissionPageId(); // CHANGE
+    function permissionFacts(cell, sourceModel = model, pageId = permissionPageId()) { // CHANGE
+        if (sourceModel === model && operationFacts?.has(cell)) return operationFacts.get(cell); // CHANGE
         const id = String(cellStableId(cell)), keyFor = value => value ? JSON.stringify([pageId, String(cellStableId(value))]) : null; // NEW
         const attributes = cell?.value?.nodeType === 1 ? Object.fromEntries(Array.from(cell.value.attributes).map(attribute => [attribute.name, attribute.value])) : { label: typeof cell?.value === 'string' ? cell.value : '' }; // NEW
-        const parent = model.getParent ? model.getParent(cell) : cell.parent; // NEW
+        const parent = sourceModel.getParent ? sourceModel.getParent(cell) : cell.parent; // CHANGE
         const geometry = cell.geometry || cell.getGeometry?.(); // NEW
-        const fact = { key: keyFor(cell), id, pageId, parent: keyFor(parent), root: cell === model.getRoot(), layer: cell === graph.getDefaultParent(), attributes: Object.freeze(attributes), valueContent: permissionValueContent(cell?.value), style: getStyle(cell), vertex: !!(cell.isVertex ? cell.isVertex() : cell.vertex), edge: !!(cell.isEdge ? cell.isEdge() : cell.edge), geometry: geometry ? JSON.stringify(geometry) : '', source: String(cellStableId(cell.source) || ''), target: String(cellStableId(cell.target) || ''), collapsed: cell.collapsed ? '1' : '', visible: cell.visible === false ? '0' : '' }; // CHANGE
-        const freeze = value => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }; freeze(fact); operationFacts?.set(cell, fact); return fact; // CHANGE
+        const fact = { key: keyFor(cell), id, pageId, parent: keyFor(parent), root: cell === sourceModel.getRoot(), layer: sourceModel === model ? cell === graph.getDefaultParent() : parent === sourceModel.getRoot(), attributes: Object.freeze(attributes), valueContent: permissionValueContent(cell?.value), style: getStyle(cell), vertex: !!(cell.isVertex ? cell.isVertex() : cell.vertex), edge: !!(cell.isEdge ? cell.isEdge() : cell.edge), geometry: geometry ? JSON.stringify(geometry) : '', source: String(cellStableId(cell.source) || ''), target: String(cellStableId(cell.target) || ''), collapsed: cell.collapsed ? '1' : '', visible: cell.visible === false ? '0' : '' }; // CHANGE
+        const freeze = value => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }; freeze(fact); if (sourceModel === model) operationFacts?.set(cell, fact); return fact; // CHANGE
     } // NEW
 
     /** The accepted policy is independent of the represented canvas; no internal flag selects its authority. */ // NEW
@@ -1449,6 +1448,10 @@ Draw.loadPlugin(function (ui) {
         for (const change of changes || []) { const cell = cellFromChange(change); if (cell) traverseCells(cell, item => { const fact = permissionFacts(item); extras.set(fact.key, fact); }); } // NEW
         if (includeDetached) for (const [key, fact] of extras) if (!cells.has(key)) cells.set(key, fact); // NEW
         if (previous) for (const change of [...(changes || [])].reverse()) { // NEW
+            if (change.constructor?.name === 'mxRootChange' && change.previous) { // CHANGE
+                const sourceModel = { getRoot: () => change.previous, getParent: cell => cell.parent }; cells.clear(); absent.clear(); // CHANGE
+                traverseCells(change.previous, cell => { const fact = permissionFacts(cell, sourceModel); cells.set(fact.key, fact); }); continue; // CHANGE: direct root replacement must retain the real prior memberships and identities.
+            } // CHANGE
             const cell = cellFromChange(change); if (!cell) continue; // NEW
             const key = permissionCellKey(cell), fact = cells.get(key) || extras.get(key), name = change.constructor?.name; if (!fact) continue; // NEW
             if (absent.has(key) && name !== 'mxChildChange') continue; // CHANGE: earlier detached initialization cannot resurrect an object before its insertion.
@@ -1485,7 +1488,8 @@ Draw.loadPlugin(function (ui) {
         const cells = new Map(), add = target => { const seen = new Set(); for (let current = target; current && !seen.has(current); current = model.getParent(current)) { seen.add(current); const fact = permissionFacts(current); cells.set(fact.key, fact); } }; // NEW
         add(cell); // NEW
         for (const id of String(cell?.getAttribute?.('linkedTo') || '').split(',').filter(Boolean)) add(model.getCell(id)); // NEW
-        for (const member of allCellsMatching(candidate => isRoleCard(candidate) || getAttr(candidate, 'role_card') === '1' || isTeamSection(candidate))) { const fact = permissionFacts(member); cells.set(fact.key, fact); } // NEW
+        for (const member of allCellsMatching(candidate => isRoleCard(candidate) || getAttr(candidate, 'role_card') === '1' || isTeamSection(candidate))) add(member); // CHANGE
+        for (const fact of [...cells.values()]) if (fact.attributes[ATTR_TEAM_GARDEN_MODULE]) add(model.getCell(fact.attributes[ATTR_TEAM_GARDEN_MODULE])); // CHANGE: companion gardens are siblings, not ancestors of role cards.
         return window.TrellisPermissionCore.snapshot({ store: readStore(), cells: [...cells.values()], provisionalUsers: pendingIdentityJoin && currentUser()?.id === pendingIdentityJoin.user.id ? [pendingIdentityJoin.user] : [] }); // NEW
     } // NEW
 
@@ -1809,6 +1813,8 @@ Draw.loadPlugin(function (ui) {
     function canTransferOwnership(cell) { // CHANGE
         return permissionDecision('transferOwnership', cell).allowed; // CHANGE
     } // CHANGE
+    /** Garden membership authority does not confer ownership-transfer authority on a role card. */ // CHANGE
+    function canManageTeamMembership(cell) { return permissionDecision('manageTeamMembership', cell).allowed; } // CHANGE
 
     /** Read accepted authority once for contextual guidance; native commands still perform their own authorization. */ // NEW
     function getManagementSummary() {
@@ -2194,7 +2200,8 @@ Draw.loadPlugin(function (ui) {
             canDelete: canDeleteCell(cell),
             canManageAccess: canManageAccess(cell),
             canManageScopeGrants: canManageScopeGrants(cell),
-            canTransferOwnership: canTransferOwnership(cell)
+            canTransferOwnership: canTransferOwnership(cell), // CHANGE
+            canManageTeamMembership: isRoleCard(cell) && canManageTeamMembership(cell) // CHANGE
         };
     }
 
@@ -2342,19 +2349,23 @@ Draw.loadPlugin(function (ui) {
         return listRoleCards().filter(function (role) { return getAttr(role.cell, ATTR_ROLE_GARDEN_MODULE) === gardenId; });
     }
 
+    /** Preview the proposed association against physical garden membership before touching any existing card. */ // CHANGE
     function setUserRoleCard(userId, roleCard) {
         const cleanUserId = String(userId || "").trim();
-        if (!roleCard || !isRoleCard(roleCard)) return { ok: false, reason: "Select a role card." };
-        if (!canTransferOwnership(roleCard)) return { ok: false, reason: "Only admins or owners can link users to role cards." };
+        if (!roleCard || !isRoleCard(roleCard) || model.getCell(cellId(roleCard)) !== roleCard) return { ok: false, reason: "Select a role card." }; // CHANGE
+        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: 'Only project admins and this garden’s owners or managers may link users to role cards.' }; // CHANGE
         if (cleanUserId && !userById(cleanUserId)) return { ok: false, reason: "Unknown user." };
+        const state = membershipSnapshots([]), key = permissionCellKey(roleCard), fact = state.after.cells[key], attributes = { ...fact.attributes, [ATTR_ROLE_USER]: cleanUserId }; // CHANGE
+        const restoring = !!cleanUserId && attributes[ATTR_ROLE_ARCHIVED_USER] === cleanUserId; // CHANGE
+        if (restoring) { delete attributes[ATTR_ROLE_ARCHIVED_USER]; delete attributes[ATTR_ROLE_INACTIVE]; } // CHANGE
+        const proposed = window.TrellisPermissionCore.snapshot({ store: state.after.store, provisionalUsers: state.after.provisionalUsers, cells: Object.values(state.after.cells).map(cell => cell.key === key ? { ...cell, attributes } : cell) }); // CHANGE
+        const result = window.TrellisPermissionCore.analyzeMembershipTransition(state.after, proposed, currentUserId, nowMs(), { policy: state.policy }); // CHANGE
+        if (!result.allowed) return { ok: false, reason: result.reason }; // CHANGE
         graph[INTERNAL_FLAG] = true;
         model.beginUpdate();
         try {
-            const gardenId = getAttr(roleCard, ATTR_ROLE_GARDEN_MODULE) || "";
-            traverseCells(model.getRoot && model.getRoot(), function (cell) {
-                if (isRoleCard(cell) && cleanUserId && getAttr(cell, ATTR_ROLE_USER) === cleanUserId && cell !== roleCard && (gardenId ? getAttr(cell, ATTR_ROLE_GARDEN_MODULE) === gardenId : !getAttr(cell, ATTR_ROLE_GARDEN_MODULE))) setAttr(cell, ATTR_ROLE_USER, "");
-            });
             setAttr(roleCard, ATTR_ROLE_USER, cleanUserId);
+            if (restoring) { setAttr(roleCard, ATTR_ROLE_ARCHIVED_USER, ''); setAttr(roleCard, ATTR_ROLE_INACTIVE, ''); clearRoleCardInactiveMarker(roleCard); } // CHANGE
             syncTeamDerivedGrants(); // NEW
         } finally {
             model.endUpdate();
@@ -2473,7 +2484,10 @@ Draw.loadPlugin(function (ui) {
             if (existing.disabled || existing.portableIdentityId !== session.identityId) return { ok: false, reason: 'This project account is not an active member of your Trellis identity.' }; // CHANGE
             return currentUser()?.id === existing.id ? { ok: true, user: publicUser(existing) } : { ok: false, reason: 'This identity has conflicting project memberships.' }; // CHANGE
         } // CHANGE
-        if (currentUser()?.id === source.userId && pendingIdentityJoin) return { ok: true, user: publicUser(currentUser()) }; // CHANGE
+        if (currentUser()?.id === source.userId && pendingIdentityJoin) { // CHANGE: provisional authentication cannot substitute for a draft removed by native rollback.
+            const draft = readLocalStore(); // CHANGE
+            if (draft.users.some(user => user.id === source.userId && user.portableIdentityId === session.identityId && !user.disabled) && draft.invites.some(invite => invite.id === pendingIdentityJoin.inviteId && invite.status === 'accepted')) return { ok: true, user: publicUser(currentUser()) }; // CHANGE: preserve an intact transition; otherwise rebuild it through the validated invitation below.
+        } // CHANGE
         if (store.users.some(user => user.portableIdentityId === session.identityId)) return { ok: false, reason: 'This identity already has a project membership.' }; // CHANGE
         if (!store.invites.some(invite => invite.pendingUserId === source.userId && normalizeEmail(invite.email) === normalizeEmail(source.email) && invite.status === 'pending')) return { ok: false, reason: 'No active invitation matches this project account. Ask the sender for a new invitation.' }; // CHANGE
         closeAuthOverlay(false); // CHANGE
@@ -3000,7 +3014,7 @@ Draw.loadPlugin(function (ui) {
         const cell = cellFromChange(change);
         if (!name || !cell) return true;
         if (roadmapTransferAllowed(change, context) || roadmapCleanupAllowed(change, context) || roadmapMembershipLinkAllowed(change)) return true; // NEW: exact metadata-only exceptions.
-        if (roleUserLinkChanged(change)) return canTransferOwnership(cell);
+        if (roleUserLinkChanged(change)) return canManageTeamMembership(cell); // CHANGE
         const changedAttrs = (name === "mxCellAttributeChange" || name === "mxValueChange") ? changedAttributeNames(change) : [];
         const circlePolicyAttrs = changedAttrs.filter(attr => attr === 'plant_circle_max_per_planting' || attr === 'plant_circle_max_total'); // NEW
         const initializesCircleDefaults = context && context.createdGardens.has(cell) && circlePolicyAttrs.every(attr => getAttr(cell, attr) === (attr === 'plant_circle_max_per_planting' ? '200' : '1000')); // NEW: only factory defaults in the authorized creation edit qualify.
@@ -3754,7 +3768,7 @@ Draw.loadPlugin(function (ui) {
         const historyButton = host.querySelector && host.querySelector(".trellis-changemap-history-button");
         if (historyButton && historyButton.parentNode === host) host.insertBefore(toolbarButton, historyButton);
         else host.appendChild(toolbarButton);
-        const storageButton = host.querySelector && host.querySelector('.trellis-history-storage-button'); if (storageButton) host.insertBefore(storageButton, toolbarButton.nextSibling); // NEW: storage always follows the account menu, regardless of plugin load order.
+        // CHANGE: the storage readout owns its menu-row placement independently of account/plugin load order.
         updateToolbarButton();
     }
 
@@ -4329,6 +4343,7 @@ Draw.loadPlugin(function (ui) {
 
     function setRoleCardSecondaryTeam(roleCard, teamCell, checked) {
         if (!isRoleCard(roleCard) || !isActiveTeamSection(teamCell) || isUnassignedTeamSection(teamCell)) return { ok: false, reason: "Select an active named team." }; // NEW
+        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: 'Only project admins and this garden’s owners or managers may change team membership.' }; // CHANGE
         graph[INTERNAL_FLAG] = true; // NEW
         model.beginUpdate(); // NEW
         try { // NEW
@@ -4405,6 +4420,7 @@ Draw.loadPlugin(function (ui) {
         window.TrellisQuickstartCatalog?.bindSurface(shell.box, 'access-request', { objectId: cell.id }); window.TrellisQuickstartCatalog?.bindControls({ 'request-area': scopeText, 'request-fields': [preset, note], 'request-send': [actions, status] }); // NEW
         shell.box.appendChild(scopeText);
         shell.box.appendChild(preset);
+        const approvalNote = document.createElement('p'); approvalNote.textContent = 'Sending a request does not grant access. Wait for an approved response for this area and preset.'; shell.box.appendChild(approvalNote); // NEW: keep the approval boundary beside the request fields.
         shell.box.appendChild(note);
         shell.box.appendChild(status);
         shell.box.appendChild(actions);
@@ -4607,7 +4623,7 @@ Draw.loadPlugin(function (ui) {
         ownerText.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         ownerText.textContent = "Owner: " + (owner ? owner.name : (summary.ownerUserId || "none"));
         box.appendChild(ownerText);
-        if (!summary.canManageScopeGrants) {
+        if (!summary.canManageScopeGrants && !(isRoleCard(cell) && summary.canManageTeamMembership)) { // CHANGE
             const caps = document.createElement("div");
             caps.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             caps.textContent = "Your effective access: " + (hasEffectiveAccessForSummary(summary) ? effectiveAccessDisplayLabel(summary) : "None");
@@ -4668,7 +4684,7 @@ Draw.loadPlugin(function (ui) {
                 select.appendChild(option);
             });
             select.value = getAttr(cell, ATTR_ROLE_USER) || "";
-            select.disabled = !summary.canTransferOwnership;
+            select.disabled = !summary.canManageTeamMembership; // CHANGE
             select.addEventListener("change", function () {
                 const result = setUserRoleCard(select.value, cell);
                 if (!result.ok) showStatus(result.reason);
@@ -4687,7 +4703,7 @@ Draw.loadPlugin(function (ui) {
                     const input = document.createElement("input"); // NEW
                     input.type = "checkbox"; // NEW
                     input.checked = teamCell === primary || (hasLink(cell, cellId(teamCell)) && hasLink(teamCell, cellId(cell))); // NEW
-                    input.disabled = teamCell === primary || !summary.canTransferOwnership; // NEW
+                    input.disabled = teamCell === primary || !summary.canManageTeamMembership; // CHANGE
                     input.addEventListener("change", function () { const result = setRoleCardSecondaryTeam(cell, teamCell, input.checked); if (!result.ok) showStatus(result.reason); }); // NEW
                     label.appendChild(input); // NEW
                     label.appendChild(document.createTextNode(cellDisplayLabel(teamCell, "Team") + (teamCell === primary ? " (primary)" : ""))); // NEW
@@ -4695,6 +4711,7 @@ Draw.loadPlugin(function (ui) {
                 }); // NEW
             } // NEW
             box.appendChild(roleLink);
+            parent.appendChild(box); return; // CHANGE: role membership controls do not expose grant editors for unsupported role-card scopes.
         }
         const caps = document.createElement("div");
         caps.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -5265,11 +5282,226 @@ Draw.loadPlugin(function (ui) {
         container.addEventListener("mousedown", rememberGraphPointerPoint, true);
     }
 
+    /** Inspect a complete selection, including nested cards, without changing graph or clipboard state. */ // CHANGE
+    function containsRoleCards(cells) { // CHANGE
+        const pending = Array.from(cells || []), seen = new Set(); // CHANGE
+        while (pending.length) { const cell = pending.pop(); if (!cell || seen.has(cell)) continue; seen.add(cell); if (isRoleCard(cell) || getAttr(cell, 'role_card') === '1') return true; pending.push(...(cell.children || [])); } // CHANGE
+        return false; // CHANGE
+    } // CHANGE
+    /** Clipboard checks run before any clipboard, counter, selection or model write. */ // CHANGE
+    function installRoleClipboardGuard() { // CHANGE
+        function allowed(cells) { // CHANGE
+            if (!containsRoleCards(cells)) return true; // CHANGE
+            showRejectedEditPopover('Role cards cannot be copied, cut, pasted or duplicated. This operation contains a role card. Move the existing card between teams instead.', {}); return false; // CHANGE
+        } // CHANGE
+        graph.__trellisRoleClipboardAllowed = allowed; // CHANGE
+        if (typeof mxClipboard !== 'undefined' && !mxClipboard.__trellisRoleGuard) { // CHANGE
+            mxClipboard.__trellisRoleGuard = true; // CHANGE
+            for (const name of ['copy', 'cut', 'paste']) { // CHANGE
+                const original = mxClipboard[name]; // CHANGE
+                mxClipboard[name] = function (targetGraph, cells) { // CHANGE
+                    const incoming = name === 'paste' ? mxClipboard.getCells() : cells || targetGraph.getSelectionCells(); // CHANGE
+                    if (targetGraph.__trellisRoleClipboardAllowed?.(incoming) === false) return []; // CHANGE
+                    return original.apply(this, arguments); // CHANGE
+                }; // CHANGE
+            } // CHANGE
+        } // CHANGE
+        for (const name of ['copyCells', 'copyXml']) if (typeof ui[name] === 'function') { // CHANGE
+            const original = ui[name]; // CHANGE
+            ui[name] = function () { if (!allowed(graph.getSelectionCells())) return []; return original.apply(this, arguments); }; // CHANGE
+        } // CHANGE
+        for (const name of ['copy', 'cut', 'duplicate']) { // CHANGE
+            const action = ui.actions?.get?.(name), original = action?.funct; // CHANGE
+            if (original) action.funct = function () { if (!allowed(graph.getSelectionCells())) return; return original.apply(this, arguments); }; // CHANGE
+        } // CHANGE
+        if (typeof ui.pasteXml === 'function') { // CHANGE
+            const original = ui.pasteXml; // CHANGE
+            ui.pasteXml = function (xml) { // CHANGE
+                if (typeof xml === 'string' && (arguments[2] || this.isCompatibleString?.(xml))) { // CHANGE
+                    const document = new window.DOMParser().parseFromString(xml, 'text/xml'), nodes = Array.from(document.getElementsByTagName('*')); // CHANGE
+                    if (typeof Editor !== 'undefined' && Editor.parseDiagramNode) for (const diagram of Array.from(document.getElementsByTagName('diagram'))) { const root = Editor.parseDiagramNode(diagram); if (root) nodes.push(root, ...Array.from(root.getElementsByTagName('*'))); } // CHANGE: inspect compressed pages before native paste changes counters or page state.
+                    if (nodes.some(node => node.getAttribute('role_card') === '1' || /(?:^|;)role_card=1(?:;|$)/.test(node.getAttribute('style') || ''))) { allowed([{ style: 'role_card=1;' }]); return []; } // CHANGE
+                } // CHANGE
+                return original.apply(this, arguments); // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        for (const name of ['duplicateCells', 'importCells', 'moveCells']) if (typeof graph[name] === 'function') { // CHANGE
+            const original = graph[name]; // CHANGE
+            graph[name] = function (cells) { // CHANGE
+                const dragSelection = name === 'moveCells' && arguments[3] && graph.graphHandler?.cells; // CHANGE: native clone filtering can omit an uncloneable role before reaching moveCells.
+                if ((name !== 'moveCells' || arguments[3]) && !allowed(dragSelection || cells || graph.getSelectionCells())) return name === 'moveCells' ? dragSelection || cells : []; // CHANGE: reject the original drag as a whole and preserve its selection.
+                return original.apply(this, arguments); // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        const onClipboardEvent = event => { // CHANGE
+            const target = event.target, nativeProxy = target?.isContentEditable && target.parentNode === graph.container && target.style.zIndex === '-1'; // CHANGE: the editor routes native graph clipboard shortcuts through an invisible contenteditable div.
+            const editingText = !nativeProxy && (graph.isEditing?.() || target?.isContentEditable || target?.matches?.('input,textarea') || target?.closest?.('[contenteditable="true"]')); // CHANGE
+            if (!editingText && !allowed(graph.getSelectionCells())) { event.preventDefault(); event.stopImmediatePropagation(); } // CHANGE
+        }; // CHANGE
+        for (const type of ['copy', 'cut']) document.addEventListener(type, onClipboardEvent, true); // CHANGE
+        if (mxEvent.DESTROY) graph.addListener?.(mxEvent.DESTROY, () => { for (const type of ['copy', 'cut']) document.removeEventListener(type, onClipboardEvent, true); }); // CHANGE
+    } // CHANGE
+
+    let membershipPreview = null, membershipApproval = null, membershipHistoryApplying = false; // CHANGE
+    /** Include undisplayed pages, so a local team cannot silently grant access on another page. */ // CHANGE
+    function membershipSnapshots(changes) { // CHANGE
+        const core = window.TrellisPermissionCore, previous = permissionSnapshotFor(changes, true), current = permissionSnapshotFor(changes, false), policy = acceptedPermissionSnapshot(previous); // CHANGE
+        const merge = state => core.snapshot({ store: state.store, provisionalUsers: state.provisionalUsers, cells: [...Object.values(policy.cells).filter(cell => cell.pageId !== permissionPageId()), ...Object.values(state.cells)] }); // CHANGE
+        return { before: merge(previous), after: merge(current), policy }; // CHANGE
+    } // CHANGE
+    /** A stable version binds consent to the entire represented content and current accepted authority. */ // CHANGE
+    function membershipVersion(state) { return JSON.stringify([state.store, Object.values(state.cells).sort((a, b) => a.key.localeCompare(b.key)), state.memberships]); } // CHANGE
+    function membershipFingerprint(analysis) { return JSON.stringify([analysis.memberships, analysis.accessChanges]); } // CHANGE
+    /** Decode historical XML privately; reading a revision must never replace the live graph to inspect its permissions. */ // CHANGE
+    function membershipRestoreSnapshot(xml, before) { // CHANGE
+        const document = mxUtils.parseXml(xml), root = document.documentElement, pages = root.nodeName === 'mxfile' ? Array.from(root.getElementsByTagName('diagram')) : [root]; // CHANGE
+        const cells = root.nodeName === 'mxfile' ? [] : Object.values(before.cells).filter(cell => cell.pageId !== permissionPageId()); let store = before.store; // CHANGE
+        for (const page of pages) { // CHANGE
+            const node = page.nodeName === 'diagram' ? Editor.parseDiagramNode(page) : page, decoded = new mxGraphModel(), pageId = page.nodeName === 'diagram' ? page.getAttribute('id') || '' : permissionPageId(); // CHANGE
+            if (!node || node.nodeName !== 'mxGraphModel') throw new Error('Invalid historical diagram.'); // CHANGE
+            new mxCodec(node.ownerDocument).decode(node, decoded); // CHANGE
+            traverseCells(decoded.getRoot(), cell => { // CHANGE
+                const fact = permissionFacts(cell, decoded, pageId), attributes = { ...fact.attributes }; // CHANGE
+                if (attributes[ATTR_STORE]) { store = JSON.parse(attributes[ATTR_STORE]); delete attributes[ATTR_STORE]; } // CHANGE
+                cells.push({ ...fact, attributes }); // CHANGE
+            }); // CHANGE
+        } // CHANGE
+        return window.TrellisPermissionCore.snapshot({ store, cells, provisionalUsers: before.provisionalUsers }); // CHANGE
+    } // CHANGE
+    /** History calls this before capture/restoration, then checks the returned fence immediately before applying. */ // CHANGE
+    async function reviewTeamMembershipRestore(xml) { // CHANGE
+        try { // CHANGE
+            const state = membershipSnapshots([]), after = membershipRestoreSnapshot(xml, state.after), actor = currentUserId, file = ui.getCurrentFile?.(), root = model.getRoot(), page = permissionPageId(); // CHANGE
+            const analysis = window.TrellisPermissionCore.analyzeMembershipTransition(state.after, after, actor, nowMs(), { policy: state.policy }); // CHANGE
+            if (!analysis.allowed) { showStatus(analysis.reason); return { allowed: false }; } // CHANGE
+            const version = membershipVersion(state.after), policyVersion = membershipVersion(state.policy); // CHANGE
+            const isCurrent = () => { // CHANGE
+                const latest = membershipSnapshots([]); // CHANGE
+                return actor === currentUserId && file === ui.getCurrentFile?.() && root === model.getRoot() && page === permissionPageId() && membershipVersion(latest.after) === version && membershipVersion(latest.policy) === policyVersion && window.TrellisPermissionCore.analyzeMembershipTransition(state.after, after, actor, nowMs(), { policy: latest.policy }).allowed; // CHANGE
+            }; // CHANGE
+            if (!analysis.accessChanges.length || analysis.automatic || !state.policy.store.usersEnabled) return { allowed: true, isCurrent }; // CHANGE
+            const allowed = await new Promise(resolve => reviewMembership({ before: state.after, after, policy: state.policy, analysis, version, policyVersion, isCurrent, apply: () => resolve(true), onCancel: () => resolve(false) })); // CHANGE
+            return { allowed, isCurrent }; // CHANGE
+        } catch (error) { showStatus(error.message); return { allowed: false }; } // CHANGE
+    } // CHANGE
+    /** The model is already restored while this modal is open; only a current, reauthorized proposal may commit. */ // CHANGE
+    function reviewMembership(proposal) { // CHANGE
+        if (membershipPreview) { showStatus('Finish reviewing the current team membership change first.'); proposal.onCancel?.(); return; } // CHANGE
+        const shell = makeAccessDialogShell('Review team access changes', 620); if (!shell) { proposal.onCancel?.(); return; } // CHANGE
+        const token = { ...proposal, file: ui.getCurrentFile?.(), root: model.getRoot(), page: permissionPageId(), actor: currentUserId }; membershipPreview = token; // CHANGE
+        shell.overlay.dataset.trellisMembershipPreview = ''; shell.overlay.setAttribute('role', 'dialog'); shell.overlay.setAttribute('aria-modal', 'true'); // CHANGE
+        shell.overlay.__trellisOnClose = () => { if (membershipPreview === token) membershipPreview = null; if (!token.accepted) proposal.onCancel?.(); }; // CHANGE
+        shell.overlay.setAttribute('aria-label', 'Review team access changes'); // CHANGE
+        shell.overlay.addEventListener('keydown', event => { // CHANGE
+            event.stopPropagation(); // CHANGE
+            if (event.key === 'Escape') { event.preventDefault(); closeAccessDialog(shell.overlay); } // CHANGE
+            if (event.key === 'Tab') { const buttons = [...shell.overlay.querySelectorAll('button:not(:disabled)')], first = buttons[0], last = buttons[buttons.length - 1]; if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); } } // CHANGE
+        }); // CHANGE
+        const body = document.createElement('div'); body.style.cssText = 'max-height:55vh;overflow:auto;line-height:1.5;'; shell.box.appendChild(body); // CHANGE
+        const line = text => { const element = document.createElement('div'); element.textContent = text; body.appendChild(element); return element; }; // CHANGE
+        line('Review the team memberships and resulting permissions before applying this change.'); // CHANGE
+        for (const change of proposal.analysis.memberships) { // CHANGE
+            const subject = change.after?.userId || change.before?.userId, account = proposal.after.store.users?.find(entry => entry.id === subject) || proposal.before.store.users?.find(entry => entry.id === subject); // CHANGE
+            const names = role => role?.teams.map(team => team.label).join(', ') || 'No team'; // CHANGE
+            line((account?.name || 'Unlinked role') + ': ' + names(change.before) + ' → ' + names(change.after)); // CHANGE
+        } // CHANGE
+        const scopes = new Map(); for (const change of proposal.analysis.accessChanges) { if (!scopes.has(change.key)) scopes.set(change.key, []); scopes.get(change.key).push(change); } // CHANGE
+        for (const changes of scopes.values()) { // CHANGE
+            line(changes[0].label).style.fontWeight = '700'; // CHANGE
+            for (const change of changes) { // CHANGE
+                line(change.userName + ': ' + change.before.label + ' → ' + change.after.label); // CHANGE
+                const gained = change.after.capabilities.filter(cap => !change.before.capabilities.includes(cap)), lost = change.before.capabilities.filter(cap => !change.after.capabilities.includes(cap)); // CHANGE
+                if (gained.length) line('Gains: ' + gained.map(cap => cap.replace(/_/g, ' ')).join(', ')); // CHANGE
+                if (lost.length) line('Loses: ' + lost.map(cap => cap.replace(/_/g, ' ')).join(', ')); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        const status = document.createElement('div'); status.setAttribute('role', 'status'); shell.box.appendChild(status); // CHANGE
+        const controls = document.createElement('div'); controls.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:12px;'; shell.box.appendChild(controls); // CHANGE
+        controls.appendChild(makeButton('Cancel', () => closeAccessDialog(shell.overlay), 'neutral')); // CHANGE
+        const apply = makeButton('Apply change', () => { // CHANGE
+            if (membershipPreview !== token) return; // CHANGE
+            try { // CHANGE
+                const state = membershipSnapshots([]), analysis = window.TrellisPermissionCore.analyzeMembershipTransition(proposal.before, proposal.after, currentUserId, nowMs(), { policy: state.policy }); // CHANGE
+                if (token.file !== ui.getCurrentFile?.() || token.root !== model.getRoot() || token.page !== permissionPageId() || token.actor !== currentUserId || membershipVersion(state.after) !== proposal.version || membershipVersion(state.policy) !== proposal.policyVersion || proposal.isCurrent?.() === false) throw new Error('Permissions, membership or the document changed. Cancel and retry to review the current changes.'); // CHANGE
+                if (!analysis.allowed) throw new Error(analysis.reason); // CHANGE
+                if (membershipFingerprint(analysis) !== membershipFingerprint(proposal.analysis)) throw new Error('The access changes are no longer current. Cancel and retry.'); // CHANGE
+                token.accepted = true; closeAccessDialog(shell.overlay); membershipApproval = membershipFingerprint(analysis); // CHANGE
+                try { proposal.apply(); } finally { membershipApproval = null; } // CHANGE
+                graph.refresh?.(); refreshPanel(); refreshTeamPermissionMode(); // CHANGE
+            } catch (error) { if (shell.overlay.isConnected) { status.textContent = error.message; apply.disabled = true; } else showStatus(error.message); } // CHANGE
+        }, 'add'); controls.appendChild(apply); document.body.appendChild(shell.overlay); apply.focus(); // CHANGE
+    } // CHANGE
+    /** Suspend an unnotified native edit, preserving its exact reversible changes and previous Undo/Redo history. */ // CHANGE
+    function gateMembershipEdit(edit) { // CHANGE
+        if (!edit?.changes?.length || graph[REJECT_FLAG] || ui.openingFile || graphXmlLoading || graph.__trellisSharingApplying || graph.__ccHistoryRestoring || graph.__trellisLocalViewChanging || membershipHistoryApplying) return; // CHANGE
+        const fields = new Set([ATTR_ROLE_USER, ATTR_ROLE_ARCHIVED_USER, ATTR_ROLE_INACTIVE, ATTR_ROLE_GARDEN_MODULE, ATTR_ROLE_TEAM_MODULE, ATTR_TEAM_GARDEN_MODULE, ATTR_GARDEN_TEAM_MODULE, ATTR_TEAM_SECTION, ATTR_TEAM_ID, ATTR_TEAM_ARCHIVED, ATTR_TEAM_UNASSIGNED, ATTR_ACCESS_GRANTS, 'role_card', 'team_module', 'garden_module', 'trellis_garden_module']); // CHANGE
+        if (!edit.changes.some(change => { // CHANGE
+            const cell = cellFromChange(change), name = change.constructor?.name; // CHANGE
+            if (name === 'mxRootChange') return true; // CHANGE
+            if (name === 'mxChildChange') return isTeamSection(cell) || containsRoleCards([cell]); // CHANGE: an empty section can still confer access through secondary links.
+            if (name === 'mxStyleChange') return /(?:^|;)(role_card|trellis_team_section|team_module|garden_module|trellis_garden_module)=1(?:;|$)/.test(String(change.previous || '') + ';' + getStyle(cell)); // CHANGE
+            return changedAttributeNames(change).some(field => fields.has(field) || field === 'linkedTo' && (isRoleCard(cell) || isTeamSection(cell))); // CHANGE
+        })) return; // CHANGE: geometry, profile text and ordinary garden edits do not need a project-wide membership scan.
+        syncTeamDerivedGrants(); // CHANGE: mirrors join the originating edit before review, rather than becoming a later pending native write.
+        const changes = edit.changes.slice(), state = membershipSnapshots(changes), core = window.TrellisPermissionCore; // CHANGE
+        const analysis = core.analyzeMembershipTransition(state.before, state.after, currentUserId, nowMs(), { policy: state.policy }); // CHANGE
+        const needsReview = analysis.allowed && !analysis.automatic && analysis.accessChanges.length && state.policy.store.usersEnabled; // CHANGE
+        if (analysis.allowed && (!needsReview || membershipApproval === membershipFingerprint(analysis))) return; // CHANGE
+        const selection = graph.getSelectionCells?.().slice() || [], internal = graph[INTERNAL_FLAG]; // CHANGE
+        for (const change of changes.slice().reverse()) change.execute(); // CHANGE
+        edit.changes.length = 0; edit.ignoreEdit = true; edit.__trellisMembershipStaged = true; // CHANGE
+        graph.setSelectionCells?.(selection.filter(cell => model.getCell(cell.id) === cell)); // CHANGE
+        if (!analysis.allowed || membershipApproval || membershipPreview) { // CHANGE
+            edit.__trellisUsersRejected = true; edit.__trellisUsersRejectedReason = analysis.reason || 'The access preview changed. Retry the membership operation.'; // CHANGE
+            Promise.resolve().then(() => showRejectedEditPopover(edit.__trellisUsersRejectedReason, {})); return; // CHANGE
+        } // CHANGE
+        const baseline = membershipSnapshots([]); // CHANGE
+        const proposal = { ...state, analysis, version: membershipVersion(baseline.after), policyVersion: membershipVersion(baseline.policy), apply: () => { // CHANGE
+            const commit = () => { // CHANGE
+                const previousInternal = graph[INTERNAL_FLAG]; graph[INTERNAL_FLAG] = internal; model.beginUpdate(); // CHANGE
+                try { for (const change of changes) model.execute(change); } finally { try { model.endUpdate(); } finally { graph[INTERNAL_FLAG] = previousInternal; } } // CHANGE
+            }; // CHANGE
+            if (editContext) editContext.apply({ cells: () => changes.map(cellFromChange).filter(cell => cell && model.getCell(cell.id) === cell) }, commit); else commit(); // CHANGE
+            graph.setSelectionCells?.(selection.filter(cell => model.getCell(cell.id) === cell)); // CHANGE
+        } }; // CHANGE
+        Promise.resolve().then(() => reviewMembership(proposal)); // CHANGE
+    } // CHANGE
+    /** Review after all BEFORE_UNDO generators, before notify can dirty, publish or record the native edit. */ // CHANGE
+    function installMembershipGuard() { // CHANGE
+        if (typeof model.fireEvent === 'function' && mxEvent.BEFORE_UNDO) { // CHANGE
+            const fire = model.fireEvent; // CHANGE
+            model.fireEvent = function (event) { // CHANGE
+                const result = fire.apply(this, arguments); // CHANGE
+                if (event?.getName?.() === mxEvent.BEFORE_UNDO) { const edit = event.getProperty('edit'); try { gateMembershipEdit(edit); } catch (error) { rejectEdit(edit, error.message || 'Invalid team membership.', {}); } } // CHANGE: malformed proposals must roll back rather than leave an unnotified mutation in the model.
+                return result; // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        const undo = ui.editor?.undoManager; if (!undo?.history) return; // CHANGE
+        for (const name of ['undo', 'redo']) { // CHANGE
+            const original = undo[name]; // CHANGE
+            undo[name] = function () { // CHANGE
+                if (membershipHistoryApplying || graph[REJECT_FLAG] || graph.__trellisSharingApplying || graph.__ccHistoryRestoring) return original.apply(this, arguments); // CHANGE
+                const direction = name === 'undo' ? -1 : 1, edits = []; let index = undo.indexOfNextAdd + (direction < 0 ? -1 : 0); // CHANGE
+                while (index >= 0 && index < undo.history.length) { const edit = undo.history[index]; edits.push(edit); if (edit.isSignificant()) break; index += direction; } // CHANGE
+                const changes = edits.filter(edit => edit.source === model).flatMap(edit => direction < 0 ? edit.changes.slice().reverse() : edit.changes); // CHANGE
+                if (!changes.length) return original.apply(this, arguments); // CHANGE
+                const before = membershipSnapshots([]), executed = []; let after; // CHANGE
+                try { for (const change of changes) { change.execute(); executed.push(change); } after = membershipSnapshots([]).after; } finally { for (const change of executed.reverse()) change.execute(); } // CHANGE
+                const analysis = window.TrellisPermissionCore.analyzeMembershipTransition(before.after, after, currentUserId, nowMs(), { policy: before.policy }); // CHANGE
+                if (!analysis.allowed) { showRejectedEditPopover(analysis.reason, {}); return; } // CHANGE
+                const perform = () => { membershipHistoryApplying = true; try { return original.call(undo); } finally { membershipHistoryApplying = false; } }; // CHANGE
+                if (!analysis.accessChanges.length || analysis.automatic || !before.policy.store.usersEnabled) return perform(); // CHANGE
+                const position = undo.indexOfNextAdd, history = undo.history.slice(); // CHANGE
+                reviewMembership({ before: before.after, after, analysis, version: membershipVersion(before.after), policyVersion: membershipVersion(before.policy), isCurrent: () => position === undo.indexOfNextAdd && history.length === undo.history.length && history.every((edit, i) => edit === undo.history[i]), apply: perform }); // CHANGE
+            }; // CHANGE
+        } // CHANGE
+    } // CHANGE
+
     model.addListener(mxEvent.CHANGE, inspectModelChange);
     const undoManager = ui.editor?.undoManager; // CHANGE
     if (typeof undoManager?.undoableEditHappened === 'function') { // CHANGE: native UNDO notification follows CHANGE inspection, even when that edit has already been rolled back.
         const record = undoManager.undoableEditHappened; // CHANGE
-        undoManager.undoableEditHappened = function (edit) { if (!edit?.__trellisUsersRejected) return record.apply(this, arguments); }; // CHANGE: reject before insertion so creation rollback cannot leave an actionable Undo entry or trim valid Redo history.
+        undoManager.undoableEditHappened = function (edit) { if (!edit?.__trellisUsersRejected && !edit?.__trellisMembershipStaged) return record.apply(this, arguments); }; // CHANGE: suspended membership previews must not trim Redo or enter Undo history.
     } // CHANGE
     if (graph.addListener && mxEvent && mxEvent.ADD_CELLS) graph.addListener(mxEvent.ADD_CELLS, function (_sender, evt) {
         const cells = evt && evt.getProperty ? (evt.getProperty("cells") || []) : [];
@@ -5282,6 +5514,7 @@ Draw.loadPlugin(function (ui) {
     installAction();
     installToolbarButton();
     installGraphAuthGuard(); installFileLoadedGate(); // CHANGE: preserve access blocking through later native load callbacks.
+    installRoleClipboardGuard(); installMembershipGuard(); // CHANGE
     installGraphXmlLoadGuard();
     installRejectedEditPointerTracking();
     installTeamPermissionModeShortcuts(); // NEW
@@ -5353,6 +5586,8 @@ Draw.loadPlugin(function (ui) {
         setTeamScopeGrant, // NEW
         removeTeamScopeGrant, // NEW
         setRoleCardSecondaryTeam, // NEW
+        canManageTeamMembership, // CHANGE
+        reviewTeamMembershipRestore, // CHANGE
         syncTeamDerivedGrants, // NEW
         openTeamPermissionMode, // NEW
         teamPermissionActionLabel, // NEW

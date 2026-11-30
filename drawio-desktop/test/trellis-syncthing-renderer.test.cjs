@@ -10,11 +10,62 @@ const { JSDOM } = require('jsdom');
 const plugin = path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Syncthing.js');
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
 
+test('compact sync summary distinguishes normal transfers, local work, uncertainty, and failures', async t => { // NEW
+    const h = harness(t); await settle(); // NEW
+    for (const [state, peers, tone, label] of [['upToDate', 1, 'green', 'Up to date'], ['syncing', 1, 'green', 'Syncing normally'], ['syncing', 0, 'white', 'Working locally'], ['upToDate', null, 'yellow', 'Checking connection'], ['paused', 0, 'yellow', 'Sync paused'], ['awaitingApproval', 0, 'yellow', 'Awaiting approval'], ['unavailable', 0, 'red', 'Sync unavailable'], ['revoked', 0, 'red', 'Access removed']]) { // NEW
+        h.state.state = state; h.state.connectedPeers = peers; h.fireStatus(); const summary = h.sharing.getSyncSummary(); // NEW
+        assert.equal(summary.tone, tone, state); assert.equal(summary.statusText, label, state); // NEW
+    } // NEW
+    h.state.state = 'upToDate'; h.state.connectedPeers = 0; h.state.pending = true; h.fireStatus(); assert.equal(h.sharing.getSyncSummary().tone, 'yellow'); // NEW
+    h.state.pending = false; h.current.__trellisConflict = true; h.fireStatus(); assert.equal(h.sharing.getSyncSummary().tone, 'red'); assert.match(h.sharing.getSyncSummary().saveText, /conflict/); // NEW
+}); // NEW
+
+test('live sync observations normalize Windows paths and missing managed status remains uncertain', async t => { // NEW
+    const h = harness(t); await settle(); // NEW
+    h.fireStatus([{ ...h.state, diagramPath: 'c:\\SHARED\\canvas.drawio', connectedPeers: 0 }]); assert.equal(h.sharing.getSyncSummary().statusText, 'Working locally'); // NEW
+    h.fireStatus([]); assert.equal(h.sharing.getInfo().managed, true); assert.equal(h.sharing.getSyncSummary().statusText, 'Checking connection'); // NEW
+    h.bridge.getStatus = async () => ({ canvases: [] }); await h.sharing.refresh(); assert.equal(h.sharing.getSyncSummary().tone, 'yellow'); assert.equal(h.sharing.getInfo().managed, true); // NEW
+    h.fireStatus(); assert.equal(h.sharing.getSyncSummary().tone, 'green'); // NEW
+}); // NEW
+
+test('compact sync popover preserves focus across updates and More details opens the existing dialog', async t => { // NEW
+    const h = harness(t); await settle(); const document = h.window.document, anchor = document.createElement('button'); anchor.textContent = 'Sync'; document.body.appendChild(anchor); // NEW
+    anchor.focus(); h.sharing.toggleSyncPopover(anchor); const panel = document.querySelector('[aria-label="Sync status"]'), details = panel.querySelector('button'); // NEW
+    assert.equal(document.activeElement, panel); assert.equal(anchor.getAttribute('aria-expanded'), 'true'); assert.equal(details.textContent, 'More details…'); // NEW
+    details.focus(); h.state.state = 'syncing'; h.fireStatus(); assert.equal(document.querySelector('[aria-label="Sync status"]'), panel); assert.equal(document.activeElement, details); assert.match(panel.textContent, /Syncing normally/); // NEW
+    h.current.modified = true; h.fireStatus(); assert.match(panel.textContent, /waiting to be saved locally/); // NEW
+    details.click(); await settle(); assert.equal(panel.isConnected, false); assert.ok(document.querySelector('[aria-label="Garden project collaboration"]')); // NEW
+    const close = [...document.querySelectorAll('button')].find(button => button.textContent === 'Close'); close.click(); assert.equal(document.activeElement, anchor); // NEW
+}); // NEW
+
+test('compact sync popover dismisses on Escape, outside focus, toggle, navigation, and graph disposal', async t => { // NEW
+    const h = harness(t); await settle(); const document = h.window.document, anchor = document.createElement('button'), outside = document.createElement('input'); document.body.append(anchor, outside); // NEW
+    const opened = () => document.querySelector('[aria-label="Sync status"]'); // NEW
+    h.sharing.toggleSyncPopover(anchor); const escape = new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); opened().dispatchEvent(escape); assert.equal(opened(), null); assert.equal(document.activeElement, anchor); assert.equal(escape.defaultPrevented, true); // NEW
+    h.sharing.toggleSyncPopover(anchor); outside.dispatchEvent(new h.window.Event('pointerdown', { bubbles: true })); outside.focus(); assert.equal(opened(), null); assert.equal(document.activeElement, outside); // NEW
+    h.sharing.toggleSyncPopover(anchor); outside.focus(); assert.equal(opened(), null); // NEW
+    h.sharing.toggleSyncPopover(anchor); h.sharing.toggleSyncPopover(anchor); assert.equal(opened(), null); // NEW
+    h.sharing.toggleSyncPopover(anchor); h.editorListeners.get('pageSelected')(); assert.equal(opened(), null); // NEW
+    h.sharing.toggleSyncPopover(anchor); h.users.getCurrentUser = () => ({ id: 'bob' }); h.window.dispatchEvent(new h.window.Event('trellisUsersSessionChanged')); assert.equal(opened(), null); await settle(); // NEW
+    h.sharing.toggleSyncPopover(anchor); h.graph.destroy(); assert.equal(opened(), null); assert.equal(anchor.getAttribute('aria-expanded'), 'false'); // NEW
+}); // NEW
+
+test('local save failures update compact sync status immediately and local-only files offer no collaboration link', async t => { // NEW
+    const saving = {}, h = await activityStatusHarness(t, { background: saving }); const document = h.window.document, anchor = document.createElement('button'); document.body.appendChild(anchor); // NEW
+    h.sharing.toggleSyncPopover(anchor); const panel = document.querySelector('[aria-label="Sync status"]'); let notifications = 0; h.window.addEventListener('trellisSharingStatusChanged', () => notifications++); // NEW
+    saving.controllers[0].state('failed'); assert.equal(h.sharing.getSyncSummary().tone, 'red'); assert.match(panel.textContent, /Local save failed/); assert.ok(notifications > 0); // NEW
+    saving.controllers[0].state('saved'); assert.equal(h.sharing.getSyncSummary().tone, 'green'); // NEW
+    const local = harness(t, { localOnly: true }); await settle(); const localAnchor = local.window.document.createElement('button'); local.window.document.body.appendChild(localAnchor); local.sharing.toggleSyncPopover(localAnchor); // NEW
+    assert.equal(local.sharing.getSyncSummary().tone, 'white'); const localPanel = local.window.document.querySelector('[aria-label="Sync status"]'); assert.match(localPanel.textContent, /Sharing is off/); assert.equal(localPanel.querySelector('button').hidden, true); // NEW
+}); // NEW
+
 function harness(t, options = {}) {
     const dom = new JSDOM('<!doctype html><body><div id="graph"></div></body>', { url: 'https://trellis.test' });
     t.after(() => dom.window.close());
     const { window } = dom;
     if (options.trustedInputListeners) { const listen = window.document.addEventListener.bind(window.document); window.document.addEventListener = (type, handler, settings) => { if (type === 'input') options.trustedInputListeners.push(handler); return listen(type, handler, settings); }; } // CHANGE: exercise legacy trusted-input bookkeeping without altering production code.
+    window.Trellis={users:{getCurrentUser:() => ({portableIdentityId:'sync-fixture'})}}; // NEW: managed recents require a resolved portable owner.
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), { window }); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-sync-contract.js'), 'utf8'), { globalThis: window }); // NEW: load the production wire contract.
     Object.defineProperty(window, 'crypto', { value: webcrypto });
     window.TrellisObjectTransactions = { create: () => ({ transaction: () => null }) }; // CHANGE: orchestration fixtures use placeholder XML and the supported full-document fallback; dedicated transport tests verify compact transactions.
@@ -33,7 +84,7 @@ function harness(t, options = {}) {
     };
     const info = { protocolVersion: options.localOnly ? 2 : window.TrellisSyncContract.garden, projectFormat: 1, ok: true, managed: !options.localOnly, localOnly: !!options.localOnly, reason: options.localOnly ? 'Sharing is disabled for this old project.' : '', shareId: 'share', diagramId: 'diagram', diagramPath: 'C:/shared/Canvas.drawio', filename: 'Canvas.drawio', folderPath: 'C:/shared', assetBaseUrl: 'file:///C:/shared/' }; // CHANGE: isolate full-document UI orchestration; native protocol-5 suites exercise compact transactions.
     const state = { ...info, state: options.localOnly ? 'localOnly' : 'upToDate', connectedCollaborators: options.localOnly ? 0 : 2 }; // CHANGE
-    const users = { getCurrentUser: () => ({ id: 'alice' }), isAdmin: () => false, revalidateCurrentSession: () => calls.push({ revalidate: true }), listUsers: () => [] };
+    const users = { getCurrentUser: () => ({ id: 'alice',portableIdentityId:'sync-fixture' }), isAdmin: () => false, revalidateCurrentSession: () => calls.push({ revalidate: true }), listUsers: () => [] };
     const history = { getDiagramId: () => 'diagram', applyRemoteBaseline: () => calls.push({ baseline: true }), flushForSharing: async () => ({ revision: { id: 'saved-head', diagramHistoryId: 'diagram', actorUserId: 'alice' }, snapshot: { snapshotId: 'saved-snapshot' } }), importShared: async entry => calls.push({ imported: entry }) };
     const bridge = {
         async setContext(context) { calls.push({ context }); },
@@ -80,7 +131,7 @@ function harness(t, options = {}) {
     } // NEW
     options.configure?.({ users, bridge, history, graph, ui, info }); // NEW: readiness checks control real asynchronous classification boundaries.
     vm.runInNewContext(fs.readFileSync(plugin, 'utf8'), { window, document: window.document, alert: message => calls.push({ alert: message }), Draw: { loadPlugin: callback => callback(ui) }, mxEventObject: function (name) { this.name = name; }, URL, TextEncoder, performance: window.performance, setTimeout, clearTimeout, console, Promise, Set, Map }, { filename: plugin }); // CHANGE: record the production standalone guidance without opening a native dialog.
-    return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: () => statusListener([state]), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
+    return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: (canvases = [state]) => statusListener(canvases), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
 }
 
 test('managed starter saves require confirmation and normal autosave returns after completion', async t => { // CHANGE
@@ -569,6 +620,7 @@ test('guided completion initializes the account view and claims its protected tr
     assert.equal((await h.sharing.finishIdentityJoin({ identityId: 'portable' })).ok, true); // NEW
     const operations = h.calls.filter(call => call.collaboration).map(call => call.collaboration); assert.deepEqual(operations.filter(call => ['claim', 'save'].includes(call.kind)).map(call => call.kind), ['claim', 'save']); // NEW
     assert.equal(operations.find(call => call.kind === 'claim').usersPolicyAction, true); assert.equal(h.current.modified, false); // NEW
+    assert.equal(operations.find(call => call.kind === 'save').usersPolicyAction, true); // CHANGE: guided account edits bypass the model hook that normally captures their protected policy intent.
     h.bridge.collaborationAction = async input => { if (input.kind === 'claim') return { ok: false, reason: 'Account is busy', collaboration: { holds: [] } }; return { ok: true, xml: h.current.data, collaboration: { holds: [] } }; }; // NEW
     await assert.rejects(h.sharing.finishIdentityJoin({ identityId: 'portable' }), /Account is busy/); assert.equal(h.current.modified, true); // NEW
 }); // NEW
@@ -846,18 +898,28 @@ test('moving an existing canvas updates recent files without removing other prov
     const h = harness(t);
     await settle();
     const oldPath = h.current.fileObject.path;
-    h.window.localStorage.setItem('.recent', JSON.stringify([{ id: oldPath }, { id: oldPath, mode: 'google' }, { id: 'other.drawio' }]));
-    h.ui.getRecent = () => JSON.parse(h.window.localStorage.getItem('.recent'));
+    h.window.localStorage.setItem(h.window.TrellisPreferences.pathKey('.recent'), JSON.stringify([{ id: oldPath }, { id: oldPath, mode: 'google' }, { id: 'other.drawio' }]));
+    h.ui.getRecent = () => JSON.parse(h.window.localStorage.getItem(h.window.TrellisPreferences.pathKey('.recent')));
     h.current.addToRecent = () => h.calls.push({ recentAdded: h.current.fileObject.path });
     h.bridge.getSyncthingShareInfo = async () => ({ ok: true, managed: false });
     h.bridge.setupCanvas = async input => ({ ok: true, managed: true, shareId: 'moved', diagramPath: 'C:/new/Canvas.drawio', filename: 'Canvas.drawio', xml: input.xml });
     await h.sharing.ensureManaged();
-    const recent = JSON.parse(h.window.localStorage.getItem('.recent'));
+    const recent = JSON.parse(h.window.localStorage.getItem(h.window.TrellisPreferences.pathKey('.recent')));
     assert.equal(recent.some(entry => entry.id === oldPath && entry.mode == null), false);
     assert.ok(recent.some(entry => entry.mode === 'google'));
     assert.ok(recent.some(entry => entry.id === 'other.drawio'));
     assert.equal(h.calls.find(call => call.recentAdded).recentAdded, 'C:/new/Canvas.drawio');
 });
+
+/** A sharing callback may finish after the portable owner has switched. */ // NEW
+test('delayed adoption cannot apply XML or write recent files under a replacement portable owner', async t => { // NEW
+    const h=harness(t); await settle(); let completeStat, started; const waiting=new Promise(resolve => {started=resolve;}); // NEW
+    h.window.electron.request=(input,resolve) => {if(input.action==='fileStat' && input.file==='C:/new/Canvas.drawio'){completeStat=resolve;started();} else resolve({mtimeMs:2});}; // NEW
+    h.bridge.getSyncthingShareInfo=async () => ({ok:true,managed:false}); h.bridge.setupCanvas=async input => ({ok:true,managed:true,shareId:'moved',diagramPath:'C:/new/Canvas.drawio',filename:'Canvas.drawio',xml:input.xml}); // NEW
+    let additions=0; h.ui.getRecent=() => [{id:'old.drawio'}]; h.current.addToRecent=() => {additions++;}; // NEW
+    const adopting=h.sharing.ensureManaged(); await waiting; const before=additions; h.users.getCurrentUser=() => ({id:'bob',portableIdentityId:'identity-bob'}); h.window.dispatchEvent(new h.window.Event('trellisUsersSessionChanged')); completeStat({mtimeMs:3}); // NEW
+    await assert.rejects(adopting,/active user or document changed/); assert.equal(additions,before); assert.equal(h.calls.some(call => call.apply),false); assert.equal(h.window.localStorage.getItem(h.window.TrellisPreferences.pathKey('.recent')),null); // NEW
+}); // NEW
 
 test('history arriving after remote XML refreshes the clean baseline but not newer local work', async t => { // CHANGE
     const h = harness(t);

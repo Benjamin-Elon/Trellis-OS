@@ -15,11 +15,11 @@
 })(typeof window !== "undefined" ? window : globalThis, { // NEW
     "messages": { // NEW
         "annual-example": "For this walkthrough, choose an annual crop with room for a successor. After Allocate, you will use Add Turnover to schedule the next crop in the same bed footprint.", // NEW
-        "schedule-identity": "Choose the crop and variety, then review its growing method. Keep suitable existing choices.", // NEW
-        "schedule-timing": "Review the season and planting dates. When using Add Turnover, the suggested start follows the source occupancy and may continue into the next year. Follow the native feasibility and capacity messages.", // NEW
-        "schedule-tasks-review": "Open Tasks and review the selected recipe and generated task rules. You may keep the existing tasks; editing this guide does not save them.", // NEW
-        "schedule-preview": "Choose Preview and review the projected planting dates, yield and warnings. Preview does not save a planting.", // NEW
-        "schedule-commit": "Choose Save to commit the planting schedule and its tasks. A failed save retains the draft for correction or retry.", // NEW
+        "schedule-identity": "The crop and growing method determine planting assumptions and compatible task recipes.", // CHANGE: explain the native dependency or consequence.
+        "schedule-timing": "Review the season and planting dates against feasibility and capacity. Add Turnover suggests a start after the source occupancy and may continue into the next year.", // CHANGE: explain the native dependency or consequence.
+        "schedule-tasks-review": "Generated tasks follow the selected recipe and timing rules. Check recurrence and equipment requirements against how this planting will be managed.", // CHANGE: explain the native dependency or consequence.
+        "schedule-preview": "Choose Preview to inspect projected planting dates, yield and warnings before committing the schedule.", // CHANGE: explain the native dependency or consequence.
+        "schedule-commit": "Preview shows projected dates, yield and warnings. Save commits the schedule and tasks; a failed save leaves the draft available for correction.", // CHANGE: explain the native dependency or consequence.
         "succession-needs-source": "Allocate an annual planting with complete occupancy dates into a garden bed first. Use a crop with a feasible successor, then return to this stage.", // NEW
         "succession-select-source": "Select the allocated source planting to show its planting overlay. Use the source selector to choose another eligible allocation.", // NEW
         "succession-add-turnover": "Choose Add Turnover on the source planting, then review and save its successor in the scheduler.", // NEW
@@ -35,25 +35,25 @@
         "succession-return-garden": "Select the garden to show the next walkthrough controls. Your saved succession and completed viewing lesson are retained.", // NEW
         "succession-select-view": "Select the highlighted planting to show the required view. Cards is available only when that planting has linked tasks.", // NEW
         "succession-controls-loading": "The planting controls are not visible yet. Finish any active mode, expand the garden and check your access, then retry.", // NEW
-        "source-create-details": "Name the source and check its connector and size.", // NEW
-        "source-create-supply": "Enter the source flow and static pressure, then choose Commit Source.", // NEW
-        "source-edit-details": "Check the source connector and size.", // NEW
+        "source-create-details": "Name the source and check its connector and size against the bed connection you intend to supply.", // CHANGE: explain the native dependency or consequence.
+        "source-create-supply": "Enter available source flow and static pressure, then choose Commit Source. Analysis uses this supply to evaluate the connected layout.", // CHANGE: explain the native dependency or consequence.
+        "source-edit-details": "Check the source connector and size against its intended connections before changing the supply.", // CHANGE: explain the native dependency or consequence.
         "source-edit-locked": "The connected source’s connector and size are locked. Choose Next to review its flow and pressure.", // NEW
-        "source-edit-supply": "Check the source flow and static pressure, then choose Save Source.", // NEW
-        "bed-layout": "Check row orientation, row count, row spacing, and emitter spacing. Keep suitable defaults.", // NEW
-        "bed-supply": "Check the inlet and row parts. Selections save when valid. Number edits save when you leave the field or press Enter.", // NEW
+        "source-edit-supply": "Check available flow and static pressure, then choose Save Source. These values describe the supply available to connected beds.", // CHANGE: explain the native dependency or consequence.
+        "bed-layout": "Check row orientation, row count, row spacing and emitter spacing together; these values determine the bed’s irrigation layout.", // CHANGE: explain the native dependency or consequence.
+        "bed-supply": "Check inlet and row parts against the intended supply. Selections save when valid; number edits save on leaving the field or pressing Enter.", // CHANGE: explain the native dependency or consequence.
         "bed-repairs": "Complete the highlighted required part or layout field and review the bed’s message.", // NEW
-        "share-recipient": "Enter the recipient’s email address.", // NEW
-        "share-access": "Choose an access role and review any selected areas, then choose Create invitation.", // NEW
-        "share-access-coordination": "Choose an access role and review the selected areas. Optionally allow this computer to coordinate collaboration, then choose Create invitation.", // NEW
-        "community-identity": "Enter the community name, choose its home city and optionally add a description.", // CHANGE
-        "community-project": "Check the garden project and add an optional garden description, then choose Create community.", // NEW
+        "share-recipient": "Enter the intended recipient’s email address. A user invitation and approval of another computer have different access consequences.", // CHANGE: explain the native dependency or consequence.
+        "share-access": "Choose an access role and review selected areas before creating the invitation. Editing scopes do not make downloaded project content confidential.", // CHANGE: explain the native dependency or consequence.
+        "share-access-coordination": "Choose an access role and review selected areas. Coordination lets this computer coordinate collaboration; it does not transfer garden ownership.", // CHANGE: explain the native dependency or consequence.
+        "community-identity": "The community name and home city identify its directory. Community membership remains separate from access inside its gardens.", // CHANGE: explain the native dependency or consequence.
+        "community-project": "Check the selected garden project and description before creating the community. This relationship does not replace project permissions.", // CHANGE: explain the native dependency or consequence.
         "community-new-project": "Enter a name for the new garden, optionally add an image and garden description, then choose Create community. Save or cancel an active image crop before continuing.", // CHANGE: images are optional in community creation.
-        "community-admission": "Choose the garden and optionally add a description. A new garden needs a name; its image is optional. Save or cancel an active image crop before choosing Request admission.", // CHANGE
+        "community-admission": "Choose the intended garden and description before requesting admission. A new garden needs a name; its image is optional. Pending admission still awaits approval.", // CHANGE: explain the native dependency or consequence.
         "community-bound-project": "Choose this walkthrough’s project to complete its community-sharing stage.", // NEW
-        "join-person": "Review the project and invitation details, then check your display name.", // NEW
-        "join-device-details": "Review the project and invitation details for this computer.", // NEW
-        "join-submit": "Optionally enter the sender’s email, then choose Request to join.", // NEW
+        "join-person": "Review the project and invitation sender, then check the display name that will identify you in the project.", // CHANGE: explain the native dependency or consequence.
+        "join-device-details": "Review the project and invitation details for this computer before requesting device approval.", // CHANGE: explain the native dependency or consequence.
+        "join-submit": "Choose Request to join after checking the invitation. A submitted request remains pending until approval is confirmed.", // CHANGE: explain the native dependency or consequence.
         "join-approval": "Copy the approval reply and send it to the person who invited you.", // NEW
         "join-email-reply": "To use email, enter the sender’s address and choose Open reply email. Review and send the draft in your mail app.", // NEW
         "settingsIntro": "Settings separates the shared project location from each garden's units and layout defaults.", // CHANGE
@@ -64,14 +64,14 @@
         "cropPickerIntro": "Use this picker to choose crops for the year plan.", // NEW
         "packagePickerIntro": "Use this picker to add existing crop packages to demand.", // NEW
         "shareIntro": "This window handles sharing and invitations for the project.", // NEW
-        "settings-identity": "Enter a name for this garden on the Garden tab.", // CHANGE
-        "settings-location": "Choose the shared project city on the Project tab. City-editor Save stores city data; OK in Settings activates it for future calculations.", // NEW
-        "settings-dimensions": "Choose Units, then check the default bed width and length.", // NEW
-        "allocation-selection": "Choose a sow or start week, then choose a crop.", // NEW
+        "settings-identity": "The Garden tab sets this garden’s identity and defaults; the Project tab sets the shared growing location. Choose a template whose reference definitions suit this garden.", // CHANGE: explain the native dependency or consequence.
+        "settings-location": "Choose the shared project city on the Project tab. City-editor Save stores city data; OK activates its climate for future calculations. Existing plantings retain their captured climate.", // CHANGE: explain the native dependency or consequence.
+        "settings-dimensions": "Default bed sizes apply to beds added later. Edit existing bed and garden dimensions on the canvas.", // CHANGE: explain the native dependency or consequence.
+        "allocation-selection": "Allocation requires a saved year plan with positive demand. Choose a week and crop from the same garden and year.", // CHANGE: explain the native dependency or consequence.
         "allocation-needs-bed": "Add a garden bed before allocating a planting.", // NEW
-        "allocation-setup": "Select a bed or choose Find best bed. If required defaults are missing, use Edit plant defaults.", // NEW
-        "allocation-commit": "Review the planting preview and warnings, then choose Create planting.", // NEW
-        "plan-crop-packages": "In Packages, keep a usable package or choose Add package. Enter its unit, quantity and base. Add a price if needed.", // NEW
+        "allocation-setup": "The bed needs enough suitable space. Find best bed searches for a placement; complete missing planting defaults before creation.", // CHANGE: explain the native dependency or consequence.
+        "allocation-commit": "The preview shows a proposed planting and warnings. Create planting commits it to the bed; changing the preview alone does not allocate space.", // CHANGE: explain the native dependency or consequence.
+        "plan-crop-packages": "In Packages, define the crop’s unit, quantity and base before using Manage packages to add self-use or sales demand. Add a price when needed.", // CHANGE: explain the native dependency or consequence.
         "plan-packages-no-crop": "Use Add/Remove crops first, then select the crop to set up its packages.", // NEW
         "plan-demand-no-line": "Go back to Demand setup and use Manage packages to add this crop to demand.", // NEW
         "package-picker-unavailable": "If the package you need is missing, close this picker and add it on the crop’s Packages tab.", // NEW
@@ -111,31 +111,31 @@
         "closeTheActiveModeToShowThe": "Close the active mode to show the garden layout controls.", // NEW
         "thisDiagramIsReadOnlyAskIts": "This diagram is read only. Ask its owner for editing access, or switch to the invitee orientation.", // NEW
         "youDoNotHavePermissionToEdit": "You do not have permission to edit this garden. Use the invitee guide or ask the owner for access.", // NEW
-        "settings-source": "Under Start from, choose Local defaults or a garden template.", // CHANGE
+        "settings-source": "Under Start from, choose Local defaults or a garden template whose reference definitions suit this garden.", // CHANGE: explain the native dependency or consequence.
         "settings-city": "Choose its city so scheduling uses the right climate.", // NEW
         "settings-units": "Choose the units you use.", // NEW
         "settings-bed-width": "Choose the default bed width.", // NEW
         "settings-bed-length": "Choose the default bed length.", // NEW
-        "settings-save": "Choose OK to save Garden Settings.", // CHANGE
+        "settings-save": "OK saves pending Garden and Project settings together. Save City stores a city record separately, so cancelling Settings does not undo that city save.", // CHANGE: explain the native dependency or consequence.
         "allocation-week": "Choose an actionable sow/start week.", // NEW
         "allocation-crop": "Choose the crop to allocate.", // NEW
         "allocation-bed": "Select a bed in the garden, or use Find best bed.", // NEW
         "allocation-defaults": "Resolve any missing required defaults using these links.", // NEW
         "allocation-preview": "Inspect the proposed planting and any warnings.", // NEW
         "allocation-create": "Choose Create planting when the existing validation enables it.", // NEW
-        "irrigation-source": "In Build, create or select a water source.", // CHANGE
-        "irrigation-bed": "Select a garden bed and create its irrigation assembly.", // CHANGE
-        "irrigation-connect": "Select a source output and a bed input. Use the connection control to join them.", // CHANGE
+        "irrigation-source": "A bed needs a source with a compatible connector. Enter the source’s available flow and pressure before evaluating the supply.", // CHANGE: explain the native dependency or consequence.
+        "irrigation-bed": "Bed orientation, row spacing and inlet parts determine its irrigation layout. Configure the bed before connecting it to the source.", // CHANGE: explain the native dependency or consequence.
+        "irrigation-connect": "Connect the source to the intended bed and inspect connection warnings. Analysis is an optional hydraulic check of the connected layout.", // CHANGE: explain the native dependency or consequence.
         "irrigation-analysis": "Open analysis to inspect the connection. This example does not validate the entire garden irrigation design.", // NEW
-        "confirmThePlanningYearThenUseAdd": "Check the planning year. Choose Add/Remove crops, select a crop, then choose Apply changes.", // CHANGE
-        "forTheSelectedCropChooseAVariety": "Check the planting method and choose a variety if you need one.", // CHANGE
-        "chooseTheSelectedCropSHarvestWindow": "Choose a harvest window source. If you choose Manual dates, enter the start and end.", // CHANGE
-        "openSalesDemandAddASalesChannel": "Under Sales demand, add a sales channel if needed. Use Manage packages, then Apply changes.", // CHANGE
-        "openSelfSufficiencyThenUseManagePackages": "Under Self Sufficiency, enable self-use if needed. Use Manage packages, then Apply changes.", // CHANGE
-        "forTheSelectedCropSDemandLine": "Check the package unit, then enter a positive quantity, frequency, and demand dates.", // CHANGE
+        "confirmThePlanningYearThenUseAdd": "The planning year belongs to the selected garden. Demand, allocation and reports must use that same year.", // CHANGE: explain the native dependency or consequence.
+        "forTheSelectedCropChooseAVariety": "Growing method, yield assumptions and harvest window determine how demand translates into required plantings.", // CHANGE: explain the native dependency or consequence.
+        "chooseTheSelectedCropSHarvestWindow": "Choose a harvest window source. Manual dates need a start and end; this window constrains the crop’s planned harvest availability.", // CHANGE: explain the native dependency or consequence.
+        "openSalesDemandAddASalesChannel": "Under Sales demand, add the intended sales channel and use Manage packages. Sales demand is separate from self-use; missing packages must first be defined for the crop.", // CHANGE: explain the native dependency or consequence.
+        "openSelfSufficiencyThenUseManagePackages": "Under Self Sufficiency, enable self-use and use Manage packages to add defined crop packages. Sales demand uses separate lines.", // CHANGE: explain the native dependency or consequence.
+        "forTheSelectedCropSDemandLine": "Demand needs a positive quantity, the intended unit and a dated window. Self-use and sales use separate demand lines.", // CHANGE: explain the native dependency or consequence.
         "addAMatchingDemandLineInDemand": " Add a matching demand line in Demand setup first.", // NEW
-        "reviewPlanCheckReadTheWarningsAnd": "Open Plan Check and resolve any issues that block saving.", // CHANGE
-        "saveThePlanWhenPlanCheckAllows": "Choose Save or Save & Close when Plan Check allows it.", // CHANGE
+        "reviewPlanCheckReadTheWarningsAnd": "Review Plan Check warnings against the intended demand and growing assumptions before saving.", // CHANGE: explain the native dependency or consequence.
+        "saveThePlanWhenPlanCheckAllows": "Allocation reads the saved year plan. Resolve Plan Check issues and save; an unsaved draft is unavailable to allocation.", // CHANGE: explain the native dependency or consequence.
         "useShowFieldsToRevealThisGroup": " Choose Show fields to open this section.", // CHANGE
         "theControlIsNotVisibleYetComplete": " Complete the previous action or reopen the relevant section.", // CHANGE
         "thisControlIsDisabledResolveTheWorkflow": " Check the mode for required information.", // CHANGE

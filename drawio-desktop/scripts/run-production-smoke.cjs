@@ -15,7 +15,7 @@ async function run() { // NEW
     const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
     const timeout = setTimeout(() => { // CHANGE
         void shutdown.stop('deadline'); // NEW
-    }, process.env.TRELLIS_PHYSICAL_ANDROID_TEST === '1' ? 1830000 : process.env.TRELLIS_TEST_DEBUG === '1' ? 330000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' ? 280000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' || process.env.TRELLIS_QUICKSTART_SMOKE === '1' ? 220000 : 140000); // CHANGE: authenticated Quickstart also creates an identity and starter project before exercising its native workflows.
+    }, process.env.TRELLIS_PHYSICAL_ANDROID_TEST === '1' ? 1830000 : process.env.TRELLIS_TEST_DEBUG === '1' ? 330000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' || process.env.TRELLIS_FIRST_SAVE_TEST === '1' ? 280000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' || process.env.TRELLIS_QUICKSTART_SMOKE === '1' ? 220000 : 140000); // CHANGE: first-save coverage includes recovery plus fresh private and shared entry flows.
     try { // NEW
         const result = await shutdown.result; process.exitCode = result.forced || result.timedOut || result.signal ? 1 : result.code ?? 1; // CHANGE
     } finally { clearTimeout(timeout); if (child.pid == null || child.exitCode != null || child.signalCode != null) await fs.rm(directory, { recursive: true, force: true }); } // CHANGE: preserve controls if child termination was not confirmed.

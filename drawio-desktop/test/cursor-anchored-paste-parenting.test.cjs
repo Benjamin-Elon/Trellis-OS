@@ -208,6 +208,7 @@ function makeHarness() {
         },
         mxClipboard: { paste() { return pendingLocalClipboardCells; } } // NEW
     };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../drawio/src/main/webapp/js/trellis-personal-preferences.js'),'utf8'),context); // NEW
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return {
         graph,

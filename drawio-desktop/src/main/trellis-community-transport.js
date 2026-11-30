@@ -1,5 +1,6 @@
 import { listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Garden-side community integration. Only a garden coordinator commits roster/device changes. */ // NEW
+import { createJournalArchive, acceptJournalRequests, projectJournalScope, projectJournalManagers, journalState } from './trellis-journal.js'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, makeId, safeId, signRecord, verifyRecord, activeAdmin, hasCanvasAccess, inspectDiagram, activeAccessTeams } from './trellis-share-protocol.js'; // CHANGE
@@ -164,6 +165,21 @@ export function createCommunityTransport(context) { // NEW
         const state = await store.read();
         return { group, directory, state, members: memberPrincipals(state, canvas, 'project'), owner: canvas.coordinatorDeviceId === context.deviceId(), coordinator: { deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey }, available: !canvas.paused && context.online?.() === true };
     } // NEW
+    /** Resolve journal policy from accepted state; renderer roles and filesystem paths are never trusted. */ // NEW
+    async function journalContext(input) { // NEW
+        await initialize(); const canvas = context.known(input.shareId); // NEW
+        if (!canvas || canvas.protocolVersion !== 5 || canvas.pending || canvas.revoked || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('This project journal is unavailable.'), { code: 'JOURNAL_ACCESS_REMOVED' }); // NEW
+        const directory = path.join(canvas.folderPath, '.trellis', 'journals'), scope = projectJournalScope(canvas); // CHANGE
+        if (input.probeOnly && !await fs.stat(directory).then(stat => stat.isDirectory()).catch(error => { if (error.code === 'ENOENT') return false; throw error; })) return null; // NEW: background journal maintenance does not parse unused garden documents.
+        const store = collaborationStore(canvas); // NEW // NEW
+        const available = () => { if (!context.online?.() || canvas.paused || canvas.coordinatorDeviceId !== context.deviceId()) throw Object.assign(new Error('Waiting for the project coordinator.'), { code: 'JOURNAL_OFFLINE' }); }; // NEW
+        if (input.intent) { // NEW
+            await store.commitJournal('journal-' + digest(canonical(input.intent)), previous => createJournalArchive({ directory, writeImmutable }).prepare(previous, input.intent, scope, projectJournalManagers(previous, canvas)), available); // NEW
+            await refresh(canvas, true); // NEW
+        } // NEW
+        const state = await store.read(); // NEW
+        return { scope, directory, endpointDirectory: path.join(canvas.folderPath, '.trellis', 'member-messages', 'endpoints'), members: memberPrincipals(state, canvas, 'project'), managers: projectJournalManagers(state, canvas), state, owner: canvas.coordinatorDeviceId === context.deviceId(), coordinator: { deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey }, available: !canvas.paused && context.online?.() === true }; // NEW
+    } // NEW
     async function command(input) { // NEW
         await initialize(); const canvas = context.known(input.shareId); // NEW
         if (!canvas || canvas.localRemoved || canvas.projectRetired) throw new Error('Download the garden before changing its community.'); // NEW
@@ -193,12 +209,32 @@ export function createCommunityTransport(context) { // NEW
         for (const city of (previous?.payload.moduleCities || []).map(cityRecord).filter(Boolean)) if (!knownCities.has(city.cityId)) knownCities.set(city.cityId, city); // NEW: retain verified coordinates missing from this device's catalog.
         const locations = projectSummary(state, [...knownCities.values()], true); // CHANGE
         const retiredSigners = []; // CHANGE: checkpoint-covered community acceptance removes the need for lifetime per-author journal IDs.
-        const fields = { schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: locations.projectImages } : {}), userCount: locations.userCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, deleted: false }; // CHANGE: epoch continuity carries accepted authority without project XML.
+        const acceptedJournal = journalState(await collaborationStore(canvas).snapshot()); // NEW
+        const fields = { journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: locations.projectImages } : {}), userCount: locations.userCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, deleted: false }; // CHANGE: epoch continuity carries accepted authority without project XML.
         if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(previous)); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
         const record = signRecord({ ...fields, revision: (previous?.payload.revision || 0) + 1 }, context.keys().privateKey); // NEW
         await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(record)); return record; // CHANGE
     } // NEW
+    /** A coordinator needs no personal session to validate opaque journal requests. */ // NEW
+    async function refreshJournal(canvas) { // NEW
+        if (canvas.protocolVersion !== 5 || canvas.paused || canvas.localRemoved || canvas.revoked || canvas.pending || canvas.projectRetired || canvas.projectFenced || canvas.coordinatorDeviceId !== context.deviceId() || context.online?.() !== true) return; // NEW
+        const directory = path.join(canvas.folderPath, '.trellis', 'journals'), store = collaborationStore(canvas), scope = projectJournalScope(canvas); // NEW
+        const requests = await fs.stat(path.join(directory, 'requests')).then(stat => stat.isDirectory()).catch(error => { if (error.code === 'ENOENT') return false; throw error; }); // NEW
+        if (!requests && !store.hasJournalWork?.()) return; // NEW
+        let state = await store.read(); const archive = createJournalArchive({ directory, writeImmutable }); // NEW
+        const available = () => context.online?.() === true && canvas.coordinatorDeviceId === context.deviceId() && !canvas.paused && !canvas.revoked && !canvas.projectRetired && !canvas.projectFenced; // NEW
+        if (requests) state = await acceptJournalRequests({ directory, scope, state, managers: projectJournalManagers(state, canvas), coordinator: { publicKey: canvas.coordinatorPublicKey }, available, sign, write: (filename, record) => writeAtomic(filename, canonical(record)), commit: intent => store.commitJournal('journal-' + digest(canonical(intent)), previous => archive.prepare(previous, intent, scope, projectJournalManagers(previous, canvas)), () => { if (!available()) throw Object.assign(new Error('Waiting for the project coordinator.'), { code: 'JOURNAL_OFFLINE' }); }) }); // NEW
+        if (!state.journalProtocol || !available()) return; // NEW
+        const association = state.community, entry = association?.bootstrap?.payload?.data?.entry; // NEW
+        if ((context.capabilities || SYNC_PROTOCOL.capabilities).communities && entry && association.binding?.communityId === entry.id && state.journalPublishedRoot) { // NEW
+            const community = await directoryCoordinator.current({ entry, operation: 'journalContext' }); // NEW
+            if (community.state.gardens.some(garden => garden.anchor.shareId === canvas.shareId && garden.anchor.diagramId === canvas.diagramId && garden.bindingGeneration === association.binding.generation)) await archive.mirrorPublic(state, path.join(community.directory, 'projects', safeId(canvas.diagramId))); // NEW
+        } // NEW
+        const previous = await previousEvidence(canvas), published = { journalProtocol: 1, journalPublishedRoot: state.journalPublishedRoot || null, journalPublishedCount: state.journalPublishedCount || 0 }; // NEW
+        if (available() && canonical(previous?.payload?.journal || null) !== canonical(published)) await evidence(canvas, await canvasState(canvas)); // NEW
+    } // NEW
     async function refresh(canvas, force = false) { // CHANGE
+        await refreshJournal(canvas); // NEW
         if (!(context.capabilities || SYNC_PROTOCOL.capabilities).communities) return; // NEW: retained replay-era communities never enter ordinary v4 polling.
         if (canvas.localRemoved || canvas.revoked || canvas.pending || canvas.projectRetired) return; // NEW
         if (!force && !await fs.stat(area(canvas)).then(s => s.isDirectory()).catch(error => { if (error.code === 'ENOENT') return false; throw error; })) return; // NEW
@@ -480,5 +516,5 @@ export function createCommunityTransport(context) { // NEW
         await directoryCoordinator.current({ entry, operation: 'submit', record, evidence: [publicEvidence] }); // CHANGE
         return directoryCoordinator.current({ entry, operation: 'snapshot' }); // NEW
     } // NEW
-    return { memberRecipients, memberGrant, memberOpen, memberContext, publishCsa, workspaceRecipients, exchangeReferences, publishSeedReference, seedRequestDirectory, submissionRecipients, exchangeAuthority, prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); if (input.operation === 'availability' && context.online?.() === false) return { online: false, reason: 'Resume synchronization before using Exchange.' }; return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, refreshExchangeKeys, publishExchangeEndpoint, endpoints, grant, retire, prepareGrant }; // CHANGE
+    return { refreshJournal, journalContext, memberRecipients, memberGrant, memberOpen, memberContext, publishCsa, workspaceRecipients, exchangeReferences, publishSeedReference, seedRequestDirectory, submissionRecipients, exchangeAuthority, prepareBackup: context.registerCommunityBackup, stopBackup: context.stopCommunityBackup, projectBackup, current: async input => { await initialize(); if (input.operation === 'availability' && context.online?.() === false) return { online: false, reason: 'Resume synchronization before using Exchange.' }; return directoryCoordinator.current(input); }, refreshDirectories: directoryCoordinator.refresh, cancel: directoryCoordinator.cancel, endpoint, sign, seal, open, garden, command, refresh, refreshExchangeKeys, publishExchangeEndpoint, endpoints, grant, retire, prepareGrant }; // CHANGE
 } // NEW

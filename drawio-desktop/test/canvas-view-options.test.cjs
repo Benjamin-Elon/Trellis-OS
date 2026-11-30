@@ -80,7 +80,7 @@ test('Night mode switches live without a garden or editing permission and preser
     assert.equal(f.w.document.documentElement.dataset.trellisDialogTheme, 'midnight'); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.doc.activeElement, night); // NEW
     assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
-    f.w.Trellis.users = { getCurrentUser: () => ({ id: 'another-user' }) }; // NEW
+    f.w.Trellis.users = { getCurrentUser: () => ({ id: 'another-user', portableIdentityId: 'another-identity' }) }; // NEW
     f.w.dispatchEvent(new f.w.CustomEvent('trellisUsersSessionChanged')); // NEW
     assert.equal(night.checked, false); assert.equal(f.w.document.documentElement.dataset.trellisDialogTheme, 'parchment'); // NEW
     assert.equal(f.doc.activeElement, night); assert.equal(f.popover.hidden, false); // NEW

@@ -8,7 +8,7 @@ fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(out
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE
 const pluginDir = path.resolve(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins'); // CHANGE
 const source = fs.readFileSync(path.join(pluginDir, 'Garden_Scheduler_Dialog.js'), 'utf8'); // CHANGE
-const cleanup = fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8'), quote = String.fromCharCode(96); // CHANGE
+const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8')), quote = String.fromCharCode(96); // CHANGE
 const surfaceCSS = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')).split('style.textContent = ' + quote)[1].split(quote + ';')[0]; // CHANGE
 function extract(start, end) { const index = source.indexOf(start); assert.ok(index >= 0); const stop = source.indexOf(end, index); assert.ok(stop > index); return source.slice(index, stop); } // CHANGE
 const preferences = extract('    const CROP_LIFECYCLE_ORDER', '    function getCropLifecycle('); // CHANGE
@@ -89,3 +89,5 @@ app.whenReady().then(async () => { // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } // CHANGE
     finally { while (f.stack.length) f.ui.hideDialog(); f.close(); win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

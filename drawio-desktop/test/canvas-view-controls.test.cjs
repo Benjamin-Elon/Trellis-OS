@@ -10,7 +10,7 @@ function fixture(saved = {}, order = ['Vertex_Linking_Standalone.js', 'Garden_Da
     const h = loadPlantTilerMxGraph(), { window, graph, ui } = h, document = window.document; // NEW
     let user = 'alice', diagram = 'document-a', page = 'page-a'; // NEW
     Object.entries(saved).forEach(([key, value]) => window.localStorage.setItem(key, value)); // NEW
-    window.Trellis = { users: { getCurrentUser: () => user ? { id: user } : null, getDiagramKey: () => diagram, isEnabled: () => false } }; // NEW
+    window.Trellis = { users: { getCurrentUser: () => user ? { id: user, portableIdentityId: user } : null, getDiagramKey: () => diagram, isEnabled: () => false } }; // NEW
     const sharedUi = fs.readFileSync(path.join(plugins, 'Trellis_UI_Cleanup.js'), 'utf8'); window.eval(sharedUi.slice(0, sharedUi.indexOf('\nDraw.loadPlugin'))); // NEW: match production's early shared appearance controller.
     ui.currentPage = { root: graph.model.getRoot(), getId: () => page }; ui.pages = [ui.currentPage]; // NEW
     ui.getCurrentFile = () => ({ getId: () => diagram }); // NEW
@@ -90,8 +90,8 @@ test('authorship reuses the existing action, updates both badge lines and never 
     } finally { h.close(); } // NEW
 }); // NEW
 
-test('authorship keeps saved user and anonymous choices across reloads, storage changes and unavailable storage', async () => { // NEW
-    const h = fixture({ 'trellis.objectAttribution:alice': 'false' }, []), { window, graph, ui } = h; // NEW
+test('authorship keeps saved user choices and session-only signed-out choices across reloads and storage failures', async () => { // NEW
+    const h = fixture({ ['trellis.personal.v1:'+JSON.stringify(['alice','view-controls'])+':'+JSON.stringify('authorship')]: 'false' }, []), { window, graph, ui } = h; // NEW
     let saved; // NEW
     try { // NEW
         h.installAttribution(); h.load('Garden_Dashboard.js'); await h.settle(); assert.equal(h.authorship().checked, false); // NEW: attribution may install before the dashboard.
@@ -100,7 +100,7 @@ test('authorship keeps saved user and anonymous choices across reloads, storage 
         h.switchUser(null); await h.settle(); assert.equal(h.authorship().checked, true); h.authorship().click(); // NEW
         h.switchUser('alice'); await h.settle(); assert.equal(h.authorship().checked, false); h.authorship().click(); saved = h.snapshot(); // NEW
         h.switchUser('bob'); await h.settle(); assert.equal(h.authorship().checked, false); // NEW
-        window.localStorage.setItem('trellis.objectAttribution:bob', 'true'); window.dispatchEvent(new window.StorageEvent('storage', { key: 'trellis.objectAttribution:bob', newValue: 'true' })); // NEW
+        window.localStorage.setItem('trellis.personal.v1:'+JSON.stringify(['bob','view-controls'])+':'+JSON.stringify('authorship'), 'true'); window.dispatchEvent(new window.StorageEvent('storage', { key: 'trellis.personal.v1:'+JSON.stringify(['bob','view-controls'])+':'+JSON.stringify('authorship'), newValue: 'true' })); // NEW
         await h.settle(); assert.equal(h.authorship().checked, true); assert.equal(graph.__trellisObjectAttribution.enabled(), true); // NEW
         window.localStorage.clear(); window.dispatchEvent(new window.StorageEvent('storage', { key: null })); await h.settle(); assert.equal(h.authorship().checked, true); // NEW
         h.switchUser('blocked'); Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('Storage blocked'); } }); // NEW
@@ -115,7 +115,7 @@ test('authorship keeps saved user and anonymous choices across reloads, storage 
     const reopened = fixture(saved); // NEW
     try { // NEW
         reopened.installAttribution(); await reopened.settle(); assert.equal(reopened.authorship().checked, true); // NEW
-        for (const user of ['bob', null]) { reopened.switchUser(user); await reopened.settle(); assert.equal(reopened.authorship().checked, false); } // NEW
+        for (const user of ['bob', null]) { reopened.switchUser(user); await reopened.settle(); assert.equal(reopened.authorship().checked, user===null); } // CHANGE: signed-out defaults never persist across application sessions. // NEW
     } finally { reopened.close(); } // NEW
 }); // NEW
 
@@ -179,7 +179,7 @@ test('both preferences survive restart and stay isolated by user; harvest also i
 /** Render a saved outline in a garden that was never selected in the reopened editor. */ // NEW
 function graphOutlineCheck(h) { // NEW
     const inactive = h.graph.insertVertex(null, 'inactive', h.value({ garden_module: '1', label: 'Inactive garden' }), 0, 0, 100, 100, 'module=1;'); // NEW
-    const group = h.graph.insertVertex(inactive, 'planting', h.value({ tiler_group: '1', spacing_cm: '40', veg_diameter_cm: '40' }), 300, 300, 100, 100); // NEW
+    const group = h.graph.insertVertex(inactive, 'planting', h.value({ tiler_group: '1', season_start_year:String(new h.window.Date().getFullYear()), spacing_cm: '40', veg_diameter_cm: '40' }), 300, 300, 100, 100); // NEW
     h.tiler.retileGroup(h.graph, group); h.growth.refresh(); // NEW
     const tile = h.graph.getChildVertices(group)[0]; // NEW
     assert.ok(h.graph.view.getState(tile).shape.node.querySelector('ellipse[stroke="#2563eb"]')); // NEW
@@ -208,7 +208,7 @@ test('storage updates from another editor refresh both preferences without diagr
     const h = fixture(); // NEW
     try { // NEW
         await h.settle(); h.graph.setSelectionCell(h.left); await h.settle(); h.harvest().click(); h.links().click(); // NEW
-        const keys = Object.keys(h.snapshot()), harvestKey = keys.find(key => key.startsWith('trellis.harvestSize.v1:')), linksKey = keys.find(key => key.startsWith('trellis.showLinks.v1:')); // NEW
+        const keys = Object.keys(h.snapshot()), harvestKey = keys.find(key => key.startsWith('trellis.harvestSize.v1:')), linksKey = keys.find(key => key.startsWith('trellis.personal.v1:') && key.endsWith(':"links"')); // NEW
         const before = h.serialize(); h.undoManager.clear(); // NEW
         for (const [key, value] of [[harvestKey, 'false'], [linksKey, 'true']]) { // NEW
             h.window.localStorage.setItem(key, value); h.window.dispatchEvent(new h.window.StorageEvent('storage', { key, newValue: value })); // NEW

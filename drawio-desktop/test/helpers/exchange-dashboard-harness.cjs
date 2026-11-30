@@ -6,7 +6,7 @@ function exchangeDashboardSource() { // NEW
     const source = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Dashboard.js'), 'utf8'); // NEW
     const statements = parse(source).program.body[0].expression.arguments[0].body.body; // NEW
     const names = ['createToolbarButton', 'createYearButton', 'createWorkspaceSegment', 'attachTaskWorkspaceBadge', 'createWorkspaceSwitcher', 'createTaskBoardSelect', 'isToolbarNativeControl', 'stopToolbarNativeControlEvent', 'ensureViewportToolbar', 'hideViewportToolbar', 'closeGardenPicker', 'closeDashboardDropdowns', 'renderGardenPickerPopover', 'matchingGardensForPicker', 'sortGardensForPicker', 'uniqueGardenList', 'refreshViewportToolbarForSelection', 'closeCanvasOptionsForNavigation']; // CHANGE: exercise real dropdown coordination and owner cleanup.
-    names.push('cellId', 'applyWorkspaceSegmentState', 'renderWorkspaceSwitcher'); // CHANGE: include production workspace state and notification updates.
+    names.push('cellId', 'applyWorkspaceSegmentState', 'renderWorkspaceSwitcher', 'refreshSharingCount'); // CHANGE: exercise the actual compact sync indicator alongside the toolbar.
     names.push('cancelStaleShareAttempt', 'handleDashboardSessionChanged'); // NEW: navigation and cleanup also retire pending Share attempts.
     const functions = names.map(name => { const node = statements.find(node => node.type === 'FunctionDeclaration' && node.id.name === name); if (!node) throw new Error('Missing production toolbar function: ' + name); return source.slice(node.start, node.end); }); // NEW
     const destroyStart = source.indexOf('    const destroyDashboardGraph = graph.destroy;'), destroyEnd = source.indexOf('    window.addEventListener', destroyStart); // NEW
@@ -17,7 +17,7 @@ function exchangeDashboardSource() { // NEW
         let pendingShareAttempt = null; // NEW: mirror toolbar state shared with the extracted navigation handlers.
         let gardenPickerOpen = false, gardenPickerSearchText = '', gardenPickerPage = 0, lastToolbarContext = { candidates: [] }; const GARDEN_PICKER_NO_CITY = 'No city'; // NEW
         const ensureViewportToolbarHost = () => document.getElementById('dashboard-host') || document.body; // NEW
-        function refreshSharingCount() {} function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // NEW
+        function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // CHANGE
         function handleCanvasPreferenceStorage() {} function closeCanvasViewOptions() {} // CHANGE
         function dashboardDiagramIsOpen() { return true; } function resolveDashboardToolbarContext() { return lastToolbarContext; } // NEW
         function saveResolvedGardenSelection() {} function renderViewportToolbar() {} function renderBlankViewportToolbar() {} // NEW
@@ -25,7 +25,7 @@ function exchangeDashboardSource() { // NEW
         ${source.slice(destroyStart, destroyEnd)}
         window.exchangeDashboard = { // NEW
             mount() { const toolbar = ensureViewportToolbar(); toolbar.wrap.style.display = 'block'; return toolbar; }, // NEW
-            setGarden(garden) { activeToolbarModule = garden; }, hide: hideViewportToolbar, destroy: () => graph.destroy(), navigate: closeCanvasOptionsForNavigation, // CHANGE
+            setGarden(garden) { activeToolbarModule = garden; }, hide: hideViewportToolbar, destroy: () => graph.destroy(), navigate: closeCanvasOptionsForNavigation, refreshSync: refreshSharingCount, // CHANGE
             refreshGarden(garden) { lastToolbarContext = { moduleCell: garden, candidates: [] }; refreshViewportToolbarForSelection(); }, // CHANGE
             renderWorkspace(workspace, summary) { renderWorkspaceSwitcher(viewportToolbar, workspace, summary); } // CHANGE: expose the production renderer at the fixture boundary.
         }; // NEW

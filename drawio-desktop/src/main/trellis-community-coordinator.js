@@ -1,4 +1,5 @@
 /** Device-owned incremental community orchestration; personal credentials are never retained for background acceptance. */ // NEW
+import { journalUncertain, createJournalArchive, acceptJournalRequests, communityJournalManagers } from './trellis-journal.js'; // NEW
 import path from 'node:path'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
@@ -65,6 +66,19 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         const record = signRecord({ schema: 2, communityId: value.entry.id, id, kind: 'evidence-refresh', clock: snapshot.state.clock + 1, parents: snapshot.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: hashes, data: {} }, keys().privateKey); // CHANGE: device maintenance never borrows the creator's human identity.
         await value.store.accept(record, proofs); return read(value); // NEW
     } // NEW
+    /** Journal commands share current directory acceptance, including cancellation and ownership fences. */ // NEW
+    async function commitJournal(value, intent, expected = generation) { // NEW
+        const before = await read(value); // NEW
+        if (before.pending || before.state.archived || value.canvas.coordinatorDeviceId !== deviceId()) throw Object.assign(new Error('Waiting for the community coordinator.'), { code: 'JOURNAL_OFFLINE' }); // NEW
+        const scope = { kind: 'community', id: value.entry.id, anchor: value.entry.genesisHash }, archive = createJournalArchive({ directory: path.join(value.directory, 'journals'), writeImmutable }); // NEW
+        const prepared = await archive.prepare(before.state, intent, scope, communityJournalManagers(before.state)); // NEW
+        if (!prepared.duplicate) { // NEW
+            const record = signRecord({ schema: 2, id: 'journal-' + digest(canonical(intent)), kind: 'journal-record', communityId: value.entry.id, clock: before.state.clock + 1, parents: before.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: {}, journalRecord: prepared }, keys().privateKey); // NEW
+            assertGeneration(expected); // CHANGE
+            try { await value.store.accept(record); } catch (error) { throw journalUncertain(error); } // CHANGE
+        } // NEW
+        try { return await read(value); } catch (error) { throw journalUncertain(error); } // CHANGE
+    } // NEW
     async function refreshOne(value) { // NEW
         let snapshot = await read(value); if (snapshot.pending) return snapshot; // CHANGE
         if (value.canvas.coordinatorDeviceId === deviceId()) { try { snapshot = await refreshEvidence(value, snapshot); } catch (error) { if (error.code !== 'COORDINATOR_HANDOFF_PENDING') throw error; } } // CHANGE: a fenced predecessor must still finish the transition handshake.
@@ -81,7 +95,12 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
             try { applyDirectoryDecision(current.state, p.record, value.entry.genesisHash, p.evidence || [], { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }); } catch (error) { return { status: /changed while/.test(error.message) ? 'conflict' : 'rejected', code: 'COMMUNITY_REJECTED', reason: error.message }; } // NEW
             await value.store.accept(p.record, p.evidence || []); return { status: 'accepted' }; // NEW: I/O errors leave the slot pending.
         }, { includeLocal: true }); // CHANGE: Exchange uses the existing local-stream option for durable terminal outcomes.
-        const current = await read(value); // CHANGE
+        let current = await read(value); // CHANGE
+        const directory = path.join(value.directory, 'journals'), scope = { kind: 'community', id: value.entry.id, anchor: value.entry.genesisHash }; // NEW
+        if (!current.state.archived) { // NEW
+            const after = await acceptJournalRequests({ directory, scope, state: current.state, managers: communityJournalManagers(current.state), coordinator: { publicKey: value.canvas.coordinatorPublicKey }, available: () => value.canvas.coordinatorDeviceId === deviceId(), sign: async fields => signRecord({ ...fields, authorDeviceId: deviceId() }, keys().privateKey), write: (filename, record) => writeAtomic(filename, canonical(record)), commit: intent => commitJournal(value, intent) }); // NEW
+            if (after.journalRoot !== current.state.journalRoot) current = await read(value); // NEW
+        } // NEW
         if (capabilities.backup && prepareBackup) for (const garden of current.state.gardens) { // CHANGE
             const proof = current.state.evidence.get(garden.anchor.shareId), approval = proof?.payload.backupApproval, p = approval?.payload; // CHANGE
             if (p?.automatic !== true || p.enabled !== true || p.communityId !== value.entry.id || p.generation !== value.entry.genesisHash || p.bindingGeneration !== garden.bindingGeneration) continue; // CHANGE
@@ -106,6 +125,12 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
 
     async function current(input, expected) { // CHANGE
         requireCapability(); const entry = await register(input.entry, expected), value = instance(entry); // CHANGE
+        if (input.operation === 'journalContext' || input.operation === 'journalCommit') { // NEW
+            let snapshot = await read(value); // NEW
+            const scope = { kind: 'community', id: entry.id, anchor: entry.genesisHash }, directory = path.join(value.directory, 'journals'); // NEW
+            if (input.operation === 'journalCommit') snapshot = await commitJournal(value, input.intent, expected); // CHANGE
+            return { scope, directory, endpointDirectory: path.join(value.directory, 'member-messages', 'endpoints'), members: memberPrincipals(snapshot.state, value.canvas, 'community'), managers: communityJournalManagers(snapshot.state), state: snapshot.state, owner: value.canvas.coordinatorDeviceId === deviceId(), coordinator: { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }, available: !snapshot.pending && !snapshot.state.archived }; // NEW
+        } // NEW
         if (input.operation === 'memberContext' || input.operation === 'memberCommit') { // NEW: internal-only chat source interface.
             let snapshot = await read(value);
             const group = { kind: 'community', id: entry.id, anchor: entry.genesisHash }, directory = path.join(value.directory, 'member-messages');

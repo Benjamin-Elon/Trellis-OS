@@ -26,6 +26,8 @@ function harness(t, extraPlugins = []) {
     const ui = { editor: { graph, getGraphXml: () => new w.mxCodec().encode(model) }, alert: message => alerts.push(message), showDialog: body => { dialogs.push(body); w.document.body.appendChild(body); }, hideDialog: () => { dialogs.forEach(body => body.remove()); dialogs.length = 0; }, actions: { get: key => actions.get(key) || { funct() {} }, addAction: (key, fn) => { const action = { funct: fn }; actions.set(key, action); return action; } }, menus: { createPopupMenu() {}, get: () => ({ funct() {} }) }, format: { refresh() {} } };
     w.Draw = { loadPlugin: fn => fn(ui) };
     w.ExportDialog = { exportFile(editorUi) { return editorUi.editor.getGraphXml(); } };
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-permission-core.js'), 'utf8')); // NEW
     const load = name => { w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); if (name === 'Trellis_Users.js') identityFixture.register(w.Trellis.users, w, graph); }; // CHANGE
     load('Garden_Roadmap_Core.js'); // CHANGE: core registers native roadmap rendering.
@@ -947,7 +949,7 @@ test('show cost checkbox is a per-user board preference and does not edit diagra
     assert.ok(checkbox); checkbox.checked = true; checkbox.dispatchEvent(new h.w.Event('change', { bubbles: true })); await frame(h); // NEW
     assert.equal(h.api.getViewState(h.board).pricingEnabled, true); // NEW
     assert.equal(h.xml(), before); assert.equal(h.undo.history.length, history); // NEW
-    assert.ok(Array.from({ length: h.w.localStorage.length }, (_, index) => h.w.localStorage.getItem(h.w.localStorage.key(index))).some(value => /pricingEnabled/.test(value || ''))); // CHANGE
+    assert.equal(h.api.getViewState(h.board).pricingEnabled,true); // CHANGE: an identity-less fixture keeps its view in session memory. // CHANGE
 }); // NEW
  // NEW
 test('pricing visuals hide when selection leaves the roadmap module context', async t => { // NEW
@@ -1427,4 +1429,15 @@ test('pending native creation remains editable across commands using prior paren
     const value = garden.value.cloneNode(true); value.setAttribute('label', 'Edited before publication'); h.model.setValue(garden, value); assert.equal(garden.getAttribute('label'), 'Edited before publication'); // NEW
     h.graph.__trellisSharedPolicy = { ...policy, store: { ...policy.store, users: policy.store.users.map(user => ({ ...user, disabled: true })) } }; const before = h.xml(); // NEW
     const denied = garden.value.cloneNode(true); denied.setAttribute('label', 'Revoked edit'); h.model.setValue(garden, denied); assert.equal(h.xml(), before); // NEW
+}); // NEW
+
+/** Personal Roadmap ownership follows portable identity, with no persistent anonymous document fallback. */ // NEW
+test('Roadmap scopes portable owners and independently addressed views without anonymous persistence', t => { // NEW
+    const h=harness(t); let actor='alice', membership='project-one', documentId='fixture-document'; // NEW
+    h.w.Trellis ||= {}; h.w.Trellis.users={getCurrentUser:() => ({id:membership,portableIdentityId:actor}),getDiagramKey:options => {assert.equal(options.create,false);return documentId;}}; h.ui.currentPage={getId:() => 'fixture-page',root:h.model.root}; h.ui.pages=[h.ui.currentPage]; // NEW
+    const before=h.xml(); h.undo.clear(); h.api.setViewState(h.board,{today:{multiplier:2}}); membership='project-two'; assert.equal(h.api.getViewState(h.board).today.multiplier,2); // NEW
+    h.api.setViewState(h.board,{inception:{multiplier:3}}); const bucket=h.w.TrellisPreferences.install(h.ui).bucket('roadmap-view',[String(h.board.id)],{cell:h.board,pageId:'fixture-page',windowLocal:true}); // NEW
+    assert.equal(bucket.fields().includes(JSON.stringify(['today','multiplier'])),true); assert.equal(bucket.fields().includes(JSON.stringify(['inception','multiplier'])),true); // NEW
+    actor='bob'; assert.equal(h.api.getViewState(h.board).today.multiplier,1); actor='alice'; assert.equal(h.api.getViewState(h.board).today.multiplier,2); assert.equal(h.xml(),before); assert.equal(h.undo.canUndo(),false); // NEW
+    documentId=''; const stored=h.w.localStorage.length; h.api.setViewState(h.board,{today:{multiplier:4}}); assert.equal(h.api.getViewState(h.board).today.multiplier,4); assert.equal(h.w.localStorage.length,stored); // NEW
 }); // NEW

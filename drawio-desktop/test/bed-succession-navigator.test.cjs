@@ -321,6 +321,7 @@ test('weekly coverage details show fulfillment without changing graph selection 
     assert.equal(details.hidden, true);
     assert.equal(week.getAttribute('aria-expanded'), 'false');
     const sharedSource = fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_UI_Cleanup.js'), 'utf8'); // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), '../../js/trellis-personal-preferences.js'), 'utf8'), { window: harness.document.defaultView }); // NEW
     vm.runInNewContext(sharedSource.slice(0, sharedSource.indexOf('Draw.loadPlugin')), { window: harness.document.defaultView, document: harness.document }); // CHANGE
     week.click(); // CHANGE: repeat the real details interaction with the shared contract installed.
     const sharedClose = Array.from(details.querySelectorAll('button')).find(node => node.textContent === 'Close details'); // CHANGE

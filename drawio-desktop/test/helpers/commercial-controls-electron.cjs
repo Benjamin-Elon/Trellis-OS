@@ -22,7 +22,7 @@ app.whenReady().then(async () => { // CHANGE
         const run = source => win.webContents.executeJavaScript(source); // CHANGE
         const load = name => run(fs.readFileSync(path.join(webapp, name), 'utf8') + '\n;void 0;'); // CHANGE
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};void 0;'); // CHANGE
-        await load('js/app.min.js'); // CHANGE
+        await load('js/trellis-personal-preferences.js'); await load('js/app.min.js'); // CHANGE
         await run(` // CHANGE
             window.graph=new Graph(document.getElementById('graph')); // CHANGE
             window.ui={editor:{graph}};window.Draw={loadPlugin:callback=>callback(ui)}; // CHANGE

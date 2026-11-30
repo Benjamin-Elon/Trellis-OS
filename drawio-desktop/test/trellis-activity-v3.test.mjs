@@ -12,6 +12,13 @@ import { signRecord, digest, canonical } from '../src/main/trellis-share-protoco
 import { writeAtomic } from '../src/main/trellis-syncthing-service.js'; // CHANGE: exercise the production bounded Windows replacement policy.
 
 const target = '["page","a"]'; // NEW
+test('activity publication resumed after its close deadline cannot replace a public snapshot', { timeout: 5000 }, async t => { // CHANGE
+    const f = await fixture(t); let entered, release; const ready = new Promise(resolve => { entered = resolve; }), paused = new Promise(resolve => { release = resolve; }); // CHANGE
+    const activity = f.activity('device', { writeAtomic: (filename, text, options) => writeAtomic(filename, text, { beforeCommit: async temporary => { entered(); await paused; options.beforeCommit(temporary); } }) }); // CHANGE
+    const publication = activity.action(1, 'alice', { kind: 'publish', pending: [], saveState: 'saved' }), rejected = assert.rejects(publication, { code: 'ABORT_ERR' }); await ready; // CHANGE
+    const closing = activity.close({ deadline: Date.now() - 1 }); release(); await rejected; await closing; // CHANGE
+    const filename = path.join(f.canvas.folderPath, '.trellis', 'activity-v5', digest('device:session-1') + '.json'); await assert.rejects(fs.stat(filename), { code: 'ENOENT' }); // CHANGE
+}); // CHANGE
 test('explicit discard preserves unrelated actions without attempting private recovery writes', async t => { // CHANGE
     const f = await fixture(t); let failRecovery = false, recoveryWrites = 0; // CHANGE
     const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable: async (file, record) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); }, writeAtomic: async (file, value) => { if (file.includes(path.sep + 'recovery' + path.sep)) { recoveryWrites++; if (failRecovery) throw new Error('Disk full'); } await f.writeAtomic(file, value); } }); // CHANGE

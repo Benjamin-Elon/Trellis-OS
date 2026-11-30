@@ -211,6 +211,50 @@ test('revoking the author after review prevents applying a preserved proposal', 
 }); // NEW
 // CHANGE: v3 archive/replay fixtures are replaced by the accepted-state guarantees in docs/test-repair-coverage.md.
 
+test('signed review batches skip later-author work, survive restart, and notify exactly once', async t => { // NEW
+    const { a, restart } = await peers(t), journal = a.journal; // NEW
+    let base = (await journal.read()).xml; assert.equal((await journal.action(1, 'alice', { kind: 'save', baseXml: base, xml: base.replace('label="A"', 'label="A1"') })).ok, true); // NEW
+    base = (await journal.read()).xml; assert.equal((await journal.action(1, 'alice', { kind: 'save', baseXml: base, xml: base.replace('label="A1"', 'label="A2"') })).ok, true); // NEW
+    base = (await journal.read()).xml; assert.equal((await journal.action(2, 'admin', { kind: 'save', baseXml: base, xml: base.replace('label="A2"', 'label="A3"') })).ok, true); // NEW
+    base = (await journal.read()).xml; assert.equal((await journal.action(1, 'alice', { kind: 'save', baseXml: base, xml: base.replace('label="A3"', 'label="A4"') })).ok, true); // NEW
+    const { preview } = await journal.action(3, 'admin', { kind: 'review-preview', authorUserId: 'alice' }); // NEW
+    assert.equal(preview.groups.filter(group => group.eligible).length, 1); assert.equal(preview.groups.filter(group => !group.eligible).length, 2); // NEW
+    const request = { kind: 'review-commit', action: 'reject', reviewIds: preview.groups.flatMap(group => group.reviewIds), token: preview.token, reason: 'Retain the newer approved name.', operationId: 'review-batch-retry' }; // NEW
+    const result = await journal.action(3, 'admin', request); assert.equal(result.ok, true); assert.equal(result.committed.length, 1); assert.equal(result.skipped.length, 2); // NEW
+    assert.equal(objects((await journal.read()).xml).get(key('a')).label, 'A3'); // NEW
+    await journal.action(3, 'admin', { kind: 'checkpoint' }); const fresh = restart('A').journal; await fresh.read(); // NEW
+    const retry = await fresh.action(3, 'admin', request); assert.equal(retry.ok, true); assert.equal(retry.committed.length, 1); assert.equal(retry.committed[0].duplicate, true); // NEW
+    const notices = await fresh.action(1, 'alice', { kind: 'review-notifications' }); assert.equal(notices.notifications.length, 1); assert.equal(notices.notifications[0].reason, request.reason); // NEW
+    assert.equal((await fresh.action(2, 'bob', { kind: 'review-notifications' })).notifications.length, 0); // NEW
+    await fresh.action(1, 'alice', { kind: 'review-notification-read', notificationId: notices.notifications[0].id }); // NEW
+    assert.ok((await fresh.action(1, 'alice', { kind: 'review-notifications' })).notifications[0].readAt); // NEW
+    const changedRequest = { ...request, reason: 'Different intent' }; await assert.rejects(fresh.action(3, 'admin', changedRequest), /different contents/); // NEW
+}); // NEW
+
+test('shared Keep is visible across independent remembered windows without changing diagram content', async t => { // NEW
+    const { a, b } = await peers(t), initial = (await a.journal.read()).xml; // NEW
+    await a.journal.action(1, 'admin', { kind: 'open-view' }); await b.journal.action(2, 'admin', { kind: 'open-view' }); // NEW
+    await a.journal.action(3, 'alice', { kind: 'save', baseXml: initial, xml: initial.replace('label="A"', 'label="Changed"') }); // NEW
+    await b.journal.refresh(); // NEW: the other resident store observes the newly accepted head.
+    const before = (await b.journal.action(2, 'admin', { kind: 'changes' })).groups; assert.equal(before[0].manual, true); // NEW
+    const { preview } = await a.journal.action(1, 'admin', { kind: 'review-preview', reviewIds: before[0].reviewIds }); // NEW
+    assert.equal((await a.journal.action(1, 'admin', { kind: 'review-commit', action: 'keep', reviewIds: before[0].reviewIds, token: preview.token, reason: '', operationId: 'keep-shared' })).ok, true); // NEW
+    await b.journal.refresh(); // NEW: Keep changes the review revision while preserving the diagram XML.
+    const after = await b.journal.action(2, 'admin', { kind: 'changes' }); assert.equal(after.groups[0].manual, false); assert.ok(after.collaboration.reviewRevision); // NEW
+    assert.equal(objects((await b.journal.read()).xml).get(key('a')).label, 'Changed'); // NEW
+}); // NEW
+
+test('a multi-edit group retains its receipt on retry and a batch ID cannot be reused for disjoint work', async t => { // NEW
+    const { a } = await peers(t), journal = a.journal; // NEW
+    for (const [old, next] of [['A', 'A1'], ['A1', 'A2']]) { const baseXml = (await journal.read()).xml; assert.equal((await journal.action(1, 'alice', { kind: 'save', baseXml, xml: baseXml.replace('label="' + old + '"', 'label="' + next + '"') })).ok, true); } // NEW
+    const { preview } = await journal.action(2, 'admin', { kind: 'review-preview', authorUserId: 'alice' }); assert.equal(preview.groups.length, 1); assert.equal(preview.groups[0].reviewIds.length, 2); // NEW
+    const input = { kind: 'review-commit', action: 'reject', operationId: 'fixed-whole-batch', reviewIds: preview.groups[0].reviewIds, token: preview.token, reason: '' }; // NEW
+    assert.equal((await journal.action(2, 'admin', input)).committed.length, 1); const retry = await journal.action(2, 'admin', input); assert.equal(retry.committed[0].duplicate, true); // NEW
+    const baseXml = (await journal.read()).xml; await journal.action(3, 'bob', { kind: 'save', baseXml, xml: baseXml.replace('label="B"', 'label="B1"') }); // NEW
+    const different = await journal.action(2, 'admin', { kind: 'review-preview', authorUserId: 'bob' }); // NEW
+    await assert.rejects(journal.action(2, 'admin', { ...input, reviewIds: different.preview.groups[0].reviewIds, token: different.preview.token }), /different contents/); // NEW
+}); // NEW
+
 
 
 

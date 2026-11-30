@@ -720,11 +720,11 @@ Graph.prototype.createViewState = function(node)
 	}
 
 	return {
-		gridEnabled: node.getAttribute('grid') != '0',
+		gridEnabled: true,
 		//gridColor: node.getAttribute('gridColor') || mxSettings.getGridColor(Editor.isDarkMode()),
-		gridSize: parseFloat(node.getAttribute('gridSize')) || mxGraph.prototype.gridSize,
-		guidesEnabled: node.getAttribute('guides') != '0',
-		foldingEnabled: node.getAttribute('fold') != '0',
+		gridSize: mxGraph.prototype.gridSize,
+		guidesEnabled: true,
+		foldingEnabled: true,
 		shadowVisible: node.getAttribute('shadow') == '1',
 		pageVisible: (this.isLightboxView()) ? false : ((pv != null) ? (pv != '0') : this.defaultPageVisible),
 		background: (bg != null && bg.length > 0) ? bg : null,
@@ -733,9 +733,9 @@ Graph.prototype.createViewState = function(node)
 		pageFormat: (!isNaN(pw) && !isNaN(ph)) ? new mxRectangle(0, 0, pw, ph) :
 			((typeof mxSettings === 'undefined' || this.defaultPageFormat != null) ?
 				mxGraph.prototype.pageFormat : mxSettings.getPageFormat()),
-		tooltips: node.getAttribute('tooltips') != '0',
-		connect: node.getAttribute('connect') != '0',
-		arrows: node.getAttribute('arrows') != '0',
+		tooltips: true,
+		connect: true,
+		arrows: true,
 		mathEnabled: node.getAttribute('math') == '1',
 		adaptiveColors: node.getAttribute('adaptiveColors'),
 		selectionCells: null,
@@ -752,18 +752,14 @@ Graph.prototype.createViewState = function(node)
  */
 Graph.prototype.saveViewState = function(vs, node, ignoreTransient, resolveReferences, sourcePage)
 {
+	// Personal aids are excluded even from checksum and transient-state encodings. // CHANGE
+	['grid', 'gridSize', 'guides', 'tooltips', 'connect', 'arrows', 'fold'].forEach(function(name) // CHANGE
+	{ // CHANGE
+		node.removeAttribute(name); // CHANGE
+	}); // CHANGE
 	if (!ignoreTransient)
 	{
-		node.setAttribute('grid', ((vs == null) ? this.defaultGridEnabled : vs.gridEnabled) ? '1' : '0');
 		node.setAttribute('page', ((vs == null) ? this.defaultPageVisible : vs.pageVisible) ? '1' : '0');
-		node.setAttribute('gridSize', (vs != null) ? vs.gridSize : mxGraph.prototype.gridSize);
-		node.setAttribute('guides', (vs == null || vs.guidesEnabled) ? '1' : '0');
-		node.setAttribute('tooltips', (vs == null || vs.tooltips) ? '1' : '0');
-		node.setAttribute('connect', (vs == null || vs.connect) ? '1' : '0');
-		node.setAttribute('arrows', (vs == null || vs.arrows) ? '1' : '0');
-		
-		// Ignores fold to avoid checksum errors for lightbox mode
-		node.setAttribute('fold', (vs == null || vs.foldingEnabled) ? '1' : '0');
 	}
 
 	node.setAttribute('pageScale', (vs != null && vs.pageScale != null) ?

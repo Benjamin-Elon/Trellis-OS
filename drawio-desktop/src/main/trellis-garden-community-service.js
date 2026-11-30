@@ -759,5 +759,11 @@ export function createGardenCommunityService({ identities, library, capabilities
         }
         return result;
     } // NEW
-    return { memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
+    /** Main-only journal contexts retain separate authority and content roots. */ // NEW
+    async function journalContexts(identityId) { // NEW
+        const daemon = await identities.transport(identityId), result = []; // NEW
+        result.complete = true; for (const entry of await registrations(identityId)) { try { const value = await daemon.communities.current({ entry, operation: 'journalContext' }); result.push({ ...value, name: value.state.community.name, daemon, entry, commit: intent => daemon.communities.current({ entry, operation: 'journalCommit', intent }) }); } catch (error) { result.complete = false; onDiagnostic(error); } } // NEW
+        return result; // NEW
+    } // NEW
+    return { journalContexts, memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
 } // NEW

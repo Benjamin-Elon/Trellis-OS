@@ -294,6 +294,7 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         }
     };
 
+    vm.runInNewContext(readProjectFile("drawio/src/main/webapp/js/trellis-personal-preferences.js"), context); // NEW: match production bootstrap.
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
     return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons, arrows, context }; // CHANGE
 }
@@ -314,13 +315,19 @@ test('startup tolerates hosts without hover icons', () => { // NEW
     assert.equal(ui.hoverIcons, undefined); assert.equal(ui.__trellisUiCleanupInstalled, true); // NEW
 }); // NEW
 
-test("startup collapses header row, sidebars, and prunes toolbar controls", () => {
+test('startup restores an installed sidebar controller without toggling its visibility', () => { // NEW
+    const h = createHarness(); let restored = 0; h.ui.__trellisRightSidebar = { restore() { restored++; } }; // NEW
+    delete h.ui.__trellisUiCleanupInstalled; // NEW: exercise startup when History installed before cleanup.
+    vm.runInNewContext(fs.readFileSync(pluginPath, 'utf8'), h.context, { filename: pluginPath }); // NEW
+    assert.equal(restored, 1); assert.equal(h.calls.some(call => call[0] === 'formatPanel'), false); // NEW
+}); // NEW
+
+test('startup collapses header and shapes while preserving the right sidebar preference', () => { // CHANGE
     const { calls, mainToolbar, toolbarEnd } = createHarness();
 
     assert.deepEqual(calls.filter(call => call[0] !== "action"), [
         ["compact", true, false, 0],
-        ["shapes", false],
-        ["formatPanel", false]
+        ['shapes', false] // CHANGE: Format visibility belongs to the tabbed sidebar controller.
     ]);
     assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ["View", "Zoom"]);
     assert.ok(mainToolbar.children[1].classList.contains("geZoomInput"));
@@ -508,6 +515,7 @@ test("plugin install guard prevents duplicate wrapping", () => {
     };
     const menu = new TestMenu(document);
 
+    vm.runInNewContext(readProjectFile("drawio/src/main/webapp/js/trellis-personal-preferences.js"), context); // NEW: match production bootstrap.
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
     menuEntries.view.funct(menu, null);
 

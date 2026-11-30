@@ -14,7 +14,7 @@ const layoutStart = scheduler.indexOf('    function layoutLifecycleTimelineMarke
 const layoutFunction = scheduler.slice(layoutStart, scheduler.indexOf('    /** Share one tooltip', layoutStart)); // CHANGE
 const markerStart = scheduler.indexOf('        function applyLifecycleTimelineMarkerOffsets('); // CHANGE
 const markerFunction = scheduler.slice(markerStart, scheduler.indexOf('        function renderLifecycleTimelineTrack(', markerStart)); // CHANGE
-const cleanup = fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8'), quote = String.fromCharCode(96); // CHANGE
+const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(pluginDir, 'Trellis_UI_Cleanup.js'), 'utf8')), quote = String.fromCharCode(96); // CHANGE
 const surfaceCSS = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')).split('style.textContent = ' + quote)[1].split(quote + ';')[0]; // CHANGE
 
 /** Preserve live properties when rendering the production DOM in Chromium. */ // CHANGE
@@ -78,3 +78,5 @@ app.whenReady().then(async () => { // CHANGE
     } catch (error) { console.error(error); process.exitCode = 1; } // CHANGE
     finally { while (f.stack.length) f.ui.hideDialog(); f.close(); win.destroy(); app.exit(process.exitCode || 0); } // CHANGE
 }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

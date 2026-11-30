@@ -997,13 +997,13 @@ Editor.prototype.getGraphXml = function(ignoreSelection)
 		node.setAttribute('dy', Math.round(this.graph.view.translate.y * 100) / 100);
 	}
 	
-	node.setAttribute('grid', (this.graph.isGridEnabled()) ? '1' : '0');
-	node.setAttribute('gridSize', this.graph.gridSize);
-	node.setAttribute('guides', (this.graph.graphHandler.guidesEnabled) ? '1' : '0');
-	node.setAttribute('tooltips', (this.graph.tooltipHandler.isEnabled()) ? '1' : '0');
-	node.setAttribute('connect', (this.graph.connectionHandler.isEnabled()) ? '1' : '0');
-	node.setAttribute('arrows', (this.graph.connectionArrowsEnabled) ? '1' : '0');
-	node.setAttribute('fold', (this.graph.foldingEnabled) ? '1' : '0');
+	node.removeAttribute('grid'); // CHANGE: personal page aid.
+	node.removeAttribute('gridSize'); // CHANGE: personal page aid.
+	node.removeAttribute('guides'); // CHANGE: personal page aid.
+	node.removeAttribute('tooltips'); // CHANGE: personal page aid.
+	node.removeAttribute('connect'); // CHANGE: personal page aid.
+	node.removeAttribute('arrows'); // CHANGE: personal page aid.
+	node.removeAttribute('fold'); // CHANGE: personal page aid.
 	node.setAttribute('page', (this.graph.pageVisible) ? '1' : '0');
 	node.setAttribute('pageScale', this.graph.pageScale);
 	node.setAttribute('pageWidth', this.graph.pageFormat.width);

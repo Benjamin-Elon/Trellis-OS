@@ -1,3 +1,4 @@
+import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
 import imageFixtures from './helpers/project-images.cjs'; // NEW
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Managed-library orchestration against the real file service and isolated REST transport.
@@ -61,6 +62,23 @@ test('standalone previews accept only configured-folder files and respect identi
     const filename = path.join(localFolder, 'Herbs.drawio'), xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="bed" parent="1" value="Herbs" vertex="1"/></root></mxGraphModel>'; await fs.writeFile(filename, xml); // NEW
     assert.match((await f.library.preview({ path: filename })).model, /Herbs/); await assert.rejects(f.library.preview({ path: path.join(f.root, 'outside.drawio') }), /local library/); // NEW
     const blocked = xml.replace('id="0"', 'id="0" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;other&quot;,&quot;portableIdentityId&quot;:&quot;other&quot;}]}"'); await fs.writeFile(filename, blocked); assert.equal((await f.library.preview({ path: filename })).model, null); // NEW
+}); // NEW
+
+test('library descriptors use only index metadata during listing and retain full authority for opening', async t => { // NEW
+    const f = await fixture(t), created = await f.library.create({ name: 'Index-only listing' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
+    const descriptor = daemon.libraryDescriptor; let listingReads = 0; // NEW
+    daemon.libraryDescriptor = (shareId, options) => { assert.equal(options?.listing, true); listingReads++; return descriptor(shareId, options); }; // NEW
+    const result = await f.library.list(); assert.equal(result.gardens.length, 1); assert.ok(listingReads > 0); // NEW
+    const full = await descriptor(created.entry.shareId); assert.ok(full.coordination); assert.equal(full.members.length, 1); // NEW
+    daemon.getRegistrationIssues = () => [{ shareId: created.entry.shareId, code: 'REGISTRATION_UNAVAILABLE', reason: 'One unavailable registration' }]; // NEW
+    assert.deepEqual((await f.library.list()).errors, []); // NEW: project-level diagnostics cannot turn a successful listing into a section-wide failure.
+}); // NEW
+
+test('creation timing observers cannot fail creation or receive project payloads', async t => { // NEW
+    const samples = [], f = await fixture(t, { onCreationTiming: sample => { samples.push(sample); throw new Error('Observer failure'); } }); // NEW
+    const created = await f.library.create({ name: 'Diagnostic fixture' }); assert.ok(created.entry.diagramId); // NEW
+    assert.equal(samples.at(-1).phase, 'catalog:ready'); // NEW
+    for (const sample of samples) { assert.deepEqual(Object.keys(sample).sort(), ['elapsedMs', 'phase']); assert.ok(sample.elapsedMs >= 0); } // NEW
 }); // NEW
 
 test('new projects persist identity-bound members without project credentials', async t => { // CHANGE
@@ -136,7 +154,7 @@ for (const version of [undefined, 1, 2]) test('old library protocol ' + version 
     await restartedIdentities.unlock({ identityId, password: 'library-password' }); // CHANGE
     const restartedLibrary = createGardenLibraryService({ identities: restartedIdentities, legacyService: f.legacyService }); // CHANGE
     const restarted = (await restartedLibrary.list()).gardens; assert.deepEqual(restarted.map(garden => garden.diagramId).sort(), created); assert.ok(restarted.every(garden => garden.available)); // CHANGE
-    const saved = JSON.parse(await fs.readFile(path.join(f.identities.identityRoot(identityId), 'transport', 'canvases.json'), 'utf8')); // CHANGE
+    const saved = await readRegistrations(path.join(f.identities.identityRoot(identityId), 'transport', 'canvases.json')); // CHANGE
     assert.deepEqual(saved.find(item => item.shareId === old.record.shareId), old.record); assert.equal(await fs.readFile(old.record.diagramPath, 'utf8'), old.xml); // CHANGE
     for (const [relative, contents] of retained) assert.equal(await fs.readFile(path.join(old.record.folderPath, relative), 'utf8'), contents); // CHANGE
     assert.equal(await fs.readFile(path.join(directory, record.payload.id + '.json'), 'utf8'), JSON.stringify(record)); // CHANGE
@@ -147,7 +165,7 @@ for (const version of [undefined, 1, 2]) test('old protocol ' + version + ' regi
     const listed = await f.library.list(); assert.deepEqual(listed.gardens, []); assert.equal(listed.errors.length, 0); assert.equal(await fs.readFile(old.record.diagramPath, 'utf8'), old.xml); // CHANGE
     await fs.unlink(old.record.diagramPath); assert.equal((await f.library.list()).gardens.length, 0); // CHANGE
     const filename = path.join(f.identities.identityRoot(f.identities.session().identityId), 'transport', 'canvases.json'); // CHANGE
-    assert.deepEqual(JSON.parse(await fs.readFile(filename, 'utf8')), [old.record]); // CHANGE
+    assert.deepEqual(await readRegistrations(filename), [old.record]); // CHANGE
 }); // CHANGE
 
 test('application-wide old files stay hidden without scanning or enrolling them into the current identity transport', async t => { // CHANGE
@@ -155,7 +173,7 @@ test('application-wide old files stay hidden without scanning or enrolling them 
     await f.legacyService(); assert.deepEqual((await f.library.list()).gardens, []); assert.equal(scans, 0); // CHANGE
     const current = await f.identities.transport(f.identities.session().identityId); assert.equal((await current.listCanvases()).length, 0); // CHANGE
     assert.deepEqual((await f.library.list()).gardens, []); assert.equal(await fs.readFile(old.record.diagramPath, 'utf8'), old.xml); // CHANGE
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(f.root, 'legacy', 'transport', 'canvases.json'), 'utf8')), [old.record]); // CHANGE
+    assert.deepEqual(await readRegistrations(path.join(f.root, 'legacy', 'transport', 'canvases.json')), [old.record]); // CHANGE
 }); // CHANGE
 
 test('a current catalog descriptor cannot expose an old local registration', async t => { // NEW
@@ -382,9 +400,10 @@ test('local listing is signed-out, direct-folder only, isolates bad diagrams and
     await fs.writeFile(path.join(folder, 'Broken.drawio'), '<broken/>'); // NEW
     await fs.writeFile(path.join(folder, 'Valid.sync-conflict-copy.drawio'), '<broken/>'); // NEW
     await fs.writeFile(path.join(folder, 'nested', 'Hidden.drawio'), '<broken/>'); // NEW
-    await f.identities.lock(); // NEW
+    const identityId=f.identities.session().identityId; await f.identities.lock(); // CHANGE // NEW
     const local = await f.library.listLocal(); assert.deepEqual(local.gardens.map(garden => garden.name), ['Broken', 'Valid']); // NEW
     assert.equal(local.gardens[0].available, false); assert.equal(local.gardens[1].classification, 'private'); // NEW
+    await assert.rejects(f.library.configureLocalFolder(path.join(folder,'nested')),/Log in/); await f.identities.unlock({identityId,password:'library-password'}); // NEW: changing a personal folder requires the authenticated owner.
     await f.library.configureLocalFolder(path.join(folder, 'nested')); assert.equal((await f.library.listLocal()).gardens[0].name, 'Hidden'); // NEW
 }); // NEW
 test('summaries reclassify joined users, persist locations, and retain details after local removal', async t => { // NEW

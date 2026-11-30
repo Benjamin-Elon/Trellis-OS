@@ -2,10 +2,13 @@
 (function (root) {
     'use strict';
     function install(ui) {
-        const graph = ui.editor.graph, model = graph.getModel?.();
+        const graph = ui.editor.graph, model = graph.getModel?.(); // CHANGE
+        if (root.mxCellCodec && !root.mxCellCodec.prototype.__trellisPersonalEncoding) { // NEW
+            const encode=root.mxCellCodec.prototype.encode; root.mxCellCodec.prototype.encode=function() { return cleanEncoded(encode.apply(this,arguments)); }; root.mxCellCodec.prototype.__trellisPersonalEncoding=true; // NEW
+        } // NEW
         if (!model || graph.__trellisLocalView) return graph.__trellisLocalView;
         const authored = new Map();
-        let preferenceKey = '', preferences = {}, depth = 0, applying = false; // CHANGE
+        let preferenceKey = '', preferenceBucket = null, preferences = {}, depth = 0, applying = false; // CHANGE
         const pageId = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '';
         const objectKey = cell => JSON.stringify([pageId(), String(cell.id)]);
         const clone = value => value?.clone ? value.clone() : value;
@@ -56,14 +59,22 @@
         } // NEW
 
         /** Collect only this synchronous rendering operation, before native END_UPDATE observers run. */ // NEW
-        function renderPresentation(operation) { // NEW
+        function renderPresentation(operation, adapter) { // CHANGE: task layouts also journal direct host cell assignments.
+            const before = adapter?.capture?.(); // NEW
             const edit = model.currentEdit, start = edit.changes.length; // NEW
             const previous = graph.__trellisLocalViewChanging, internal = graph.__trellisUsersInternalChange; // NEW
             presentationDepth++; graph.__trellisLocalViewChanging = true; graph.__trellisUsersInternalChange = true; // NEW
             model.beginUpdate(); // NEW
             try { return operation(); } // NEW
             finally { // NEW
-                if (model.currentEdit === edit) presentationChanges.push(...edit.changes.splice(start)); // NEW
+                if (model.currentEdit === edit) { // CHANGE
+                    const changes = edit.changes.splice(start); // NEW
+                    if (adapter?.capture) { // NEW
+                        let target = before; // NEW
+                        const after = adapter.capture(); // NEW
+                        presentationChanges.push({ execute() { adapter.replay(target); target = target === before ? after : before; } }); // NEW
+                    } else presentationChanges.push(...changes); // NEW
+                } // NEW
                 try { model.endUpdate(); } // NEW
                 finally { presentationDepth--; graph.__trellisLocalViewChanging = previous; graph.__trellisUsersInternalChange = internal; } // NEW
             } // NEW
@@ -71,33 +82,26 @@
 
         /** Reject malformed entries individually; storage failure never prevents a local view change. */ // NEW
         function loadPresentationPreferences(entry) { // NEW
-            const key = storageKey().replace('trellis.local-folds.v1:', 'trellis.local-' + entry.name + '.v1:'); // NEW
-            if (entry.key === key) return; // NEW
-            entry.key = key; entry.preferences = {}; // NEW
-            try { // NEW
-                const saved = key && JSON.parse(root.localStorage.getItem(key) || '{}'); // NEW
-                if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return; // NEW
-                for (const [object, expanded] of Object.entries(saved)) { // NEW
-                    try { // NEW
-                        const identity = JSON.parse(object); // NEW
-                        if (Array.isArray(identity) && identity.length === 2 && identity.every(part => typeof part === 'string') && typeof expanded === 'boolean') entry.preferences[object] = expanded; // NEW
-                    } catch (_) { /* Ignore one corrupt object identity. */ } // NEW
-                } // NEW
-            } catch (error) { ui.editor.setStatus?.('Local planting preferences could not be read: ' + error.message); } // NEW
-        } // NEW
+            if (entry.adapter.getState) { entry.preferences = entry.adapter.getState(); return; } // NEW: structured feature state has its own owner and persistence.
+            const bucket=root.TrellisPreferences?.install(ui).bucket('presentation:'+entry.name,[],{windowLocal:true}); // CHANGE
+            if (entry.bucket===bucket) return; entry.bucket=bucket; entry.preferences={}; // CHANGE
+            for (const field of bucket?.fields() || []) { try { const identity=JSON.parse(field), value=bucket.read(field,null); if (Array.isArray(identity) && identity.length===2 && identity.every(part => typeof part==='string') && typeof value==='boolean') entry.preferences[field]=value; } catch (_) { /* A malformed object preference does not discard the other subjects. */ } } // CHANGE
+        } // CHANGE
 
         function rebuildPresentations() { // NEW
             presentationChanges = []; // NEW
             for (const entry of presentations.values()) { // NEW
                 loadPresentationPreferences(entry); // NEW
-                renderPresentation(() => entry.adapter.restore(entry.preferences, pageId())); // NEW
+                renderPresentation(() => entry.adapter.restore(entry.preferences, pageId()), entry.adapter); // CHANGE // NEW
             } // NEW
-            for (const change of presentationChanges) if (change.cell) trackValueClones(change.cell.value); // NEW
+            for (const change of presentationChanges) if (change.cell) trackValueClones(change.cell.value); // CHANGE
+            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value); // NEW // NEW
         } // NEW
 
         function resumePresentations(rebuild) { // NEW
             if (--suspended !== 0) return; // NEW
-            if (rebuild) rebuildPresentations(); else replayPresentation(false); // NEW
+            if (rebuild) rebuildPresentations(); else replayPresentation(false); // CHANGE
+            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value); // NEW // NEW
             if (rebuild) { // CHANGE
                 graph.view?.states?.visit?.((_key, state) => { if (!model.contains(state.cell)) graph.view.removeState(state.cell); }); // NEW: suppressed model edits must still remove orphaned summary/circle DOM.
                 graph.updateSelection?.(); // NEW: prune deleted objects only after local children are back in the model.
@@ -176,13 +180,11 @@
                 set(cell, expanded) { // NEW
                     loadPresentationPreferences(entry); // NEW
                     entry.preferences[objectKey(cell)] = !!expanded; // NEW
-                    if (entry.key) { // NEW
-                        try { root.localStorage.setItem(entry.key, JSON.stringify(entry.preferences)); } // NEW
-                        catch (error) { ui.editor.setStatus?.('Planting folding remains local, but its preferences could not be saved: ' + error.message); } // NEW
-                    } // NEW
+                    entry.bucket?.patch({[objectKey(cell)]:!!expanded}); // CHANGE: one subject cannot overwrite another window's folds.
                     if (model.updateLevel && !suspended) { transaction = true; suspendPresentations(); } // NEW: the first toggle inside a real edit waits until that edit publishes.
                     else editPresentationBase(() => {}); // CHANGE
                 }, // NEW
+                refresh: () => editPresentationBase(() => {}), // NEW: refresh feature-owned structured views.
                 authored: editPresentationBase // NEW
             }; // NEW
             entry.api = api; presentations.set(name, entry); // NEW
@@ -190,17 +192,11 @@
             return api; // NEW
         } // NEW
 
-        function storageKey() {
-            const parent = graph.getDefaultParent?.(), file = ui.getCurrentFile?.();
-            const documentId = parent?.getAttribute?.('trellis_history_id') || parent?.getAttribute?.('trellis_users_diagram_id') || file?.fileObject?.path;
-            const user = graph.__trellisUsers?.getCurrentUser?.() || root.Trellis?.users?.getCurrentUser?.();
-            return documentId ? 'trellis.local-folds.v1:' + JSON.stringify([documentId, user?.id || 'local']) : '';
-        }
-        function persist() {
-            if (!preferenceKey) return;
-            try { root.localStorage.setItem(preferenceKey, JSON.stringify(preferences)); }
-            catch (error) { ui.editor.setStatus?.('Folding remains local, but its preferences could not be saved: ' + error.message); }
-        }
+        function foldBucket() { return root.TrellisPreferences?.install(ui).bucket('native-folds', [], { windowLocal: true }); } // CHANGE
+        function storageKey() { return foldBucket()?.key('scope') || ''; } // CHANGE
+        function persist() { // CHANGE
+            const bucket = foldBucket(); if (!bucket) return; for (const [field,value] of Object.entries(preferences)) if (bucket.read(field,null) !== value) bucket.patch({ [field]: value }); // CHANGE
+        } // CHANGE
         function capture(cell) {
             if (!authored.has(cell)) authored.set(cell, { geometry: clone(model.getGeometry(cell)), collapsed: !!cell.collapsed, geometries: new WeakMap() }); // CHANGE
         }
@@ -272,17 +268,27 @@
                 display.push([cell, cell.geometry, cell.collapsed]);
                 cell.geometry = state.geometry; cell.collapsed = state.collapsed;
             }
-            try { return operation(); }
+            const canonicalRestores = []; // NEW
+            try { // CHANGE
+                for (const entry of presentations.values()) if (entry.adapter.canonical) { // NEW
+                    const journal = presentationChanges, snapshot = entry.adapter.capture?.(); presentationChanges = []; // NEW
+                    try { canonicalRestores.push(renderPresentation(() => entry.adapter.canonical(), entry.adapter)); } // NEW
+                    catch (error) { if (snapshot) entry.adapter.replay(snapshot); throw error; } // NEW
+                    finally { presentationChanges = journal; } // NEW
+                } // NEW
+                return operation(); // CHANGE
+            }
             finally { // CHANGE
+                for (const restore of canonicalRestores.reverse()) restore(); // NEW
                 for (const [cell, geometry, collapsed] of display) { cell.geometry = geometry; cell.collapsed = collapsed; } // CHANGE
                 try { resumePresentations(false); } finally { encoding--; flushFoldRendering(); } // CHANGE
             } // CHANGE
         }
         function restore() {
-            const next = storageKey();
-            if (next !== preferenceKey) {
-                preferenceKey = next; preferences = {};
-                try { preferences = preferenceKey && JSON.parse(root.localStorage.getItem(preferenceKey) || '{}') || {}; }
+            const next=foldBucket(); // CHANGE
+            if (next !== preferenceBucket) { // CHANGE
+                preferenceBucket=next; preferences = {}; // CHANGE
+                try { const bucket = foldBucket(); preferences = {}; for (const field of bucket?.fields() || []) preferences[field] = bucket.read(field, false); } // CHANGE
                 catch (error) { ui.editor.setStatus?.('Local folding preferences could not be read: ' + error.message); }
             }
             const page = pageId();
@@ -309,15 +315,15 @@
         }
         if (ui.getXmlFileData) {
             const encode = ui.getXmlFileData;
-            ui.getXmlFileData = function () { const args = arguments; return canonical(() => encode.apply(this, args)); };
+            ui.getXmlFileData = function () { const args = arguments; return canonical(() => cleanEncoded(encode.apply(this, args))); };
         }
         if (ui.editor.getGraphXml) { // NEW: XML export also uses this native encoder directly.
             const encode = ui.editor.getGraphXml; // NEW
-            ui.editor.getGraphXml = function () { const args = arguments; return canonical(() => encode.apply(this, args)); }; // NEW
+            ui.editor.getGraphXml = function () { const args = arguments; return canonical(() => cleanEncoded(encode.apply(this, args))); }; // NEW
         } // NEW
         if (graph.cloneCells) { // NEW: copied plantings start from authored detail without inheriting personal state.
             const cloneCells = graph.cloneCells; // NEW
-            graph.cloneCells = function () { const args = arguments; return canonical(() => cloneCells.apply(this, args)); }; // NEW
+            graph.cloneCells = function () { const args = arguments; return canonical(() => { const copies = cloneCells.apply(this, args); copies.forEach(cleanCell); return copies; }); }; // NEW
         } // NEW
         let refreshScheduled = null; // NEW
         /** Coalesce module/identity changes until native transactions and presentation replay have settled. */ // NEW
@@ -334,11 +340,35 @@
         graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { disposed = true; if (refreshScheduled != null) root.clearTimeout(refreshScheduled); }); // NEW
         const api = { canonical, apply, restore, refresh, registerPresentation, isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying }; // CHANGE
         graph.__trellisLocalView = api;
-        ui.editor.addListener?.('fileLoaded', () => { authored.clear(); preferenceKey = ''; restore(); });
+        ui.editor.addListener?.('fileLoaded', () => { authored.clear(); preferenceKey = ''; preferenceBucket=null; restore(); });
         ui.editor.addListener?.('pageSelected', restore);
-        root.addEventListener?.('trellisUsersSessionChanged', () => apply(() => {}));
+        root.addEventListener?.('trellisUsersSessionChanged', () => apply(() => {})); // CHANGE
+        root.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity) { preferenceKey = ''; preferenceBucket=null; apply(() => {}); } }); // NEW
         restore(); return api;
     }
+    const retired = /^(?:__trellisScheduleOrderDirty|current_year|year_hidden|task_seen_created_json|task_view_mode|task_selected_day|task_selected_week_start|task_visible_lane_keys_json|task_page_anchor_card_id|repeat_expanded|task_full_card_height|task_day_lane_widths_json|task_non_day_lane_widths_json|task_full_lane_height|task_week_board_heights_json|task_module_width|task_module_height|unit_system|default_bed_(?:width|length)_cm|default_path_.+_(?:width_cm|enabled))$/; // NEW
+    function cleanCell(cell) { if (cell.value?.attributes) for (const attr of Array.from(cell.value.attributes)) if (retired.test(attr.name)) cell.value.removeAttribute(attr.name); for (const child of cell.children || []) cleanCell(child); } // NEW
+    function cleanEncoded(node) { // CHANGE
+        if (!node?.nodeType) return node; // CHANGE
+        function visit(element) { // NEW
+            if (element.attributes) for (const attr of Array.from(element.attributes)) { // NEW
+                if (retired.test(attr.name) || element.nodeName === 'mxGraphModel' && /^(?:grid|gridSize|guides|tooltips|connect|arrows|fold)$/.test(attr.name)) element.removeAttribute(attr.name); // NEW
+            } // NEW
+            if (element.nodeName === 'diagram' && !element.getElementsByTagName('mxGraphModel').length && element.textContent.trim() && root.Graph?.decompress && root.Graph?.compressNode) { // NEW
+                try { // NEW: untouched compressed pages have no native cells to pass through the cell encoder.
+                    const document=root.mxUtils.parseXml(root.Graph.decompress(element.textContent)), model=document.documentElement; // NEW
+                    if (model?.nodeName === 'mxGraphModel') { const before=root.mxUtils.getXml(model); visit(model); if (root.mxUtils.getXml(model)!==before) element.textContent=root.Graph.compressNode(model); } // NEW
+                } catch (_) { /* Preserve unreadable authored page content for the existing recovery path. */ } // NEW
+            } // NEW
+            for (const child of Array.from(element.childNodes || [])) visit(child); // NEW
+        } // NEW
+        visit(node); return node; // CHANGE
+    } // CHANGE
+    /** Task presentation is captured independently from editable XML for raster/PDF export. */ // NEW
+    function applyTaskProjection(graph, projection, page) { // NEW
+        const model=graph.getModel(), entries=projection?.[page || '']; if (!Array.isArray(entries)) return; // NEW
+        const parents=[]; model.beginUpdate(); try { for (const entry of entries) { const cell=model.getCell(entry.id); if (!cell) continue; const doc=root.mxUtils.parseXml(entry.xml), codec=new root.mxCodec(doc); codec.lookup=id => model.getCell(id); const copy=codec.decodeCell(doc.documentElement,false); if (!copy) continue; model.setValue(cell,copy.value); model.setGeometry(cell,copy.geometry); model.setStyle(cell,copy.style); model.setVisible(cell,entry.visible); parents.push([cell,entry.parent,entry.index]); } for (const [cell,parent,index] of parents) { const target=model.getCell(parent); if (target && cell.parent !== target) model.add(target,cell,index); } } finally { model.endUpdate(); } // NEW
+    } // NEW
     /** Apply captured planting visuals only to an isolated export model, never its embedded XML. */ // NEW
     function applyCellProjection(graph, projection, page, kind = 'tiler_group') { // NEW
         const entries = projection?.[page || '']; // CHANGE: unpaged exports use the same empty identity as the editor.
@@ -359,5 +389,10 @@
             } // NEW
         } finally { model.endUpdate(); } // NEW
     } // NEW
-    root.TrellisLocalView = Object.freeze({ install, applyCellProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
+    /** Personal generated labels are applied exclusively to a detached visual export model. */ // NEW
+    function applyLabelProjection(graph, projection, page) { // NEW
+        const labels=projection?.[page || ''], model=graph.getModel(); if (!labels || typeof labels!=='object') return; // NEW
+        model.beginUpdate(); try { for (const [id,label] of Object.entries(labels)) { const cell=model.getCell(id); if (!cell || typeof label!=='string') continue; const value=cell.value?.cloneNode ? cell.value.cloneNode(true) : label; if (value?.nodeType===1) value.setAttribute('label',label); model.setValue(cell,value); } } finally {model.endUpdate();} // NEW
+    } // NEW
+    root.TrellisLocalView = Object.freeze({ install, cleanEncoded, applyTaskProjection, applyCellProjection, applyLabelProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

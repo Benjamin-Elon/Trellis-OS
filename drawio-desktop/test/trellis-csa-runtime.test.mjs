@@ -20,12 +20,19 @@ test('native CSA owner and independent subscriber publish enroll message allocat
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-csa-native-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), services = [], addresses = new Map(), peers = {};
     let complete = false, time = Date.parse('2026-05-01T12:00:00Z'); const runtimes = []; // CHANGE
     t.after(async () => { for (const runtime of runtimes) runtime.cancel(); await Promise.all(runtimes.map(runtime => runtime.drain())); await cleanupRuntimeServices(services, root, { retainProfile: !complete }); }); // CHANGE
-    /** Recheck retained collection commands with the same id; handoff does not imply immediate acceptance. */ // CHANGE
+    /** Resolve exact retained outcomes; only the facade's explicit eligibility permits a retry. */ // CHANGE
     async function submit(service, input) { // CHANGE
         const deadline = Date.now() + 60000; let result = await service.command(input); // CHANGE
-        while (result.state === 'awaiting-validation' && input.kind === 'csa.collect' && Date.now() < deadline) { // CHANGE
-            assert.equal(result.operationId, input.operationId, 'A retained collection must preserve its operation identity.'); // CHANGE
-            await new Promise(resolve => setTimeout(resolve, 400)); result = await service.command(input); // CHANGE
+        while (result.state === 'awaiting-validation' && Date.now() < deadline) { // CHANGE: any remote command can lose its accepted reply during handoff.
+            assert.equal(result.operationId, input.operationId, 'A retained command must preserve its operation identity.'); // CHANGE
+            const outcome = (await service.read({ seasonId: input.target || input.data.id, method: 'outcome', operationId: input.operationId })).outcome; // CHANGE: reading an outcome never resubmits the original command.
+            if (outcome && ['accepted', 'resolved', 'rejected'].includes(outcome.state)) { // CHANGE
+                assert.equal(outcome.operationId, input.operationId, 'The coordinator must resolve this exact operation.'); // CHANGE
+                await service.pendingActions(); result = outcome; break; // CHANGE: retire the facade's retained intent before the next season command.
+            } // CHANGE
+            const pending = (await service.pendingActions()).actions.find(row => row.operationId === input.operationId); // CHANGE
+            if (pending?.state === 'unknown' && pending.eligible) result = await service.retry({ operationId: input.operationId }); // CHANGE: reuse production eligibility and the retained contents instead of blind resubmission.
+            else await new Promise(resolve => setTimeout(resolve, 400)); // CHANGE: an uncertain delivery remains uncertain within the existing bound.
         } // CHANGE
         assert.equal(result.state, 'accepted', input.kind + ': ' + JSON.stringify(result)); return result; // CHANGE
     } // CHANGE

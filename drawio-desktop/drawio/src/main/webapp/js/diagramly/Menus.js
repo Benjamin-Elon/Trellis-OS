@@ -1067,24 +1067,8 @@
 				{
 					buttons.push([mxResources.get('preferences'), function()
 					{
-						editorUi.showLocalStorageDialog(mxResources.get('preferences') + ':', Editor.settingsKey,
-							[[mxResources.get('reset'), function()
-							{
-								editorUi.confirm(mxResources.get('areYouSure'), function()
-								{
-									try
-									{
-										localStorage.removeItem(Editor.settingsKey);
-										localStorage.removeItem('.drawio-config');
-										editorUi.hideDialog();
-										editorUi.alert(mxResources.get('restartForChangeRequired'));
-									}
-									catch (e)
-									{
-										editorUi.handleError(e);
-									}
-								});
-							}]]);
+                        window.TrellisSettings.open(editorUi, {tab:'preferences'}); // CHANGE: personal reset is separate from operator configuration.
+
 					}]);
 				}
 				
@@ -4482,6 +4466,7 @@
 		}
 		
 		var langMenu = this.get('language');
+		if (window.TrellisPreferences?.editorPolicy) { if (langMenu) langMenu.isEnabled = () => false; const themeMenu = this.get('theme'); if (themeMenu) themeMenu.isEnabled = () => false; } // NEW: stored personal shell choices remain inactive.
 
 		this.put('extras', new Menu(mxUtils.bind(this, function(menu, parent)
 		{

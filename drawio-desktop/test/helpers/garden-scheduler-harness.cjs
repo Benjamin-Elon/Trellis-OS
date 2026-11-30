@@ -51,6 +51,7 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         ...options.globals // CHANGE: real mxGraph save integration supplies the production change/geometry constructors.
     });
 
+    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW: mirror the required production preference dependency.
     vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
     vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js'), 'utf8'), context); // CHANGE: match production so optional guide bindings cannot hide undefined controls.
     for (const corePath of SCHEDULER_CORE_PATHS) {

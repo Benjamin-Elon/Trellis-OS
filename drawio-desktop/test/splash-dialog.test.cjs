@@ -156,8 +156,9 @@ function loadSplashDialog(options = {}) {
         }
     };
 
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot,'drawio/src/main/webapp/js/trellis-personal-preferences.js'),'utf8'),context); // NEW: Home naming and appearance share the production owner boundary.
     if (options.nightMode) { // NEW: reproduce a saved Midnight preference before constructing either splash implementation.
-        dom.window.localStorage.setItem('trellis.dialogNightMode.v1:shared', '1'); // NEW
+        dom.window.TrellisPreferences.global().bucket('appearance',[],{global:true}).patch({night:true}); // CHANGE: initialize the current personal choice rather than a retired installation key. // NEW
         const shared = path.join(projectRoot, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
         vm.runInNewContext(fs.readFileSync(shared, 'utf8'), { ...context, Draw: { loadPlugin() {} } }); // NEW
     } // NEW
@@ -215,7 +216,7 @@ for (const bundled of [false, true]) test('splash keeps a fixed Parchment scope 
         findButton(f.dialog.container, 'Continue to License')?.click(); // NEW
         assert.equal(f.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
         assert.equal(center.style.getPropertyValue('--trellis-surface-base'), ''); // NEW
-        assert.equal(f.dom.window.Trellis.ui.dialogTheme.getNightMode(), true); assert.equal(f.dom.window.localStorage.getItem('trellis.dialogNightMode.v1:shared'), '1'); // NEW
+        assert.equal(f.dom.window.Trellis.ui.dialogTheme.getNightMode(), true); assert.equal(f.dom.window.localStorage.getItem('trellis.dialogNightMode.v1:shared'), null); // CHANGE: a personal choice never writes the retired installation key. // NEW
         findButton(f.dialog.container, 'Personal / Noncommercial').click(); // NEW: licensing forms are also rendered before shared styles install.
         fs.writeFileSync(path.join(artifacts, 'splash-' + (bundled ? 'bundle' : 'source') + '-license.html'), f.dom.serialize()); // NEW
     } finally { f.dom.window.close(); } // NEW
@@ -232,6 +233,14 @@ function setInputValue(dom, input, value) {
     input.value = value;
     input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
 }
+
+/** Set content viewport dimensions without tying them to the diagram's grid area. */ // NEW
+function setViewport(dom, width, height) { // NEW
+    Object.defineProperties(dom.window.document.documentElement, { // NEW
+        clientWidth: { configurable: true, value: width }, // NEW
+        clientHeight: { configurable: true, value: height } // NEW
+    }); // NEW
+} // NEW
 
 function openOath(dialog, pathLabel = "Personal / Noncommercial") {
     const continueButton = findButton(dialog.container, "Continue to License");
@@ -1447,7 +1456,7 @@ test('avatar editor renders and handles native pointer input in Chromium with so
     assert.match(result.stdout, /SPLASH_AVATAR_OK/); // NEW
 }); // NEW
 
-test("Trellis splash outer decoration stays below app chrome and applies a validated background", () => {
+test("Trellis splash centers in the full viewport and applies a validated background", () => { // CHANGE
     const { dom, dialog, context, editorUi } = loadSplashDialog({ savedRecord: makeSavedRecord() });
     const outerContainer = dom.window.document.createElement("div");
     const backdrop = dom.window.document.createElement("div");
@@ -1459,6 +1468,7 @@ test("Trellis splash outer decoration stays below app chrome and applies a valid
 	editorUi.diagramContainer = {
 		getBoundingClientRect() { return { left: 0, top: 98, width: 1536, height: 718 }; }
 	};
+    setViewport(dom, 1536, 900); // NEW: the card includes the space outside the diagram.
     context.electron = {
         request(payload, callback) {
             requests.push(payload);
@@ -1480,17 +1490,32 @@ test("Trellis splash outer decoration stays below app chrome and applies a valid
     assert.ok(outerContainer.classList.contains("trellis-splash-dialog"));
     assert.ok(backdrop.classList.contains("trellis-splash-backdrop"));
     assert.ok(backdrop.classList.contains("trellis-splash-has-image"));
-	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-top"), "98px");
+	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-top"), "0px"); // CHANGE
 	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-center-x"), "768px");
-	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-center-y"), "457px");
+	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-center-y"), "450px"); // CHANGE
 	assert.equal(outerContainer.style.getPropertyValue("--trellis-splash-dialog-width"), "760px");
-	assert.equal(outerContainer.style.getPropertyValue("--trellis-splash-dialog-height"), "603.12px");
+	assert.equal(outerContainer.style.getPropertyValue("--trellis-splash-dialog-height"), "756px"); // CHANGE
     assert.equal(outerContainer.classList.contains("trellis-splash-compact"), false);
     assert.equal(requests[0].action, "getTrellisSplashBackground");
     assert.match(backdrop.style.getPropertyValue("--trellis-splash-image"), /garden%20view\.webp/);
     assert.match(backgroundLayer.getAttribute("src"), /garden%20view\.webp/);
     assert.equal(outerContainer.contains(closeButton), false); // CHANGE: completed licensing removes the splash exit control.
 });
+
+test('Trellis splash falls back to window dimensions when document dimensions are unavailable', () => { // NEW
+    const { dom, dialog, context, editorUi } = loadSplashDialog({ savedRecord: makeSavedRecord() }); // NEW
+    try { // NEW
+        setViewport(dom, 0, 0); dom.window.innerWidth = 1200; dom.window.innerHeight = 800; // NEW
+        editorUi.diagramContainer = { getBoundingClientRect() { throw new Error('Diagram bounds are not a viewport fallback'); } }; // NEW
+        const container = dom.window.document.createElement('div'), bg = dom.window.document.createElement('div'); // NEW
+        context.window.TrellisSplashEnhancements.decorateOuterDialog(editorUi, dialog, { container, bg }); // NEW
+        assert.equal(container.style.getPropertyValue('--trellis-workspace-width'), '1200px'); // NEW
+        assert.equal(container.style.getPropertyValue('--trellis-workspace-height'), '800px'); // NEW
+        assert.equal(container.style.getPropertyValue('--trellis-workspace-center-x'), '600px'); // NEW
+        assert.equal(container.style.getPropertyValue('--trellis-workspace-center-y'), '400px'); // NEW
+        assert.equal(container.style.getPropertyValue('--trellis-splash-dialog-height'), '672px'); // NEW
+    } finally { dom.window.close(); } // NEW
+}); // NEW
 
 test("Trellis splash eats percentage margins before compact mode and removes its resize listener", () => {
 	const { dom, dialog, context, editorUi } = loadSplashDialog({ savedRecord: makeSavedRecord() });
@@ -1500,11 +1525,12 @@ test("Trellis splash eats percentage margins before compact mode and removes its
 	let boundsReads = 0;
 	let closeCalls = 0;
 	editorUi.diagramContainer = {
-		getBoundingClientRect() {
-			boundsReads++;
-			return bounds;
-		}
+		getBoundingClientRect() { throw new Error('Splash layout must not read diagram bounds'); } // CHANGE
 	};
+    Object.defineProperties(dom.window.document.documentElement, { // NEW
+        clientWidth: { get() { boundsReads++; return bounds.width; } }, // NEW
+        clientHeight: { get() { return bounds.height; } } // NEW
+    }); // NEW
 	const outerDialog = {
 		container: outerContainer,
 		bg: backdrop,
@@ -1531,7 +1557,8 @@ test("Trellis splash eats percentage margins before compact mode and removes its
 	bounds = { left: 10, top: 110, width: 900, height: 700 };
 	dom.window.dispatchEvent(new dom.window.Event("resize"));
 	assert.equal(outerContainer.classList.contains("trellis-splash-compact"), false);
-	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-left"), "10px");
+	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-left"), "0px"); // CHANGE
+	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-top"), "0px"); // NEW
 	assert.equal(outerContainer.style.getPropertyValue("--trellis-workspace-height"), "700px");
 	assert.equal(outerContainer.style.getPropertyValue("--trellis-splash-dialog-width"), "760px");
 	assert.equal(outerContainer.style.getPropertyValue("--trellis-splash-dialog-height"), "600px");
@@ -1573,11 +1600,12 @@ test("Trellis splash hides top chrome only while the splash dialog remains activ
 	editorRoot.appendChild(sidebarContainer);
 	editorUi.container = editorRoot;
 	editorUi.diagramContainer = {
-		getBoundingClientRect() {
-			boundsReads++;
-			return bounds;
-		}
+		getBoundingClientRect() { throw new Error('Splash layout must not read diagram bounds'); } // CHANGE
 	};
+    Object.defineProperties(dom.window.document.documentElement, { // NEW
+        clientWidth: { get() { boundsReads++; return bounds.width; } }, // NEW
+        clientHeight: { get() { return bounds.height; } } // NEW
+    }); // NEW
 	const outerDialog = {
 		container: outerContainer,
 		bg: backdrop,

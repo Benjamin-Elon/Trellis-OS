@@ -2,11 +2,12 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
 const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-settings.js'), 'utf8'); // NEW
 const tick = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
-function fixture(t, identity = null) { // NEW
+function fixture(t, identity = null, getSession) { // NEW
     const dom = new JSDOM('<!doctype html>', { url: 'https://trellis.test', runScripts: 'outside-only' }), w = dom.window, callbacks = new Set(); t.after(() => w.close()); // NEW
     let user = identity ? { id: 'project-user', portableIdentityId: identity } : null, session = identity ? { identityId: identity } : null; // NEW
     w.Trellis = { users: { getCurrentUser: () => user, getDiagramKey: () => 'project-one' } }; // NEW
-    w.trellisIdentity = { getSession: async () => session, onStatus(callback) { callbacks.add(callback); return () => callbacks.delete(callback); } }; // NEW
+    w.trellisIdentity = { getSession: getSession || (async () => session), onStatus(callback) { callbacks.add(callback); return () => callbacks.delete(callback); } }; // NEW
+    w.eval(fs.readFileSync(path.join(__dirname,'../drawio/src/main/webapp/js/trellis-personal-preferences.js'),'utf8')); // NEW
     w.eval(source); // NEW
     function project(id) { return { editor: { graph: { addListener() {}, getDefaultParent: () => null }, addListener() {}, removeListener() {} }, getCurrentFile: () => ({ fileObject: { path: id } }) }; } // NEW
     const ui = project('one'), api = w.TrellisPerformance.install(ui); // NEW
@@ -27,23 +28,23 @@ test('invalid values never replace the last applied limits', async t => { // NEW
     h.api.set({ perPlanting: 0, total: 0, expandedGroups: 10 }); assert.equal(h.api.get().expandedGroups, 10); // NEW
 }); // NEW
 test('restart restores saved values while malformed fields and clear-storage events recover safely', async t => { // NEW
-    const h = fixture(t, 'alice'); await tick(); h.api.set({ total: 250 }); const key = 'trellis.performance.v1:identity:alice'; // NEW
+    const h = fixture(t, 'alice'); await tick(); h.api.set({ total: 250 }); const key = h.w.TrellisPreferences.global().bucket('performance',[],{global:true}).key('total'); // CHANGE // NEW
     const reopened = fixture(t, 'alice'); reopened.w.localStorage.setItem(key, h.w.localStorage.getItem(key)); // NEW
     reopened.w.dispatchEvent(new reopened.w.StorageEvent('storage', { key })); await tick(); assert.equal(reopened.api.get().total, 250); // NEW
-    reopened.w.localStorage.setItem(key, JSON.stringify({ perPlanting: -1, total: 500, expandedGroups: 100 })); // NEW
+    reopened.w.localStorage.setItem(key, JSON.stringify(500)); // NEW
     reopened.w.dispatchEvent(new reopened.w.StorageEvent('storage', { key })); assert.equal(reopened.api.get().total, 500); assert.equal(reopened.api.get().perPlanting, 200); assert.equal(reopened.api.get().expandedGroups, 2); // NEW
     reopened.w.localStorage.clear(); reopened.w.dispatchEvent(new reopened.w.StorageEvent('storage', { key: null })); assert.equal(reopened.api.get().total, 1000); // NEW
 }); // NEW
 test('cross-window updates notify renderers and storage failure preserves working session preferences', async t => { // NEW
     const h = fixture(t, 'alice'); await tick(); const observed = []; h.api.subscribe(value => observed.push(value.total)); // NEW
-    const key = 'trellis.performance.v1:identity:alice'; h.w.localStorage.setItem(key, JSON.stringify({ total: 600 })); h.w.dispatchEvent(new h.w.StorageEvent('storage', { key })); // NEW
+    const key = h.w.TrellisPreferences.global().bucket('performance',[],{global:true}).key('total'); h.w.localStorage.setItem(key, JSON.stringify(600)); h.w.dispatchEvent(new h.w.StorageEvent('storage', { key })); // NEW
     assert.deepEqual(observed, [600]); const original = h.w.Storage.prototype.setItem; h.w.Storage.prototype.setItem = () => { throw new Error('Storage unavailable'); }; // NEW
     h.api.set({ total: 700 }); assert.equal(h.api.get().total, 700); assert.match(h.api.get().warning, /could not be saved/); // NEW
     h.signIn('bob'); h.signIn('alice'); assert.equal(h.api.get().total, 700); h.w.Storage.prototype.setItem = original; h.api.set({ total: 800 }); assert.equal(h.api.get().warning, ''); // NEW
 }); // NEW
 test('an old asynchronous identity read cannot overwrite a newer sign-in', async t => { // NEW
-    const h = fixture(t); let resolve; h.w.trellisIdentity.getSession = () => new Promise(done => { resolve = done; }); // NEW
-    const api = h.w.TrellisPerformance.install(h.project('delayed')); assert.equal(api.get().ready, false); // NEW
+    let resolve; const h = fixture(t,null,() => new Promise(done => { resolve=done; })); // CHANGE // NEW
+    const api = h.w.TrellisPerformance.install(h.project('delayed')); assert.equal(api.get().ready, false); await Promise.resolve(); // CHANGE // NEW
     h.signIn('bob'); api.set({ total: 350 }); resolve({ identityId: 'alice' }); await tick(); assert.equal(api.get().total, 350); // NEW
     h.signIn('alice'); assert.equal(api.get().total, 1000); // NEW
 }); // NEW

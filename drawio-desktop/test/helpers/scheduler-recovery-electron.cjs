@@ -10,7 +10,7 @@ app.whenReady().then(async () => { // CHANGE
     try { // CHANGE
         await f.open(); const dialog = f.getDialog(), clone = dialog.cloneNode(true); // CHANGE
         const fields = dialog.querySelectorAll('input,textarea,select'); clone.querySelectorAll('input,textarea,select').forEach((field, index) => { if (field.tagName === 'TEXTAREA') field.textContent = fields[index].value; else if (field.tagName !== 'SELECT') { field.setAttribute('value', fields[index].value); field.toggleAttribute('checked', fields[index].checked); } }); // CHANGE
-        const cleanup = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'), quote = String.fromCharCode(96); // CHANGE
+        const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')), quote = String.fromCharCode(96); // CHANGE
         const html = path.join(output, 'recovery.html'), css = cleanup.slice(cleanup.indexOf('function ensureSurfaceStyles')).split('style.textContent = ' + quote)[1].split(quote + ';')[0]; // CHANGE: render the same surface styles installed by the production cleanup plugin.
         fs.writeFileSync(html, '<!doctype html><html data-trellis-dialog-theme="parchment"><head><meta charset="utf-8"><style>' + css + 'body{font:13px Arial}.usl-scheduler-dialog{width:calc(100vw - 32px)!important;height:calc(100vh - 32px)!important;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px)}</style></head><body class="trellis-surfaces"></body></html>'); await win.loadFile(html); // CHANGE: provide the same bounded host height as a native scheduler dialog.
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-editing-holds.js'), 'utf8')); // CHANGE
@@ -34,3 +34,5 @@ app.whenReady().then(async () => { // CHANGE
     } finally { f.close(); win.destroy(); } // CHANGE
     app.quit(); // CHANGE
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // CHANGE
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

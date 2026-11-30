@@ -8,9 +8,39 @@ import path from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'; // NEW: test encryption is injected; these tests never access real OS credentials.
 import vm from 'node:vm'; // NEW
 import { createIdentityService } from '../src/main/trellis-identity-service.js';
+import { createJournalReadStore, journalPostUnread } from '../src/main/trellis-journal-read-state.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
 
-test('personal profiles are optional, signed, paired, isolated and bound to the current login', async t => { // NEW
+test('journal progress merges paired-device reads and earliest baselines without trusting device clocks', async t => { // NEW
+    const a = await fixture(t, 'journal-owner'), b = await fixture(t, 'journal-peer'); // NEW
+    const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    await pair(a, b); await b.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); await syncEvents(a, b, created.session.identityId); // NEW
+    const scope = { kind: 'project', id: 'garden', anchor: 'original-garden' }, first = createJournalReadStore({ identities: a.service }), second = createJournalReadStore({ identities: b.service }); // NEW
+    await first.update(a.service.session(), scope, { baseline: 2, ordinals: [4] }); await second.update(b.service.session(), scope, { baseline: 8, ordinals: [9] }); // NEW
+    const source = path.join(a.service.metadataRoot(created.session.identityId), 'journal-read-state'), target = path.join(b.service.metadataRoot(created.session.identityId), 'journal-read-state'); // NEW
+    await fs.cp(source, target, { recursive: true }); await fs.cp(target, source, { recursive: true }); // NEW
+    const merged = await first.update(a.service.session(), scope); assert.equal(merged.baseline, 2); // NEW
+    assert.equal(journalPostUnread(merged, 3), true); assert.equal(journalPostUnread(merged, 4), false); assert.equal(journalPostUnread(merged, 9), false); // NEW
+    assert.deepEqual(await second.update(b.service.session(), scope), merged); // NEW
+    await a.service.removeDevice({ deviceId: b.service.session().deviceId }); assert.deepEqual(await first.update(a.service.session(), scope), merged); // NEW: later revocation preserves previously signed reads.
+    assert.equal(await first.update(a.service.session(), { ...scope, anchor: 'replacement-garden' }), null); // NEW
+    const obsolete = a.service.session(); await a.service.lock(); await a.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); // NEW
+    await assert.rejects(first.update(obsolete, scope, { ordinals: [3] }), /account changed/); // NEW
+    const [directory] = await fs.readdir(source), [filename] = await fs.readdir(path.join(source, directory)), file = path.join(source, directory, filename), record = JSON.parse(await fs.readFile(file, 'utf8')); // NEW
+    record.payload.progress.baseline = 1000; await fs.writeFile(file, JSON.stringify(record)); await assert.rejects(first.update(a.service.session(), scope), /signature/); // NEW
+}); // NEW
+
+test('journal acknowledgement failures retain durable progress for retry after restart', async t => { // NEW
+    const f = await fixture(t, 'journal-recovery'), created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense, keepLoggedIn: true }); // NEW
+    const scope = { kind: 'community', id: 'community', anchor: 'trusted-community' }, directory = path.join(f.service.metadataRoot(created.session.identityId), 'journal-read-state'); // NEW
+    const store = createJournalReadStore({ identities: f.service }); await store.update(f.service.session(), scope, { baseline: 2 }); // NEW
+    const rename = fs.rename; let fail = true; t.mock.method(fs, 'rename', async (from, to) => { if (fail && to.startsWith(directory + path.sep)) throw Object.assign(Error('Injected storage failure'), { code: 'ENOSPC' }); return rename(from, to); }); // NEW
+    await assert.rejects(store.update(f.service.session(), scope, { ordinals: [3] })); fail = false; // NEW
+    const restarted = f.restart(); await restarted.initialize(); const restored = await createJournalReadStore({ identities: restarted }).update(restarted.session(), scope); // NEW
+    assert.equal(restored.baseline, 2); assert.equal(journalPostUnread(restored, 3), false); assert.equal(journalPostUnread(restored, 4), true); // NEW
+}); // NEW
+
+test('personal profiles are signed, paired, isolated and bound to the current login', async t => { // CHANGE
     const a = await fixture(t, 'profile'), b = await fixture(t, 'profile-peer'); // NEW
     const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }), auth = created.session; // NEW
     assert.deepEqual(await a.service.getProfile(auth), { profile: null, revision: null }); // CHANGE
@@ -35,8 +65,8 @@ test('personal profiles are optional, signed, paired, isolated and bound to the 
 test('profile save failure preserves the previous value and retry never creates another identity', async t => { // NEW
     const f = await fixture(t, 'profile-retry'), created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
     const directory = path.join(f.service.metadataRoot(created.session.identityId), 'profiles'); await fs.writeFile(directory, 'injected unavailable directory'); // NEW
-    await assert.rejects(f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Hello' } })); // NEW
-    await fs.unlink(directory); await f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Hello' } }); // NEW
+    await assert.rejects(f.service.saveProfile({ ...created.session, profile: { displayName: 'Alice', aboutMe: 'Hello' } })); // CHANGE
+    await fs.unlink(directory); await f.service.saveProfile({ ...created.session, profile: { displayName: 'Alice', aboutMe: 'Hello' } }); // CHANGE
     assert.equal((await f.service.getProfile(created.session)).profile.aboutMe, 'Hello'); assert.equal((await f.service.list()).identities.length, 1); // NEW
     const logout = f.service.lock(), obsolete = f.service.saveProfile({ ...created.session, profile: { aboutMe: 'Obsolete' } }); await logout; await assert.rejects(obsolete, /Log in/); // NEW
 }); // NEW
@@ -45,7 +75,7 @@ test('concurrent signed profile snapshots converge by the existing time and id o
     const a = await fixture(t, 'profile-concurrent'), b = await fixture(t, 'profile-concurrent-peer'); // NEW
     const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
     await pair(a, b); await b.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); await syncEvents(a, b, created.session.identityId); // NEW
-    await Promise.all([a.service.saveProfile({ ...a.service.session(), profile: { aboutMe: 'First device' } }), b.service.saveProfile({ ...b.service.session(), profile: { aboutMe: 'Second device' } })]); // NEW
+    await Promise.all([a.service.saveProfile({ ...a.service.session(), profile: { displayName: 'Alice', aboutMe: 'First device' } }), b.service.saveProfile({ ...b.service.session(), profile: { displayName: 'Alice', aboutMe: 'Second device' } })]); // CHANGE
     const first = path.join(a.service.metadataRoot(created.session.identityId), 'profiles'), second = path.join(b.service.metadataRoot(created.session.identityId), 'profiles'); // NEW
     for (const name of await fs.readdir(first)) await fs.copyFile(path.join(first, name), path.join(second, name)); // NEW
     for (const name of await fs.readdir(second)) await fs.copyFile(path.join(second, name), path.join(first, name)); // NEW
@@ -67,7 +97,7 @@ test('startup requires signed identity licensing, not a device profile acknowled
     await assert.rejects(f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId }), /license and oath/); // NEW
     assert.equal((await f.service.list()).identities.length, 0); // NEW
     const created = await f.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense, keepLoggedIn: true }); // NEW
-    assert.equal((await f.service.getStartupState()).licenseStatus, 'accepted'); assert.deepEqual(await f.service.requireReadySession(), created.session); // NEW
+    assert.equal((await f.service.getStartupState()).licenseStatus, 'accepted'); await f.service.saveProfile({ ...created.session, profile: { displayName: 'Alice' } }); assert.deepEqual(await f.service.requireReadySession(), created.session); // CHANGE
     const restarted = f.restart(); await restarted.initialize(); assert.deepEqual((await restarted.getStartupState()).license, testLicense); // NEW
     const directory = path.resolve(f.service.metadataRoot(created.session.identityId), 'licenses'); assert.ok(directory.startsWith(path.resolve(f.root) + path.sep)); await fs.rm(directory, { recursive: true }); // NEW: simulate an existing identity created before identity-linked licensing.
     assert.equal((await f.service.getStartupState()).licenseStatus, 'required'); await assert.rejects(f.service.requireReadySession(), /license/); // NEW
@@ -99,7 +129,7 @@ async function fixture(t, name, overrides = {}) { // CHANGE: restart services ag
     options.protectSession ??= text => { const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', storageKey, iv); const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]); return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64'); }; // NEW
     options.unprotectSession ??= text => { const data = Buffer.from(text, 'base64'), decipher = createDecipheriv('aes-256-gcm', storageKey, data.subarray(0, 12)); decipher.setAuthTag(data.subarray(12, 28)); return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8'); }; // NEW
     const restart = overrides => createIdentityService({ listCities: async () => [testHomeCity], ...options, ...overrides }); // NEW
-    return { root, service: restart(), restart, unprotectSession: options.unprotectSession }; // CHANGE
+    return { root, service: restart(), restart, protectSession: options.protectSession, unprotectSession: options.unprotectSession }; // CHANGE: fixtures may rewrap tampered synthetic vault envelopes without accessing real OS storage.
 }
 async function syncEvents(from, to, identityId) {
     const source = path.join(from.service.metadataRoot(identityId), 'events');
@@ -112,6 +142,27 @@ async function pair(a, b) {
     const result = await b.service.importSetup({ setup, password: 'first-password' });
     return { request, setup, identityId: result.identityId };
 }
+
+test('new identity profile setup survives restart and pairing until a signed name is saved', async t => { // NEW
+    const a = await fixture(t, 'required-profile'), b = await fixture(t, 'required-profile-peer'), created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense, keepLoggedIn: true }); // NEW
+    assert.equal((await a.service.state(created.session.identityId)).genesis.payload.profileSetupVersion, 1); assert.equal((await a.service.getStartupState()).profileRequired, true); await assert.rejects(a.service.requireReadySession(), /personal profile/); // NEW
+    await assert.rejects(a.service.saveProfile({ ...created.session, profile: { displayName: '   ' } }), /display name/); await assert.rejects(a.service.saveProfile({ ...created.session, profile: { displayName: 'x'.repeat(121) } }), /length/); // NEW
+    const restarted = a.restart(); await restarted.initialize(); assert.equal((await restarted.getStartupState()).profileRequired, true); await assert.rejects(restarted.requireReadySession(), /personal profile/); // NEW
+    await pair(a, b); await b.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); assert.equal((await b.service.getStartupState()).profileRequired, true); await assert.rejects(b.service.requireReadySession(), /personal profile/); // NEW
+    await restarted.saveProfile({ ...restarted.session(), profile: { displayName: 'Alice' } }); assert.equal((await restarted.getStartupState()).profileRequired, false); assert.deepEqual(await restarted.requireReadySession(), restarted.session()); // NEW
+    const c = await fixture(t, 'completed-profile-peer'); await pair({ service: restarted }, c); await c.service.unlock({ identityId: created.session.identityId, password: 'first-password' }); assert.equal((await c.service.getStartupState()).profileRequired, false); assert.equal((await c.service.getProfile(c.service.session())).profile.displayName, 'Alice'); // NEW
+    const again = a.restart(); await again.initialize(); assert.equal((await again.getStartupState()).profileRequired, false); await assert.rejects(again.saveProfile({ ...again.session(), profile: {} }), /display name/); // NEW
+    const directory = path.join(again.metadataRoot(created.session.identityId), 'profiles'), [filename] = await fs.readdir(directory), record = JSON.parse(await fs.readFile(path.join(directory, filename), 'utf8')); record.payload.profile.displayName = 'Forged'; await fs.writeFile(path.join(directory, filename), JSON.stringify(record)); await assert.rejects(again.getStartupState(), /signature/); await assert.rejects(again.requireReadySession(), /signature/); // NEW
+}); // NEW
+
+test('historical signed identities without a setup marker remain ready without a profile', async t => { // NEW
+    const f = await fixture(t, 'legacy-profile'), created = await f.service.create({ username: 'Legacy Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }), identityId = created.session.identityId, state = await f.service.state(identityId); // NEW
+    const vaultKey = await p.unlockPassword(state.genesis.payload.credential, 'first-password', identityId + ':' + state.genesis.payload.id), device = JSON.parse(await fs.readFile(path.join(f.root, identityId, 'device.json'), 'utf8')); // NEW
+    const privateKey = await p.open(device.vault, vaultKey, identityId + ':' + device.deviceId), payload = { ...state.genesis.payload }; delete payload.profileSetupVersion; vaultKey.fill(0); // NEW: construct a valid historical fixture using only its synthetic password and signer.
+    const genesis = await p.sign(payload, privateKey); await f.service.lock(); await fs.writeFile(path.join(f.service.metadataRoot(identityId), 'events', payload.id + '.json'), JSON.stringify(genesis)); // NEW
+    const indexPath = path.join(f.root, 'identities.json'), index = JSON.parse(await fs.readFile(indexPath, 'utf8')); index[0].genesisHash = await p.fingerprint(genesis); await fs.writeFile(indexPath, JSON.stringify(index)); // NEW
+    const legacy = f.restart(); await legacy.unlock({ identityId, password: 'first-password' }); assert.equal((await legacy.getStartupState()).profileRequired, false); assert.deepEqual(await legacy.requireReadySession(), legacy.session()); assert.equal((await legacy.getProfile(legacy.session())).profile, null); // NEW
+}); // NEW
 test('creation and targeted setup protect credentials and are resumable', async t => {
     const a = await fixture(t, 'a'), b = await fixture(t, 'b'), wrong = await fixture(t, 'wrong');
     const created = await a.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // CHANGE: identities require a catalog home city.
@@ -347,6 +398,10 @@ test('API keys require sign-in and isolate profiles without exposing values', as
     assert.equal(JSON.stringify(saved).includes('synthetic-alice-api-key'), false);
     const disk = await fs.readFile(path.join(a.root, saved.identityId, 'api-keys/openai.json'), 'utf8');
     assert.equal(disk.includes('synthetic-alice-api-key'), false);
+    const envelope = JSON.parse(disk), inner = await a.unprotectSession(envelope.encrypted); // NEW
+    assert.equal(envelope.schema, 2); assert.equal(inner.includes('synthetic-alice-api-key'), false); // NEW: OS decryption alone never reveals the provider key.
+    const vaultEnvelope = JSON.parse(inner); assert.equal(typeof vaultEnvelope.data, 'string'); // NEW
+    await assert.rejects(p.open(vaultEnvelope, randomBytes(32), JSON.stringify(['trellis-api-key', 2, saved.identityId, 'openai']))); // NEW: OS access without the correct identity vault cannot decrypt it.
     const peer = await fixture(t, 'api-key-pairing'); // NEW: device setup transfers identity records, never local provider credentials.
     const paired = await pair(a, peer);
     assert.equal(JSON.stringify(paired.setup).includes('api-keys'), false);
@@ -410,6 +465,117 @@ test('encryption failures preserve previously saved profile keys', async t => { 
     assert.equal((await restarted.apiKeys('status')).providers.fdc, 'configured');
 });
 
+/** A save must verify its full round trip without damaging a previously readable entry. */ // NEW
+test('API-key verification and decryption failures preserve the previous encrypted entry', async t => { // NEW
+    const f = await fixture(t, 'api-key-verification'); // NEW
+    const created = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const initial = await f.service.apiKeys('status'); await f.service.apiKeys('save', { provider: 'openai', value: 'synthetic-original-key', sessionToken: initial.sessionToken }); // NEW
+    const filename = path.join(f.root, created.session.identityId, 'api-keys/openai.json'), before = await fs.readFile(filename, 'utf8'); // NEW
+    const remembered = JSON.parse(await fs.readFile(path.join(f.root, 'remembered-session.json'), 'utf8')); // NEW
+    const vaultKey = Buffer.from(JSON.parse(await f.unprotectSession(remembered.secrets)).vaultKey, 'base64'); t.after(() => vaultKey.fill(0)); // NEW: only the isolated fixture's synthetic vault is inspected.
+    const context = JSON.stringify(['trellis-api-key', 2, created.session.identityId, 'openai']); // NEW
+    const mismatched = await f.protectSession(JSON.stringify(await p.seal('synthetic-wrong-value', vaultKey, context))); // NEW
+    const wrongRoundTrip = f.restart({ protectSession: () => mismatched }); // NEW
+    await wrongRoundTrip.unlock({ identityId: created.session.identityId, password: 'first-password' }); // NEW
+    const status = await wrongRoundTrip.apiKeys('status'); // NEW
+    await assert.rejects(wrongRoundTrip.apiKeys('save', { provider: 'openai', value: 'synthetic-replacement-key', sessionToken: status.sessionToken }), { message: 'Secure API key storage is unavailable; the previous key was preserved.' }); // NEW
+    assert.equal(await fs.readFile(filename, 'utf8'), before); // NEW
+    let unavailable = false; // NEW
+    const decryption = f.restart({ unprotectSession(value) { if (unavailable) throw new Error('synthetic-sensitive-native-error'); return f.unprotectSession(value); } }); // NEW
+    await decryption.unlock({ identityId: created.session.identityId, password: 'first-password' }); // NEW
+    const current = await decryption.apiKeys('status'); unavailable = true; // NEW
+    assert.equal((await decryption.apiKeys('status')).providers.openai, 'storage-error'); // NEW
+    await assert.rejects(decryption.apiKeys('save', { provider: 'openai', value: 'synthetic-replacement-key', sessionToken: current.sessionToken }), { message: 'Secure API key storage is unavailable; the previous key was preserved.' }); // NEW
+    unavailable = false; assert.equal(await decryption.cityDataKey(decryption.session()), 'synthetic-original-key'); // NEW
+    assert.equal(await fs.readFile(filename, 'utf8'), before); assert.deepEqual(await fs.readdir(path.dirname(filename)), ['openai.json']); // NEW
+}); // NEW
+
+/** The stable vault survives password rewrapping and remembered-session restoration. */ // NEW
+test('API keys survive remembered login and password changes without rewriting ciphertext', async t => { // NEW
+    const f = await fixture(t, 'api-key-lifecycle'); // NEW
+    const created = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const status = await f.service.apiKeys('status'), files = new Map(); // NEW
+    for (const provider of ['openai', 'fdc']) { // NEW
+        await f.service.apiKeys('save', { provider, value: 'synthetic-' + provider, sessionToken: status.sessionToken }); // NEW
+        const filename = path.join(f.root, created.session.identityId, 'api-keys', provider + '.json'); files.set(filename, await fs.readFile(filename, 'utf8')); // NEW
+    } // NEW
+    const restored = f.restart(); await restored.initialize(); // NEW
+    assert.equal(restored.session().identityId, created.session.identityId); // NEW
+    assert.equal(await restored.cityDataKey(restored.session()), 'synthetic-openai'); // NEW
+    assert.equal(await restored.cropDataKey(restored.session(), 'fdc'), 'synthetic-fdc'); // NEW
+    await restored.changePassword({ currentPassword: 'first-password', password: 'second-password' }); // NEW
+    const afterChange = f.restart(); await afterChange.initialize(); // NEW
+    assert.equal(afterChange.session().identityId, created.session.identityId); // NEW
+    for (const provider of ['openai', 'fdc']) assert.equal(await afterChange.cropDataKey(afterChange.session(), provider), 'synthetic-' + provider); // NEW
+    const previous = afterChange.session(); await afterChange.lock(); // NEW
+    await assert.rejects(afterChange.cityDataKey(previous), /Log in/); await assert.rejects(afterChange.cropDataKey(previous, 'fdc'), /Log in/); // NEW
+    const manual = f.restart(); await manual.initialize(); assert.equal(manual.session(), null); // NEW
+    await assert.rejects(manual.unlock({ identityId: created.session.identityId, password: 'first-password' }), /Incorrect password/); // NEW
+    await manual.unlock({ identityId: created.session.identityId, password: 'second-password' }); // NEW
+    for (const provider of ['openai', 'fdc']) assert.equal(await manual.cropDataKey(manual.session(), provider), 'synthetic-' + provider); // NEW
+    for (const [filename, before] of files) assert.equal(await fs.readFile(filename, 'utf8'), before); // NEW
+}); // NEW
+
+/** Outer file labels are attacker-editable; AES-GCM must authenticate the original owner and provider. */ // NEW
+test('API-key ciphertext cannot be reassigned by editing identity and provider labels', async t => { // NEW
+    const f = await fixture(t, 'api-key-context'); // NEW
+    const alice = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // NEW
+    const status = await f.service.apiKeys('status'); await f.service.apiKeys('save', { provider: 'openai', value: 'synthetic-context-key', sessionToken: status.sessionToken }); // NEW
+    const directory = path.join(f.root, alice.session.identityId, 'api-keys'), envelope = JSON.parse(await fs.readFile(path.join(directory, 'openai.json'), 'utf8')); // NEW
+    await fs.writeFile(path.join(directory, 'fdc.json'), JSON.stringify({ ...envelope, provider: 'fdc' })); // NEW
+    assert.equal((await f.service.apiKeys('status')).providers.fdc, 'storage-error'); // NEW
+    await assert.rejects(f.service.cropDataKey(f.service.session(), 'fdc'), /could not be decrypted/); // NEW
+    assert.equal(await f.service.cityDataKey(f.service.session()), 'synthetic-context-key'); // NEW
+    const session = f.service.session(); await f.service.lock(); // NEW
+    const bob = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Bob', password: 'bob-password' }); // NEW
+    const bobDirectory = path.join(f.root, bob.session.identityId, 'api-keys'); await fs.mkdir(bobDirectory, { recursive: true }); // NEW
+    await fs.writeFile(path.join(bobDirectory, 'openai.json'), JSON.stringify({ ...envelope, identityId: bob.session.identityId })); // NEW
+    assert.equal((await f.service.apiKeys('status')).providers.openai, 'storage-error'); // NEW
+    await assert.rejects(f.service.cityDataKey(session), /profile changed/); // NEW
+    await assert.rejects(f.service.cityDataKey(f.service.session()), /could not be decrypted/); // NEW
+}); // NEW
+
+/** Unsupported formats and corrupted inner/outer ciphertext stay recoverable through replace/remove. */ // NEW
+test('API keys reject legacy, malformed and tampered entries without modifying them', async t => { // NEW
+    const f = await fixture(t, 'api-key-formats'); // NEW
+    const created = await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password' }); // NEW
+    const status = await f.service.apiKeys('status'); await f.service.apiKeys('save', { provider: 'openai', value: 'synthetic-format-key', sessionToken: status.sessionToken }); // NEW
+    const filename = path.join(f.root, created.session.identityId, 'api-keys/openai.json'), envelope = JSON.parse(await fs.readFile(filename, 'utf8')); // NEW
+    const inner = JSON.parse(await f.unprotectSession(envelope.encrypted)); inner.data = (inner.data[0] === 'A' ? 'B' : 'A') + inner.data.slice(1); // NEW
+    const invalid = [ // NEW
+        '{', 'null', // NEW
+        JSON.stringify({ ...envelope, schema: 1, encrypted: await f.protectSession('synthetic-legacy-key') }), // NEW
+        JSON.stringify({ ...envelope, schema: 99 }), // NEW
+        JSON.stringify({ ...envelope, identityId: 'other' }), // NEW
+        JSON.stringify({ ...envelope, provider: 'fdc' }), // NEW
+        JSON.stringify({ ...envelope, encrypted: 'invalid-os-ciphertext' }), // NEW
+        JSON.stringify({ ...envelope, encrypted: await f.protectSession(JSON.stringify(inner)) }), // NEW
+        JSON.stringify({ ...envelope, encrypted: await f.protectSession(JSON.stringify('synthetic-unsealed-key')) }) // NEW
+    ]; // NEW
+    for (const raw of invalid) { // NEW
+        await fs.writeFile(filename, raw); const result = await f.service.apiKeys('status'); // NEW
+        assert.deepEqual(result.providers, { openai: 'storage-error', fdc: 'missing' }); // NEW
+        assert.doesNotMatch(JSON.stringify(result), /synthetic-.*key/); // NEW
+        await assert.rejects(f.service.cityDataKey(f.service.session()), { message: 'Stored API key could not be decrypted; remove and replace it.' }); // NEW
+        assert.equal(await fs.readFile(filename, 'utf8'), raw); // NEW
+        await f.service.apiKeys('save', { provider: 'openai', value: 'synthetic-replacement-key', sessionToken: status.sessionToken }); // NEW
+        assert.equal(await f.service.cityDataKey(f.service.session()), 'synthetic-replacement-key'); // NEW
+        await fs.writeFile(filename, raw); await f.service.apiKeys('remove', { provider: 'openai', sessionToken: status.sessionToken }); // NEW
+        assert.equal((await f.service.apiKeys('status')).providers.openai, 'missing'); // NEW
+    } // NEW
+}); // NEW
+
+/** A revoked device loses provider access even though the encrypted local files still exist. */ // NEW
+test('device self-revocation prevents decryption of saved API keys', async t => { // NEW
+    const f = await fixture(t, 'api-key-revocation'); // NEW
+    await f.service.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'first-password', keepLoggedIn: true }); // NEW
+    const peer = await fixture(t, 'api-key-revocation-peer'); await pair(f, peer); // NEW: revocation requires another approved device to remain.
+    const status = await f.service.apiKeys('status'); await f.service.apiKeys('save', { provider: 'fdc', value: 'synthetic-revoked-key', sessionToken: status.sessionToken }); // NEW
+    const session = f.service.session(); await f.service.removeDevice({ deviceId: session.deviceId }); // NEW
+    await assert.rejects(f.service.apiKeys('status'), /Log in/); await assert.rejects(f.service.cropDataKey(session, 'fdc'), /Log in/); // NEW
+    assert.equal((await f.restart().list()).session, null); // NEW
+}); // NEW
+
 /** Missing geography cannot allocate an account or publish a logged-in session. */ // NEW
 test('identity creation requires a catalog home city before transport or registry writes', async t => { // NEW
     let transports = 0; const f = await fixture(t, 'home-required', { transportFactory: async () => { transports++; throw Error('should not start'); } }); // NEW
@@ -432,4 +598,35 @@ test('paired setup includes the signed home city before the metadata transport s
     const { identityId } = await pair(a, b), folder = path.join(b.service.metadataRoot(identityId), 'reference-city'), files = await fs.readdir(folder); // NEW
     assert.equal(files.length, 1); const record = JSON.parse(await fs.readFile(path.join(folder, files[0]), 'utf8')); assert.deepEqual(record.payload.city, testHomeCity); // NEW
     assert.equal(await p.verify(record, (await b.service.state(identityId)).genesis.payload.device.publicKey), true); // NEW
+}); // NEW
+
+/** Private task read state converges monotonically using approved-device signatures. */ // NEW
+test('task acknowledgements merge across paired devices and fence obsolete sessions', async t => { // NEW
+    const a=await fixture(t,'task-reads'), b=await fixture(t,'task-reads-peer'); const created=await a.service.create({username:'Alice',password:'first-password',homeCityId:testHomeCity.cityId,license:testLicense}); // NEW
+    await pair(a,b); await b.service.unlock({identityId:created.session.identityId,password:'first-password'}); await syncEvents(a,b,created.session.identityId); // NEW
+    const subject=JSON.stringify(['document','page','board','2026']), unscheduled=JSON.stringify(['document','page','board','unscheduled']); // NEW
+    await a.service.taskReadState({...a.service.session(),subject,through:100}); await b.service.taskReadState({...b.service.session(),subject,through:200}); await b.service.taskReadState({...b.service.session(),subject:unscheduled,through:150}); // NEW
+    const first=path.join(a.service.metadataRoot(created.session.identityId),'task-read-state'), second=path.join(b.service.metadataRoot(created.session.identityId),'task-read-state'); // NEW
+    for (const name of await fs.readdir(first)) await fs.copyFile(path.join(first,name),path.join(second,name)); for (const name of await fs.readdir(second)) await fs.copyFile(path.join(second,name),path.join(first,name)); // NEW
+    assert.deepEqual((await a.service.taskReadState(a.service.session())).cutoffs,(await b.service.taskReadState(b.service.session())).cutoffs); assert.equal((await a.service.taskReadState({...a.service.session(),subject,through:50})).cutoffs[subject],200); // NEW
+    const old=a.service.session(); await a.service.lock(); await a.service.unlock({identityId:old.identityId,password:'first-password'}); await assert.rejects(a.service.taskReadState({...old,subject,through:300}),/identity changed/); // NEW
+    const name=(await fs.readdir(second))[0], record=JSON.parse(await fs.readFile(path.join(second,name),'utf8')); record.payload.cutoffs[subject]=999; await fs.writeFile(path.join(second,name),JSON.stringify(record)); await assert.rejects(b.service.taskReadState(b.service.session()),/Invalid task acknowledgement/); // NEW
+}); // NEW
+
+test('failed task acknowledgements recover the captured cutoff after restart', async t => { // NEW
+    const f=await fixture(t,'task-read-retry'), created=await f.service.create({username:'Alice',password:'first-password',homeCityId:testHomeCity.cityId,license:testLicense,keepLoggedIn:true}); const directory=path.join(f.service.metadataRoot(created.session.identityId),'task-read-state'), subject=JSON.stringify(['document','page','board','2026']); // NEW
+    await fs.writeFile(directory,'unavailable'); await assert.rejects(f.service.taskReadState({...f.service.session(),subject,through:123})); await fs.unlink(directory); const restarted=f.restart(); await restarted.initialize(); assert.equal((await restarted.taskReadState(restarted.session())).cutoffs[subject],123); // NEW
+}); // NEW
+
+test('native device preferences are isolated and absent from paired metadata', async t => { // NEW
+    const a=await fixture(t,'native-preferences'), b=await fixture(t,'native-peer'); const alice=await a.service.create({username:'Alice',password:'first-password',homeCityId:testHomeCity.cityId,license:testLicense}); // NEW
+    await a.service.devicePreferences({...alice.session,patch:{spellcheck:true,localGardenProjectsFolder:path.join(a.root,'gardens')}}); await pair(a,b); await b.service.unlock({identityId:alice.session.identityId,password:'first-password'}); assert.deepEqual(await b.service.devicePreferences(b.service.session()),{}); // NEW
+    await a.service.lock(); const bob=await a.service.create({username:'Bob',password:'bob-password',homeCityId:testHomeCity.cityId,license:testLicense}); assert.deepEqual(await a.service.devicePreferences(bob.session),{}); await assert.rejects(a.service.devicePreferences({...alice.session,patch:{spellcheck:false}}),/identity changed/); // NEW
+    await a.service.lock(); await a.service.unlock({identityId:alice.session.identityId,password:'first-password'}); assert.equal((await a.service.devicePreferences(a.service.session())).spellcheck,true); await a.service.devicePreferences({...a.service.session(),reset:true}); assert.deepEqual(await a.service.devicePreferences(a.service.session()),{}); assert.ok((await a.service.getStartupState()).license); // NEW
+}); // NEW
+
+/** A corrupt current-namespace preference file is read as defaults without migration edits. */ // NEW
+test('corrupt native preferences use defaults without changing credentials or rewriting the file', async t => { // NEW
+    const a=await fixture(t,'corrupt-native-preferences'), created=await a.service.create({username:'Alice',password:'first-password',homeCityId:testHomeCity.cityId,license:testLicense}); const file=path.join(a.service.identityRoot(created.session.identityId),'device-preferences.json'); await fs.writeFile(file,'{corrupt'); // NEW
+    assert.deepEqual(await a.service.devicePreferences(created.session),{}); assert.equal(await fs.readFile(file,'utf8'),'{corrupt'); assert.equal(a.service.session().identityId,created.session.identityId); await a.service.devicePreferences({...created.session,patch:{spellcheck:true}}); assert.equal((await a.service.devicePreferences(created.session)).spellcheck,true); // NEW
 }); // NEW

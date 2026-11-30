@@ -64,7 +64,7 @@ app.whenReady().then(async () => { // NEW
             void 0; // NEW: executeJavaScript must return a value that Electron can serialize.
         `); // NEW
         await run('const style=document.createElement("style");style.textContent=' + JSON.stringify(fs.readFileSync(path.join(webapp, 'styles/trellis-splash.css'), 'utf8')) + ';document.head.append(style);void 0;'); // NEW
-        for (const filename of ['plugins/garden_planner_plugins/Trellis_UI_Cleanup.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js', 'js/trellis-garden-home.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
+        for (const filename of ['js/trellis-personal-preferences.js', 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js', 'js/trellis-garden-home.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
         await run('Trellis.ui.dialogTheme.setNightMode(true);TrellisGardenHome.showProjects(ui);void 0;'); await settle(); // CHANGE: the library is opened over the active Midnight editor preference.
         assert.equal(await run('getComputedStyle(ui.__trellisGardenHome.projectsRoot).color'), 'rgb(61, 53, 44)'); // NEW
         assert.equal(await run('ui.dialog.container.dataset.trellisSurfaceTheme'), 'parchment'); // NEW

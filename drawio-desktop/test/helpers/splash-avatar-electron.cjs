@@ -131,7 +131,7 @@ app.whenReady().then(async () => { // NEW
     try { // NEW
         for (const implementation of ['source', 'bundle']) { // NEW
             await win.loadURL(pathToFileURL(path.join(output, implementation + '.html')).href); // NEW
-            await run('window.Draw={loadPlugin(){}};' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
+            await run('window.Draw={loadPlugin(){}};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'))); // NEW
             await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-splash.js'), 'utf8')); // NEW
             await run("(()=>{localStorage.clear();const canvas=document.createElement('canvas');canvas.width=400;canvas.height=200;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,400,200);g.addColorStop(0,'#e13b19');g.addColorStop(.5,'#23ac66');g.addColorStop(1,'#244ac9');ctx.fillStyle=g;ctx.fillRect(0,0,400,200);localStorage.setItem('trellis.splash.avatar.v1',JSON.stringify({version:'1',dataUrl:canvas.toDataURL()}));document.querySelector('.trellis-avatar-wrap').remove();window.avatarSplash=TrellisSplashEnhancements.enhanceSplashDialog({container:document.querySelector('.trellis-splash-root')},{});TrellisSplashEnhancements.decorateOuterDialog({},avatarSplash,{container:document.querySelector('.geDialog'),bg:document.querySelector('.geBackground')});})()"); // NEW
             assert.equal((await rect('.trellis-avatar-control')).width, 58); // NEW
@@ -234,3 +234,5 @@ app.whenReady().then(async () => { // NEW
         win.destroy(); app.exit(1); // NEW
     } // NEW
 }).catch(error => { console.error(error); app.exit(1); }); // NEW
+
+// CHANGE: isolated renderers load the production preference dependency before shared surfaces.

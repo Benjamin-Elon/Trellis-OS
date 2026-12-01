@@ -47,6 +47,9 @@ jobs: # NEW
         run: | # NEW
           node scripts/prepare-syncthing.mjs linux x64 2>&1 | tee .test-artifacts/linux-qualification/syncthing.log # NEW
           yarn electron-builder install-app-deps --platform=linux --arch=x64 2>&1 | tee .test-artifacts/linux-qualification/electron-rebuild.log # NEW
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox # CHANGE: configure Chromium's own helper instead of bypassing Ubuntu sandbox restrictions.
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox # CHANGE: Chromium requires a root-owned SUID helper when user namespaces are restricted.
+          stat -c '%U:%G %a %n' node_modules/electron/dist/chrome-sandbox > .test-artifacts/linux-qualification/sandbox-helper.log # NEW
           printf 'XDG_CONFIG_HOME=%s\nXDG_DATA_HOME=%s\nXDG_RUNTIME_DIR=%s\n' "$RUNNER_TEMP/trellis-xdg-config" "$RUNNER_TEMP/trellis-xdg-data" "$RUNNER_TEMP/trellis-xdg-runtime" >> "$GITHUB_ENV" # NEW
           mkdir -p "$RUNNER_TEMP/trellis-xdg-config" "$RUNNER_TEMP/trellis-xdg-data" "$RUNNER_TEMP/trellis-xdg-runtime" # NEW
           chmod 700 "$RUNNER_TEMP/trellis-xdg-runtime" # NEW

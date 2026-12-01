@@ -37,6 +37,7 @@
   },
   "afterSign": "build/notarize.mjs",
   "afterPack": "build/fuses.cjs",
+  "afterAllArtifactBuild": "build/appimage.cjs",
   "dmg": {
   },
   "appImage": {

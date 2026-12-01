@@ -41,6 +41,7 @@ jobs: # NEW
           path: | # NEW
             drawio-desktop/dist/linux-qualification/*.AppImage
             drawio-desktop/dist/linux-qualification/*.deb
+            drawio-desktop/dist/linux-qualification/trellis-os-appimage-integration.tar.gz
             drawio-desktop/dist/linux-qualification/manifest.json
           retention-days: 14 # NEW
           if-no-files-found: error # NEW

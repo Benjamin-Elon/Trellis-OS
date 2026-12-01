@@ -53,7 +53,11 @@ async function main() { // NEW
         } // NEW
         packages.push({ format, filename: names[0], sha256: hash(artifact), bytes: fs.statSync(artifact).size, sourceFilesCompared: compared, asarSha256: hash(archive), version: metadata.version }); // NEW
     } // NEW
-    fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ commit: process.env.GITHUB_SHA, builtOn: process.env.ImageOS, platform: 'linux', arch: 'x64', published: false, contract: { garden: contract.garden, contractRevision: contract.contractRevision }, packages }, null, 2) + '\n'); // NEW
+    const integrationFiles = ['install.sh', 'trellis-os-appimage.profile', 'README.txt'], integrationName = 'trellis-os-appimage-integration.tar.gz'; // NEW: distribute the actual installer outside the image so Ubuntu can load its policy before the first launch.
+    assert.ok(fs.existsSync(path.join(output, integrationName)), 'The normal AppImage build must emit its integration bundle'); // CHANGE: qualification must inspect the distributed bundle, not manufacture a CI-only fix.
+    assert.deepEqual(execFileSync('tar', ['-tzf', path.join(output, integrationName)], { encoding: 'utf8' }).trim().split(/\r?\n/).sort(), [...integrationFiles].sort()); // NEW
+    const appImageIntegration = { filename: integrationName, sha256: hash(path.join(output, integrationName)), files: Object.fromEntries(integrationFiles.map(name => [name, hash(path.join('build/appimage', name))])) }; // NEW
+    fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ commit: process.env.GITHUB_SHA, builtOn: process.env.ImageOS, platform: 'linux', arch: 'x64', published: false, contract: { garden: contract.garden, contractRevision: contract.contractRevision }, packages, appImageIntegration }, null, 2) + '\n'); // CHANGE
     console.log(JSON.stringify(packages)); // NEW
 } // NEW
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; }); // NEW

@@ -44,6 +44,7 @@ function command(executable, args, output) { // NEW
 } // NEW
 async function qualify(format, packagesDirectory, output) { // NEW
     assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64'); assert.ok(['AppImage', 'deb'].includes(format)); // NEW
+    assert.notEqual(process.getuid(), 0, 'The packaged application must run as an ordinary user'); // NEW
     fs.mkdirSync(output, { recursive: true }); // NEW
     const manifest = JSON.parse(fs.readFileSync(path.join(packagesDirectory, 'manifest.json'))), item = manifest.packages.find(item => item.format === format); // NEW
     assert.equal(manifest.commit, process.env.GITHUB_SHA); assert.equal(manifest.published, false); assert.ok(item); // NEW
@@ -52,7 +53,9 @@ async function qualify(format, packagesDirectory, output) { // NEW
     const record = (stage, details = {}) => { report.stages.push({ stage, ...details }); fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n'); console.log(stage + ': ' + JSON.stringify(details)); }; // NEW
     const profile = path.join(process.env.RUNNER_TEMP, 'trellis-package-' + format), document = path.join(profile, 'Packaged garden.drawio'); fs.mkdirSync(profile, { recursive: true }); // NEW
     fs.writeFileSync(document, '<mxfile><diagram id="package"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'); // NEW
-    let executable = artifact, installed = false, current; // NEW
+    let executable = artifact, installed = false, current, integrationDirectory, appImageInstalled = false; // CHANGE
+    const policyValues = () => Object.fromEntries(['apparmor_restrict_unprivileged_userns', 'unprivileged_userns_clone'].filter(name => fs.existsSync('/proc/sys/kernel/' + name)).map(name => [name, fs.readFileSync('/proc/sys/kernel/' + name, 'utf8').trim()])); // NEW
+    const initialPolicy = policyValues(); // NEW
     /** Start the original artifact as a normal user and connect only to its renderer debugger. */ // NEW
     async function launch() { // NEW
         const stale = findPort(process.env.XDG_CONFIG_HOME); if (stale) fs.rmSync(stale); // NEW
@@ -69,7 +72,7 @@ async function qualify(format, packagesDirectory, output) { // NEW
         await run('new Promise(resolve => Draw.loadPlugin(ui => { window.packageUi = ui; resolve(true); }))'); // NEW
         const info = await run('trellisApp.getInfo()'); assert.equal(info.isPackaged, true); assert.equal(info.version, item.version); // NEW
         const processes = (await state.browser.send('SystemInfo.getProcessInfo')).processInfo.filter(process => process.type === 'renderer'); assert.ok(processes.length); // NEW
-        const sandbox = processes.map(process => { const status = fs.readFileSync('/proc/' + process.id + '/status', 'utf8'), args = fs.readFileSync('/proc/' + process.id + '/cmdline', 'utf8'); assert.doesNotMatch(args, /--no-sandbox|--disable-setuid-sandbox/); const seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); assert.equal(seccomp, 2); return { pid: process.id, seccomp, noNewPrivileges: Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]) }; }); // NEW
+        const sandbox = processes.map(process => { const status = fs.readFileSync('/proc/' + process.id + '/status', 'utf8'), args = fs.readFileSync('/proc/' + process.id + '/cmdline', 'utf8'); assert.doesNotMatch(args, /--no-sandbox|--disable-setuid-sandbox/); const seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); assert.equal(seccomp, 2); const appArmor = fs.readFileSync('/proc/' + process.id + '/attr/current', 'utf8').trim(); if (format === 'AppImage') { assert.match(appArmor, /^trellis-os-appimage(?:\s|\/)/); assert.doesNotMatch(appArmor, /unprivileged_userns/); } return { pid: process.id, seccomp, noNewPrivileges: Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]), appArmor }; }); // CHANGE: verify policy inheritance through the FUSE runtime into the real renderer.
         assert.equal(await run('typeof require'), 'undefined'); record('packaged-startup', { info, url: page.url, sandbox }); // NEW
         await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion:"2",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
         await run('(()=>{const connect=[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Connect existing identity");if(connect){connect.click();[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Back to log in").click();}return true;})()'); // NEW: reuse the established lifecycle fixture navigation to refresh readiness after IPC-created test identities.
@@ -97,13 +100,28 @@ async function qualify(format, packagesDirectory, output) { // NEW
     } // NEW
     try { // NEW
         record('artifact-verified', { sha256: item.sha256 }); // NEW
-        const policies = {}; for (const name of ['apparmor_restrict_unprivileged_userns', 'unprivileged_userns_clone']) { const filename = '/proc/sys/kernel/' + name; if (fs.existsSync(filename)) policies[name] = fs.readFileSync(filename, 'utf8').trim(); } record('kernel-security-policy', policies); // NEW: inspect host policy without changing it.
+        record('kernel-security-policy', initialPolicy); // CHANGE
         if (format === 'deb') { // NEW
             assert.equal(execFileSync('dpkg-deb', ['-f', artifact, 'Package'], { encoding: 'utf8' }).trim(), 'trellis-studio'); installed = true; // NEW
             command('sudo', ['apt-get', 'install', '-y', artifact], path.join(output, 'installation.log')); executable = '/opt/Trellis OS/trellis-studio'; // NEW
             const desktop = '/usr/share/applications/trellis-studio.desktop', entry = fs.readFileSync(desktop, 'utf8'); assert.match(entry, /application\/vnd\.trellis\.invitation/); assert.doesNotMatch(entry, /--no-sandbox/); // NEW
             record('installed', { executable, desktop, sandboxHelperMode: (fs.statSync('/opt/Trellis OS/chrome-sandbox').mode & 0o7777).toString(8) }); // NEW
-        } else { fs.chmodSync(artifact, 0o755); record('portable-preconditions', { fuseDevice: fs.existsSync('/dev/fuse') }); } // NEW
+        } else { // CHANGE: qualify the distributed, executable-scoped integration rather than applying a test-only namespace exception.
+            const integration = manifest.appImageIntegration; assert.ok(integration); // NEW
+            const bundle = path.join(packagesDirectory, integration.filename); assert.equal(hash(bundle), integration.sha256); // NEW
+            assert.deepEqual(execFileSync('tar', ['-tzf', bundle], { encoding: 'utf8' }).trim().split('\n').sort(), Object.keys(integration.files).sort()); // NEW
+            integrationDirectory = path.join(profile, 'integration'); fs.mkdirSync(integrationDirectory, { recursive: true }); execFileSync('tar', ['-xzf', bundle, '-C', integrationDirectory]); // NEW
+            for (const [name, digest] of Object.entries(integration.files)) assert.equal(hash(path.join(integrationDirectory, name)), digest); // NEW
+            const installer = path.join(integrationDirectory, 'install.sh'); // NEW
+            let rejected = false; try { command('bash', [installer, artifact], path.join(output, 'unprivileged-installer.log')); } catch (_) { rejected = true; } assert.equal(rejected, true); assert.match(fs.readFileSync(path.join(output, 'unprivileged-installer.log'), 'utf8'), /Run this installer with sudo/); assert.equal(fs.existsSync('/etc/apparmor.d/trellis-os-appimage'), false); // CHANGE: require the intended privilege-boundary failure.
+            const invalid = path.join(profile, 'invalid.AppImage'); fs.writeFileSync(invalid, 'not an AppImage'); rejected = false; try { command('sudo', ['bash', installer, invalid], path.join(output, 'invalid-installer.log')); } catch (_) { rejected = true; } assert.equal(rejected, true); assert.match(fs.readFileSync(path.join(output, 'invalid-installer.log'), 'utf8'), /not an ELF AppImage/); assert.equal(fs.existsSync('/opt/trellis-os-appimage'), false); // CHANGE: invalid input must fail before privileged installation writes.
+            appImageInstalled = true; command('sudo', ['bash', installer, artifact], path.join(output, 'appimage-installation.log')); executable = '/usr/local/bin/trellis-os-appimage'; // NEW
+            assert.equal(hash('/opt/trellis-os-appimage/Trellis-OS.AppImage'), item.sha256); // NEW
+            for (const filename of ['/opt/trellis-os-appimage', '/opt/trellis-os-appimage/Trellis-OS.AppImage', '/etc/apparmor.d/trellis-os-appimage']) { const stat = fs.statSync(filename); assert.equal(stat.uid, 0); assert.equal(stat.mode & 0o022, 0); } // NEW
+            assert.equal(fs.statSync('/opt/trellis-os-appimage/Trellis-OS.AppImage').mode & 0o7777, 0o755); // NEW: the image itself receives no setuid privileges.
+            assert.equal(hash('/etc/apparmor.d/trellis-os-appimage'), integration.files['trellis-os-appimage.profile']); assert.deepEqual(policyValues(), initialPolicy); // NEW
+            record('appimage-integrated', { executable, installedImage: '/opt/trellis-os-appimage/Trellis-OS.AppImage', integrationSha256: integration.sha256, namespacePolicyUnchanged: true, administratorSetupRequired: true }); // NEW
+        } // CHANGE
         const first = await launch(), run = expression => first.renderer.evaluate(expression); // NEW
         await run('(()=>{packageUi.editor.setAutosave(false);const graph=packageUi.editor.graph;graph.insertVertex(graph.getDefaultParent(),"package-marker","Packaged persisted marker",20,20,180,40);return true;})()'); // NEW
         await run('new Promise((resolve,reject)=>packageUi.getCurrentFile().save(false,()=>resolve(true),error=>reject(new Error(String(error)))))'); // NEW
@@ -112,13 +130,13 @@ async function qualify(format, packagesDirectory, output) { // NEW
         const invite = path.join(profile, 'Package invitation.trellis-invite'), payload = { schema: 2, contractRevision: manifest.contract.contractRevision, protocolVersion: manifest.contract.garden, shareId: 'share', diagramId: 'diagram', deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'key', folderId: 'trellis-v' + manifest.contract.garden + '-share', filename: 'Garden.drawio', label: 'Packaged invitation', inviteId: 'package-invite', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, code: 'test-invite-code' }; // NEW
         fs.writeFileSync(invite, '-----BEGIN TRELLIS INVITE-----\n' + Buffer.from(JSON.stringify(payload)).toString('base64') + '\n-----END TRELLIS INVITE-----'); // NEW
         if (format === 'deb') { assert.equal(execFileSync('xdg-mime', ['query', 'filetype', invite], { encoding: 'utf8' }).trim(), 'application/vnd.trellis.invitation'); command('gio', ['launch', '/usr/share/applications/trellis-studio.desktop', invite], path.join(output, 'desktop-launch.log')); } // NEW
-        else command(artifact, [invite, '--disable-update'], path.join(output, 'invitation-launch.log')); // NEW
+        else command(executable, [invite, '--disable-update'], path.join(output, 'invitation-launch.log')); // CHANGE: every AppImage launch goes through the registered root-owned path.
         await until(() => run('!!document.querySelector(".trellis-join-guide")?.textContent.includes("Packaged invitation")'), 'Packaged invitation handoff'); // NEW
         assert.equal(await run('packageUi.getCurrentFile().fileObject.path'), document); record('invitation-handoff', { existingDocumentPreserved: true, desktopAssociation: format === 'deb' }); // NEW
         await run('packageUi.hideDialog();true'); const shot = await first.renderer.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(output, 'packaged-editor.png'), Buffer.from(shot.data, 'base64')); // NEW
         await stop(first, true); assert.equal(hash(document), savedHash); // NEW
         if (format === 'deb') { command('sudo', ['apt-get', 'install', '--reinstall', '-y', artifact], path.join(output, 'reinstall.log')); record('same-version-reinstall', { documentPreserved: hash(document) === savedHash }); } // NEW
-        else { executable = path.join(profile, 'Trellis OS relocated.AppImage'); fs.copyFileSync(artifact, executable); fs.chmodSync(executable, 0o755); assert.equal(hash(executable), item.sha256); record('relocated', { sha256: hash(executable) }); } // NEW
+        else { const relocated = path.join(profile, 'Trellis OS relocated.AppImage'); fs.copyFileSync(artifact, relocated); assert.equal(hash(relocated), item.sha256); command('sudo', ['bash', path.join(integrationDirectory, 'install.sh'), relocated], path.join(output, 'appimage-update.log')); assert.equal(hash('/opt/trellis-os-appimage/Trellis-OS.AppImage'), item.sha256); assert.deepEqual(policyValues(), initialPolicy); record('relocated-source-reinstalled', { sha256: hash(relocated), installedPathUnchanged: true }); } // CHANGE: moving a downloaded update does not broaden or invalidate the fixed installed profile.
         const second = await launch(); // NEW
         await until(() => second.renderer.evaluate('!!packageUi.editor.graph.model.getCell("package-marker")'), 'Saved graph after package restart'); // NEW
         await stop(second, true); assert.equal(hash(document), savedHash); record('reopen', { savedCellRecovered: true, documentPreserved: true }); // NEW
@@ -127,6 +145,7 @@ async function qualify(format, packagesDirectory, output) { // NEW
     finally { // NEW
         if (current) { try { await stop(current, false); } catch (error) { report.accepted = false; record('cleanup-failure', { message: error.message }); } } // NEW
         if (installed) { try { const savedHash = hash(document); command('sudo', ['apt-get', 'remove', '-y', 'trellis-studio'], path.join(output, 'uninstall.log')); assert.equal(hash(document), savedHash); assert.equal(fs.existsSync('/opt/Trellis OS/trellis-studio'), false); record('uninstalled', { documentPreserved: true }); } catch (error) { report.accepted = false; record('uninstall-failure', { message: error.message }); } } // NEW
+        if (appImageInstalled) { try { const savedHash = hash(document); command('sudo', ['bash', path.join(integrationDirectory, 'install.sh'), '--remove'], path.join(output, 'appimage-uninstall.log')); assert.equal(hash(document), savedHash); for (const filename of ['/opt/trellis-os-appimage/Trellis-OS.AppImage', '/etc/apparmor.d/trellis-os-appimage', '/usr/local/bin/trellis-os-appimage']) assert.equal(fs.existsSync(filename), false); assert.doesNotMatch(execFileSync('sudo', ['cat', '/sys/kernel/security/apparmor/profiles'], { encoding: 'utf8' }), /^trellis-os-appimage\s/m); assert.deepEqual(policyValues(), initialPolicy); record('appimage-uninstalled', { documentPreserved: true, profileRemoved: true, namespacePolicyUnchanged: true }); } catch (error) { report.accepted = false; record('uninstall-failure', { message: error.message }); } } // NEW
         record('complete', { accepted: report.accepted }); // NEW
     } // NEW
     return report; // NEW

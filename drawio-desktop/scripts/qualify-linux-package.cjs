@@ -6,7 +6,7 @@ const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(file
 /** Wait with a bounded deadline while retaining the last useful diagnosis. */ // NEW
 async function until(check, label, timeout = 90000) { // NEW
     const end = Date.now() + timeout; let last; // NEW
-    while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { last = error; } await delay(300); } // NEW
+    while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.fatal) throw error; last = error; } await delay(300); } // CHANGE: an exited package is a launch failure, not a debugger timeout.
     throw new Error(label + ' timed out' + (last ? ': ' + last.message : '')); // NEW
 } // NEW
 /** A small protocol client with request deadlines and deterministic connection cleanup. */ // NEW
@@ -60,7 +60,7 @@ async function qualify(format, packagesDirectory, output) { // NEW
         const child = spawn(executable, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-update', '--disable-gpu', document], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined }, detached: true, stdio: ['ignore', log, log] }); fs.closeSync(log); // NEW
         const state = { child, exited: false, sessions: [], forced: false }; current = state; // NEW
         state.exit = new Promise(resolve => { child.once('exit', (code, signal) => { state.exited = true; resolve({ code, signal }); }); child.once('error', error => { state.exited = true; resolve({ error: error.message }); }); }); // NEW
-        const portFile = await until(() => { if (state.exited) throw new Error('Packaged process exited before debugger startup; see application.log'); return findPort(process.env.XDG_CONFIG_HOME); }, 'Packaged debugger startup', 45000); // NEW
+        const portFile = await until(() => { if (state.exited) throw Object.assign(new Error('Packaged process exited before debugger startup; see application.log'), { fatal: true }); return findPort(process.env.XDG_CONFIG_HOME); }, 'Packaged debugger startup', 45000); // CHANGE
         const [port, browserPath] = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/); // NEW
         state.browser = await DebugSession.connect('ws://127.0.0.1:' + port + browserPath); state.sessions.push(state.browser); // NEW
         const page = await until(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(page => page.type === 'page' && page.url.includes('index.html')), 'Packaged editor target'); // NEW
@@ -82,14 +82,16 @@ async function qualify(format, packagesDirectory, output) { // NEW
     async function stop(state, required) { // NEW
         if (!state) return; // NEW
         try { if (!state.exited && state.renderer) await state.renderer.evaluate('packageUi.actions.get("exit").funct();true'); } catch (error) { if (!state.exited) console.log('Quit request: ' + error.message); } // NEW
-        let exit = await Promise.race([state.exit, delay(30000).then(() => null)]); // NEW
-        if (!exit) { state.forced = true; try { process.kill(-state.child.pid, 'SIGTERM'); } catch (_) {} exit = await Promise.race([state.exit, delay(5000).then(() => null)]); if (!exit) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch (_) {} exit = await state.exit; } } // NEW
+        const exitWithin = async ms => { let timer; try { return await Promise.race([state.exit, new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); })]); } finally { clearTimeout(timer); } }; // CHANGE: completed shutdown must not leave deadline timers behind in the driver.
+        let exit = await exitWithin(30000); // CHANGE
+        if (!exit) { state.forced = true; try { process.kill(-state.child.pid, 'SIGTERM'); } catch (_) {} exit = await exitWithin(5000); if (!exit) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch (_) {} exit = await state.exit; } } // CHANGE
         for (const session of state.sessions) session.close(); record('shutdown', { ...exit, forced: state.forced }); // NEW
         if (required) { assert.equal(state.forced, false); assert.equal(exit.code, 0); assert.equal(exit.signal, null); } // NEW
         current = null; // NEW
     } // NEW
     try { // NEW
         record('artifact-verified', { sha256: item.sha256 }); // NEW
+        const policies = {}; for (const name of ['apparmor_restrict_unprivileged_userns', 'unprivileged_userns_clone']) { const filename = '/proc/sys/kernel/' + name; if (fs.existsSync(filename)) policies[name] = fs.readFileSync(filename, 'utf8').trim(); } record('kernel-security-policy', policies); // NEW: inspect host policy without changing it.
         if (format === 'deb') { // NEW
             assert.equal(execFileSync('dpkg-deb', ['-f', artifact, 'Package'], { encoding: 'utf8' }).trim(), 'trellis-studio'); installed = true; // NEW
             command('sudo', ['apt-get', 'install', '-y', artifact], path.join(output, 'installation.log')); executable = '/opt/Trellis OS/trellis-studio'; // NEW

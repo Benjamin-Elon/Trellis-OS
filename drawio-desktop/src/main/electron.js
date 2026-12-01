@@ -69,7 +69,7 @@ function getHistoryService() { // NEW
     return historyService; // NEW
 } // NEW
 import { createReferenceDatabaseService } from './trellis-reference-database.js'; // NEW
-const referenceDatabases = createReferenceDatabaseService({ Database, readDefaults: () => new Database(fs.existsSync(getLiveDbPath()) ? getLiveDbPath() : path.resolve(__dirname, '../../trellis_database/Trellis_database.sqlite'), { readonly: true, fileMustExist: true }) }); // NEW: defaults are a read-only source, never an acceptance destination.
+const referenceDatabases = createReferenceDatabaseService({ Database, readDefaults: () => new Database(ensureSeededDb(TRELLIS_BUILT_IN_DB_REL_PATH, getLiveDbPath()), { readonly: true, fileMustExist: true }) }); // CHANGE: materialize ASAR catalog bytes before native SQLite opens its read-only defaults.
 
 const fileWatchRegistry = createFileWatchRegistry();
 let sharingService = null; // NEW
@@ -2818,7 +2818,7 @@ async function getIdentityService() { // NEW
 			setLocalFolder: async (folder, expected) => { const saved=await identityService.devicePreferences({ ...expected, patch:{localGardenProjectsFolder:folder} }); applyDevicePreferences(expected,saved); }, // CHANGE // NEW
 			validateLocalPath: filename => assertSharingFileAccess(filename, path.join(app.getPath('userData'), 'trellis-identities')), // NEW
 			listCities: () => { // NEW: read the existing live catalog without creating or migrating tables.
-				const live = getLiveDbPath(), filename = fs.existsSync(live) ? live : path.resolve(__dirname, TRELLIS_BUILT_IN_DB_REL_PATH); // CHANGE: the bundled city catalog is available before the editor seeds its live database.
+                const live = getLiveDbPath(), filename = fs.existsSync(live) ? live : ensureSeededDb(TRELLIS_BUILT_IN_DB_REL_PATH, live); // CHANGE: native SQLite cannot open a virtual ASAR member on a fresh installation.
 				if (!fs.existsSync(filename)) return []; // NEW
 				const database = new Database(filename, { readonly: true, fileMustExist: true }); // NEW
 				try { return database.prepare('SELECT * FROM Cities ORDER BY city_name').all(); } finally { database.close(); } // NEW

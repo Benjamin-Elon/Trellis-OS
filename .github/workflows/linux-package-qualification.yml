@@ -94,6 +94,9 @@ jobs: # NEW
             printf "%s" "fixture" | secret-tool store --label="Trellis package readiness" application trellis-package # NEW
             node scripts/qualify-linux-package.cjs "${{ matrix.format }}" .test-artifacts/linux-package-input .test-artifacts/linux-package-runtime # NEW
           ' 2>&1 | tee .test-artifacts/linux-package-runtime/driver.log # NEW
+      - name: Record failed launch security diagnostics # NEW
+        if: failure() # NEW
+        run: sudo journalctl --dmesg --no-pager -n 120 > .test-artifacts/linux-package-runtime/kernel.log # NEW: retain AppArmor denials without changing host policy.
       - name: Retain installation and runtime evidence # NEW
         if: always() # NEW
         uses: actions/upload-artifact@v4 # NEW
